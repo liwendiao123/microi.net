@@ -60,7 +60,35 @@ public class MicroiTaskSchedulingTests
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<QuartzOptions>>().Value;
         Assert.Contains(nameof(MicroiTaskSchedulingJobStore), options["quartz.jobStore.type"]);
+        Assert.Contains(options, entry => entry.Key.EndsWith(".provider", StringComparison.Ordinal)
+            && string.Equals(entry.Value, "MySqlConnector", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(services, x => x.ServiceType == typeof(IHostedService) && x.ImplementationType == typeof(MicroiDisabledScheduleObserver));
+    }
+
+    [Fact]
+    public async Task ObserverReadsOnlyConfirmedDisabledTenantsAndFaultsStayClosedForAcquisition()
+    {
+        var previous = OsClientExtend.ClientList;
+        var fault = Guid.NewGuid().ToString("N");
+        var unhealthyReads = 0;
+        var disabled = true;
+        OsClientExtend.ClientList = new ConcurrentDictionary<string, OsClientSecret>();
+        try
+        {
+            foreach (var key in new[] { fault, "enabled", "disabled" }) OsClientExtend.ClientList[key] = new OsClientSecret();
+            Task<bool> Read(string tenant)
+            {
+                if (tenant != fault) return Task.FromResult(tenant == "disabled" && disabled);
+                Interlocked.Increment(ref unhealthyReads);
+                return Task.FromException<bool>(new IOException("settings read failed"));
+            }
+            Assert.Equal(new[] { "disabled" }, (await MicroiTaskSchedulingPolicy.ReadTenantsAsync(Read, true)).Keys);
+            Assert.True((await MicroiTaskSchedulingPolicy.ReadTenantsAsync(Read))[fault]);
+            disabled = false;
+            Assert.Empty(await MicroiTaskSchedulingPolicy.ReadTenantsAsync(Read, true));
+            Assert.Equal(1, unhealthyReads);
+        }
+        finally { OsClientExtend.ClientList = previous; }
     }
 
     [Fact]

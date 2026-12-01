@@ -4,7 +4,7 @@
  * 文件描述：高性能批量插入扩展。
  *
  *   - SqlServer：调用原生 SqlBulkCopy（反射加载，避免硬依赖）
- *   - MySql    ：调用 MySqlConnector.MySqlBulkCopy（反射加载）
+ *   - MySql    ：使用显式允许 LOCAL INFILE 的 MySqlConnector 连接，否则使用参数化批量 INSERT
  *   - PostgreSql：调用 Npgsql.NpgsqlBinaryImporter（反射加载）
  *   - 其他数据库（Oracle/Sqlite/达梦/金仓/MsAccess）→ 自动 Fallback 到
  *     "多行 VALUES" 批量 INSERT，按 batchSize 分批提交事务。
@@ -26,7 +26,6 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -285,31 +284,16 @@ namespace Dos.ORM
 
         #region MySql 原生 MySqlBulkCopy（MySqlConnector）
 
-        private static Type _mysqlBulkCopyType;
-        private static bool _mysqlBulkCopyResolved;
-        private static readonly object _mysqlBulkCopyLock = new object();
-
-        private static Type ResolveMySqlBulkCopyType()
-        {
-            if (_mysqlBulkCopyResolved) return _mysqlBulkCopyType;
-            lock (_mysqlBulkCopyLock)
-            {
-                if (_mysqlBulkCopyResolved) return _mysqlBulkCopyType;
-                _mysqlBulkCopyType =
-                    Type.GetType("MySqlConnector.MySqlBulkCopy, MySqlConnector", throwOnError: false)
-                    ?? Type.GetType("MySql.Data.MySqlClient.MySqlBulkCopy, MySql.Data", throwOnError: false);
-                _mysqlBulkCopyResolved = true;
-                return _mysqlBulkCopyType;
-            }
-        }
-
         private static async Task<bool> TryBulkInsertMySqlAsync<TEntity>(DbSession dbSession,
             IList<TEntity> list, Field[] fields, List<int> insertableIdx, string tableName,
             int batchSize, int timeoutSeconds, bool async, CancellationToken ct)
             where TEntity : Entity
         {
-            var bcType = ResolveMySqlBulkCopyType();
-            if (bcType == null) return false;
+            // 旧驱动和未授权 LOCAL INFILE 的连接继续走参数化批量 INSERT。
+            // 加入 Connector 依赖后不能仅凭程序集存在就切换已有会话的批量协议。
+            if (!(dbSession.Db.DbProviderFactory is MySqlConnector.MySqlConnectorFactory)
+                || !new MySqlConnector.MySqlConnectionStringBuilder(dbSession.Db.ConnectionString).AllowLoadLocalInfile)
+                return false;
 
             var dt = BuildDataTable(list, fields, insertableIdx);
             using (var conn = dbSession.Db.CreateConnection())
@@ -317,23 +301,18 @@ namespace Dos.ORM
                 if (async) await dbSession.Db.OpenConnectionWithGuardAsync(conn, ct).ConfigureAwait(false);
                 else dbSession.Db.OpenConnectionWithGuard(conn);
 
-                var bc = Activator.CreateInstance(bcType, new object[] { conn });
-                bcType.GetProperty("DestinationTableName").SetValue(bc, tableName);
-                var timeoutProp = bcType.GetProperty("BulkCopyTimeout");
-                if (timeoutProp != null) timeoutProp.SetValue(bc, timeoutSeconds);
+                var bc = new MySqlConnector.MySqlBulkCopy((MySqlConnector.MySqlConnection)conn)
+                    { DestinationTableName = tableName, BulkCopyTimeout = timeoutSeconds };
+                for (var i = 0; i < dt.Columns.Count; i++)
+                    bc.ColumnMappings.Add(new MySqlConnector.MySqlBulkCopyColumnMapping(i, dt.Columns[i].ColumnName));
 
                 if (async)
                 {
-                    var writeAsync = bcType.GetMethod("WriteToServerAsync", new[] { typeof(DataTable), typeof(CancellationToken) })
-                        ?? bcType.GetMethod("WriteToServerAsync", new[] { typeof(DataTable) });
-                    var task = (Task)writeAsync.Invoke(bc, writeAsync.GetParameters().Length == 2
-                        ? new object[] { dt, ct } : new object[] { dt });
-                    await task.ConfigureAwait(false);
+                    await bc.WriteToServerAsync(dt, ct).ConfigureAwait(false);
                 }
                 else
                 {
-                    var write = bcType.GetMethod("WriteToServer", new[] { typeof(DataTable) });
-                    write.Invoke(bc, new object[] { dt });
+                    bc.WriteToServer(dt);
                 }
             }
             return true;

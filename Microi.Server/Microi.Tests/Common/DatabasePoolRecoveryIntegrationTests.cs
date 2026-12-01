@@ -12,6 +12,77 @@ public sealed class DatabasePoolRecoveryIntegrationTests
 {
     public static bool HasReadOnlyMySql => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MICROI_UPGRADE_TEST_CONN"));
 
+    [Theory(Skip = "Requires the configured MySQL test endpoint", SkipUnless = nameof(HasReadOnlyMySql))]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlatformDriversReusePhysicalSessionAndResetItsState(bool legacy)
+    {
+        var settings = new MySqlConnectionStringBuilder(ConnectionStringCompatibility.NormalizeProviderSyntax(DatabaseType.MySql,
+            Environment.GetEnvironmentVariable("MICROI_UPGRADE_TEST_CONN")!))
+        {
+            Pooling = true, MaximumPoolSize = 1, MinimumPoolSize = 0, ConnectionReset = true,
+            ConnectionLifeTime = (uint)Random.Shared.Next(600, int.MaxValue), AllowUserVariables = true
+        };
+        if (legacy) settings.UseCompression = false;
+        var session = MicroiORMExtensions.CreateDbSession(settings.ConnectionString, DatabaseType.MySql);
+        Assert.Equal(legacy ? "MySql.Data" : "MySqlConnector", session.Db.GetConnectionPoolSnapshot().Provider);
+        long id;
+        using (var first = session.Db.CreateConnection(true))
+        using (var command = first.CreateCommand())
+        {
+            command.CommandText = "SELECT CONNECTION_ID()";
+            id = Convert.ToInt64(command.ExecuteScalar());
+            if (settings.SslMode == MySqlSslMode.Required || settings.SslMode == MySqlSslMode.VerifyCA || settings.SslMode == MySqlSslMode.VerifyFull)
+            {
+                command.CommandText = "SHOW SESSION STATUS LIKE 'Ssl_cipher'";
+                using var status = command.ExecuteReader();
+                Assert.True(status.Read());
+                Assert.False(string.IsNullOrWhiteSpace(status.GetString(1)));
+            }
+            command.CommandText = "SET @microi_pool_fixture = '已写入'";
+            command.ExecuteNonQuery();
+            command.CommandText = "SELECT @microi_pool_fixture";
+            Assert.Equal("已写入", command.ExecuteScalar());
+            command.CommandText = "SELECT CAST('2026-01-02 12:34:56' AS DATETIME), CAST(125.50 AS DECIMAL(8,2))";
+            using var values = command.ExecuteReader();
+            Assert.True(values.Read());
+            Assert.Equal(new DateTime(2026, 1, 2, 12, 34, 56), values.GetDateTime(0));
+            Assert.Equal(125.50m, values.GetDecimal(1));
+            if (!settings.AllowZeroDateTime) Assert.IsType<DateTime>(values.GetValue(0));
+            else if (legacy) Assert.IsType<MySql.Data.Types.MySqlDateTime>(values.GetValue(0));
+            else Assert.IsType<MySqlConnector.MySqlDateTime>(values.GetValue(0));
+        }
+        using (var second = await session.Db.CreateConnectionAsync())
+        using (var command = second.CreateCommand())
+        {
+            command.CommandText = "SELECT CONNECTION_ID(), @microi_pool_fixture";
+            using var reader = command.ExecuteReader();
+            Assert.True(reader.Read());
+            Assert.Equal(id, Convert.ToInt64(reader.GetValue(0)));
+            Assert.True(reader.IsDBNull(1));
+        }
+        var value = session.FromSql("SELECT @p0").AddInParameter("p0", "吾码-连接池").ToScalar<string>();
+        Assert.Equal("吾码-连接池", value);
+        const string dateQuery = "SELECT CAST('2026-01-02 12:34:56' AS DATETIME) AS Stamp";
+        var row = session.FromSql(dateQuery).First<dynamic>();
+        Assert.Equal("2026-01-02 12:34:56", (string)row.Stamp);
+        Assert.Equal(new DateTime(2026, 1, 2, 12, 34, 56), session.FromSql(dateQuery).First<DriverDateRow>().Stamp);
+
+        // 独立调度器从字符串提供商目录创建连接；DI 注册由 MicroiTaskSchedulingTests 另行验证。
+        var quartzString = MicroiJobExtension.NormalizeQuartzConnectionString(DatabaseType.MySql, settings.ConnectionString);
+        var quartz = new Quartz.Impl.AdoJobStore.Common.DbProvider(MicroiJobExtension.GetProviderName(DatabaseType.MySql, quartzString), quartzString);
+        using var scheduled = quartz.CreateConnection();
+        scheduled.Open();
+        using var probe = scheduled.CreateCommand();
+        probe.CommandText = "SELECT 1";
+        Assert.Equal(1, Convert.ToInt32(probe.ExecuteScalar()));
+    }
+
+    public sealed class DriverDateRow
+    {
+        public DateTime Stamp { get; set; }
+    }
+
     [Fact(Skip = "Requires a configured MySQL connection for read-only queries", SkipUnless = nameof(HasReadOnlyMySql))]
     public async Task MaintenanceLeavesARealMySqlQueryAndHeldTransactionUsableDuringRecovery()
     {

@@ -351,9 +351,11 @@ public class SaaSRuntimeConfigurationTests
         Assert.Equal(typeof(Microi.net.MicroiTenantSqlServerDelegate).AssemblyQualifiedName, sqlServerDelegate);
         Assert.True(typeof(Quartz.Impl.AdoJobStore.SqlServerDelegate)
             .IsAssignableFrom(typeof(Microi.net.MicroiTenantSqlServerDelegate)));
-        Assert.Contains("return databaseType == DatabaseType.SqlServer ? \"SqlServer\" : \"MySql\"", extensionSource);
+        Assert.Equal("SqlServer", MicroiJobExtension.GetProviderName(Dos.ORM.DatabaseType.SqlServer, "Server=localhost"));
+        Assert.Equal("MySqlConnector", MicroiJobExtension.GetProviderName(Dos.ORM.DatabaseType.MySql, "Server=localhost"));
+        Assert.Equal("MySql", MicroiJobExtension.GetProviderName(Dos.ORM.DatabaseType.MySql, "Server=localhost;UseCompression=True"));
         Assert.Contains("GetDriverDelegateType(databaseType)", schedulerSource);
-        Assert.Contains("GetProviderName(databaseType)", schedulerSource);
+        Assert.Contains("GetProviderName(databaseType, normalizedConnectionString)", schedulerSource);
         Assert.DoesNotContain("x.UseMySql(quartzDbConn)", extensionSource);
         Assert.Contains("Microsoft.Data.SqlClient", jobProject);
     }

@@ -170,6 +170,10 @@ namespace Microi.net
             {
                 options.UseSqlServer(connectionString);
             }
+            else if (Dos.ORM.MySql.MySqlProvider.SupportsLightweightHandshake(connectionString))
+            {
+                options.UseMySqlConnector(provider => provider.ConnectionString = connectionString);
+            }
             else
             {
                 options.UseMySql(connectionString);
@@ -184,9 +188,10 @@ namespace Microi.net
                 : typeof(MicroiTenantMySqlDelegate).AssemblyQualifiedName;
         }
 
-        internal static string GetProviderName(DatabaseType databaseType)
+        internal static string GetProviderName(DatabaseType databaseType, string connectionString)
         {
-            return databaseType == DatabaseType.SqlServer ? "SqlServer" : "MySql";
+            if (databaseType == DatabaseType.SqlServer) return "SqlServer";
+            return Dos.ORM.MySql.MySqlProvider.SupportsLightweightHandshake(connectionString) ? "MySqlConnector" : "MySql";
         }
         public static IApplicationBuilder UseMicroiJob(this IApplicationBuilder app)
         {

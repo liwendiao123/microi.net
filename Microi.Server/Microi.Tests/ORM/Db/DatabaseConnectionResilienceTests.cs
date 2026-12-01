@@ -10,6 +10,61 @@ namespace Dos.ORM.Tests.Db;
 public sealed class DatabaseConnectionResilienceTests
 {
     [Fact]
+    public async Task MySql1045PreventsASecondNetworkOpenForTheSameCredentials()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var db = Microi.net.MicroiORMExtensions.CreateDbSession(
+            $"Server=127.0.0.1;Port={port};Database=fixture;User ID=test;Pooling=false", DatabaseType.MySql).Db;
+        var token = TestContext.Current.CancellationToken;
+        async Task Reject()
+        {
+            using var socket = await listener.AcceptTcpClientAsync(token);
+            // 握手阶段由本地夹具返回标准 MySQL ERR 1045，无需真实账号或向业务数据库发送错误口令。
+            var reason = System.Text.Encoding.ASCII.GetBytes("#28000Access denied for user");
+            var reply = new byte[7 + reason.Length];
+            reply[0] = (byte)(reason.Length + 3);
+            reply[4] = 0xff; reply[5] = 0x15; reply[6] = 0x04;
+            reason.CopyTo(reply, 7);
+            await socket.GetStream().WriteAsync(reply, token);
+        }
+        var rejecting = Reject();
+        await Assert.ThrowsAsync<MySqlConnector.MySqlException>(() => db.CreateConnectionAsync());
+        await rejecting.WaitAsync(TimeSpan.FromSeconds(5), token);
+        var snapshot = db.GetConnectionPoolSnapshot();
+        Assert.Equal(1045, snapshot.FirstConnectionFailure.DriverNumber);
+        Assert.Equal("DatabaseCredentialsRejected", snapshot.FailureCode);
+        Assert.Equal(0, snapshot.PressureFailures);
+        await Assert.ThrowsAsync<TimeoutException>(() => db.CreateConnectionAsync());
+        Assert.False(listener.Pending());
+    }
+
+    [Fact]
+    public void RejectedCredentialsBackOffPerPoolUntilOneRecoveryProbe()
+    {
+        var circuit = new DatabaseConnectionCircuit();
+        var now = DateTime.UtcNow;
+        var error = DatabaseConnectionFailureEvidence.FromException(
+            new Exception("Access denied for user"), now, TimeSpan.FromMilliseconds(3));
+        Assert.True(circuit.Fail(circuit.Begin(now), error, 120, out var publish));
+        Assert.True(publish);
+        Assert.Equal("DatabaseCredentialsRejected", Database.ClassifyConnectionFailure(
+            Assert.Throws<TimeoutException>(() => circuit.Begin(now.AddSeconds(1)))));
+        var other = new DatabaseConnectionCircuit();
+        Assert.False(other.Begin(now).IsProbe);
+        var probeAt = now.AddMinutes(3);
+        var attempt = circuit.Begin(probeAt);
+        Assert.True(attempt.IsProbe);
+        Assert.Throws<TimeoutException>(() => circuit.Begin(probeAt));
+        circuit.Complete(attempt, probeAt);
+        var snapshot = new ConnectionPoolSnapshot();
+        circuit.Capture(snapshot, probeAt);
+        Assert.Equal("Closed", snapshot.CircuitState);
+        Assert.Null(snapshot.LastPressureFailureUtc);
+    }
+
+    [Fact]
     public async Task AutomaticMaintenanceReservesOnlyItsShareAndForegroundNeverQueuesInOrm()
     {
         var admission = new DatabaseConnectionAdmission(4);

@@ -24,20 +24,70 @@ namespace Dos.ORM.MySql
     /// </summary>
     public class MySqlProvider : DbProvider
     {
+        private readonly Lazy<MySqlSessionCompatibility.SessionOptions> sessionOptions;
         /// <summary>
         /// 初始化 MySQL 数据库提供程序
         /// </summary>
         /// <param name="connectionString">数据库连接字符串</param>
         public MySqlProvider(string connectionString)
+            : this(connectionString, MySqlClientFactory.Instance)
+        {
+        }
+
+        private MySqlProvider(string connectionString, DbProviderFactory factory)
             : base(
                 ConnectionStringCompatibility.NormalizeProviderSyntax(
                     DatabaseType.MySql,
                     connectionString),
-                MySqlClientFactory.Instance,
+                factory,
                 '`',
                 '`',
                 '?')
         {
+            sessionOptions = new Lazy<MySqlSessionCompatibility.SessionOptions>(() =>
+                new MySqlSessionCompatibility.SessionOptions(ConnectionString));
+        }
+
+        /// <summary>平台常用 TCP 连接走无需枚举进程线程的握手和池重置。专用驱动选项继续由原驱动解释。</summary>
+        public static bool SupportsLightweightHandshake(string connectionString)
+        {
+            var options = new DbConnectionStringBuilder { ConnectionString = connectionString };
+            foreach (string key in options.Keys)
+            {
+                switch (key.Replace(" ", "").ToLowerInvariant())
+                {
+                    case "server": case "host": case "datasource":
+                        // 多主机优先级、Unix socket 和命名管道由配置它们的驱动解释。
+                        var host = Convert.ToString(options[key]);
+                        if (string.IsNullOrWhiteSpace(host) || host.IndexOfAny(new[] { ',', '/', '\\', '(', ')' }) >= 0)
+                            return false;
+                        break;
+                    case "port":
+                    case "database": case "initialcatalog": case "userid": case "uid": case "user":
+                    case "password": case "pwd": case "sslmode": case "allowpublickeyretrieval":
+                    case "pooling": case "minpoolsize": case "minimumpoolsize":
+                    case "maxpoolsize": case "maximumpoolsize": case "connectionlifetime":
+                    case "connectionreset": case "connectiontimeout": case "connecttimeout":
+                    case "defaultcommandtimeout": case "allowuservariables": case "useaffectedrows":
+                    case "convertzerodatetime": case "allowzerodatetime": break;
+                    case "charset": case "characterset":
+                        var charset = Convert.ToString(options[key]);
+                        if (!string.Equals(charset, "utf8mb4", StringComparison.OrdinalIgnoreCase)
+                            && !string.IsNullOrEmpty(charset)) return false;
+                        break;
+                    default: return false;
+                }
+            }
+            return true;
+        }
+
+        public static DbSession CreatePlatformSession(string connectionString)
+        {
+            if (!SupportsLightweightHandshake(connectionString))
+                return new DbSession(DatabaseType.MySql, connectionString);
+            var provider = new MySqlProvider(connectionString, MySqlConnector.MySqlConnectorFactory.Instance)
+                { DatabaseType = DatabaseType.MySql };
+            return new DbSession(new Database(provider));
         }
 
         /// <summary>
@@ -52,9 +102,8 @@ namespace Dos.ORM.MySql
 
         internal override void OnConnectionOpened(DbConnection connection)
         {
-            var mysql = (MySqlConnection)connection;
-            var settings = new MySqlConnectionStringBuilder(mysql.ConnectionString);
-            MySqlSessionCompatibility.ConfigureOceanBase(mysql, checked((int)settings.DefaultCommandTimeout));
+            var options = sessionOptions.Value;
+            MySqlSessionCompatibility.ConfigureOceanBase(connection, options.Timeout, options: options);
         }
 
         /// <summary>
@@ -68,20 +117,7 @@ namespace Dos.ORM.MySql
                 throw new ArgumentNullException(nameof(cmd));
             }
 
-            try
-            {
-                base.PrepareCommand(cmd);
-            }
-            catch (MySqlException ex)
-            {
-                // 追踪 MySQL 异常
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // 追踪其他异常
-                throw;
-            }
+            base.PrepareCommand(cmd);
 
             // 处理参数类型转换
             foreach (DbParameter param in cmd.Parameters)
@@ -99,21 +135,19 @@ namespace Dos.ORM.MySql
                 }
 
                 Type valueType = value.GetType();
-                var mySqlParam = (MySqlParameter)param;
-
                 // 处理 GUID 转换
                 if (valueType == typeof(Guid))
                 {
-                    mySqlParam.MySqlDbType = MySqlDbType.VarChar;
-                    mySqlParam.Size = 36;
+                    SetParameterType(param, MySqlDbType.VarChar);
+                    param.Size = 36;
                     continue;
                 }
 
                 // 处理 TimeSpan 转换为数值
                 if ((param.DbType == DbType.Time || param.DbType == DbType.DateTime) && valueType == typeof(TimeSpan))
                 {
-                    mySqlParam.MySqlDbType = MySqlDbType.Double;
-                    mySqlParam.Value = ((TimeSpan)value).TotalDays;
+                    SetParameterType(param, MySqlDbType.Double);
+                    param.Value = ((TimeSpan)value).TotalDays;
                     continue;
                 }
 
@@ -124,14 +158,14 @@ namespace Dos.ORM.MySql
                         // 大于2000字节使用LongBlob类型
                         if (((byte[])value).Length > 2000)
                         {
-                            mySqlParam.MySqlDbType = MySqlDbType.LongBlob;
+                            SetParameterType(param, MySqlDbType.LongBlob);
                         }
                         break;
 
                     case DbType.Time:
                     case DbType.DateTime:
                         // MySQL 时间类型统一使用DateTime
-                        mySqlParam.MySqlDbType = MySqlDbType.DateTime;
+                        SetParameterType(param, MySqlDbType.DateTime);
                         break;
 
                     case DbType.AnsiString:
@@ -140,13 +174,13 @@ namespace Dos.ORM.MySql
                         int strLen = value.ToString().Length;
                         if (strLen > 65535)
                         {
-                            mySqlParam.MySqlDbType = MySqlDbType.LongText;
+                            SetParameterType(param, MySqlDbType.LongText);
                         }
                         break;
 
                     case DbType.Object:
                         // 序列化复杂对象
-                        mySqlParam.MySqlDbType = MySqlDbType.LongText;
+                        SetParameterType(param, MySqlDbType.LongText);
                         param.Value = SerializationManager.Serialize(value);
                         break;
 
@@ -160,6 +194,13 @@ namespace Dos.ORM.MySql
 
             // 处理 charindex 函数转换为 MySQL instr 函数
             ProcessCharIndexFunction(cmd);
+        }
+
+        private static void SetParameterType(DbParameter parameter, MySqlDbType type)
+        {
+            if (parameter is MySqlConnector.MySqlParameter connector)
+                connector.MySqlDbType = (MySqlConnector.MySqlDbType)(int)type;
+            else ((MySqlParameter)parameter).MySqlDbType = type;
         }
 
         /// <summary>

@@ -75,15 +75,38 @@ namespace Dos.ORM
         private static readonly ConcurrentDictionary<string, PoolRuntime> PoolRuntimes = new ConcurrentDictionary<string, PoolRuntime>();
         private static readonly AsyncLocal<bool> IsolatedConnections = new AsyncLocal<bool>();
         internal static readonly AsyncLocal<bool> BackgroundMaintenance = new AsyncLocal<bool>();
-
-        private PoolRuntime GetPoolRuntime(string key) => PoolRuntimes.GetOrAdd(key, _ =>
+        private bool UsesConnector => dbProvider.DbProviderFactory is MySqlConnector.MySqlConnectorFactory;
+        private bool IsMySqlPool => UsesConnector || dbProvider.DbProviderFactory is MySqlClientFactory;
+        private sealed class PoolIdentity
         {
-            var mysql = dbProvider.DbProviderFactory is MySqlClientFactory ? new MySqlConnectionStringBuilder(ConnectionString) : null;
+            internal readonly string Connection;
+            internal readonly DbProviderFactory Factory;
+            internal readonly string Id;
+            internal PoolIdentity(string connection, DbProviderFactory factory, string id)
+            {
+                Connection = connection;
+                Factory = factory;
+                Id = id;
+            }
+        }
+        private PoolIdentity _poolIdentity;
+        private MySqlConnectionStringBuilder GetMySqlOptions() => IsMySqlPool
+            ? new MySqlConnectionStringBuilder(ConnectionString) : null;
+
+        private PoolRuntime GetPoolRuntime(string key)
+        {
+            if (PoolRuntimes.TryGetValue(key, out var runtime)) return runtime;
+            return PoolRuntimes.GetOrAdd(key, CreatePoolRuntime);
+        }
+
+        private PoolRuntime CreatePoolRuntime(string key)
+        {
+            var mysql = GetMySqlOptions();
             var admission = mysql?.Pooling == true && mysql.MaximumPoolSize > 0
                 ? new DatabaseConnectionAdmission((int)Math.Min(int.MaxValue, (long)mysql.MaximumPoolSize))
                 : null;
             return new PoolRuntime(admission);
-        });
+        }
 
         /// <summary>兼容旧版监控调用。实例容量样本用于诊断，连接池始终服从驱动配置。</summary>
         public void ObserveConnectionServerCapacity(long maximumConnections, long connected, long? rejectedConnections = null)
@@ -124,16 +147,27 @@ namespace Dos.ORM
         {
             get
             {
+                var connection = ConnectionString;
+                var factory = dbProvider.DbProviderFactory;
+                var cached = Volatile.Read(ref _poolIdentity);
+                if (cached != null && cached.Factory == factory && cached.Connection == connection) return cached.Id;
                 // 驱动会规范化 User ID/Uid 等别名；原始串哈希会把同一驱动池算两份，
                 // 甚至漏掉跨租户共享池保护。只跟随驱动实际键，不重排参数或猜测等价值。
-                var poolConnectionString = dbProvider.DbProviderFactory is MySqlClientFactory
-                    ? new MySqlConnectionStringBuilder(ConnectionString).ConnectionString
-                    : dbProvider.DbProviderFactory is SqlClientFactory
-                        ? new SqlConnectionStringBuilder(ConnectionString).ConnectionString
-                        : ConnectionString;
+                var poolConnectionString = factory is MySqlConnector.MySqlConnectorFactory
+                    ? new MySqlConnector.MySqlConnectionStringBuilder(connection).ConnectionString
+                    : factory is MySqlClientFactory
+                    ? new MySqlConnectionStringBuilder(connection).ConnectionString
+                    : factory is SqlClientFactory
+                        ? new SqlConnectionStringBuilder(connection).ConnectionString
+                        : connection;
                 using (var sha = SHA256.Create())
-                    return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(
-                        dbProvider.DbProviderFactory.GetType().FullName + "\0" + poolConnectionString))).Replace("-", "").ToLowerInvariant();
+                {
+                    var id = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(
+                        factory.GetType().FullName + "\0" + poolConnectionString))).Replace("-", "").ToLowerInvariant();
+                    // 正常借还免解析、编码与哈希；自定义提供商变更连接串或工厂后重新计算。
+                    Volatile.Write(ref _poolIdentity, new PoolIdentity(connection, factory, id));
+                    return id;
+                }
             }
         }
 
@@ -141,6 +175,8 @@ namespace Dos.ORM
         {
             if (!IsolatedConnections.Value) return ConnectionString;
             // 只对已验证的驱动开放无池鉴权；未知驱动拒绝，不能悄悄回落到故障池。
+            if (UsesConnector)
+                return new MySqlConnector.MySqlConnectionStringBuilder(ConnectionString) { Pooling = false, ConnectionTimeout = 5, DefaultCommandTimeout = 5 }.ConnectionString;
             if (dbProvider.DbProviderFactory is MySqlClientFactory)
                 return new MySqlConnectionStringBuilder(ConnectionString) { Pooling = false, ConnectionTimeout = 5, DefaultCommandTimeout = 5 }.ConnectionString;
             if (dbProvider.DbProviderFactory is SqlClientFactory)
@@ -153,7 +189,7 @@ namespace Dos.ORM
         {
             var key = GetConnectionGuardKey();
             var runtime = GetPoolRuntime(key);
-            var mysql = dbProvider.DbProviderFactory is MySqlClientFactory ? new MySqlConnectionStringBuilder(ConnectionString) : null;
+            var mysql = GetMySqlOptions();
             var sql = dbProvider.DbProviderFactory is SqlClientFactory ? new SqlConnectionStringBuilder(ConnectionString) : null;
             var snapshot = new ConnectionPoolSnapshot
             {
@@ -164,7 +200,7 @@ namespace Dos.ORM
                 MinimumPoolSize = mysql != null ? (long?)mysql.MinimumPoolSize : sql?.MinPoolSize,
                 ConnectionLifetimeSeconds = mysql != null ? (long?)mysql.ConnectionLifeTime : sql?.LoadBalanceTimeout,
                 ConnectionTimeoutSeconds = mysql != null ? (long?)mysql.ConnectionTimeout : sql?.ConnectTimeout,
-                CanReset = dbProvider.DbProviderFactory is MySqlClientFactory || dbProvider.DbProviderFactory is SqlClientFactory,
+                CanReset = IsMySqlPool || dbProvider.DbProviderFactory is SqlClientFactory,
                 Opening = Volatile.Read(ref runtime.Opening), Generation = Interlocked.Read(ref runtime.Generation),
                 OpenedByOrm = mysql != null || sql != null ? (int?)Volatile.Read(ref runtime.OpenedByOrm) : null,
                 PressureFailures = Interlocked.Read(ref runtime.PressureFailures),
@@ -180,7 +216,7 @@ namespace Dos.ORM
         private StateChangeEventHandler ObserveOpenedConnection()
         {
             // 只数 Dos.ORM 借出的逻辑连接。驱动空闲连接、Quartz 与其它客户端由数据库侧观察。
-            if (IsolatedConnections.Value || !(dbProvider.DbProviderFactory is MySqlClientFactory || dbProvider.DbProviderFactory is SqlClientFactory))
+            if (IsolatedConnections.Value || !(IsMySqlPool || dbProvider.DbProviderFactory is SqlClientFactory))
                 return null;
             var runtime = GetPoolRuntime(GetConnectionGuardKey());
             int opened = 0;
@@ -232,6 +268,7 @@ namespace Dos.ORM
                 {
                     connection.ConnectionString = ConnectionString;
                     if (connection is MySqlConnection mysql) MySqlConnection.ClearPool(mysql);
+                    else if (connection is MySqlConnector.MySqlConnection connector) MySqlConnector.MySqlConnection.ClearPool(connector);
                     else if (connection is SqlConnection sql) SqlConnection.ClearPool(sql);
                     else throw new NotSupportedException("DatabasePoolRecoveryProviderUnsupported");
                 }

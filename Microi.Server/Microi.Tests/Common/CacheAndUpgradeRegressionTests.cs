@@ -962,8 +962,10 @@ public class CacheAndUpgradeRegressionTests
         }
     }
 
-    [Fact]
-    public async Task SysLogQueue_SpoolCapacityDirectWriteIsolatesTenants()
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(8, 0)]
+    public async Task SysLogQueue_SpoolCapacityDirectWriteIsolatesTenants(int retryCapacity, int dropped)
     {
         var spool = Path.Combine(Path.GetTempPath(), "microi-syslog-partition-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(spool);
@@ -980,6 +982,7 @@ public class CacheAndUpgradeRegressionTests
                 {
                     BatchSize = 10,
                     MaxSpoolFiles = 1,
+                    OverflowCapacity = retryCapacity,
                     SpoolDirectory = spool,
                     PersistenceConfigured = _ => true
                 });
@@ -1001,15 +1004,153 @@ public class CacheAndUpgradeRegressionTests
 
             var health = service.GetHealth();
             Assert.Equal(1, health.Persisted);
-            Assert.Equal(1, health.Dropped);
+            Assert.Equal(dropped, health.Dropped);
             Assert.Equal(1, health.FailedBatches);
             Assert.Contains("badtenant", health.LastError, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(new[] { "badTenant", "goodTenant" }, recorder.TenantCalls.OrderBy(value => value));
+            if (retryCapacity > 0)
+            {
+                recorder.FailBadTenant = false;
+                await service.FlushAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(2, service.GetHealth().Persisted);
+                Assert.Equal(0, service.GetHealth().Dropped);
+                Assert.Single(recorder.Events.Where(id => id == "bad-1"));
+            }
         }
         finally
         {
             if (Directory.Exists(spool)) Directory.Delete(spool, true);
         }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_FaultyTenantCannotStarveLaterHealthyFiles()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-");
+        try
+        {
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            // 以实际枚举顺序选择失败文件；文件系统无需保证按创建时间排序。
+            for (var i = 0; i < 3; i++) File.WriteAllText(Path.Combine(spool.FullName, $"{i}.json"), "[]");
+            var paths = Directory.GetFiles(spool.FullName, "*.json");
+            for (var i = 0; i < paths.Length; i++)
+                File.WriteAllText(paths[i], Newtonsoft.Json.JsonConvert.SerializeObject(new[] {
+                    new SysLogParam { OsClient = i == 0 ? "badTenant" : "goodTenant", EventId = $"event-{i}" }
+                }));
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions { SpoolDirectory = spool.FullName, PersistenceConfigured = _ => true });
+            var replay = typeof(SysLogQueueService).GetMethod("ReplaySpoolAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            for (var n = 0; n < 4; n++)
+                await (Task)replay.Invoke(service, new object[] { TestContext.Current.CancellationToken, 1 })!;
+            Assert.True(File.Exists(paths[0]));
+            Assert.Single(Directory.GetFiles(spool.FullName, "*.json"));
+            Assert.Equal(2, service.GetHealth().Retried);
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_ExactFailedPageBacksOffAndMixedFilesKeepStableEventIds()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-pages-");
+        try
+        {
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            recorder.ThrowOnBadTenant = true;
+            File.WriteAllText(Path.Combine(spool.FullName, "mixed.json"), Newtonsoft.Json.JsonConvert.SerializeObject(new[] {
+                new SysLogParam { OsClient = "badTenant", EventId = "bad-page" },
+                new SysLogParam { OsClient = "goodTenant", EventId = "healthy-page" }
+            }));
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions { SpoolDirectory = spool.FullName, PersistenceConfigured = _ => true });
+            var replay = typeof(SysLogQueueService).GetMethod("ReplaySpoolAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Task<bool?> Page() => (Task<bool?>)replay.Invoke(service, new object[] { TestContext.Current.CancellationToken, 1 })!;
+            var delay = typeof(SysLogQueueService).GetMethod("GetReplayDelay", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            TimeSpan RetryAfter(bool? result) => (TimeSpan)delay.Invoke(service, new object?[] { result })!;
+            var failed = await Page();
+            Assert.False(failed);
+            var firstDelay = RetryAfter(failed);
+            Assert.True(RetryAfter(null) < firstDelay);
+            failed = await Page();
+            Assert.False(failed);
+            Assert.True(RetryAfter(failed) > firstDelay);
+            Assert.Single(Directory.GetFiles(spool.FullName));
+            Assert.Equal(new[] { "healthy-page", "healthy-page" }, recorder.Events);
+            recorder.FailBadTenant = false;
+            Assert.True(await Page());
+            Assert.Empty(Directory.GetFiles(spool.FullName));
+            Assert.Equal(2, recorder.Events.Distinct().Count());
+            Assert.Equal(2, service.GetHealth().Retried);
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_RecoversWhileIngressIsIdle()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-idle-");
+        try
+        {
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            // 首次重放失败后不再投递事件，也不调用 Flush；宿主必须自行唤醒。
+            File.WriteAllText(Path.Combine(spool.FullName, "idle.json"), "[{\"OsClient\":\"badTenant\",\"EventId\":\"idle\"}]");
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions { SpoolDirectory = spool.FullName, PersistenceConfigured = _ => true });
+            await service.StartAsync(TestContext.Current.CancellationToken);
+            try
+            {
+                await recorder.FirstFailed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                recorder.FailBadTenant = false;
+                await recorder.FirstSucceeded.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            }
+            finally { await service.StopAsync(TestContext.Current.CancellationToken); }
+            Assert.Equal(1, service.GetHealth().Persisted);
+            Assert.Empty(Directory.GetFiles(spool.FullName));
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public void SysLogQueue_ConcurrentEmergencyWritersCannotExceedDiskLimit()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-spool-cap-");
+        try
+        {
+            using var service = new SysLogQueueService(DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>(),
+                NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(),
+                new SysLogQueueOptions { SpoolDirectory = spool.FullName, Capacity = 1, OverflowCapacity = 0, MaxSpoolFiles = 3 });
+            Parallel.For(0, 40, i => service.Enqueue(new SysLogParam { OsClient = "test", EventId = i.ToString() }));
+            Assert.Equal(3, Directory.GetFiles(spool.FullName, "*.json").Length);
+            Assert.Equal(3, service.GetHealth().EmergencySpooled);
+            Assert.Equal(36, service.GetHealth().Dropped);
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_ValidHistoricalRowsWithoutIdsUseStableIdsAcrossRetries()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-legacy-events-");
+        try
+        {
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            File.WriteAllText(Path.Combine(spool.FullName, "legacy.json"),
+                "[{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"badTenant\"}]");
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions { SpoolDirectory = spool.FullName, PersistenceConfigured = _ => true });
+            await service.FlushAsync(TestContext.Current.CancellationToken);
+            var first = recorder.Events.ToArray();
+            Assert.Equal(2, first.Distinct().Count());
+            Assert.All(first, id => Assert.False(string.IsNullOrWhiteSpace(id)));
+            recorder.FailBadTenant = false;
+            await service.FlushAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(first, recorder.Events.Skip(2).Take(2));
+            Assert.Empty(Directory.GetFiles(spool.FullName));
+        }
+        finally { spool.Delete(true); }
     }
 
     [Fact]
@@ -1103,6 +1244,11 @@ public class NoopMongoProxy : DispatchProxy
 public class PartitionedMongoProxy : DispatchProxy
 {
     public List<string> TenantCalls { get; } = new();
+    public List<string> Events { get; } = new();
+    public volatile bool FailBadTenant = true;
+    public bool ThrowOnBadTenant { get; set; }
+    public TaskCompletionSource FirstFailed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource FirstSucceeded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
@@ -1111,9 +1257,15 @@ public class PartitionedMongoProxy : DispatchProxy
             var batch = Assert.IsAssignableFrom<IReadOnlyCollection<SysLogParam>>(args![0]);
             var tenant = batch.First().OsClient;
             TenantCalls.Add(tenant);
-            return Task.FromResult(string.Equals(tenant, "badTenant", StringComparison.OrdinalIgnoreCase)
-                ? new DosResult(0, null, "simulated tenant failure")
-                : new DosResult(1, batch.Count));
+            if (FailBadTenant && string.Equals(tenant, "badTenant", StringComparison.OrdinalIgnoreCase))
+            {
+                FirstFailed.TrySetResult();
+                if (ThrowOnBadTenant) throw new IOException("simulated tenant failure");
+                return Task.FromResult(new DosResult(0, null, "simulated tenant failure"));
+            }
+            Events.AddRange(batch.Select(item => item.EventId));
+            FirstSucceeded.TrySetResult();
+            return Task.FromResult(new DosResult(1, batch.Count));
         }
         throw new NotSupportedException($"Partitioned queue test did not expect IMongoDB.{targetMethod?.Name}");
     }

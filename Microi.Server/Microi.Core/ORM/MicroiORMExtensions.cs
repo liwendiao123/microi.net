@@ -68,7 +68,9 @@ namespace Microi.net
                 OsClientDefault.ConnectionLifetime,
                 DefaultCommandTimeoutSeconds);
 
-            return new DbSession(dbType, connectionString);
+            return dbType == DatabaseType.MySql
+                ? Dos.ORM.MySql.MySqlProvider.CreatePlatformSession(connectionString)
+                : new DbSession(dbType, connectionString);
         }
 
         /// <summary>

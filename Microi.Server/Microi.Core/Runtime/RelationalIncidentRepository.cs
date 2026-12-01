@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,15 +28,27 @@ namespace Microi.net
             throw new InvalidOperationException("IncidentTenantNotLoaded");
         }
 
-        private MySqlConnection Open(string tenant)
+        private DbConnection Open(string tenant)
         {
             if (string.IsNullOrWhiteSpace(tenant) || tenant.Length > 80) throw new ArgumentException("InvalidIncidentTenant");
             var db = _resolve(tenant)?.Db ?? throw new InvalidOperationException("IncidentDatabaseUnavailable");
-            using (var probe = db.DbProviderFactory.CreateConnection())
-                if (!(probe is MySqlConnection)) throw new NotSupportedException("IncidentRelationalProviderRequiresMySql");
-            var options = new MySqlConnectionStringBuilder(db.ConnectionString) { Pooling = false, ConnectionTimeout = 2, DefaultCommandTimeout = 2 };
-            var connection = new MySqlConnection(options.ConnectionString);
+            DbConnection connection;
+            if (db.DbProviderFactory is MySqlConnector.MySqlConnectorFactory)
+                connection = new MySqlConnector.MySqlConnection(new MySqlConnector.MySqlConnectionStringBuilder(db.ConnectionString)
+                    { Pooling = false, ConnectionTimeout = 2, DefaultCommandTimeout = 2 }.ConnectionString);
+            else if (db.DbProviderFactory is MySqlClientFactory)
+                connection = new MySqlConnection(new MySqlConnectionStringBuilder(db.ConnectionString)
+                    { Pooling = false, ConnectionTimeout = 2, DefaultCommandTimeout = 2 }.ConnectionString);
+            else throw new NotSupportedException("IncidentRelationalProviderRequiresMySql");
             try { connection.Open(); return connection; } catch { connection.Dispose(); throw; }
+        }
+
+        private static void Bind(DbCommand command, string name, object value)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
         }
 
         /// <summary>幂等键包含租户；原子版本比较防止多节点重放旧记录覆盖新证据。</summary>
@@ -54,24 +67,24 @@ namespace Microi.net
                 using var connection = Open(tenant);
                 using var command = connection.CreateCommand(); command.CommandTimeout = 2;
                 command.CommandText = "INSERT INTO mci_runtime_incident (Id,Tenant,IncidentId,OccurredAtUtc,UpdatedVersion,Payload,Summary) VALUES (@id,@tenant,@incident,@at,@version,@payload,@summary) ON DUPLICATE KEY UPDATE Payload=IF(UpdatedVersion<=VALUES(UpdatedVersion),VALUES(Payload),Payload),Summary=IF(UpdatedVersion<=VALUES(UpdatedVersion),VALUES(Summary),Summary),UpdatedVersion=GREATEST(UpdatedVersion,VALUES(UpdatedVersion))";
-                command.Parameters.AddWithValue("@id", Identity(tenant, id)); command.Parameters.AddWithValue("@tenant", tenant.ToLowerInvariant());
-                command.Parameters.AddWithValue("@incident", id); command.Parameters.AddWithValue("@at", TimeText(occurred));
-                command.Parameters.AddWithValue("@version", updated.Ticks); command.Parameters.AddWithValue("@payload", payload);
-                command.Parameters.AddWithValue("@summary", Summary(incident).ToString(Formatting.None)); command.ExecuteNonQuery();
+                Bind(command, "@id", Identity(tenant, id)); Bind(command, "@tenant", tenant.ToLowerInvariant());
+                Bind(command, "@incident", id); Bind(command, "@at", TimeText(occurred));
+                Bind(command, "@version", updated.Ticks); Bind(command, "@payload", payload);
+                Bind(command, "@summary", Summary(incident).ToString(Formatting.None)); command.ExecuteNonQuery();
                 // 每次最多清理 32 条，最老优先；固定租户索引与期限，避免日志清理长事务。
                 using var trim = connection.CreateCommand(); trim.CommandTimeout = 2;
                 trim.CommandText = "DELETE FROM mci_runtime_incident WHERE Tenant=@tenant AND OccurredAtUtc<@expired ORDER BY OccurredAtUtc LIMIT 32";
-                trim.Parameters.AddWithValue("@tenant", tenant.ToLowerInvariant()); trim.Parameters.AddWithValue("@expired", TimeText(DateTime.UtcNow.AddDays(-14))); trim.ExecuteNonQuery();
+                Bind(trim, "@tenant", tenant.ToLowerInvariant()); Bind(trim, "@expired", TimeText(DateTime.UtcNow.AddDays(-14))); trim.ExecuteNonQuery();
                 // 硬容量：只保留最新 512 条；新旧节点共用同一租户行，不扫描 Payload。
                 using var cutoff = connection.CreateCommand(); cutoff.CommandTimeout = 2;
                 cutoff.CommandText = "SELECT OccurredAtUtc,Id FROM mci_runtime_incident WHERE Tenant=@tenant ORDER BY OccurredAtUtc DESC,Id DESC LIMIT 1 OFFSET 511";
-                cutoff.Parameters.AddWithValue("@tenant", tenant.ToLowerInvariant());
+                Bind(cutoff, "@tenant", tenant.ToLowerInvariant());
                 string oldest = null, oldestId = null;
                 using (var reader = cutoff.ExecuteReader()) if (reader.Read()) { oldest = reader.GetString(0); oldestId = reader.GetString(1); }
                 if (oldest != null)
                 {
                     trim.CommandText = "DELETE FROM mci_runtime_incident WHERE Tenant=@tenant AND (OccurredAtUtc<@expired OR (OccurredAtUtc=@expired AND Id<@oldestId)) ORDER BY OccurredAtUtc,Id LIMIT 32";
-                    trim.Parameters["@expired"].Value = oldest; trim.Parameters.AddWithValue("@oldestId", oldestId); trim.ExecuteNonQuery();
+                    trim.Parameters["@expired"].Value = oldest; Bind(trim, "@oldestId", oldestId); trim.ExecuteNonQuery();
                 }
             }
             finally { Connections.Release(); }
@@ -88,8 +101,8 @@ namespace Microi.net
                 command.CommandText = incidentId == null
                     ? "SELECT Summary FROM mci_runtime_incident WHERE Tenant=@tenant AND OccurredAtUtc>=@expired ORDER BY OccurredAtUtc DESC LIMIT 50"
                     : "SELECT Payload FROM mci_runtime_incident WHERE Tenant=@tenant AND Id=@id AND OccurredAtUtc>=@expired LIMIT 1";
-                command.Parameters.AddWithValue("@tenant", tenant.ToLowerInvariant()); command.Parameters.AddWithValue("@expired", TimeText(DateTime.UtcNow.AddDays(-14)));
-                if (incidentId != null) command.Parameters.AddWithValue("@id", Identity(tenant, incidentId));
+                Bind(command, "@tenant", tenant.ToLowerInvariant()); Bind(command, "@expired", TimeText(DateTime.UtcNow.AddDays(-14)));
+                if (incidentId != null) Bind(command, "@id", Identity(tenant, incidentId));
                 using var reader = command.ExecuteReader(); var result = new List<JObject>();
                 while (reader.Read())
                 {

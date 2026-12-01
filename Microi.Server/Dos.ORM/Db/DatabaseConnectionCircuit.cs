@@ -30,6 +30,8 @@ namespace Dos.ORM
             {
                 if (cause is global::MySql.Data.MySqlClient.MySqlException mysql && mysql.Number != 0)
                     number ??= mysql.Number;
+                if (cause is global::MySqlConnector.MySqlException connector && connector.Number != 0)
+                    number ??= connector.Number;
                 if (cause is global::System.Data.SqlClient.SqlException sql && sql.Number != 0)
                     number ??= sql.Number;
                 if (cause is SocketException socketCause) socket = socketCause;
@@ -148,7 +150,8 @@ namespace Dos.ORM
                 publish = false;
                 // 旧的在途连接失败不能延长已开启的退避，也不能覆盖首发原因。
                 if (attempt.Revision != revision) return false;
-                if (!attempt.IsProbe && !failure.IsTransient
+                var credentialsRejected = failure.ErrorCode == "DatabaseCredentialsRejected";
+                if (!attempt.IsProbe && !failure.IsTransient && !credentialsRejected
                     && lastFailure?.Reason == failure.Reason && lastFailure?.ErrorCode == failure.ErrorCode
                     && failure.ObservedAtUtc - lastFailure.ObservedAtUtc < TimeSpan.FromSeconds(30))
                     return false;
@@ -168,12 +171,13 @@ namespace Dos.ORM
                 // 已断开的池只能由成功的探测恢复。驱动偶尔在探测时只给出无编号错误；
                 // 若据此解除退避，所有排队请求都会重新冲击尚未恢复的数据库。
                 var unknownProbeFailure = attempt.IsProbe && failure.ErrorCode == "DatabaseConnectionUnavailable";
-                if ((failure.IsTransient || unknownProbeFailure) && maximumBackoffSeconds > 0)
+                // 认证拒绝按精确驱动池冷却，改密产生的新池可立即使用；不计入连接压力。
+                if ((failure.IsTransient || unknownProbeFailure || credentialsRejected) && maximumBackoffSeconds > 0)
                 {
                     consecutiveFailures = Math.Min(8, consecutiveFailures + 1);
                     var ceiling = Math.Min(120, maximumBackoffSeconds);
-                    var baseDelay = Math.Min(ceiling, 1 << consecutiveFailures);
-                    // 按事故随机编号错开节点恢复时刻，首次只等待约两秒。
+                    var baseDelay = credentialsRejected ? 30 << (Math.Min(consecutiveFailures, 3) - 1) : 1 << consecutiveFailures;
+                    // 按事故编号错开节点恢复时刻，网络与凭据错误分别从 2 秒与 30 秒起步。
                     var jitter = (Convert.ToInt32(failure.DiagnosticId.Substring(0, 2), 16) / 255.0) * 0.2;
                     nextAttemptUtc = failure.ObservedAtUtc.AddSeconds(Math.Min(ceiling, baseDelay * (1 + jitter)));
                     revision++;

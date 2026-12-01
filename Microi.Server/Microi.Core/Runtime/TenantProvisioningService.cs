@@ -1882,6 +1882,9 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
         /// 确保指定租户至少有一条启用的系统设置。兼容旧空库、半初始化租户和官网开库流程。
         /// </summary>
         public DosResult EnsureTenantSysConfig(string osClient, string systemName = null)
+            => EnsureTenantSysConfig(osClient, systemName, null);
+
+        internal DosResult EnsureTenantSysConfig(string osClient, string systemName, Action verifyLease)
         {
             try
             {
@@ -1897,31 +1900,70 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                     return new DosResult(0, null, $"未找到OsClient：{osClient}");
                 }
 
-                var mainClient = OsClientExtend.GetClient(OsClientDefault.OsClient) ?? tenantClient;
-                CopyMainSysConfigToTenant(mainClient, tenantClient.Db, osClient);
-
-                if (GetEnabledSysConfigCount(tenantClient.Db) == 0)
+                return RestoreMissingSysConfig(tenantClient.Db, osClient, systemName, () =>
                 {
-                    EnableFirstSysConfigRow(tenantClient.Db);
-                }
-
-                if (GetEnabledSysConfigCount(tenantClient.Db) == 0)
-                {
-                    InsertMinimalSysConfig(tenantClient.Db, osClient, systemName);
-                }
-
-                NormalizeSysConfigRows(tenantClient.Db, osClient, systemName);
-                UpdateTenantSysConfigField(tenantClient.Db, "SysLang", "zh-CN");
-                ClearSysConfigCache(osClient);
-
-                return GetEnabledSysConfigCount(tenantClient.Db) > 0
-                    ? new DosResult(1, null, "系统设置兜底初始化成功。")
-                    : new DosResult(0, null, "系统设置兜底初始化失败。");
+                    if (string.Equals(osClient, OsClientDefault.OsClient, StringComparison.OrdinalIgnoreCase)) return null;
+                    var mainClient = OsClientExtend.GetClient(OsClientDefault.OsClient);
+                    if (mainClient?.Db == null) throw new InvalidOperationException("无法读取主租户配置模板。");
+                    if (mainClient.Db.Db.ConnectionPoolId == tenantClient.Db.Db.ConnectionPoolId) return null;
+                    return ReadSysConfigTemplate(mainClient);
+                }, verifyLease);
             }
             catch (Exception ex)
             {
                 return new DosResult(0, null, $"系统设置兜底初始化异常：{ex.Message}");
             }
+        }
+
+        internal DosResult RestoreMissingSysConfig(DbSession db, string osClient, string systemName,
+            Func<JObject> readTemplate, Action verifyLease)
+        {
+            // 只在主库判断空表。在同一可串行化事务中判断和修改，即使租约中断也不能重复补建。
+            var columns = ReadSysConfigColumns(db);
+            using var transaction = db.BeginTransaction(System.Data.IsolationLevel.Serializable);
+            var deleted = SysConfigColumn(db, columns, "IsDeleted");
+            var enable = SysConfigColumn(db, columns, "IsEnable");
+            var alive = deleted == null ? "1 = 1" : $"({deleted} IS NULL OR {deleted} <> 1)";
+            var enabled = enable == null ? "" : $" AND {enable} = 1";
+            var enabledCount = $"SELECT COUNT(*) FROM sys_config WHERE {alive}{enabled}";
+            if (transaction.FromSql(enabledCount).ToScalar<int>() > 0)
+            {
+                transaction.Commit();
+                return new DosResult(1);
+            }
+
+            var existing = transaction.FromSql($"SELECT COUNT(*) FROM sys_config WHERE {alive}").ToScalar<int>();
+            if (existing > 0)
+            {
+                string id = null;
+                var idColumn = SysConfigColumn(db, columns, "Id");
+                if (idColumn != null)
+                {
+                    var created = SysConfigColumn(db, columns, "CreateTime");
+                    var order = created == null ? idColumn : $"{created} DESC, {idColumn}";
+                    id = transaction.FromSql($"SELECT {idColumn} FROM sys_config WHERE {alive} ORDER BY {order}").ToScalar<string>();
+                    if (string.IsNullOrEmpty(id)) return new DosResult(0, null, "系统设置缺少有效主键。");
+                }
+                else if (existing != 1) return new DosResult(0, null, "无法唯一识别可恢复的系统设置。");
+                var where = id == null ? alive : $"{alive} AND {idColumn} = @id";
+                var command = transaction.FromSql($"UPDATE sys_config SET {enable} = 1 WHERE {where}");
+                if (id != null) command.AddInParameter("id", id);
+                verifyLease?.Invoke();
+                command.ExecuteNonQuery();
+            }
+            else
+            {
+                // 只有成功读到空模板才生成最小设置；主库故障原样退出，以免错误默认值遮蔽租户配置。
+                var template = readTemplate();
+                verifyLease?.Invoke();
+                if (template == null) InsertMinimalSysConfig(db, osClient, systemName, columns, transaction);
+                else InsertSysConfigFromTemplate(db, template, osClient, columns, transaction);
+            }
+            if (transaction.FromSql(enabledCount).ToScalar<int>() == 0)
+                return new DosResult(0, null, "系统设置兜底初始化失败。");
+            verifyLease?.Invoke();
+            transaction.Commit();
+            return new DosResult(1);
         }
 
         private void EnsureProvisioningColumns(OsClientSecret mainClient)
@@ -2020,20 +2062,21 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             var newDb = MicroiORMExtensions.CreateDbSession(
                 newDbConn, DiyCommon.GetDbInfo(dbType).DbType);
 
-            CopyMainSysConfigToTenant(mainClient, newDb, osClient);
-            if (GetEnabledSysConfigCount(newDb) == 0)
+            var columns = ReadSysConfigColumns(newDb);
+            CopyMainSysConfigToTenant(mainClient, newDb, osClient, columns);
+            if (GetEnabledSysConfigCount(newDb, columns) == 0)
             {
-                EnableFirstSysConfigRow(newDb);
+                EnableFirstSysConfigRow(newDb, columns);
             }
-            if (GetEnabledSysConfigCount(newDb) == 0)
+            if (GetEnabledSysConfigCount(newDb, columns) == 0)
             {
-                InsertMinimalSysConfig(newDb, osClient, systemName);
+                InsertMinimalSysConfig(newDb, osClient, systemName, columns);
             }
-            NormalizeSysConfigRows(newDb, osClient, systemName);
-            UpdateTenantSysConfigField(newDb, "SysLang", "zh-CN");
+            NormalizeSysConfigRows(newDb, osClient, systemName, columns);
+            UpdateTenantSysConfigField(newDb, "SysLang", "zh-CN", columns);
             var aiTrial = InitTenantAiRelay(newDbConn, dbType, osClient, aiApiKey, claimTrial);
 
-            if (GetEnabledSysConfigCount(newDb) == 0)
+            if (GetEnabledSysConfigCount(newDb, columns) == 0)
             {
                 throw new InvalidOperationException($"租户[{osClient}]未能生成有效的系统设置。");
             }
@@ -2051,26 +2094,41 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             return aiTrial;
         }
 
-        private void CopyMainSysConfigToTenant(OsClientSecret mainClient, DbSession newDb, string osClient)
+        // 固定表的零行查询只取结果集架构。每次开通/恢复独立读取，兼容租户刚增加的物理列。
+        internal static HashSet<string> ReadSysConfigColumns(DbSession db)
+        {
+            using var reader = db.FromSql("SELECT * FROM sys_config WHERE 1 = 0").ToDataReader();
+            return new HashSet<string>(Enumerable.Range(0, reader.FieldCount).Select(reader.GetName), StringComparer.OrdinalIgnoreCase);
+        }
+
+        // 只引用主库实际返回的列，并使用该库的方言与真实大小写。
+        private static string SysConfigColumn(DbSession db, HashSet<string> columns, string name)
+        {
+            if (!columns.TryGetValue(name, out var actual)) return null;
+            var provider = db.Db.DbProvider;
+            var right = provider.RightToken.ToString();
+            return provider.LeftToken + actual.Replace(right, right + right) + right;
+        }
+
+        private void CopyMainSysConfigToTenant(OsClientSecret mainClient, DbSession newDb, string osClient, HashSet<string> columns)
         {
             try
             {
-                const string sourceSql = "SELECT * FROM sys_config WHERE (IsDeleted IS NULL OR IsDeleted <> 1) AND IsEnable = 1 ORDER BY CreateTime DESC";
-                var source = mainClient.Db.FromSql(sourceSql).First<dynamic>();
-                if (source == null)
+                var sourceData = ReadSysConfigTemplate(mainClient);
+                if (sourceData == null)
                 {
                     return;
                 }
 
-                var sourceData = JObject.FromObject(source);
-                var existingCount = newDb.FromSql("SELECT COUNT(*) FROM sys_config WHERE IsDeleted IS NULL OR IsDeleted <> 1").ToScalar<int>();
+                var alive = columns.Contains("IsDeleted") ? "(IsDeleted IS NULL OR IsDeleted <> 1)" : "1 = 1";
+                var existingCount = newDb.FromSql($"SELECT COUNT(*) FROM sys_config WHERE {alive}").ToScalar<int>();
                 if (existingCount > 0)
                 {
-                    UpdateSysConfigFromTemplate(newDb, sourceData, osClient);
+                    UpdateSysConfigFromTemplate(newDb, sourceData, osClient, columns);
                 }
                 else
                 {
-                    InsertSysConfigFromTemplate(newDb, sourceData, osClient);
+                    InsertSysConfigFromTemplate(newDb, sourceData, osClient, columns);
                 }
             }
             catch (Exception ex)
@@ -2079,38 +2137,40 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             }
         }
 
-        private int GetEnabledSysConfigCount(DbSession db)
+        private static JObject ReadSysConfigTemplate(OsClientSecret mainClient)
         {
-            try
-            {
-                var isDeletedWhere = ColumnExists(db, "sys_config", "IsDeleted")
-                    ? "(IsDeleted IS NULL OR IsDeleted <> 1)"
-                    : "1 = 1";
-                var isEnableWhere = ColumnExists(db, "sys_config", "IsEnable")
-                    ? "IsEnable = 1"
-                    : "1 = 1";
-                return db.FromSql($"SELECT COUNT(*) FROM sys_config WHERE {isDeletedWhere} AND {isEnableWhere}")
-                    .ToScalar<int>();
-            }
-            catch
-            {
-                return 0;
-            }
+            var db = mainClient.Db;
+            var columns = ReadSysConfigColumns(db);
+            var deleted = SysConfigColumn(db, columns, "IsDeleted");
+            var enabled = SysConfigColumn(db, columns, "IsEnable");
+            var created = SysConfigColumn(db, columns, "CreateTime");
+            var sql = "SELECT * FROM sys_config WHERE " + (deleted == null ? "1 = 1" : $"({deleted} IS NULL OR {deleted} <> 1)");
+            if (enabled != null) sql += $" AND {enabled} = 1";
+            if (created != null) sql += $" ORDER BY {created} DESC";
+            object row = db.FromSql(sql).First<dynamic>();
+            return row == null ? null : JObject.FromObject(row);
         }
 
-        private void EnableFirstSysConfigRow(DbSession db)
+        private int GetEnabledSysConfigCount(DbSession db, HashSet<string> columns)
+        {
+            var isDeletedWhere = columns.Contains("IsDeleted") ? "(IsDeleted IS NULL OR IsDeleted <> 1)" : "1 = 1";
+            var isEnableWhere = columns.Contains("IsEnable") ? "IsEnable = 1" : "1 = 1";
+            return db.FromSql($"SELECT COUNT(*) FROM sys_config WHERE {isDeletedWhere} AND {isEnableWhere}").ToScalar<int>();
+        }
+
+        private void EnableFirstSysConfigRow(DbSession db, HashSet<string> columns)
         {
             try
             {
-                if (!ColumnExists(db, "sys_config", "IsEnable"))
+                if (!columns.Contains("IsEnable"))
                 {
                     return;
                 }
 
-                var where = ColumnExists(db, "sys_config", "IsDeleted")
+                var where = columns.Contains("IsDeleted")
                     ? "WHERE IsDeleted IS NULL OR IsDeleted <> 1"
                     : "";
-                var updateDeleted = ColumnExists(db, "sys_config", "IsDeleted")
+                var updateDeleted = columns.Contains("IsDeleted")
                     ? $", {QuoteField("IsDeleted")} = 0"
                     : "";
                 db.FromSql($"UPDATE sys_config SET {QuoteField("IsEnable")} = 1{updateDeleted} {where}")
@@ -2119,7 +2179,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             catch { }
         }
 
-        private void InsertMinimalSysConfig(DbSession db, string osClient, string systemName)
+        private void InsertMinimalSysConfig(DbSession db, string osClient, string systemName, HashSet<string> columns, DbTrans transaction = null)
         {
             var now = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             var displayName = systemName.DosIsNullOrWhiteSpace() ? osClient : systemName;
@@ -2129,12 +2189,13 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
 
             void AddField(string fieldName, object value)
             {
-                if (!ColumnExists(db, "sys_config", fieldName) || fields.Contains(QuoteField(fieldName)))
+                var quoted = SysConfigColumn(db, columns, fieldName);
+                if (quoted == null || fields.Contains(quoted))
                 {
                     return;
                 }
                 var paramName = "MinimalSysConfig" + values.Count;
-                fields.Add(QuoteField(fieldName));
+                fields.Add(quoted);
                 parameters.Add("@" + paramName);
                 values.Add(new KeyValuePair<string, object>(paramName, value));
             }
@@ -2158,7 +2219,8 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                 return;
             }
 
-            var cmd = db.FromSql($"INSERT INTO sys_config ({string.Join(", ", fields)}) VALUES ({string.Join(", ", parameters)})");
+            var sql = $"INSERT INTO sys_config ({string.Join(", ", fields)}) VALUES ({string.Join(", ", parameters)})";
+            var cmd = transaction == null ? db.FromSql(sql) : transaction.FromSql(sql);
             foreach (var item in values)
             {
                 cmd.AddInParameter(item.Key, item.Value);
@@ -2177,7 +2239,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             catch { }
         }
 
-        private void UpdateSysConfigFromTemplate(DbSession db, JObject sourceData, string osClient)
+        private void UpdateSysConfigFromTemplate(DbSession db, JObject sourceData, string osClient, HashSet<string> columns)
         {
             var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -2191,7 +2253,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             {
                 if (skip.Contains(prop.Name)
                     || !TenantConfigurationSecurity.ShouldCopySysConfigFromMain(prop.Name)
-                    || !ColumnExists(db, "sys_config", prop.Name))
+                    || !columns.Contains(prop.Name))
                 {
                     continue;
                 }
@@ -2202,12 +2264,12 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                     prop.Value.Type == JTokenType.Null ? null : prop.Value.ToString()));
             }
 
-            if (ColumnExists(db, "sys_config", "OsClient") && !assignments.Any(d => d.StartsWith(QuoteField("OsClient"))))
+            if (columns.Contains("OsClient"))
             {
                 assignments.Add($"{QuoteField("OsClient")} = @SysConfigOsClient");
                 values.Add(new KeyValuePair<string, object>("SysConfigOsClient", osClient));
             }
-            if (ColumnExists(db, "sys_config", "UpdateTime"))
+            if (columns.Contains("UpdateTime"))
             {
                 assignments.Add($"{QuoteField("UpdateTime")} = @SysConfigUpdateTime");
                 values.Add(new KeyValuePair<string, object>("SysConfigUpdateTime", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")));
@@ -2218,7 +2280,8 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                 return;
             }
 
-            var cmd = db.FromSql($"UPDATE sys_config SET {string.Join(", ", assignments)} WHERE IsDeleted <> 1");
+            var alive = columns.Contains("IsDeleted") ? "(IsDeleted IS NULL OR IsDeleted <> 1)" : "1 = 1";
+            var cmd = db.FromSql($"UPDATE sys_config SET {string.Join(", ", assignments)} WHERE {alive}");
             foreach (var item in values)
             {
                 cmd.AddInParameter(item.Key, item.Value);
@@ -2226,33 +2289,33 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             cmd.ExecuteNonQuery();
         }
 
-        private void NormalizeSysConfigRows(DbSession db, string osClient, string systemName)
+        private void NormalizeSysConfigRows(DbSession db, string osClient, string systemName, HashSet<string> columns)
         {
             try
             {
                 var displayName = systemName.DosIsNullOrWhiteSpace() ? osClient : systemName;
-                if (!ColumnExists(db, "sys_config", "Id"))
+                if (!columns.Contains("Id"))
                 {
-                    UpdateTenantSysConfigField(db, "SysTitle", displayName);
-                    UpdateTenantSysConfigField(db, "SysShortTitle", displayName);
-                    UpdateTenantSysConfigField(db, "CompanyName", displayName);
-                    UpdateTenantSysConfigField(db, "PeizhiMC", displayName);
-                    UpdateTenantSysConfigField(db, "ConfigName", "默认配置");
-                    UpdateTenantSysConfigField(db, "OsClient", osClient);
+                    UpdateTenantSysConfigField(db, "SysTitle", displayName, columns);
+                    UpdateTenantSysConfigField(db, "SysShortTitle", displayName, columns);
+                    UpdateTenantSysConfigField(db, "CompanyName", displayName, columns);
+                    UpdateTenantSysConfigField(db, "PeizhiMC", displayName, columns);
+                    UpdateTenantSysConfigField(db, "ConfigName", "默认配置", columns);
+                    UpdateTenantSysConfigField(db, "OsClient", osClient, columns);
                     return;
                 }
 
-                var aliveWhere = ColumnExists(db, "sys_config", "IsDeleted")
+                var aliveWhere = columns.Contains("IsDeleted")
                     ? "(IsDeleted IS NULL OR IsDeleted <> 1)"
                     : "1 = 1";
-                var orderBy = ColumnExists(db, "sys_config", "IsEnable")
+                var orderBy = columns.Contains("IsEnable")
                     ? "ORDER BY IsEnable DESC, CreateTime DESC"
                     : "ORDER BY CreateTime DESC";
                 var keepSql = $"SELECT Id FROM sys_config WHERE {aliveWhere} {orderBy}";
                 var keepId = db.FromSql(keepSql).ToScalar<string>();
                 if (keepId.DosIsNullOrWhiteSpace())
                 {
-                    InsertMinimalSysConfig(db, osClient, displayName);
+                    InsertMinimalSysConfig(db, osClient, displayName, columns);
                     keepId = db.FromSql(keepSql).ToScalar<string>();
                 }
                 if (keepId.DosIsNullOrWhiteSpace())
@@ -2260,7 +2323,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                     return;
                 }
 
-                if (ColumnExists(db, "sys_config", "IsDeleted"))
+                if (columns.Contains("IsDeleted"))
                 {
                     db.FromSql($"UPDATE sys_config SET {QuoteField("IsDeleted")} = 1 WHERE Id <> @p0")
                         .AddInParameter("p0", keepId)
@@ -2269,7 +2332,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                         .AddInParameter("p0", keepId)
                         .ExecuteNonQuery();
                 }
-                if (ColumnExists(db, "sys_config", "IsEnable"))
+                if (columns.Contains("IsEnable"))
                 {
                     db.FromSql($"UPDATE sys_config SET {QuoteField("IsEnable")} = 0 WHERE Id <> @p0")
                         .AddInParameter("p0", keepId)
@@ -2279,13 +2342,13 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                         .ExecuteNonQuery();
                 }
 
-                UpdateTenantSysConfigSingleRowField(db, keepId, "OsClient", osClient);
-                UpdateTenantSysConfigSingleRowField(db, keepId, "SysTitle", displayName);
-                UpdateTenantSysConfigSingleRowField(db, keepId, "SysShortTitle", displayName);
-                UpdateTenantSysConfigSingleRowField(db, keepId, "CompanyName", displayName);
-                UpdateTenantSysConfigSingleRowField(db, keepId, "PeizhiMC", displayName);
-                UpdateTenantSysConfigSingleRowField(db, keepId, "ConfigName", "默认配置");
-                UpdateTenantSysConfigSingleRowField(db, keepId, "UpdateTime", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+                UpdateTenantSysConfigSingleRowField(db, keepId, "OsClient", osClient, columns);
+                UpdateTenantSysConfigSingleRowField(db, keepId, "SysTitle", displayName, columns);
+                UpdateTenantSysConfigSingleRowField(db, keepId, "SysShortTitle", displayName, columns);
+                UpdateTenantSysConfigSingleRowField(db, keepId, "CompanyName", displayName, columns);
+                UpdateTenantSysConfigSingleRowField(db, keepId, "PeizhiMC", displayName, columns);
+                UpdateTenantSysConfigSingleRowField(db, keepId, "ConfigName", "默认配置", columns);
+                UpdateTenantSysConfigSingleRowField(db, keepId, "UpdateTime", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"), columns);
             }
             catch (Exception ex)
             {
@@ -2293,11 +2356,11 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             }
         }
 
-        private void UpdateTenantSysConfigSingleRowField(DbSession db, string id, string fieldName, string value)
+        private void UpdateTenantSysConfigSingleRowField(DbSession db, string id, string fieldName, string value, HashSet<string> columns)
         {
             try
             {
-                if (id.DosIsNullOrWhiteSpace() || !ColumnExists(db, "sys_config", fieldName))
+                if (id.DosIsNullOrWhiteSpace() || !columns.Contains(fieldName))
                 {
                     return;
                 }
@@ -2310,7 +2373,7 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             catch { }
         }
 
-        private void InsertSysConfigFromTemplate(DbSession db, JObject sourceData, string osClient)
+        private void InsertSysConfigFromTemplate(DbSession db, JObject sourceData, string osClient, HashSet<string> columns, DbTrans transaction = null)
         {
             var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -2323,12 +2386,13 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
 
             void AddField(string fieldName, object value)
             {
-                if (!ColumnExists(db, "sys_config", fieldName) || fields.Contains(QuoteField(fieldName)))
+                var quoted = SysConfigColumn(db, columns, fieldName);
+                if (quoted == null || fields.Contains(quoted))
                 {
                     return;
                 }
                 var paramName = "InsertSysConfig" + values.Count;
-                fields.Add(QuoteField(fieldName));
+                fields.Add(quoted);
                 parameters.Add("@" + paramName);
                 values.Add(new KeyValuePair<string, object>(paramName, value));
             }
@@ -2355,7 +2419,8 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                 return;
             }
 
-            var cmd = db.FromSql($"INSERT INTO sys_config ({string.Join(", ", fields)}) VALUES ({string.Join(", ", parameters)})");
+            var sql = $"INSERT INTO sys_config ({string.Join(", ", fields)}) VALUES ({string.Join(", ", parameters)})";
+            var cmd = transaction == null ? db.FromSql(sql) : transaction.FromSql(sql);
             foreach (var item in values)
             {
                 cmd.AddInParameter(item.Key, item.Value);
@@ -2363,11 +2428,11 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
             cmd.ExecuteNonQuery();
         }
 
-        private void UpdateTenantSysConfigField(DbSession db, string fieldName, string value)
+        private void UpdateTenantSysConfigField(DbSession db, string fieldName, string value, HashSet<string> columns)
         {
             try
             {
-                if (!ColumnExists(db, "sys_config", fieldName))
+                if (!columns.Contains(fieldName))
                 {
                     return;
                 }

@@ -2301,6 +2301,23 @@ ensure_api_dependency_resolution() {
     return "${failure_code}"
   }
 
+  api_mongo_accepts_tcp() {
+    local n
+    # 使用正式 API 镜像自带的 Node 和容器内解析器。只建立到已核验服务名的 TCP，不传凭据。
+    for n in 1 2 3; do
+      if docker exec microi-install-api node -e '
+        const net = require("node:net");
+        const socket = net.createConnection(27017, "microi-install-mongodb");
+        const deadline = setTimeout(() => socket.destroy(new Error("timeout")), 2500);
+        socket.once("connect", () => { clearTimeout(deadline); socket.destroy(); });
+        socket.once("error", () => { clearTimeout(deadline); process.exitCode = 1; });
+      ' >/dev/null 2>&1; then return 0; fi
+      [ "${n}" = 3 ] || sleep 1
+    done
+    echo 'Microi：错误：依赖名称解析已通过，实际 API 容器到 MongoDB 的 TCP 27017 检查失败；请核对服务监听、容器网络及探针运行状态。' >&2
+    return 1
+  }
+
   for host in "${hosts[@]}"; do
     ip=$(docker inspect "${host}" --format '{{with index .NetworkSettings.Networks "microi"}}{{.IPAddress}}{{end}}' 2>/dev/null) || return 1
     # 地址只信任 Docker 对同一命名网络的实时回读，不信任 DNS、用户输入或其它网卡。
@@ -2324,7 +2341,8 @@ ensure_api_dependency_resolution() {
     fi
   done
   if [ "${#broken[@]}" -eq 0 ]; then
-    echo 'Microi：实际 API 容器内安装器管理的依赖名称解析检查通过 ✓'
+    api_mongo_accepts_tcp || return 1
+    echo 'Microi：实际 API 容器内依赖名称解析及 MongoDB TCP 连接检查通过 ✓'
     return 0
   fi
 
@@ -2368,7 +2386,8 @@ ensure_api_dependency_resolution() {
     microi_compose -p "${project_name}" -f "${compose_file}" up -d --no-deps --force-recreate --pull never microi-install-api || true
     return 1
   fi
-  echo "Microi：API 名称解析兜底回读通过；原编排备份：${backup}；继续 HTTP 与平台升级验收。"
+  api_mongo_accepts_tcp || return 1
+  echo "Microi：API 名称解析及 MongoDB TCP 连接回读通过；原编排备份：${backup}；继续 HTTP 与平台升级验收。"
   )
 }
 

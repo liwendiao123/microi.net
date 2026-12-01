@@ -17,6 +17,7 @@ namespace Microi.net
         internal static readonly AsyncLocal<MicroiTaskSchedulingSelection> Current = new AsyncLocal<MicroiTaskSchedulingSelection>();
         private static readonly ConcurrentDictionary<string, DateTimeOffset> Failures = new ConcurrentDictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, string> FailureMessages = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, DateTimeOffset> RetryAfter = new(StringComparer.OrdinalIgnoreCase);
         internal static string ReadFailure(string tenant) => FailureMessages.TryGetValue(tenant ?? "", out var failure) ? failure : null;
         private static readonly ConcurrentDictionary<string, Lazy<Task<bool>>> PendingReads = new ConcurrentDictionary<string, Lazy<Task<bool>>>(StringComparer.OrdinalIgnoreCase);
 
@@ -41,7 +42,8 @@ namespace Microi.net
                 // 缓存客户端初始化也可能在首个 await 之前同步等待连接。
                 // 将它纳入同一个在途任务和超时窗口，不能让同步初始化绕过领取时限。
                 task = Task.Run(() => readSetting(tenant));
-                if (await Task.WhenAny(task, Task.Delay(1000)).ConfigureAwait(false) != task)
+                try { return await task.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
+                catch (TimeoutException) when (!task.IsCompleted)
                 {
                     _ = task.ContinueWith(completed =>
                     {
@@ -50,7 +52,6 @@ namespace Microi.net
                     }, TaskScheduler.Default);
                     throw new TimeoutException("系统设置读取超过 1 秒，本轮不领取该租户任务。");
                 }
-                return await task.ConfigureAwait(false);
             }
             finally
             {
@@ -79,7 +80,7 @@ namespace Microi.net
                 var result = await MicroiEngine.FormEngine.GetSysConfig(osClient).ConfigureAwait(false);
                 if (result.Code != 1 || result.Data == null)
                     throw new InvalidOperationException("无法读取系统设置，调度器已拒绝执行：" + result.Msg);
-                config = JObject.FromObject((object)result.Data);
+                config = result.Data as JObject ?? JObject.FromObject((object)result.Data);
             }
             return ParseDisabled(config.GetValue(FieldName, StringComparison.OrdinalIgnoreCase));
         }
@@ -91,19 +92,24 @@ namespace Microi.net
             return string.IsNullOrWhiteSpace(tenant) ? OsClientDefault.OsClient : tenant;
         }
 
-        internal static async Task<Dictionary<string, bool>> ReadTenantsAsync(Func<string, Task<bool>> readSetting = null)
+        internal static async Task<Dictionary<string, bool>> ReadTenantsAsync(Func<string, Task<bool>> readSetting = null,
+            bool confirmedDisabledOnly = false)
         {
             var result = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             readSetting = readSetting ?? ReadSettingAsync;
             var loaded = OsClientExtend.ClientList.Where(x => x.Value != null).Select(x => x.Key).ToArray();
             var reads = loaded.Select(async tenant =>
             {
-                var disabled = true;
+                // 故障窗口内领取继续拒绝，观察器不做任务目录 I/O；健康租户每次仍读取实际开关。
+                if (RetryAfter.TryGetValue(tenant, out var retry) && retry > DateTimeOffset.UtcNow)
+                    return (Tenant: tenant, Disabled: true, Confirmed: false);
                 try
                 {
-                    disabled = await ReadBounded(tenant, readSetting).ConfigureAwait(false);
+                    var disabled = await ReadBounded(tenant, readSetting).ConfigureAwait(false);
                     Failures.TryRemove(tenant, out _);
                     FailureMessages.TryRemove(tenant, out _);
+                    RetryAfter.TryRemove(tenant, out _);
+                    return (Tenant: tenant, Disabled: disabled, Confirmed: true);
                 }
                 catch (Exception ex)
                 {
@@ -111,17 +117,23 @@ namespace Microi.net
                     FailureMessages[tenant] = safeMessage;
                     // 一个租户故障不能放行其任务，也不能停止其它健康租户。
                     var now = DateTimeOffset.UtcNow;
+                    RetryAfter[tenant] = now.AddSeconds(5);
                     if (!Failures.TryGetValue(tenant, out var last) || now - last >= TimeSpan.FromMinutes(1))
                     {
                         Failures[tenant] = now;
                         Console.WriteLine($"Microi：租户[{tenant}]系统设置读取失败，暂不领取其定时任务：{safeMessage}");
                     }
+                    return (Tenant: tenant, Disabled: true, Confirmed: false);
                 }
-                return new KeyValuePair<string, bool>(tenant, disabled);
             }).ToArray();
-            foreach (var row in await Task.WhenAll(reads).ConfigureAwait(false)) result[row.Key] = row.Value;
-            foreach (var removed in Failures.Keys.Where(x => !result.ContainsKey(x))) Failures.TryRemove(removed, out _);
-            foreach (var removed in FailureMessages.Keys.Where(x => !result.ContainsKey(x))) FailureMessages.TryRemove(removed, out _);
+            foreach (var row in await Task.WhenAll(reads).ConfigureAwait(false))
+                if (!confirmedDisabledOnly || (row.Confirmed && row.Disabled)) result[row.Tenant] = row.Disabled;
+            foreach (var removed in Failures.Keys.Where(x => !OsClientExtend.ClientList.ContainsKey(x)))
+            {
+                Failures.TryRemove(removed, out _);
+                FailureMessages.TryRemove(removed, out _);
+                RetryAfter.TryRemove(removed, out _);
+            }
             return result;
         }
 

@@ -23,6 +23,7 @@ namespace Microi.net
         private readonly IMicroiJob runtime;
         private List<ObservedSchedule> schedules = new List<ObservedSchedule>();
         private DateTimeOffset catalogAt = DateTimeOffset.MinValue;
+        private HashSet<string> catalogTenants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public MicroiDisabledScheduleObserver(ISchedulerFactory factory, IMicroiJob runtime) { this.factory = factory; this.runtime = runtime; }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -35,26 +36,29 @@ namespace Microi.net
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
                     var now = DateTimeOffset.UtcNow;
-                    var tenants = await MicroiTaskSchedulingPolicy.ReadTenantsAsync().ConfigureAwait(false);
-                    if (!tenants.Values.Any(x => x))
+                    var disabledTenants = await MicroiTaskSchedulingPolicy.ReadTenantsAsync(confirmedDisabledOnly: true).ConfigureAwait(false);
+                    if (disabledTenants.Count == 0)
                     {
                         schedules.Clear();
+                        catalogTenants.Clear();
                         catalogAt = DateTimeOffset.MinValue;
                         previous = now;
                         continue;
                     }
                     var scheduler = (runtime as MicroiQuartzScheduledTask)?.CurrentScheduler
                         ?? await factory.GetScheduler(stoppingToken).ConfigureAwait(false);
-                    if (now - catalogAt >= TimeSpan.FromSeconds(10))
+                    if (now - catalogAt >= TimeSpan.FromSeconds(10) || !catalogTenants.SetEquals(disabledTenants.Keys))
                     {
-                        schedules = await ReadSchedules(scheduler, tenants.Keys, stoppingToken).ConfigureAwait(false);
+                        // 调度读取失败仍由领取门禁拒绝；只有明确停用的租户需要查询计划并生成跳过记录。
+                        schedules = await ReadSchedules(scheduler, disabledTenants.Keys, stoppingToken).ConfigureAwait(false);
                         catalogAt = now;
+                        catalogTenants = disabledTenants.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
                     }
                     // 不补写进程停机期间的记录，更不会补跑业务。单轮观察有界。
                     var from = previous < now.AddMinutes(-1) ? now.AddMinutes(-1) : previous;
                     foreach (var item in schedules)
                     {
-                        if (!tenants.TryGetValue(item.Tenant, out var disabled) || !disabled) continue;
+                        if (!disabledTenants.ContainsKey(item.Tenant)) continue;
                         var due = DueTimes(item.Trigger, from, now);
                         if (due.Count == 0) continue;
                         var state = await scheduler.GetTriggerState(item.Trigger.Key, stoppingToken).ConfigureAwait(false);

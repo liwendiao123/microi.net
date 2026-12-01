@@ -51,6 +51,7 @@ docker(){
       *) return 99;;
     esac
   elif [ "$1" = exec ]; then
+    if [ "$3" = node ]; then [ "\${TCP_FAILURE:-0}" = 0 ]; return; fi
     [ "$MISSING_TOOL" != 1 ] || return 127
     [ "$EXEC_FAILURE" != 1 ] || return 1
     local host="\${@: -1}" ip
@@ -105,6 +106,22 @@ test('API-only DNS failure persists inspected addresses and recreates only API',
   assert.match(result.stdout, /microi-install-mysql80: "172\.21\.0\.2"/);
   assert.match(result.stdout, /up -d --no-deps --force-recreate --pull never microi-install-api/);
   assert.doesNotMatch(result.stdout, /docker (run|rm|restart)|TEMP_LEAK|DoNotPrintMe/);
+});
+
+test('resolved MongoDB with a closed port fails acceptance without rewriting Compose', () => {
+  const result = runCase('BROKEN=none; TCP_FAILURE=1');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /TCP 27017/);
+  assert.equal((result.stdout.match(/exec microi-install-api node -e/g) || []).length, 3);
+  assert.doesNotMatch(result.stdout, /compose |extra_hosts|DoNotPrintMe/);
+});
+
+test('repair verifies MongoDB TCP after correcting DNS', () => {
+  const result = runCase('BROKEN=microi-install-mongodb; TCP_FAILURE=1');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /TCP 27017/);
+  assert.match(result.stdout, /microi-install-mongodb: "172\.21\.0\.4"/);
+  assert.equal((result.stdout.match(/up -d/g) || []).length, 1);
 });
 
 test('external database host is never pinned or inspected', () => {

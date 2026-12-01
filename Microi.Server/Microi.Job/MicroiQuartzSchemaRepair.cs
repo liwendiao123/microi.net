@@ -109,7 +109,7 @@ namespace Microi.net
             var triggers = tablePrefix + "triggers";
             try
             {
-                var db = new DbSession(DatabaseType.MySql, connectionString);
+                var db = Dos.ORM.MySql.MySqlProvider.CreatePlatformSession(connectionString);
                 if (db.FromSql(
                         "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=@tableName")
                     .AddInParameter("@tableName", triggers)

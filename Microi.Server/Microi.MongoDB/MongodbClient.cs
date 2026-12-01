@@ -13,9 +13,6 @@ namespace Microi.net
     /// <typeparam name="T"></typeparam>
     public static partial class MongodbClient<T> where T : class
     {
-        // MongoClient 必须全局单例复用，内部管理连接池。每次 new MongoClient 等于每次重建连接池，性能极差。
-        private static readonly ConcurrentDictionary<string, MongoClient> _clientCache = new ConcurrentDictionary<string, MongoClient>();
-
         #region +MongodbInfoClient 获取mongodb实例
         /// <summary>
         /// 获取mongodb实例（MongoClient 按连接字符串单例缓存，复用连接池）
@@ -44,8 +41,28 @@ namespace Microi.net
             }
             if (string.IsNullOrWhiteSpace(host.DataBase))
                 throw new InvalidOperationException("MongoDB数据库名称为空，请检查调用方的租户与数据库命名配置。");
-            var client = _clientCache.GetOrAdd(host.Connection, CreateClient);
+            var client = MongoClientCache.Get(host.Connection);
             return client.GetDatabase(host.DataBase);
+        }
+        #endregion
+    }
+
+    // 泛型静态字段会按文档类型分别初始化。相同连接串共享客户端，数据库/集合仍按本次租户选择。
+    internal static class MongoClientCache
+    {
+        private static readonly ConcurrentDictionary<string, Lazy<MongoClient>> Clients = new(StringComparer.Ordinal);
+
+        internal static MongoClient Get(string connection)
+        {
+            var entry = Clients.GetOrAdd(connection, static key => new Lazy<MongoClient>(() => CreateClient(key)));
+            try { return entry.Value; }
+            catch
+            {
+                // 工厂异常后允许重新初始化，旧调用不能移除同时创建的替代实例。
+                ((ICollection<KeyValuePair<string, Lazy<MongoClient>>>)Clients)
+                    .Remove(new KeyValuePair<string, Lazy<MongoClient>>(connection, entry));
+                throw;
+            }
         }
 
         private static MongoClient CreateClient(string connection)
@@ -82,7 +99,6 @@ namespace Microi.net
             }
             return false;
         }
-        #endregion
     }
     /// <summary>
     /// 

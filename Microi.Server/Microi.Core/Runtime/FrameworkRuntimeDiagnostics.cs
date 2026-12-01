@@ -109,7 +109,7 @@ namespace Microi.net
                 var pools = new[] { write, client.DbRead?.Db }.Where(item => item != null)
                     .GroupBy(item => item.ConnectionPoolId).Select(group => group.First().GetConnectionPoolSnapshot()).ToArray();
                 result["pools"] = JArray.FromObject(pools);
-                if (pools[0].Provider != "MySql.Data")
+                if (pools[0].Provider != "MySql.Data" && pools[0].Provider != "MySqlConnector")
                 {
                     result["server"]["status"] = "UnsupportedProvider";
                     return result;

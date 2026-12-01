@@ -163,7 +163,7 @@ namespace Microi.net
 
                         // 数据源
                         ["quartz.dataSource.default.connectionString"] = normalizedConnectionString,
-                        ["quartz.dataSource.default.provider"] = MicroiJobExtension.GetProviderName(databaseType)
+                        ["quartz.dataSource.default.provider"] = MicroiJobExtension.GetProviderName(databaseType, normalizedConnectionString)
                     };
 
                     // 与 DI 宿主入口保持同一自愈动作：Quartz 3.19 的 MySQL 方言依赖

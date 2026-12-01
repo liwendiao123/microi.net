@@ -25,10 +25,13 @@ namespace Dos.ORM
             }
             using (var connection = database.CreateConnection())
             {
-                if (!(connection is MySqlConnection)) throw new NotSupportedException("MySQL identifier compatibility requires MySQL.");
                 // Keep credentials entirely inside the backend. Even a failed restore or
                 // a killed process cannot return foreign_key_checks=0 to a shared pool.
-                connection.ConnectionString = new MySqlConnectionStringBuilder(connection.ConnectionString) { Pooling = false }.ConnectionString;
+                if (connection is MySqlConnector.MySqlConnection)
+                    connection.ConnectionString = new MySqlConnector.MySqlConnectionStringBuilder(connection.ConnectionString) { Pooling = false }.ConnectionString;
+                else if (connection is MySqlConnection)
+                    connection.ConnectionString = new MySqlConnectionStringBuilder(connection.ConnectionString) { Pooling = false }.ConnectionString;
+                else throw new NotSupportedException("MySQL identifier compatibility requires MySQL.");
                 database.OpenConnectionWithGuard(connection);
                 using (var command = connection.CreateCommand())
                 {

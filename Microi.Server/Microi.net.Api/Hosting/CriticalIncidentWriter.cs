@@ -124,7 +124,12 @@ public sealed class CriticalIncidentWriter : IDisposable
                 lock (_gate)
                 {
                     // 只输出异常类型，不泄露连接串、SQL 或服务端错误中的凭据。
-                    _error = ex is MySql.Data.MySqlClient.MySqlException mysql ? "MySqlError:" + mysql.Number : ex.GetType().Name;
+                    _error = ex switch
+                    {
+                        MySqlConnector.MySqlException connector => "MySqlError:" + connector.Number,
+                        MySql.Data.MySqlClient.MySqlException mysql => "MySqlError:" + mysql.Number,
+                        _ => ex.GetType().Name
+                    };
                     var tenant = entry.Value.Value<string>("Tenant")!;
                     var retryAt = DateTime.UtcNow.AddSeconds(10);
                     // 写入中的旧快照可能已被容量治理替换，数据库退避仍覆盖该租户其余待写记录。

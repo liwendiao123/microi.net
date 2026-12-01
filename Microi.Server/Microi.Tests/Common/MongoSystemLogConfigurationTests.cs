@@ -1,17 +1,46 @@
 using Microi.net;
+using MongoDB.Bson;
 using MongoDB.Driver;
-using System.Reflection;
 
 namespace Microi.Tests.Common;
 
 public sealed class MongoSystemLogConfigurationTests
 {
+    public static bool HasMongoFixture => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MICROI_TEST_MONGO_CURRENT"));
+
+    [Fact(Skip = "Requires the configured MongoDB test endpoint", SkipUnless = nameof(HasMongoFixture)), Trait("Category", "FullStack")]
+    public async Task SharedClientPingsConfiguredMongoForBothDocumentTypes()
+    {
+        var host = new MongodbHost { Connection = Environment.GetEnvironmentVariable("MICROI_TEST_MONGO_CURRENT")!, DataBase = "admin" };
+        var first = MongodbClient<SysLog>.MongodbDatabase(host);
+        var second = MongodbClient<object>.MongodbDatabase(host);
+        Assert.Same(first.Client, second.Client);
+        foreach (var database in new[] { first, second })
+        {
+            var response = await database.RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal(1.0, response["ok"].ToDouble());
+        }
+    }
+
     private static MongoClientSettings BuildSettings(string connection)
     {
-        var method = typeof(MongodbClient<SysLog>).GetMethod("CreateClient", BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(method);
-        var client = (MongoClient)method.Invoke(null, new object[] { connection })!;
-        return client.Settings;
+        return MongodbClient<SysLog>.MongodbDatabase(new MongodbHost { Connection = connection, DataBase = "fixture" }).Client.Settings;
+    }
+
+    [Fact]
+    public async Task ConcurrentDocumentTypesReuseClientAndRetainTenantDatabase()
+    {
+        var connection = "mongodb://127.0.0.1:27017/?appName=" + Guid.NewGuid().ToString("N");
+        var handles = await Task.WhenAll(Enumerable.Range(0, 32).Select(i => Task.Run(() =>
+        {
+            var host = new MongodbHost { Connection = connection, DataBase = i % 2 == 0 ? "first" : "second" };
+            return i % 2 == 0 ? MongodbClient<SysLog>.MongodbDatabase(host) : MongodbClient<object>.MongodbDatabase(host);
+        })));
+        Assert.All(handles, db => Assert.Same(handles[0].Client, db.Client));
+        Assert.Equal(2, handles.Select(db => db.DatabaseNamespace.DatabaseName).Distinct().Count());
+        Assert.NotSame(handles[0].Client, MongodbClient<SysLog>.MongodbDatabase(new MongodbHost {
+            Connection = connection + "-rotated", DataBase = "first"
+        }).Client);
     }
 
     [Fact]
