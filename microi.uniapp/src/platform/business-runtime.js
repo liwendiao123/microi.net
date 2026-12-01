@@ -269,12 +269,15 @@ export async function loadModuleRows(moduleConfig, options = {}) {
   }
 }
 
-export async function loadModulePeriodCounts(moduleConfig, options = {}) {
-  const periods = PERIOD_OPTIONS.filter((item) => item.value !== 'custom' || options.customRange)
-  const counts = {}
+export async function loadModulePeriodCounts(moduleConfig, options = {}, settings = {}) {
+  const { knownCounts = {}, isCurrent = () => true, concurrency = 3 } = settings
+  const periods = PERIOD_OPTIONS.filter((item) =>
+    (item.value !== 'custom' || options.customRange) && !Object.prototype.hasOwnProperty.call(knownCounts, item.value)
+  )
+  const counts = { ...knownCounts }
   let cursor = 0
   const worker = async () => {
-    while (cursor < periods.length) {
+    while (cursor < periods.length && isCurrent()) {
       const item = periods[cursor++]
       try {
         const result = await loadModuleRows(moduleConfig, {
@@ -288,7 +291,7 @@ export async function loadModulePeriodCounts(moduleConfig, options = {}) {
       } catch (error) {}
     }
   }
-  await Promise.all(Array.from({ length: Math.min(3, periods.length) }, worker))
+  await Promise.all(Array.from({ length: Math.min(concurrency, periods.length) }, worker))
   return counts
 }
 

@@ -386,6 +386,8 @@ export default {
       customerStatusCounts: {},
       customerStatisticsError: '',
       customerStatisticsRequestId: 0,
+      listQueryGeneration: 0,
+      customerContractBatchId: 0,
       pageIndex: 1,
       // 菜单和元数据同样属于首屏请求，不能等列表接口开始后才进入加载态。
       loading: true,
@@ -411,6 +413,7 @@ export default {
       filterOptions: {},
       viewManifest: null,
       metadataError: '',
+      listInitializing: false,
       loadRequestId: 0,
       searchTimer: null,
       restrictedRows: [],
@@ -568,16 +571,27 @@ export default {
     const token = getToken()
     if (this.authTokenSnapshot === token) return
     this.authTokenSnapshot = token
+    const previousUser = this.currentUser
     this.currentUser = getUser() || {}
-    // 登录恢复后废弃旧页面请求结果，并使用新 Token 重新加载菜单与列表。
-    this.loadRequestId += 1
+    if (!token || (previousUser.Id || previousUser.Account) !== (this.currentUser.Id || this.currentUser.Account)) {
+      this.rows = []
+      this.count = 0
+      this.dataAppend = {}
+      this.periodCounts = {}
+      this.metricValues = {}
+      this.customerStatusCounts = {}
+      this.customerStatisticsError = ''
+      this.proposalSelection = []
+    }
     this.clearRestrictedLookup()
     this.initializeList(false, true)
   },
   onUnload() {
     clearTimeout(this.searchTimer)
     this.clearRestrictedLookup()
+    this.loadRequestId += 1
     this.customerStatisticsRequestId += 1
+    this.listQueryGeneration += 1
   },
   methods: {
     hasFilterValue(value) {
@@ -643,33 +657,40 @@ export default {
       }
     },
     async initializeList(restored = false, refresh = false) {
+      const requestId = ++this.loadRequestId
+      this.listQueryGeneration += 1
+      this.customerStatisticsRequestId += 1
+      this.listInitializing = true
       this.loading = !restored || !this.rows.length
       this.error = ''
+      let menuError
       if (!this.baseConfig.skipModuleMetadata && !this.baseConfig.metadataApiEngineKey) {
+        let menu
         try {
-          const menu = await findMenu(
+          menu = await findMenu(
             this.baseConfig.menuAliases || [],
             this.baseConfig.table,
             refresh
           )
-          if (menu && menu.Id) {
-            this.menuId = menu.Id
-            // 移动端页面标题以后台模块名称（sys_menu.Name）为事实源；租户标题仅作无菜单兜底。
-            this.baseConfig = {
-              ...this.baseConfig,
-              menu,
-              title: menu.Name || this.baseConfig.title
-            }
-          }
-        } catch (error) {}
+        } catch (error) {
+          menuError = error
+        }
+        if (requestId !== this.loadRequestId) return
+        this.menuId = menu?.Id || ''
+        // 移动端页面标题以后台模块名称（sys_menu.Name）为事实源；租户标题仅作无菜单兜底。
+        this.baseConfig = { ...this.baseConfig, menu, title: menu?.Name || this.baseConfig.title }
       }
       if (requiresAuthorizedMenuContext(this.baseConfig) && !this.menuId && !this.baseConfig.metadataApiEngineKey) {
         // 权限菜单解析失败时清掉可能由旧页面快照恢复的数据，并在任何模块请求前失败关闭。
         this.rows = []
         this.count = 0
         this.dataAppend = {}
+        this.periodCounts = {}
+        this.metricValues = {}
+        this.customerStatusCounts = {}
         this.finished = true
-        this.metadataError = '当前账号无权查看该业务数据'
+        this.metadataError = menuError?.message || '当前账号无权查看该业务数据'
+        this.listInitializing = false
         this.loading = false
         this.refreshing = false
         return
@@ -677,7 +698,10 @@ export default {
       this.baseConfig = { ...this.baseConfig, menuId: this.menuId }
       this.config = { ...this.config, menuId: this.menuId }
       const previousStatusOptions = this.statusOptionsFingerprint
-      if (await this.loadViewConfig(refresh) === false) return
+      const viewReady = await this.loadViewConfig(refresh, requestId, this.baseConfig.menu)
+      if (requestId !== this.loadRequestId) return
+      this.listInitializing = false
+      if (viewReady === false) return
       const previousStatus = this.status
       this.status = reconcileStatusSelection(this.status, this.config.statusOptions)
       this.statusOptionsFingerprint = JSON.stringify(this.config.statusOptions || [])
@@ -727,7 +751,7 @@ export default {
       this.mciRestoreListPosition(snapshot.scrollTop)
       return true
     },
-    async loadViewConfig(refresh = false) {
+    async loadViewConfig(refresh = false, requestId = this.loadRequestId, authorizedMenu) {
       try {
         this.metadataError = ''
         let merged = { ...this.baseConfig, menuId: this.menuId }
@@ -741,8 +765,8 @@ export default {
           try {
             const menuConfig = this.baseConfig.metadataApiEngineKey
               ? await loadApiModuleDefinition(this.baseConfig, refresh)
-              : await loadModuleDefinition(this.menuId, refresh)
-            this.menuId = menuConfig.menuId
+              : await loadModuleDefinition(this.menuId, refresh, { authorizedMenu })
+            if (requestId !== this.loadRequestId) return false
             const localFilterFields = merged.filterFields || []
             // 旧版菜单“卡片数据”没有摘要字段；移动显示列应完整进入内容行，
             // 不应继续被租户本地的 summaryField 改造成无标签摘要。
@@ -759,7 +783,8 @@ export default {
           user: this.currentUser,
           refresh
         })
-        if (!manifest) {
+        const hasCardManifest = Boolean(manifest)
+        if (!hasCardManifest) {
           manifest = await loadModuleViewManifest(merged, {
             scene: 'List',
             device: 'Mobile',
@@ -769,7 +794,8 @@ export default {
         }
         const dynamic = compileListConfig(manifest, merged.definition?.fields || [])
         let platformMetrics = dynamic && dynamic.metrics || []
-        if (!platformMetrics.length) {
+        const showMetrics = !listSummaryHidden(merged.table)
+        if (showMetrics && !platformMetrics.length && hasCardManifest) {
           const mobileListManifest = await loadModuleViewManifest(merged, {
             scene: 'List',
             device: 'Mobile',
@@ -778,7 +804,7 @@ export default {
           })
           platformMetrics = compileListConfig(mobileListManifest, merged.definition?.fields || [])?.metrics || []
         }
-        if (!platformMetrics.length) {
+        if (showMetrics && !platformMetrics.length) {
           // PC 模块顶部 Hero 是平台列表统计的既有事实源；移动端没有单独配置时直接复用。
           const pcListManifest = await loadModuleViewManifest(merged, {
             scene: 'List',
@@ -788,6 +814,8 @@ export default {
           })
           platformMetrics = compileListConfig(pcListManifest, merged.definition?.fields || [])?.metrics || []
         }
+        if (requestId !== this.loadRequestId) return false
+        this.menuId = merged.menuId
         if (platformMetrics.length) {
           merged.statisticsMetrics = platformMetrics.slice(0, 4)
         } else if (merged.statisticsMetrics?.length) {
@@ -804,6 +832,7 @@ export default {
           ].slice(0, 4)
         }
         if (!dynamic) {
+          this.viewManifest = null
           this.config = merged
           return
         }
@@ -844,10 +873,12 @@ export default {
         if (dynamic.actionSchema?.length) merged.actionSchema = dynamic.actionSchema
         this.config = merged
       } catch (error) {
+        if (requestId !== this.loadRequestId) return false
         if (this.baseConfig.metadataApiEngineKey) {
           // 授权或配置失败时不继续展示旧快照，也不悄悄回退到前端写死的保护表字段。
           this.metadataError = error.message || '卡片配置加载失败'
           this.loadRequestId += 1
+          this.listInitializing = false
           this.loading = false
           this.rows = []
           this.menuId = ''
@@ -878,14 +909,17 @@ export default {
         extraWhere: this.buildFilterWhere()
       }
     },
-    async loadPlatformStatistics(options, requestId) {
+    async loadPlatformStatistics(options, requestId, currentCount) {
+      if (requestId !== this.loadRequestId || this.listInitializing || this.metadataError) return
       if (this.showStatusOnlySummary) {
         const summaryRequestId = ++this.customerStatisticsRequestId
         // 统计仅随筛选刷新失效，普通翻页不改变口径；卸载和新筛选均拒绝旧结果回写。
         const isCurrent = () => summaryRequestId === this.customerStatisticsRequestId
-        this.customerStatusCounts = {}
+        this.customerStatusCounts = Number.isFinite(currentCount) && currentCount >= 0
+          ? { [options.status || 'All']: currentCount }
+          : {}
         this.customerStatisticsError = ''
-        const result = await loadStatusListCounts(this.config, options, loadModuleRows, isCurrent)
+        const result = await loadStatusListCounts(this.config, options, loadModuleRows, isCurrent, currentCount)
         if (isCurrent()) {
           this.customerStatusCounts = result.counts
           this.customerStatisticsError = result.warning
@@ -912,16 +946,16 @@ export default {
             run: (key, params) => V8.ApiEngine.Run(key, params, { checkCode: false })
           })
           // 开关与搜索可同时发起请求；只接收最新统计，避免旧口径迟到覆盖。
-          if (requestId !== this.loadRequestId || summaryRequestId !== this.customerStatisticsRequestId) return
+          if (summaryRequestId !== this.customerStatisticsRequestId) return
           this.metricValues = result.metrics
           this.customerStatusCounts = result.statusCounts
           this.customerStatisticsError = result.warning
         } catch (error) {
-          if (requestId !== this.loadRequestId || summaryRequestId !== this.customerStatisticsRequestId) return
+          if (summaryRequestId !== this.customerStatisticsRequestId) return
           this.customerStatisticsError = error.message || '金额统计加载失败'
           this.metricValues = { rental: '-', buyout: '-', annualFilter: '-', ...(this.showOrderContractSummary ? { sum: '-' } : {}) }
         } finally {
-          if (requestId === this.loadRequestId && summaryRequestId === this.customerStatisticsRequestId) this.metricLoading = false
+          if (summaryRequestId === this.customerStatisticsRequestId) this.metricLoading = false
         }
         return
       }
@@ -933,6 +967,7 @@ export default {
         this.metricValues = {}
         return
       }
+      const summaryRequestId = ++this.customerStatisticsRequestId
       this.metricLoading = true
       try {
         const values = await loadListMetricValues(metrics, {
@@ -942,26 +977,28 @@ export default {
           user: this.currentUser,
           filters: buildModuleFilterPayload(this.config, options)
         })
-        if (requestId === this.loadRequestId) this.metricValues = values
+        if (summaryRequestId === this.customerStatisticsRequestId) this.metricValues = values
       } catch (error) {
-        if (requestId === this.loadRequestId) {
+        if (summaryRequestId === this.customerStatisticsRequestId) {
           this.metricValues = Object.fromEntries(metrics
             .filter((metric) => String(metric.source || '').toLowerCase() === 'apiengine')
             .map((metric) => [metric.key, '-']))
         }
       } finally {
-        if (requestId === this.loadRequestId) this.metricLoading = false
+        if (summaryRequestId === this.customerStatisticsRequestId) this.metricLoading = false
       }
     },
     async loadData(reset = false, refresh = false) {
+      if (this.metadataError || this.listInitializing) return
       this.status = reconcileStatusSelection(this.status, this.config.statusOptions)
-      if (this.metadataError) return
       if (this.loading && !reset) return
       if (!reset && this.finished) return
       const requestId = ++this.loadRequestId
       if (reset) {
+        this.listQueryGeneration += 1
         this.pageIndex = 1
         this.finished = false
+        this.periodCounts = {}
         this.metricValues = {}
         this.metricLoading = false
         this.customerStatisticsRequestId += 1
@@ -970,6 +1007,7 @@ export default {
       }
       this.loading = true
       this.error = ''
+      const generation = this.listQueryGeneration
       const options = this.buildCurrentListOptions(refresh)
       options.pageIndex = this.pageIndex
       const customRange = options.customRange
@@ -979,33 +1017,49 @@ export default {
         let incomingRows = this.key === 'installationPositions'
           ? await hydrateInstallationPositionRows(result.rows)
           : result.rows
-        incomingRows = await hydrateCustomerContractTotals(incomingRows, {
-          table: this.config.table,
-          customerMenuId: this.menuId,
-          run: (key, params) => V8.ApiEngine.Run(key, params, { checkCode: false })
-        })
         if (requestId !== this.loadRequestId) return
+        const contractTable = this.config.table
+        const contractMenuId = this.menuId
+        if (customerContractTotalsSupported(contractTable) && incomingRows.length) {
+          const batchId = ++this.customerContractBatchId
+          incomingRows = incomingRows.map((row, index) => ({
+            ...row,
+            __xjyContractTotals: { status: 'loading', batchKey: `${batchId}:${index}` }
+          }))
+        }
         this.rows = reset ? incomingRows : [...this.rows, ...incomingRows]
         this.count = result.count
         this.dataAppend = result.append
         this.finished = this.rows.length >= result.count || incomingRows.length < (this.config.pageSize || 15)
         if (!this.finished) this.pageIndex += 1
         this.loading = false
+        if (customerContractTotalsSupported(contractTable) && incomingRows.length) {
+          this.loadCustomerContractAmounts(incomingRows, contractTable, contractMenuId, generation)
+        }
         if (reset) {
-          this.loadPlatformStatistics(options, requestId)
+          const currentCount = !result.stale && Number.isFinite(result.count) && result.count >= 0 ? result.count : undefined
+          const knownCounts = currentCount === undefined ? {} : { [options.period || 'all']: currentCount }
+          this.periodCounts = knownCounts
+          this.loadPlatformStatistics(options, requestId, currentCount)
+          const isCurrent = () => generation === this.listQueryGeneration
           loadModulePeriodCounts(this.config, {
             keyword: options.keyword,
             customRange,
             status: options.status,
             refresh,
             extraWhere: options.extraWhere
-          }).then((counts) => {
-            if (requestId === this.loadRequestId) this.periodCounts = counts
+          }, { knownCounts, isCurrent, concurrency: this.showStatusOnlySummary ? 1 : 3 }).then((counts) => {
+            if (isCurrent()) this.periodCounts = { ...knownCounts, ...counts }
           }).catch(() => {})
         }
       } catch (error) {
         if (requestId === this.loadRequestId) {
           this.error = error.message || '数据加载失败'
+          if (reset) {
+            this.rows = this.rows.map((row) => row.__xjyContractTotals?.status === 'loading'
+              ? { ...row, __xjyContractTotals: { status: 'unavailable', message: '合同金额暂未获取', values: {} } }
+              : row)
+          }
           uni.showToast({ title: this.error, icon: 'none' })
         }
       } finally {
@@ -1014,6 +1068,29 @@ export default {
           this.refreshing = false
         }
       }
+    },
+    async loadCustomerContractAmounts(rows, table, menuId, generation) {
+      let hydrated
+      try {
+        hydrated = await hydrateCustomerContractTotals(rows, {
+          table,
+          customerMenuId: menuId,
+          run: (key, params) => V8.ApiEngine.Run(key, params, { checkCode: false })
+        })
+      } catch (error) {
+        hydrated = rows.map((row) => ({
+          ...row,
+          __xjyContractTotals: { status: 'unavailable', message: error.message || '合同金额暂未获取', values: {} }
+        }))
+      }
+      if (generation !== this.listQueryGeneration) return
+      const totals = new Map(rows.map((row, index) => [row.__xjyContractTotals.batchKey, hydrated[index]?.__xjyContractTotals]))
+      this.rows = this.rows.map((row) => {
+        const batchKey = row.__xjyContractTotals?.batchKey
+        return batchKey && totals.has(batchKey) && totals.get(batchKey)
+          ? { ...row, __xjyContractTotals: totals.get(batchKey) }
+          : row
+      })
     },
     search() {
       clearTimeout(this.searchTimer)
@@ -1235,7 +1312,7 @@ export default {
     },
     rowsContainConfiguredCardFields() {
       if (!this.rows.length) return true
-      if (this.showCustomerContractTotals && this.rows.some(row => !row.__xjyContractTotals)) return false
+      if (this.showCustomerContractTotals && this.rows.some(row => !row.__xjyContractTotals || row.__xjyContractTotals.status === 'loading')) return false
       const fields = [
         this.config.titleField,
         ...(this.config.lines || []).map((line) => line.field),
@@ -1264,7 +1341,7 @@ export default {
     },
     periodCount(item) {
       if (Object.prototype.hasOwnProperty.call(this.periodCounts, item.value)) return this.periodCounts[item.value]
-      if (this.period === item.value) return this.count
+      if (this.period === item.value && !this.loading && !this.error && !this.metadataError) return this.count
       return '·'
     },
     summaryValue(row) {

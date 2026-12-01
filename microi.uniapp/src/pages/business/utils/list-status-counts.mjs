@@ -7,10 +7,16 @@ export function listSummaryHidden(table) {
   return statusOnlyListSupported(table) || String(table || '').trim().toLowerCase() === 'diy_kehufaxx'
 }
 
-export async function loadStatusListCounts(config, options, loadRows, isCurrent = () => true) {
+export async function loadStatusListCounts(config, options, loadRows, isCurrent = () => true, currentCount) {
   const statuses = ['', ...new Set((config.statusField ? config.statusOptions || [] : [])
     .filter(value => value !== '' && value !== null && value !== undefined).map(String))]
   const counts = Object.create(null)
+  const currentStatus = String(options.status ?? '')
+  const currentIndex = statuses.indexOf(currentStatus)
+  if (currentIndex >= 0 && Number.isFinite(currentCount) && currentCount >= 0) {
+    counts[currentStatus || 'All'] = currentCount
+    statuses.splice(currentIndex, 1)
+  }
   let cursor = 0
   let warning = ''
   const worker = async () => {
@@ -30,6 +36,6 @@ export async function loadStatusListCounts(config, options, loadRows, isCurrent 
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(3, statuses.length) }, worker))
+  await Promise.all(Array.from({ length: Math.min(2, statuses.length) }, worker))
   return { counts, warning }
 }

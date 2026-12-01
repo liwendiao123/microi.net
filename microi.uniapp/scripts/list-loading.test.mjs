@@ -6,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
+import { buildCustomerContractCardLines } from '../src/tenants/xjy/customer-contract-totals.mjs'
 
 // 用真实页面方法配合可控慢请求复现空态闪烁；不依赖网络速度或线上数据。
 function page(file, overrides = {}) {
@@ -59,6 +60,79 @@ test('业务列表菜单拒绝显示失败并结束骨架，不冒充空数据',
   assert.match(context.metadataError, /无权/)
 })
 
+test('设备、订单、跟进和方案初始加载只读取当前菜单，列表先于辅助统计就绪', async () => {
+  for (const [key, table] of [
+    ['devices', 'Diy_KehuSB'], ['orders', 'Diy_Dingdan'],
+    ['visits', 'Diy_GenjinJL'], ['proposals', 'Diy_kehufaxx']
+  ]) {
+    const menu = { Id: `${key}-menu`, DiyTableId: `${key}-table`, DiyTableName: table }
+    const metadata = deferred()
+    const dates = deferred()
+    const calls = []
+    const { context } = page('pages/business/list.vue', {
+      findMenu: async () => menu,
+      requiresAuthorizedMenuContext: () => true,
+      loadModuleDefinition: (menuId, _refresh, options) => {
+        assert.equal(menuId, menu.Id)
+        assert.equal(options.authorizedMenu, menu)
+        return metadata.promise
+      },
+      loadModuleViewManifest: async () => null,
+      compileListConfig: () => null,
+      mergeModuleFilterFields: () => [],
+      customerContractTotalsSupported: () => false,
+      loadModuleRows: async (config, options) => {
+        calls.push(options.status)
+        assert.equal(config.menuId, menu.Id)
+        return { rows: [{ Id: `${key}-row` }], count: 7, append: {} }
+      },
+      loadModulePeriodCounts: (_config, _options, settings) => {
+        assert.equal(settings.knownCounts.all, 7)
+        assert.equal(settings.concurrency, key === 'devices' || key === 'visits' ? 1 : 3)
+        return dates.promise
+      }
+    })
+    context.key = key
+    context.baseConfig = { table, statusOptions: ['选中状态'] }
+    context.status = '选中状态'
+    context.showStatusOnlySummary = key === 'devices' || key === 'visits'
+    context.buildCurrentListOptions = () => ({ period: 'all', status: context.status })
+    context.loadPlatformStatistics = () => {}
+    const pending = context.initializeList()
+    await context.loadData(true)
+    assert.deepEqual(calls, [])
+    metadata.resolve({ menuId: menu.Id, table, statusOptions: ['选中状态'] })
+    await pending
+    assert.deepEqual(calls, ['选中状态'])
+    assert.equal(context.loading, false)
+    assert.equal(context.rows[0].Id, `${key}-row`)
+    assert.equal(context.periodCounts.all, 7)
+    dates.resolve({ today: 2 })
+    await dates.promise
+    assert.equal(context.periodCounts.today, 2)
+  }
+})
+
+test('重新初始化后的菜单授权拒绝不能被旧页面配置覆盖', async () => {
+  const firstMenu = deferred()
+  let lookups = 0
+  const { context } = page('pages/business/list.vue', {
+    findMenu: () => ++lookups === 1 ? firstMenu.promise : Promise.resolve(null),
+    requiresAuthorizedMenuContext: () => true
+  })
+  context.baseConfig = { table: 'Diy_KehuSB' }
+  context.menuId = 'previous-account-menu'
+  context.rows = [{ Id: 'previous-account-row' }]
+  const previous = context.initializeList(true)
+  await context.initializeList(false, true)
+  firstMenu.resolve({ Id: 'old-menu' })
+  await previous
+  assert.equal(context.menuId, '')
+  assert.equal(context.rows.length, 0)
+  assert.match(context.metadataError, /无权/)
+  assert.equal(context.loading, false)
+})
+
 test('业务列表恢复有效缓存不被骨架覆盖，初始化仍正确结束', async () => {
   const { context } = page('pages/business/list.vue', { requiresAuthorizedMenuContext: () => false })
   context.baseConfig = { skipModuleMetadata: true }
@@ -71,6 +145,123 @@ test('业务列表恢复有效缓存不被骨架覆盖，初始化仍正确结�
   await context.initializeList(true)
   assert.equal(context.loading, false)
   assert.equal(context.rows[0].Id, 'cached')
+})
+
+test('客户基础卡片先显示，合同金额返回后再更新卡片', async () => {
+  const gate = deferred()
+  const { context } = page('pages/business/list.vue', {
+    customerContractTotalsSupported: (table) => table === 'Diy_Kehu',
+    loadModuleRows: async () => ({ rows: [{ Id: 'a', Zhuangtai: '合作客户' }], count: 1, append: {} }),
+    hydrateCustomerContractTotals: () => gate.promise
+  })
+  context.config = { table: 'Diy_Kehu', pageSize: 15 }
+  context.menuId = 'customer-menu'
+  context.buildCurrentListOptions = () => ({})
+  context.loadPlatformStatistics = () => {}
+  await context.loadData(true)
+  assert.equal(context.loading, false)
+  assert.equal(context.rows[0].Id, 'a')
+  assert.equal(context.rows[0].__xjyContractTotals.status, 'loading')
+  gate.resolve([{ Id: 'a', __xjyContractTotals: { status: 'ready', values: { total: 42 } } }])
+  await gate.promise
+  await Promise.resolve()
+  assert.equal(context.rows[0].__xjyContractTotals.values.total, 42)
+})
+
+test('合同金额加载中和缺失值使用不同提示', () => {
+  const loading = buildCustomerContractCardLines('Diy_Kehu', {
+    Zhuangtai: '合作客户', __xjyContractTotals: { status: 'loading' }
+  })
+  const missing = buildCustomerContractCardLines('Diy_Kehu', { Zhuangtai: '合作客户' })
+  assert.ok(loading.every((line) => line.value.includes('加载中') && !line.value.includes('未获取')))
+  assert.ok(missing.every((line) => line.value.includes('未获取') && !line.value.includes('¥0.00')))
+})
+
+test('客户金额分页并发各自回填，旧筛选和卸载后的结果不回写', async () => {
+  const first = deferred(), second = deferred(), oldFilter = deferred(), unmounted = deferred()
+  const gates = [first, second, oldFilter, unmounted]
+  let pageNumber = 0
+  const { context, component } = page('pages/business/list.vue', {
+    customerContractTotalsSupported: (table) => table === 'Diy_Kehu',
+    loadModuleRows: async () => ({ rows: [{ Id: `row-${++pageNumber}` }], count: 10, append: {} }),
+    hydrateCustomerContractTotals: () => gates.shift().promise
+  })
+  context.config = { table: 'Diy_Kehu', pageSize: 1 }
+  context.buildCurrentListOptions = () => ({})
+  context.loadPlatformStatistics = () => {}
+  await context.loadData(true)
+  await context.loadData(false)
+  second.resolve([{ Id: 'row-2', __xjyContractTotals: { status: 'ready', value: 2 } }])
+  await second.promise; await Promise.resolve()
+  first.resolve([{ Id: 'row-1', __xjyContractTotals: { status: 'ready', value: 1 } }])
+  await first.promise; await Promise.resolve()
+  assert.deepEqual(Array.from(context.rows, (row) => row.__xjyContractTotals.value), [1, 2])
+  await context.loadData(true)
+  await context.loadData(true)
+  oldFilter.resolve([{ Id: 'row-3', __xjyContractTotals: { status: 'ready', value: 3 } }])
+  await oldFilter.promise; await Promise.resolve()
+  assert.equal(context.rows[0].Id, 'row-4')
+  assert.equal(context.rows[0].__xjyContractTotals.status, 'loading')
+  context.clearRestrictedLookup = () => {}
+  component.onUnload.call(context)
+  unmounted.resolve([{ Id: 'row-4', __xjyContractTotals: { status: 'ready', value: 4 } }])
+  await unmounted.promise; await Promise.resolve()
+  assert.equal(context.rows[0].__xjyContractTotals.status, 'loading')
+})
+
+test('客户金额失败保留基础卡片并显示可重试状态', async () => {
+  const gate = deferred()
+  const { context } = page('pages/business/list.vue', {
+    customerContractTotalsSupported: (table) => table === 'Diy_Kehu',
+    loadModuleRows: async () => ({ rows: [{ Id: 'a' }], count: 1, append: {} }),
+    hydrateCustomerContractTotals: () => gate.promise
+  })
+  context.config = { table: 'Diy_Kehu', pageSize: 15 }
+  context.buildCurrentListOptions = () => ({})
+  context.loadPlatformStatistics = () => {}
+  await context.loadData(true)
+  gate.reject(Error('amount unavailable'))
+  await gate.promise.catch(() => {}); await Promise.resolve()
+  assert.equal(context.rows[0].Id, 'a')
+  assert.equal(context.rows[0].__xjyContractTotals.status, 'unavailable')
+  assert.match(context.rows[0].__xjyContractTotals.message, /amount unavailable/)
+})
+
+test('客户统计加载期间翻页不会丢弃统计结果', async () => {
+  const gate = deferred()
+  const { context } = page('pages/business/list.vue', {
+    CUSTOMER_CONTRACT_TOTALS_ENGINE: 'customer-totals',
+    buildModuleFilterPayload: () => ({}),
+    loadCustomerListSummary: () => gate.promise
+  })
+  context.config = { statisticsMetrics: [{ apiEngineKey: 'customer-totals' }] }
+  context.showCustomerContractTotals = true
+  context.loadRequestId = 1
+  const pending = context.loadPlatformStatistics({}, context.loadRequestId)
+  context.loadRequestId += 1
+  gate.resolve({ metrics: { rental: 123 }, statusCounts: { All: 1 }, warning: '' })
+  await pending
+  assert.equal(context.metricValues.rental, 123)
+  assert.equal(context.customerStatusCounts.All, 1)
+  assert.equal(context.metricLoading, false)
+})
+
+test('客户时间范围统计加载期间翻页仍会回填', async () => {
+  const gate = deferred()
+  let sequence = 0
+  const { context } = page('pages/business/list.vue', {
+    customerContractTotalsSupported: (table) => table === 'Diy_Kehu',
+    loadModuleRows: async () => ({ rows: [{ Id: `row-${++sequence}` }], count: 2, append: {} }),
+    loadModulePeriodCounts: () => gate.promise
+  })
+  context.config = { table: 'Diy_Kehu', pageSize: 1 }
+  context.buildCurrentListOptions = () => ({})
+  context.loadPlatformStatistics = () => {}
+  await context.loadData(true)
+  await context.loadData(false)
+  gate.resolve({ all: 2 })
+  await gate.promise; await Promise.resolve()
+  assert.equal(context.periodCounts.all, 2)
 })
 
 for (const [file, method, rows, loader, response] of [
