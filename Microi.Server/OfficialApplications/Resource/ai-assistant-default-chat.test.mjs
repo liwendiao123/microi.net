@@ -69,6 +69,7 @@ function fixture(options = {}) {
     ApiEngine: { Run(key, payload) {
       if (key === 'platform-business-model') {
         assert.deepEqual(payload, { Action: 'AnalysisCatalog' });
+        if (options.catalogUnavailable) return { Code: 0 };
         return { Code: 1, Data: { Items: options.metrics ?? [] } };
       }
       assert.equal(key, 'platform-ai-custom-hook');
@@ -137,6 +138,14 @@ test('approved model and ULID role retain Self data scope', async () => {
   const reads = f.calls.filter(x => x.table === 'business_orders');
   assert.ok(reads.length > 0); assert.ok(reads.every(x => x.params._Where.some(p => p.includes('OwnerId') && p.includes('u1'))));
   assert.ok(!JSON.stringify(f.posted).includes('masked'));
+});
+test('unavailable analysis catalog retains authorized business reads', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()], catalogUnavailable: true });
+  const result = await f.run({ Action: 'Chat', Question: 'orders 有多少条', RequestId: 'q1' });
+  assert.equal(result.Data.Mode, 'data');
+  const reads = f.calls.filter(call => call.table === 'business_orders');
+  assert.ok(reads.length > 0);
+  assert.ok(reads.every(call => call.params._Where.some(condition => condition.includes('OwnerId') && condition.includes('u1'))));
 });
 test('All for one domain never widens Self for another domain', async () => {
   const role2 = '10e444cb-f4c4-4e53-91d6-1b9c0c020782';
