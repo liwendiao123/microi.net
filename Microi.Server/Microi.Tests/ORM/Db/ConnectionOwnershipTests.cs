@@ -80,7 +80,11 @@ public sealed class ConnectionOwnershipTests
         public FaultConnection? Last;
         public bool FailBegin;
         public bool FailCompletion;
-        public override DbConnection CreateConnection() => Last = new FaultConnection { FailBegin = FailBegin, FailCompletion = FailCompletion };
+        public bool DetachTransactionAtCompletion;
+        public override DbConnection CreateConnection() => Last = new FaultConnection
+        {
+            FailBegin = FailBegin, FailCompletion = FailCompletion, DetachTransactionAtCompletion = DetachTransactionAtCompletion
+        };
         public override DbCommand CreateCommand() => new FaultCommand();
     }
 
@@ -97,14 +101,22 @@ public sealed class ConnectionOwnershipTests
         public bool Disposed;
         public bool FailBegin;
         public bool FailCompletion;
+        public bool DetachTransactionAtCompletion;
         public override string ConnectionString { get; set; } = "";
         public override string Database => "ownership-test";
         public override string DataSource => "fake";
         public override string ServerVersion => "1";
         public override ConnectionState State => state;
         public override void ChangeDatabase(string databaseName) { }
-        public override void Open() => state = ConnectionState.Open;
-        public override void Close() => state = ConnectionState.Closed;
+        public override void Open() => ChangeConnectionState(ConnectionState.Open);
+        public override void Close() => ChangeConnectionState(ConnectionState.Closed);
+
+        private void ChangeConnectionState(ConnectionState next)
+        {
+            var previous = state;
+            state = next;
+            if (previous != next) OnStateChange(new StateChangeEventArgs(previous, next));
+        }
         protected override void Dispose(bool disposing) { Disposed = true; Close(); base.Dispose(disposing); }
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) =>
             FailBegin ? throw new InvalidOperationException("begin failed") : new FaultTransaction(this) { FailCompletion = FailCompletion };
@@ -113,11 +125,12 @@ public sealed class ConnectionOwnershipTests
 
     internal sealed class FaultTransaction(FaultConnection connection) : DbTransaction
     {
+        private bool completed;
         public bool FailCompletion;
-        protected override DbConnection DbConnection => connection;
+        protected override DbConnection? DbConnection => completed && connection.DetachTransactionAtCompletion ? null : connection;
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
-        public override void Commit() { if (FailCompletion) throw new InvalidOperationException("completion failed"); }
-        public override void Rollback() { if (FailCompletion) throw new InvalidOperationException("completion failed"); }
+        public override void Commit() { if (FailCompletion) throw new InvalidOperationException("completion failed"); completed = true; }
+        public override void Rollback() { if (FailCompletion) throw new InvalidOperationException("completion failed"); completed = true; }
     }
 
     internal sealed class FaultCommand : DbCommand

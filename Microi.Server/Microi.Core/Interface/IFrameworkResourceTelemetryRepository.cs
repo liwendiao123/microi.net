@@ -12,5 +12,6 @@ namespace Microi.net
         Task SaveResourceSamplesAsync(string tenant, IReadOnlyList<JObject> samples, CancellationToken cancellationToken);
         Task<JObject> ReadLatestResourceSampleAsync(string tenant, string nodeId, CancellationToken cancellationToken);
         Task<JObject> ReadResourceHistoryAsync(string tenant, string nodeId, DateTime fromUtc, DateTime toUtc, int take, CancellationToken cancellationToken);
+        Task<JObject> ReadResourceNodesAsync(string tenant, CancellationToken cancellationToken);
     }
 }

@@ -35,6 +35,18 @@ namespace Microi.net
 
             Database.OnConnectionGuardEvent += (eventName, guardKey, message) =>
             {
+                if (eventName == "DatabaseConnectionOpenFailed")
+                {
+                    const string failureTitle = "数据库连接打开失败";
+                    var evidence = $"PoolId={guardKey}\n{message}";
+                    // 匿名启动可能还没有租户上下文。首发证据进入节点日志及主租户日志队列，
+                    // 租户管理员仍只从连接池诊断协议查看自己的池。
+                    Console.WriteLine($"Microi：【失败】【数据库连接保护】{failureTitle} {evidence.Replace('\n', ' ')}");
+                    QueueSystemLog(OsClientDefault.OsClient, "数据库连接保护", eventName, failureTitle,
+                        evidence, 3, false, guardKey);
+                    return;
+                }
+
                 var succeeded = string.Equals(
                     eventName,
                     "MySqlHostCacheRepairSucceeded",

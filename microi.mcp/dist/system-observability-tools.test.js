@@ -3,6 +3,38 @@ import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from './server.js';
+test('resource history requires an ordered UTC range and forwards the bound read fields', async () => {
+    const queries = [];
+    const fakeClient = {
+        querySystemObservability: async (query) => {
+            queries.push(query);
+            return { Code: 1, Data: { Rows: [] } };
+        },
+    };
+    const server = createMcpServer(fakeClient, {
+        osClient: 'primary', apiBaseUrl: 'https://microi.test', label: '主租户', codexMode: true,
+    });
+    const client = new Client({ name: 'resource-history-test', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    try {
+        const fromUtc = '2026-11-29T10:00:00Z';
+        const toUtc = '2026-11-29T10:05:00Z';
+        const nodeId = 'api-1234567890abcdef';
+        const query = (params) => client.callTool({
+            name: 'microi_codex', arguments: {
+                action: 'microi_query_system_observability', params: { action: 'ResourceHistory', ...params },
+            },
+        });
+        assert.equal((await query({ fromUtc: toUtc, toUtc: fromUtc })).isError, true);
+        assert.equal(queries.length, 0);
+        assert.equal((await query({ nodeId, fromUtc, toUtc, take: 10 })).isError, undefined);
+        assert.deepEqual(queries, [{ Action: 'ResourceHistory', NodeId: nodeId, FromUtc: fromUtc, ToUtc: toUtc, Take: 10 }]);
+    }
+    finally {
+        await Promise.all([client.close(), server.close()]);
+    }
+});
 import { MicroiClient as HttpMicroiClient } from './microi-client.js';
 function toolText(result) {
     return result.content

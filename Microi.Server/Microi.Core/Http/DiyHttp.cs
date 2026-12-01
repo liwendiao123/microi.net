@@ -22,6 +22,7 @@ namespace Microi.net
         // 只保存目标主机/端口与路径哈希，不采集 URL 凭据、参数、请求头或响应正文。
         private static async Task<T> ObserveHttp<T>(DiyHttpParam param, Func<Task<T>> action)
         {
+            using var io = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.ExternalHttp);
             using var observation = RequestWaitObservation.Enter("Http", target: RequestWaitObservation.HttpTarget(param.Url), timeoutSeconds: param.Timeout);
             observation.Stage("AwaitingHttpCompletion:" + param.Method);
             try

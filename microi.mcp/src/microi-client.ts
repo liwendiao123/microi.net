@@ -840,6 +840,8 @@ export type SystemObservabilityQueryAction =
   | 'Memory'
   | 'MemoryIncidents'
   | 'MemoryIncident'
+  | 'ResourceNodes'
+  | 'ResourceHistory'
   | 'DatabasePools'
   | 'DatabasePoolRecovery';
 

@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-system-observability-query
- * Version: v1.1.3
+ * Version: v1.1.4
  * Function:
  * - 系统日志、运行快照、安全访问与队列健康查询的授权入口。
  */
@@ -447,6 +447,8 @@ if (action == "Capabilities") {
             QueryActions: [
                 { Action: "Capabilities", Purpose: "读取能力目录、数据边界和 AI 调用约束" },
                 { Action: "Snapshot", Purpose: "读取请求、CPU/内存、网络、进程、主机、Docker、队列与诊断快照", Bounds: "WindowMinutes 1-15，Top 5-50" },
+                { Action: "ResourceNodes", Purpose: "列出主租户 MongoDB 中保存的资源遥测节点", Bounds: "仅 API 主租户管理员，最近 30 天最多 100 个节点" },
+                { Action: "ResourceHistory", Purpose: "回看 CPU、内存、磁盘、磁盘 I/O、网络、数据库连接和接口引擎资源证据", Bounds: "主租户管理员；UTC 起止，近 30 天，单次最多 120 个时间桶" },
                 { Action: "Memory", Purpose: "当前节点内存曲线、执行分配计数、独立采样器状态和对象类型；独立于 V8 限制", Bounds: "分配不等于存活内存；需含诊断运行时的新后端" },
                 { Action: "MemoryIncidents", Purpose: "当前租户跨节点事故历史与本机持久卷降级记录", Bounds: "最近 50 条，默认 14 天" },
                 { Action: "MemoryIncident", Purpose: "压力曲线、执行链、代码哈希及分配栈", Bounds: "IncidentId 为 32 位小写十六进制；强杀窗口不承诺零丢失" },

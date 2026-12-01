@@ -6225,7 +6225,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     {
       action: z.enum([
         'Capabilities', 'Snapshot', 'Logs', 'LogTypes', 'LogStats', 'Signal', 'Trace',
-        'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'DatabasePools', 'DatabasePoolRecovery',
+        'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'ResourceNodes', 'ResourceHistory', 'DatabasePools', 'DatabasePoolRecovery',
       ]).describe('Read action. Use Capabilities first to discover exact scope and boundaries.'),
       keyword: z.string().max(100).optional().describe('Log/signal/security keyword. The backend applies its own bounded search rules.'),
       type: z.string().max(100).optional().describe('System log Type filter.'),
@@ -6243,6 +6243,10 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       includeDocker: z.boolean().optional().describe('Snapshot includes heavier Docker sampling. Default false.'),
       traceId: z.string().regex(/^[0-9a-fA-F]{32}$/u).optional().describe('W3C 32-hex TraceId for Trace.'),
       incidentId: z.string().regex(/^[0-9a-f]{32}$/u).optional().describe('Required for MemoryIncident: use an actual 32-lowercase-hex Id from MemoryIncidents Data.Items. Empty Items means not found in the visible tenant/storage scope, not proof of no incident.'),
+      nodeId: z.string().regex(/^api-[0-9a-f]{16}$/u).optional().describe('ResourceHistory 节点，可从 ResourceNodes 获取。省略时查当前节点。仅 API 主租户管理员可读。'),
+      fromUtc: z.string().datetime().optional().describe('ResourceHistory 开始 UTC 时间，近 30 天。'),
+      toUtc: z.string().datetime().optional().describe('ResourceHistory 结束 UTC 时间，不含该时刻。'),
+      take: z.number().int().min(1).max(120).optional().describe('ResourceHistory 最多返回 120 个桶，默认 60。'),
       serviceName: z.string().max(100).optional().describe('Signal service-name filter.'),
       apiEngineKey: z.string().max(100).optional().describe('ApiRank engine-key filter.'),
       name: z.string().max(100).optional().describe('ApiRank endpoint/name filter.'),
@@ -6264,7 +6268,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       action, keyword, type, category, source, level, levelMin, searchMonth, pageIndex, pageSize,
       windowMinutes, windowSeconds, top, includeHost, includeDocker, traceId, incidentId, serviceName,
       apiEngineKey, name, lines, kind, status, dimensionType, rangeKey, hours, observedOsClient,
-      transferAction, ip, userId, endpoint, poolTarget, operationId,
+      transferAction, ip, userId, endpoint, poolTarget, operationId, nodeId, fromUtc, toUtc, take,
     }) => {
       try {
         if (action === 'DatabasePoolRecovery' && !operationId) {
@@ -6276,8 +6280,12 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (action === 'MemoryIncident' && !incidentId) {
           return { content: [{ type: 'text', text: '请先查询 MemoryIncidents，并传入 incidentId。' }], isError: true };
         }
+        if (action === 'ResourceHistory' && (!fromUtc || !toUtc || Date.parse(fromUtc) >= Date.parse(toUtc))) {
+          return { content: [{ type: 'text', text: 'ResourceHistory 必须传入有效且递增的 UTC 起止时间。' }], isError: true };
+        }
         const result = await client.querySystemObservability({
           Action: action,
+          ...(action === 'ResourceHistory' ? { NodeId: nodeId, FromUtc: fromUtc, ToUtc: toUtc, Take: take } : {}),
           ...(poolTarget ? { Target: poolTarget } : {}),
           ...(operationId ? { OperationId: operationId } : {}),
           ...(keyword ? { Keyword: keyword, _Keyword: keyword } : {}),

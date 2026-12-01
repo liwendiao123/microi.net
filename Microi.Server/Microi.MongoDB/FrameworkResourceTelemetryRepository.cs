@@ -74,7 +74,12 @@ namespace Microi.net
             {
                 if (ResourceIndexesReady.ContainsKey(key)) return;
                 var ttl = new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"), new CreateIndexOptions { Name = "framework_resource_ttl", ExpireAfter = TimeSpan.Zero });
-                await latest.Indexes.CreateOneAsync(ttl, cancellationToken: cancellationToken).ConfigureAwait(false);
+                var latestKeys = Builders<BsonDocument>.IndexKeys.Ascending("Tenant").Descending("ObservedAtUtc");
+                await latest.Indexes.CreateManyAsync(new[]
+                {
+                    ttl,
+                    new CreateIndexModel<BsonDocument>(latestKeys, new CreateIndexOptions { Name = "framework_resource_latest_tenant_time" })
+                }, cancellationToken: cancellationToken).ConfigureAwait(false);
                 await history.Indexes.CreateManyAsync(new[]
                 {
                     ttl,
@@ -106,7 +111,7 @@ namespace Microi.net
                 & Builders<BsonDocument>.Filter.Gt("ExpiresAtUtc", DateTime.UtcNow);
             var row = await ResourceCollection(tenant, "framework_resource_latest").Find(filter, new FindOptions { MaxTime = TimeSpan.FromSeconds(2) })
                 .Project(Builders<BsonDocument>.Projection.Include("Payload")).FirstOrDefaultAsync(budget.Token).ConfigureAwait(false);
-            return row == null ? null : FrameworkResourceTelemetry.ParseSample(row["Payload"].AsString);
+            return row == null ? null : FrameworkResourceTelemetry.ParseSample(row["Payload"].AsString, nodeId);
         }
 
         public async Task<JObject> ReadResourceHistoryAsync(string tenant, string nodeId, DateTime fromUtc, DateTime toUtc, int take, CancellationToken cancellationToken)
@@ -133,12 +138,33 @@ namespace Microi.net
                 .ToListAsync(budget.Token).ConfigureAwait(false);
             return new JObject
             {
-                ["Rows"] = new JArray(rows.Select(x => FrameworkResourceTelemetry.ParseSample(x["Payload"].AsString))),
+                ["Rows"] = new JArray(rows.Select(x => FrameworkResourceTelemetry.ParseSample(x["Payload"].AsString, nodeId))),
                 ["FromUtc"] = fromUtc.ToString("O"), ["ToUtc"] = toUtc.ToString("O"), ["Take"] = take,
-                ["Truncated"] = rows.Any(x => x["Count"].ToInt64() > 1), ["BucketSeconds"] = stride * 30, ["Aggregation"] = "last-per-time-bucket"
+                ["Truncated"] = rows.Any(x => x["Count"].ToInt64() > 1),
+                ["BucketSeconds"] = stride * FrameworkResourceTelemetry.HistoryIntervalSeconds, ["Aggregation"] = "last-per-time-bucket"
             };
         }
-        private static long ResourceSlot(DateTime date) => new DateTimeOffset(date).ToUnixTimeSeconds() / 30;
-        private static void ValidateResourceNode(string nodeId) { if (nodeId != FrameworkResourceTelemetry.NodeId) throw new ArgumentException("TelemetryNodeRejected"); }
+        public async Task<JObject> ReadResourceNodesAsync(string tenant, CancellationToken cancellationToken)
+        {
+            const int limit = 100;
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            budget.CancelAfter(TimeSpan.FromSeconds(3));
+            var filters = Builders<BsonDocument>.Filter;
+            var rows = await ResourceCollection(tenant, "framework_resource_latest")
+                .Find(filters.Eq("Tenant", tenant.ToLowerInvariant()) & filters.Gt("ExpiresAtUtc", DateTime.UtcNow),
+                    new FindOptions { MaxTime = TimeSpan.FromSeconds(2) })
+                .Sort(Builders<BsonDocument>.Sort.Descending("ObservedAtUtc")).Limit(limit + 1)
+                .Project(Builders<BsonDocument>.Projection.Include("NodeId").Include("ObservedAtUtc").Exclude("_id"))
+                .ToListAsync(budget.Token).ConfigureAwait(false);
+            return new JObject
+            {
+                ["CurrentNodeId"] = FrameworkResourceTelemetry.NodeId,
+                ["Truncated"] = rows.Count > limit,
+                ["Nodes"] = JArray.FromObject(rows.Take(limit).Select(row => new
+                { NodeId = row["NodeId"].AsString, LastObservedAtUtc = row["ObservedAtUtc"].ToUniversalTime() }))
+            };
+        }
+        private static long ResourceSlot(DateTime date) => new DateTimeOffset(date).ToUnixTimeSeconds() / FrameworkResourceTelemetry.HistoryIntervalSeconds;
+        private static void ValidateResourceNode(string nodeId) { if (!FrameworkResourceTelemetry.IsNodeId(nodeId)) throw new ArgumentException("TelemetryNodeRejected"); }
     }
 }

@@ -6,9 +6,11 @@ using System.Diagnostics.Tracing;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using Dos.Common;
 
 namespace Microi.net
 {
@@ -28,6 +30,7 @@ namespace Microi.net
         private static readonly ConditionalWeakTable<string, Identity> ScriptHashes = new ConditionalWeakTable<string, Identity>();
         [ThreadStatic] private static Frame _threadFrame;
         [ThreadStatic] private static long _threadBaseline;
+        [ThreadStatic] private static long _threadCpuBaseline;
         private static long _activeCount, _unregistered, _completed;
         private static int _recentCount;
         public static readonly string BootId = Guid.NewGuid().ToString("N");
@@ -62,7 +65,8 @@ namespace Microi.net
             state.Registered = count <= ActiveLimit;
             if (state.Registered) Active[state.Id] = state;
             else Interlocked.Increment(ref _unregistered);
-            var frame = new Frame { State = state, Parent = parent };
+            if (kind == "ApiEngine") state.Io = RequestLatencyObservation.BeginBreakdown();
+            var frame = new Frame { State = state, Parent = parent, ApiOwner = state.Io != null ? state : parent?.ApiOwner };
             Flow.Value = frame;
             return new Scope(frame, parent);
         }
@@ -121,10 +125,11 @@ namespace Microi.net
             {
                 Account();
                 _threadFrame = change.CurrentValue;
+                _threadCpuBaseline = CpuTicks(change.CurrentValue?.ApiOwner != null);
                 Emit(change.CurrentValue?.State);
                 _threadBaseline = Allocated();
             }
-            catch { _threadFrame = change.CurrentValue; _threadBaseline = 0; }
+            catch { _threadFrame = change.CurrentValue; _threadBaseline = 0; _threadCpuBaseline = -1; }
         }
 
         private static void Account()
@@ -135,11 +140,38 @@ namespace Microi.net
             {
                 var delta = bytes - _threadBaseline;
                 Interlocked.Add(ref frame.State.ExclusiveBytes, delta);
+                if (frame.ApiOwner != null) Interlocked.Add(ref frame.ApiOwner.ApiOwnedBytes, delta);
                 for (var current = frame; current != null; current = current.Parent)
                     Interlocked.Add(ref current.State.InclusiveBytes, delta);
             }
             _threadBaseline = bytes;
+            if (frame?.ApiOwner is State api)
+            {
+                var cpu = CpuTicks(true);
+                if (_threadCpuBaseline >= 0 && cpu >= _threadCpuBaseline)
+                {
+                    Interlocked.Add(ref api.CpuTicks, cpu - _threadCpuBaseline);
+                    Volatile.Write(ref api.CpuObserved, 1);
+                }
+                _threadCpuBaseline = cpu;
+            }
         }
+
+        // 每个执行上下文切换时读当前 OS 线程的实际 CPU 时间，异步等待不会被计为 CPU。
+        private static long CpuTicks(bool enabled)
+        {
+            if (!enabled) return -1;
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                return GetThreadTimes(new IntPtr(-2), out _, out _, out var kernel, out var user) ? kernel + user : -1;
+            if (IntPtr.Size == 8 && RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                return clock_gettime(3, out var time) == 0 ? time.Seconds * TimeSpan.TicksPerSecond + time.Nanoseconds / 100 : -1;
+            return -1;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Timespec { public long Seconds; public long Nanoseconds; }
+        [DllImport("libc")] private static extern int clock_gettime(int clockId, out Timespec value);
+        [DllImport("kernel32.dll")] private static extern bool GetThreadTimes(IntPtr thread, out long creation, out long exit, out long kernel, out long user);
 
         private static void Emit(State state)
         {
@@ -153,8 +185,27 @@ namespace Microi.net
             ScriptHash = s.ScriptHash, StartedAtUtc = s.StartedUtc, LastProgressAtUtc = s.LastProgressUtc,
             CompletedAtUtc = s.CompletedUtc, ElapsedMs = (long)((s.CompletedUtc ?? now) - s.StartedUtc).TotalMilliseconds,
             ExclusiveAllocatedBytes = Math.Max(0, Interlocked.Read(ref s.ExclusiveBytes)),
-            InclusiveAllocatedBytes = Math.Max(0, Interlocked.Read(ref s.InclusiveBytes)), Outcome = s.Outcome
+            InclusiveAllocatedBytes = Math.Max(0, Interlocked.Read(ref s.InclusiveBytes)), Outcome = s.Outcome,
+            ObservedCpuMs = Volatile.Read(ref s.CpuObserved) == 1
+                ? Math.Round(Interlocked.Read(ref s.CpuTicks) / (double)TimeSpan.TicksPerMillisecond, 3) : (double?)null,
+            ApiOwnedAllocatedBytes = s.Io == null ? (long?)null : Interlocked.Read(ref s.ApiOwnedBytes),
+            DatabaseOpenMs = s.Io?.ReadTotalMilliseconds(RequestLatencyObservation.Part.DatabaseOpen),
+            DatabaseCommandMs = s.Io?.ReadTotalMilliseconds(RequestLatencyObservation.Part.DatabaseCommand),
+            ExternalHttpMs = s.Io?.ReadTotalMilliseconds(RequestLatencyObservation.Part.ExternalHttp)
         };
+
+        internal static ExecutionObservationSnapshot[] ResourceLeaders(DateTime now, int top)
+        {
+            var entries = Active.Values.Where(state => state.Kind == "ApiEngine").Select(state => Copy(state, now))
+                .Concat(Recent.Where(row => row.Kind == "ApiEngine" && row.CompletedAtUtc > now.AddMinutes(-1)))
+                .ToArray();
+            return entries.OrderByDescending(row => row.ObservedCpuMs).Take(top)
+                .Concat(entries.OrderByDescending(row => row.ApiOwnedAllocatedBytes).Take(top))
+                .Concat(entries.OrderByDescending(row => Math.Max(row.DatabaseCommandMs ?? 0, row.ExternalHttpMs ?? 0)).Take(top))
+                .Concat(entries.OrderByDescending(row => row.DatabaseOpenMs).Take(top))
+                .Concat(entries.Where(row => row.CompletedAtUtc == null).OrderByDescending(row => row.ElapsedMs).Take(top))
+                .GroupBy(row => row.ExecutionId).Select(group => group.First()).ToArray();
+        }
 
         private static Identity HashScript(string source)
         {
@@ -168,13 +219,17 @@ namespace Microi.net
             return method == null ? (Func<long>)(() => 0) : (Func<long>)Delegate.CreateDelegate(typeof(Func<long>), method);
         }
         private sealed class Identity { public string Hash; }
-        internal sealed class Frame { public State State; public Frame Parent; }
+        internal sealed class Frame { public State State; public Frame Parent; public State ApiOwner; }
         internal sealed class State
         {
             public string Id, ParentId, RootId, TraceId, SpanId, Tenant, Kind, Key, Table, Event, ScriptHash, Stage = "Execute", Outcome = "Running";
             public DateTime StartedUtc, LastProgressUtc;
             public DateTime? CompletedUtc;
             public long ExclusiveBytes, InclusiveBytes;
+            public long CpuTicks;
+            public long ApiOwnedBytes;
+            public int CpuObserved;
+            public RequestLatencyObservation.Session Io;
             public bool Registered;
         }
         public sealed class Scope : IDisposable
@@ -196,6 +251,7 @@ namespace Microi.net
                 Interlocked.Increment(ref _recentCount);
                 while (Volatile.Read(ref _recentCount) > RecentLimit && Recent.TryDequeue(out _)) Interlocked.Decrement(ref _recentCount);
                 if (Flow.Value == _frame) Flow.Value = _parent;
+                _frame.State.Io?.Dispose();
             }
         }
     }
@@ -260,6 +316,11 @@ namespace Microi.net
         public long ElapsedMs { get; set; }
         public long ExclusiveAllocatedBytes { get; set; }
         public long InclusiveAllocatedBytes { get; set; }
+        public double? ObservedCpuMs { get; set; }
+        public long? ApiOwnedAllocatedBytes { get; set; }
+        public double? DatabaseOpenMs { get; set; }
+        public double? DatabaseCommandMs { get; set; }
+        public double? ExternalHttpMs { get; set; }
         public string Outcome { get; set; }
     }
 }

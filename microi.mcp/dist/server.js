@@ -5307,7 +5307,7 @@ export function createMcpServer(client, context) {
     server.tool('microi_query_system_observability', `Query the complete Microi 系统日志/监控 surface for OsClient ${osClient}. Start with action=Capabilities. For memory exhaustion/OOM/abnormal allocations: Memory checks current-node pressure, Collector freshness/loss and Evidence storage health; MemoryIncidents returns up to 50 tenant-scoped incident summaries in Data.Items; MemoryIncident reads detail by incidentId from that list. RequestWaits groups pending admission/HTTP by tenant, API, stage and redacted dependency target; samples carry TraceId. Counts are requests/calls, never worker-thread counts. Evidence.CriticalStorage reports acknowledged MySQL writes, pending/dropped snapshots and errors; RelationalStorage in incident reads is independent of Mongo/local files. Only acknowledged critical evidence survives container file loss; MySqlCriticalEvidence omits raw allocation stacks and EvidenceTruncated must be reported. Correlate execution/parent ids, API engine key, V8 table/event/workflow identity, script hash, allocation types/CLR stacks and Trace. Report missing stacks, lost/unattributed samples and storage gaps before assigning a cause. Allocated bytes are NOT retained heap or exclusive RSS; never sum inclusive parent and child allocations. These read actions do not enable V8 limits, create heap dumps, kill processes or write business data. They require a compatible API diagnostic runtime as well as the query engine; updating MCP alone cannot install the backend. Other read actions cover logs/statistics/details, signals, Trace, hot API rank, host/Docker/queues, application logs, security, platform statistics and traffic history. The backend enforces administrator permission, tenant isolation, bounded pagination and redaction. Runtime metrics are current-node only; HTTP-attributed bytes do not equal total NIC/container traffic.`, {
         action: z.enum([
             'Capabilities', 'Snapshot', 'Logs', 'LogTypes', 'LogStats', 'Signal', 'Trace',
-            'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'DatabasePools', 'DatabasePoolRecovery',
+            'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'ResourceNodes', 'ResourceHistory', 'DatabasePools', 'DatabasePoolRecovery',
         ]).describe('Read action. Use Capabilities first to discover exact scope and boundaries.'),
         keyword: z.string().max(100).optional().describe('Log/signal/security keyword. The backend applies its own bounded search rules.'),
         type: z.string().max(100).optional().describe('System log Type filter.'),
@@ -5325,6 +5325,10 @@ export function createMcpServer(client, context) {
         includeDocker: z.boolean().optional().describe('Snapshot includes heavier Docker sampling. Default false.'),
         traceId: z.string().regex(/^[0-9a-fA-F]{32}$/u).optional().describe('W3C 32-hex TraceId for Trace.'),
         incidentId: z.string().regex(/^[0-9a-f]{32}$/u).optional().describe('Required for MemoryIncident: use an actual 32-lowercase-hex Id from MemoryIncidents Data.Items. Empty Items means not found in the visible tenant/storage scope, not proof of no incident.'),
+        nodeId: z.string().regex(/^api-[0-9a-f]{16}$/u).optional().describe('ResourceHistory 节点，可从 ResourceNodes 获取。省略时查当前节点。仅 API 主租户管理员可读。'),
+        fromUtc: z.string().datetime().optional().describe('ResourceHistory 开始 UTC 时间，近 30 天。'),
+        toUtc: z.string().datetime().optional().describe('ResourceHistory 结束 UTC 时间，不含该时刻。'),
+        take: z.number().int().min(1).max(120).optional().describe('ResourceHistory 最多返回 120 个桶，默认 60。'),
         serviceName: z.string().max(100).optional().describe('Signal service-name filter.'),
         apiEngineKey: z.string().max(100).optional().describe('ApiRank engine-key filter.'),
         name: z.string().max(100).optional().describe('ApiRank endpoint/name filter.'),
@@ -5341,7 +5345,7 @@ export function createMcpServer(client, context) {
         endpoint: z.string().max(500).optional().describe('TrafficDetails normalized endpoint or /apiengine/{key} filter.'),
         poolTarget: z.enum(['Both', 'Write', 'Read']).optional().describe('DatabasePools: 当前租户主/读池，默认 Both；回读最大/最小池、生命周期及 CapacityBudget 的当前节点所选去重池配置合计，不是实际占用或集群全量，Quartz/其它节点/扩展库/外部客户端须另计。独立应急鉴权，需要 database-pools/v1 的 API。'),
         operationId: z.string().regex(/^[0-9a-f]{32}$/u).optional().describe('DatabasePoolRecovery: 恢复操作编号，回读各节点状态；Pending/Incomplete 不代表已恢复。'),
-    }, async ({ action, keyword, type, category, source, level, levelMin, searchMonth, pageIndex, pageSize, windowMinutes, windowSeconds, top, includeHost, includeDocker, traceId, incidentId, serviceName, apiEngineKey, name, lines, kind, status, dimensionType, rangeKey, hours, observedOsClient, transferAction, ip, userId, endpoint, poolTarget, operationId, }) => {
+    }, async ({ action, keyword, type, category, source, level, levelMin, searchMonth, pageIndex, pageSize, windowMinutes, windowSeconds, top, includeHost, includeDocker, traceId, incidentId, serviceName, apiEngineKey, name, lines, kind, status, dimensionType, rangeKey, hours, observedOsClient, transferAction, ip, userId, endpoint, poolTarget, operationId, nodeId, fromUtc, toUtc, take, }) => {
         try {
             if (action === 'DatabasePoolRecovery' && !operationId) {
                 return { content: [{ type: 'text', text: '连接池恢复回读必须传入原 operationId；请求超时不能换编号重试。' }], isError: true };
@@ -5352,8 +5356,12 @@ export function createMcpServer(client, context) {
             if (action === 'MemoryIncident' && !incidentId) {
                 return { content: [{ type: 'text', text: '请先查询 MemoryIncidents，并传入 incidentId。' }], isError: true };
             }
+            if (action === 'ResourceHistory' && (!fromUtc || !toUtc || Date.parse(fromUtc) >= Date.parse(toUtc))) {
+                return { content: [{ type: 'text', text: 'ResourceHistory 必须传入有效且递增的 UTC 起止时间。' }], isError: true };
+            }
             const result = await client.querySystemObservability({
                 Action: action,
+                ...(action === 'ResourceHistory' ? { NodeId: nodeId, FromUtc: fromUtc, ToUtc: toUtc, Take: take } : {}),
                 ...(poolTarget ? { Target: poolTarget } : {}),
                 ...(operationId ? { OperationId: operationId } : {}),
                 ...(keyword ? { Keyword: keyword, _Keyword: keyword } : {}),

@@ -339,6 +339,15 @@ MCP 的 `Memory` 动作保持不变。排查优化版时可补查 `Executions.Ob
 
 ## CPU 与热点接口怎么解释
 
+### 在 MongoDB 回看节点与接口资源
+
+API 后台每 5 秒采集 CPU 和内存，每 30 秒补采磁盘、磁盘 I/O、网卡流量、API 进程驻留内存与托管堆、数据库连接及接口引擎资源样本。每节点按 30 秒桶保存一条真实历史样本，MongoDB TTL 保留 30 天。短故障可能落在两次采样之间；结合原始异常、`TraceId`、部署版本和现有内存事故记录定位。
+
+- `microi_query_system_observability` 的 `ResourceNodes` 列出最近保留的节点。用 `ResourceHistory` 传 `nodeId`、`fromUtc`、`toUtc` 和 `take` 查询，省略节点时查当前 API。时间使用带 `Z` 的 UTC，起点包含、终点排除。单次最多 120 个桶。长区间返回每桶末条，定位短峰值时缩小查询窗口。
+- `runtimeDiagnostics.database` 区分 `Opening`、`OpenedByOrm`、配置池上限和 MySQL 实例 `Threads_connected`。按同一节点与启动周期比较连接压力失败次数与数据库拒绝增量。主库处于退避或探测不可用时，保留最近已知失败分类与原始 MySQL 错误号。
+- `runtimeDiagnostics.apiEngines` 保留高 CPU、托管分配和数据库/HTTP 等待的样本及执行 ID。CPU 是已观测的实际线程时间，尚未到边界的执行会少计。托管分配量与进程驻留内存分开；数据库和 HTTP 等待是墙钟时间，不可相加当作磁盘 I/O。数据库实例、存储或其它节点的内部消耗需与对应指标交叉核对。
+- `sourceScope`、各来源采样时间及空值说明容器可见范围、首次采样或数据缺口。历史入口仅 API 主租户平台管理员可用。MongoDB 不可写或节点停机的时间段可能出现缺口。
+
 热点接口的“耗时占比”表示它在选定窗口内贡献的请求总耗时比例，适合排序定位。例如某接口占 36%，说明先检查它最划算，但这不等于该接口精确消耗了 36% CPU。数据库等待、外部 HTTP、锁等待和序列化都会拉高请求耗时。
 
 “进程 CPU（多核原始）”允许超过 100%。例如 `247.7%` 表示进程当时约使用 `2.477` 个逻辑核，并不等于整台服务器已经使用 247.7%；判断节点是否过载应优先看按逻辑处理器数归一化后的进程 CPU，再结合主机 CPU、请求率、活动请求、GC 和 P95。控制台把归一化 CPU 作为主指标，同时保留原始值和等效核心数用于容量分析。
@@ -667,6 +676,18 @@ IP 治理必须两步执行。第一次不传 `confirmExecution` 只返回 dry-r
 ### 连接池耗尽时通过 MCP 在线恢复
 
 `obtaining a connection from the pool` 表示应用进程没有及时借到驱动连接。MySQL 的 `max_connections`、应用池的 `MaximumPoolSize`、正在执行 SQL 的数量是不同指标；少量 `Sleep`、低 CPU 或数据库重启都不能证明应用池已经恢复。
+
+新版后端的 `DatabasePools` 返回 `FirstConnectionFailure`、`LastConnectionFailure` 和
+`CircuitState`。按页面诊断编号 `DiagnosticId` 与 `ObservedAtUtc` 查首发，
+再核对 `Reason`、`DriverNumber`、`SocketError` 与 `OpenDurationMilliseconds`。
+可区分 DNS 解析失败、TCP 拒绝或超时、TLS 握手失败、连接池等待以及 MySQL 实例或账号限额。
+驱动只给出通用错误时记录 `DriverConnectFailed`，应继续取得数据库或网络侧证据。
+
+站点在确定租户前失败时，首发事件可在接收该请求的 API 节点日志和主租户
+【系统日志/监控】中按编号查询，事件 `Action=DatabaseConnectionOpenFailed`。
+可用时再用 `ResourceHistory` 对齐同一节点、时间窗的 `Threads_connected`、
+`max_connections` 和 `Connection_errors_max_connections`。回读缺项时核对版本、节点
+及采样窗口。有效证据从新版本上线后开始产生。
 
 包含 `database-pools/v1` 协议的新后端与配套 MCP 支持以下操作。首次使用需要正常升级后端与 MCP；已经运行该协议的节点发生故障时，恢复过程无需重启数据库或 API。此应急协议由框架提供，不依赖商城查询引擎，不需要为它重装【系统日志/监控】应用。
 

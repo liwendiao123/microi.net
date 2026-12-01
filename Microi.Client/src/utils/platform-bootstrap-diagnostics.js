@@ -15,9 +15,13 @@ const DATABASE_ERROR_GUIDES = Object.freeze({
         reason: "数据库连接数已耗尽，或数据库主机因连续连接失败暂时阻止了连接。",
         solution: "请检查数据库最大连接数、当前连接占用和主机阻断状态，先恢复数据库容量，再刷新页面；不要仅反复刷新制造更多连接。"
     },
+    DatabasePoolExhausted: {
+        reason: "后端暂时没有可用的数据库连接。",
+        solution: "请在稍后重新加载。若持续出现，请让管理员在系统日志/监控中核对池等待、在用连接、慢查询及长事务。"
+    },
     DatabaseEndpointUnreachable: {
         reason: "后端无法连接数据库服务器，可能是地址、端口、容器网络、防火墙或数据库服务状态异常。",
-        solution: "请从当前后端容器验证数据库地址和端口可达，并同时核对数据库连接与只读数据库连接；修复网络或服务后刷新租户运行配置。"
+        solution: "请稍后重新加载。若持续出现，请让管理员用诊断编号查首发连接异常，并从当前后端容器验证数据库网络和服务状态。"
     },
     DatabaseConnectionUnavailable: {
         reason: "后端无法使用当前租户的数据库连接。",
@@ -31,7 +35,7 @@ function readMessage(result) {
 
 function readErrorCode(result, message) {
     const structuredCode = String(result?.DataAppend?.ErrorCode || "").trim();
-    if (DATABASE_ERROR_GUIDES[structuredCode]) return structuredCode;
+    if (Object.prototype.hasOwnProperty.call(DATABASE_ERROR_GUIDES, structuredCode)) return structuredCode;
     const taggedCode = message.match(/(?:ErrorCode\s*=\s*|\[)(Database[A-Za-z]+)(?:\]|\b)/i)?.[1];
     if (taggedCode) {
         const canonicalCode = Object.keys(DATABASE_ERROR_GUIDES)
@@ -51,6 +55,9 @@ function readErrorCode(result, message) {
     if (/too many connections|max_user_connections|blocked because of many connection errors/i.test(message)) {
         return "DatabaseCapacityExceeded";
     }
+    if (/obtaining a connection from the pool|all pooled connections were in use|pool is exhausted/i.test(message)) {
+        return "DatabasePoolExhausted";
+    }
     if (/unable to connect|connection refused|connection timed out|timeout expired/i.test(message)) {
         return "DatabaseEndpointUnreachable";
     }
@@ -69,17 +76,29 @@ function readRetryAfterSeconds(result, message) {
     return match ? Math.min(86400, Number(match[1])) : 0;
 }
 
-export function formatPlatformSysConfigFailure(result) {
+export function readPlatformDatabaseFailure(result) {
     const message = readMessage(result);
     const errorCode = readErrorCode(result, message);
-    if (!errorCode) return message || "后端未返回可用的系统设置。";
+    if (!errorCode) return null;
+    const taggedId = message.match(/\[DiagnosticId=([0-9a-f]{32})\]/i)?.[1];
+    const candidate = String(result?.DataAppend?.DiagnosticId || taggedId || "");
+    return {
+        errorCode,
+        retryAfterSeconds: readRetryAfterSeconds(result, message),
+        diagnosticId: /^[0-9a-f]{32}$/i.test(candidate) ? candidate.toLowerCase() : ""
+    };
+}
 
+export function formatPlatformSysConfigFailure(result) {
+    const failure = readPlatformDatabaseFailure(result);
+    if (!failure) return readMessage(result) || "后端未返回可用的系统设置。";
+    const { errorCode, retryAfterSeconds, diagnosticId } = failure;
     const guide = DATABASE_ERROR_GUIDES[errorCode];
-    const retryAfterSeconds = readRetryAfterSeconds(result, message);
     const retryText = retryAfterSeconds > 0
-        ? ` 后端保护性重试约剩余 ${retryAfterSeconds} 秒；配置未修复前无需反复刷新。`
+        ? ` 后端保护性重试约剩余 ${retryAfterSeconds} 秒。`
         : "";
-    return `数据库连接失败：${guide.reason}${retryText} 解决方案：${guide.solution} 为保护凭据，请勿在页面或工单中粘贴含密码的完整连接串。`;
+    const reference = diagnosticId ? ` 诊断编号 ${diagnosticId}。` : "";
+    return `数据库连接失败：${guide.reason}${retryText}${reference} 解决方案：${guide.solution} 为保护凭据，请勿在页面或工单中粘贴含密码的完整连接串。`;
 }
 
 export const platformDatabaseErrorGuides = DATABASE_ERROR_GUIDES;

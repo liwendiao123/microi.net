@@ -145,4 +145,24 @@ public sealed class ConnectionPoolTests
         db.EndBatchConnection();
         Assert.True(factory.Last.Disposed);
     }
+
+    [Fact]
+    public void TransactionalBatchUsesOnlyTheTransactionConnection()
+    {
+        var factory = new FaultFactory { DetachTransactionAtCompletion = true };
+        var db = new Database(new FaultProvider(factory));
+        using var transaction = db.BeginTransaction();
+        var ownedByCaller = factory.Last!;
+        db.BeginBatchConnection(1, transaction);
+        Assert.Same(ownedByCaller, factory.Last);
+        db.EndBatchConnection();
+        Assert.False(ownedByCaller.Disposed);
+        Assert.Equal(ConnectionState.Open, ownedByCaller.State);
+
+        db.BeginBatchConnection(1, IsolationLevel.ReadCommitted);
+        var ownedByBatch = factory.Last!;
+        Assert.Same(ownedByBatch, db.GetConnection());
+        db.EndBatchConnection();
+        Assert.True(ownedByBatch.Disposed);
+    }
 }
