@@ -1,30 +1,68 @@
 using System.Reflection;
+using Dos.Common;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microi.net;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.Tests.Common;
 
+[Collection("TenantContextGlobal")]
 public class IdentityUpgradePackageTests
 {
     [Fact]
-    public void IdentityPackageUpgradeIsAppliedPerHydratedTenant()
+    public async Task IdentityPackageUpgradeIsAppliedPerHydratedTenant()
     {
-        var root = FindRepositoryRoot();
-        var hostedService = File.ReadAllText(Path.Combine(
-            root, "Microi.Server", "Microi.Upgrade", "MicroiUpgradeHostedService.cs"));
-        var appStoreUpgrade = File.ReadAllText(Path.Combine(
-            root, "Microi.Server", "Microi.Upgrade", "13-UpgradeAppStore.cs"));
-
-        Assert.Contains("OsClient.ClientList.Values", hostedService, StringComparison.Ordinal);
-        Assert.Contains("for (var index = 0; index < tenantNames.Count; index++)", hostedService, StringComparison.Ordinal);
-        Assert.Contains("var tenantName = tenantNames[index]", hostedService, StringComparison.Ordinal);
-        Assert.Contains("UpgradeProgress.EnterTenant(tenantName, index + 1, tenantNames.Count, batch)", hostedService, StringComparison.Ordinal);
-        Assert.Contains("UpgradeTenantAsync(tenantName", hostedService, StringComparison.Ordinal);
+        var tenantA = "upgrade-a-" + Guid.NewGuid().ToString("N");
+        var tenantB = "upgrade-b-" + Guid.NewGuid().ToString("N");
+        var keys = new[] { tenantA, tenantB, tenantA.ToUpperInvariant() };
+        var previousMain = Environment.GetEnvironmentVariable("OsClient");
+        var main = "upgrade-main-" + Guid.NewGuid().ToString("N");
+        var calls = new RecordingUpgrade();
+        using var host = new HostBuilder().ConfigureServices(services =>
+        {
+            services.AddMicroiUpgrade();
+            services.AddSingleton<IMicroiUpgrade>(calls);
+        }).Build();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            Environment.SetEnvironmentVariable("OsClient", main);
+            // 模拟已挂载的两个子租户及历史大小写重复项，检查宿主真实调用和进度归属。
+            foreach (var key in keys) OsClientExtend.ClientList.TryAdd(key, new OsClientSecret { OsClient = key });
+            await host.StartAsync(timeout.Token);
+            var worker = Assert.Single(host.Services.GetServices<IHostedService>().OfType<MicroiUpgradeHostedService>());
+            await worker.ExecuteTask!.WaitAsync(timeout.Token);
+            Assert.Equal(main, calls.Tenants.First());
+            foreach (var expected in new[] { main, tenantA, tenantB })
+                Assert.Single(calls.Tenants, name => string.Equals(name, expected, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            try { await host.StopAsync(CancellationToken.None); }
+            finally
+            {
+                foreach (var key in keys) OsClientExtend.ClientList.TryRemove(key, out _);
+                Environment.SetEnvironmentVariable("OsClient", previousMain);
+            }
+        }
+        var appStoreUpgrade = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Microi.Server", "Microi.Upgrade", "13-UpgradeAppStore.cs"));
         Assert.DoesNotContain("SaaSEnginePackageResourceName", appStoreUpgrade, StringComparison.Ordinal);
-        Assert.Contains(
-            "InstallUpgradePackage(osClient, errors, BootstrapPackageResourceName",
-            appStoreUpgrade,
-            StringComparison.Ordinal);
+        Assert.Contains("InstallUpgradePackage(osClient, errors, BootstrapPackageResourceName", appStoreUpgrade, StringComparison.Ordinal);
+    }
+
+    private sealed class RecordingUpgrade : IMicroiUpgrade
+    {
+        internal List<string> Tenants { get; } = new();
+        public Task<DosResult> UpgradeTenantAsync(string tenant, string taskId = null!, CancellationToken cancellationToken = default)
+        {
+            Assert.Contains("：" + tenant + "】", UpgradeProgress.Prefix(), StringComparison.Ordinal);
+            Tenants.Add(tenant);
+            return Task.FromResult(new DosResult(1));
+        }
+        public Task<DosResult> EnsureRuntimePhysicalPrerequisitesAsync(OsClientSecret tenant, CancellationToken token = default) => throw new NotSupportedException();
+        public Task<DosResult> EnsureStartupDependenciesAsync(OsClientSecret tenant, CancellationToken token = default) => throw new NotSupportedException();
+        public Task<DosResultList<MicroiUpgradeResult>> Upgrade(string version, OsClientSecret tenant) => throw new NotSupportedException();
     }
 
     [Fact]
