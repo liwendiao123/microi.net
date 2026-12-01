@@ -1,6 +1,8 @@
 using System.Reflection;
+using Jint;
 using Microi.net;
 using Microi.net.Api;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Dos.Common.Tests;
@@ -11,12 +13,6 @@ public class ApiEngineCacheCompatibilityTests
         typeof(MicroiUpgrade).Assembly.GetType(
             "Microi.net.ApiEngineCacheCompatibility",
             throwOnError: true)!;
-
-    private static readonly MethodInfo NormalizeMethod =
-        typeof(ApiEngine).GetMethod(
-            "TryNormalizeApiEngineCache",
-            BindingFlags.NonPublic | BindingFlags.Static)
-        ?? throw new InvalidOperationException("接口引擎缓存兼容方法不存在。");
 
     private static readonly MethodInfo AuthoritativeReadPolicyMethod =
         typeof(ApiEngine).GetMethod(
@@ -61,46 +57,64 @@ public class ApiEngineCacheCompatibilityTests
         ?? throw new InvalidOperationException("接口引擎多路由校验事件兼容方法不存在。");
 
     [Theory]
-    [InlineData("{\"ApiEngineKey\":\"get-microi-store\",\"IsEnable\":1}")]
-    [InlineData("\"{\\\"ApiEngineKey\\\":\\\"get-microi-store\\\",\\\"IsEnable\\\":1}\"")]
-    public void StandardAndDoubleEncodedJsonBecomeDynamicObjects(string cachedValue)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StandardAndDoubleEncodedJsonBecomeDynamicObjects(bool doubleEncoded)
     {
-        var arguments = new object?[] { cachedValue, null };
-
-        var success = Assert.IsType<bool>(NormalizeMethod.Invoke(null, arguments));
-
-        Assert.True(success);
-        var model = Assert.IsType<JObject>(arguments[1]);
-        Assert.Equal("get-microi-store", model.Value<string>("ApiEngineKey"));
-        Assert.Equal(1, model.Value<int>("IsEnable"));
+        var json = CompleteSnapshot.ToString(Formatting.None);
+        var cachedValue = doubleEncoded ? JsonConvert.SerializeObject(json) : json;
+        Assert.True(ApiEngineRouteCache.TryReadSnapshot(cachedValue, out var model));
+        Assert.True(JToken.DeepEquals(CompleteSnapshot, model));
     }
 
     [Fact]
     public void HistoricalSystemTypeNameIsRejectedForDatabaseFallback()
     {
-        var arguments = new object?[]
-        {
-            "System.Dynamic.ExpandoObject",
-            null
-        };
-
-        var success = Assert.IsType<bool>(NormalizeMethod.Invoke(null, arguments));
-
-        Assert.False(success);
-        Assert.Null(arguments[1]);
+        Assert.False(ApiEngineRouteCache.TryReadSnapshot("System.Dynamic.ExpandoObject", out var model));
+        Assert.Null(model);
     }
 
     [Fact]
     public void ExistingJObjectKeepsItsObjectShape()
     {
-        var cachedValue = JObject.Parse(
-            "{\"ApiEngineKey\":\"get-microi-store\",\"IsEnable\":1}");
-        var arguments = new object?[] { cachedValue, null };
+        var cachedValue = CompleteSnapshot;
+        Assert.True(ApiEngineRouteCache.TryReadSnapshot(cachedValue, out var model));
+        Assert.Same(cachedValue, model);
+    }
 
-        var success = Assert.IsType<bool>(NormalizeMethod.Invoke(null, arguments));
+    private static JObject CompleteSnapshot => JObject.Parse("""
+        {"Id":"engine-id","ApiEngineKey":"example","ApiAddress":"/api/example",
+         "ApiRole":null,"ApiV8Code":"return {Code:1};","IsEnable":1,"IsDeleted":false,
+         "StopHttp":null,"AllowAnonymous":1}
+        """);
 
-        Assert.True(success);
-        Assert.Same(cachedValue, arguments[1]);
+    [Theory]
+    [InlineData("AllowAnonymous")]
+    [InlineData("IsEnable")]
+    [InlineData("StopHttp")]
+    [InlineData("IsDeleted")]
+    [InlineData("ApiRole")]
+    [InlineData("ApiV8Code")]
+    public void AProjectedCacheRowCannotSupplyRuntimeDefaults(string missingField)
+    {
+        var projected = CompleteSnapshot;
+        Assert.True(projected.Remove(missingField));
+        Assert.False(ApiEngineRouteCache.TryReadSnapshot(projected, out _));
+    }
+
+    [Fact]
+    public void ClosedAndNullableAnonymousFlagsStayClosed()
+    {
+        foreach (var closed in new JToken[] { JValue.CreateNull(), new JValue(false), new JValue(0), new JValue("0") })
+        {
+            var row = CompleteSnapshot;
+            row["AllowAnonymous"] = closed;
+            Assert.True(ApiEngineRouteCache.TryReadSnapshot(row, out var model));
+            Assert.False(Dos.Common.DynamicHelper.GetDynamicBoolValue(model, "AllowAnonymous"));
+        }
+        var invalid = CompleteSnapshot;
+        invalid["StopHttp"] = "malformed";
+        Assert.False(ApiEngineRouteCache.TryReadSnapshot(invalid, out _));
     }
 
     // zhy 2026-08-21：回归数据库冷缓存回源时的强类型别名提取，防止再次出现空响应 404。
@@ -301,8 +315,10 @@ public class ApiEngineCacheCompatibilityTests
         Assert.DoesNotContain(
             "fallbackResult = await MicroiEngine.ApiEngine.GetApiEngineModel(new ApiEngineParam",
             dynamicRouteSource);
-        Assert.Contains("ApiEngineAuthoritativeStore.GetEnabledModel", apiEngineSource);
-        Assert.Contains("ApiEngineAuthoritativeStore.GetEnabledByMultiRoute", apiEngineSource);
+        Assert.Contains("ApiEngineAuthoritativeStore.GetConfiguredModel", apiEngineSource);
+        Assert.Contains("ApiEngineAuthoritativeStore.GetConfiguredByMultiRoute", apiEngineSource);
+        Assert.Contains("ApiEngineRouteCache.TryReadSnapshot", apiEngineSource);
+        Assert.Contains("ApiEngineRouteCache.TryReadSnapshot", dynamicRouteSource);
         Assert.Contains("ApiEngineAuthoritativeStore.GetAllEnabled(client)", initializerSource);
         Assert.DoesNotContain("MicroiEngine.FormEngine.GetTableDataAsync", initializerSource);
         Assert.Contains("RemoveParentAsync", initializerSource);
@@ -336,16 +352,73 @@ public class ApiEngineCacheCompatibilityTests
     }
 
     [Fact]
-    public void UpgradeEventAlwaysWritesJsonTextForV3AndV6()
+    public void UpgradeEventInvalidatesAliasesWithoutPublishingTheFormPatch()
     {
         var script = Assert.IsType<string>(CompatibleEventField.GetRawConstantValue());
 
-        Assert.Contains("MICROI_APIENGINE_CACHE_MULTI_ROUTE_V2", script);
+        Assert.Contains("MICROI_APIENGINE_CACHE_INVALIDATE_V3", script);
         Assert.Contains("var formModel = V8.Form || {};", script);
-        Assert.Contains("JSON.stringify(formModel)", script);
         Assert.Contains("ApiRoutes", script);
         Assert.Contains("split(';')", script);
-        Assert.DoesNotContain(", formModel);", script);
+        Assert.Contains("V8.Cache.Remove", script);
+        Assert.DoesNotContain("V8.Cache.Set", script);
+    }
+
+    [Fact]
+    public void HistoricalSavePublishesPartialRowsAndOnlyTheStockEventIsUpgraded()
+    {
+        var legacy = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Microi.Server", "Microi.Tests",
+            "Fixtures", "RetiredUpgrade", "sys-apiengine-submit-after-v2.js"));
+        var latest = Assert.IsType<string>(CompatibleEventField.GetRawConstantValue());
+        var written = new Dictionary<string, string>();
+        var removed = new HashSet<string>();
+        var engine = new Engine()
+            .SetValue("writeCache", new Action<string, string>((key, value) => written[key] = value))
+            .SetValue("removeCache", new Action<string>(key => removed.Add(key)));
+        engine.Execute("""
+            var V8 = {
+                OsClient: 'fixture-tenant',
+                Form: { Id: 'engine-id', ApiEngineKey: 'example', ApiAddress: '/api/example', ApiRoutes: '/api/new', ApiV8Code: 'return 1;' },
+                OldForm: { Id: 'engine-id', ApiEngineKey: 'example', ApiAddress: '/api/example', ApiRoutes: '/api/old', AllowAnonymous: 1 },
+                Cache: { Set: writeCache, Remove: removeCache }
+            };
+            """);
+        engine.Execute(legacy);
+        Assert.Equal(4, written.Count);
+        foreach (var cached in written.Values)
+        {
+            Assert.Null(JObject.Parse(cached).Property("AllowAnonymous"));
+            Assert.False(ApiEngineRouteCache.TryReadSnapshot(cached, out _));
+        }
+
+        written.Clear();
+        removed.Clear();
+        engine.Execute(latest);
+        Assert.Empty(written);
+        foreach (var alias in new[] { "engine-id", "example", "/api/example", "/api/old", "/api/new", "/apiengine/example" })
+            Assert.Contains(ApiEngineRouteCache.Key("fixture-tenant", alias), removed);
+
+        var args = new object?[] { legacy, null };
+        Assert.True(Assert.IsType<bool>(UpgradeEventMethod.Invoke(null, args)));
+        Assert.Equal(latest, args[1]);
+        args = new object?[] { latest, null };
+        Assert.False(Assert.IsType<bool>(UpgradeEventMethod.Invoke(null, args)));
+        var custom = legacy + "\nconsole.log('custom-handler');";
+        args = new object?[] { custom, null };
+        Assert.False(Assert.IsType<bool>(UpgradeEventMethod.Invoke(null, args)));
+        Assert.Equal(custom, args[1]);
+    }
+
+    [Theory]
+    [InlineData("OfficialApplications", "app.microi.saas-engine.json")]
+    [InlineData("Microi.Upgrade", "app.microi.bootstrap.json")]
+    public void PackagedApiEnginePostSaveUsesTheSameStockEvent(string packageDirectory, string packageName)
+    {
+        var path = Path.Combine(FindRepositoryRoot(), "Microi.Server", packageDirectory, "Resource", packageName);
+        var package = JObject.Parse(File.ReadAllText(path));
+        var table = Assert.Single(package["DiyTables"]!, row => row.Value<string>("Name") == "sys_apiengine");
+        var expected = Assert.IsType<string>(CompatibleEventField.GetRawConstantValue()).ReplaceLineEndings("\n");
+        Assert.Equal(expected, table.Value<string>("SubmitAfterServerV8")?.ReplaceLineEndings("\n"));
     }
 
     [Fact]
