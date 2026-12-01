@@ -33,6 +33,28 @@
 AI 配置时使用 `microi_create_table/microi_update_table` 的 `fieldDescriptionMode`，
 或 Manifest 的 `tables[].fieldDescriptionMode`。配置需配套前后端与表单引擎应用，写后回读再检查实际表单。
 
+### 折叠分组和页签的说明
+
+双击设计画布上的「折叠分组」或「字段页签」，在专项配置中将**说明显示方式**设为「图标提示」。
+图标位于组件标题后，在桌面可悬停或用键盘聚焦查看，触屏可点击查看。
+选择「直接显示」可恢复说明文字。图标模式下标题垂直居中，行高、间距和图标随主题设置中的「界面密度」变化。
+
+表级页签通过**表单属性 → 工作台与分组 → 分组说明显示方式**设置。它作用于现代工作台的分组导航、内容标题，以及选择「跟随表单」的折叠分组和字段页签。
+仅配置了自动项数的分组仍显示项数。「隐藏分组项数说明」开启时，导航中的说明也随之隐藏。
+
+同一位置可开启**默认不显示说明图标**。开启后，鼠标移入字段、分组标题或页签区域时显示图标，
+移到图标上可查看原文。键盘焦点也能显示图标，触屏可直接点击图标。该开关作用于已设置为图标提示的说明，并保留图标位置以避免标题跳动。
+
+| 配置对象 | 图标提示的保存位置和值 |
+| --- | --- |
+| 折叠分组 | `diy_field.Config.CollapseGroup.DescriptionMode = "tooltip"` |
+| 字段页签 | `diy_field.Config.FieldTabs.DescriptionMode = "tooltip"` |
+| 表级分组 | `diy_table.FormPresentation.SectionDescriptionMode = "tooltip"` |
+| 单个表级页签 | `diy_table.Tabs[].DescriptionMode = "tooltip"`，可覆盖表级设置 |
+| 默认不显示说明图标 | `diy_table.FormPresentation.HideDescriptionIconByDefault = true` |
+
+单个页签或组件未指定模式时继承表级设置。表级默认「直接显示」。没有说明文字时只显示标题。打印仍会显示说明正文。
+
 ## 数据表格单元格对齐
 
 【字段属性 → 表格对齐】保存为顶层 `diy_field.TableAlign`，支持 `auto/left/center/right`。

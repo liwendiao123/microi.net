@@ -25,24 +25,38 @@
                     <small>{{ PresentationNavigationCountText }}</small>
                 </div>
                 <div class="diy-form-section-nav__items">
-                    <button
+                    <div
                         v-for="section in PresentationSections"
                         :key="section.Key"
-                        type="button"
-                        class="diy-form-section-nav__item"
-                        :class="{ active: section.Key === FieldActiveTab }"
-                        :aria-current="section.Key === FieldActiveTab ? 'page' : undefined"
-                        @click="ActivatePresentationSection(section)"
+                        class="diy-form-section-nav__item diy-description-hover-area"
+                        :class="{ active: section.Key === FieldActiveTab, 'has-description-hint': ShowPresentationNavigationHint(section) }"
                     >
-                        <span class="diy-form-section-nav__icon">
+                        <button
+                            type="button"
+                            class="diy-form-section-nav__activate"
+                            :aria-label="section.Title"
+                            :aria-current="section.Key === FieldActiveTab ? 'page' : undefined"
+                            @click="ActivatePresentationSection(section)"
+                        ></button>
+                        <span class="diy-form-section-nav__icon" aria-hidden="true">
                             <fa-icon :icon="section.Icon || 'far fa-folder-open'" />
                         </span>
                         <span class="diy-form-section-nav__copy">
-                            <b>{{ section.Title }}</b>
-                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount" v-safe-html="section.NavigationSubtitleHtml"></small>
+                            <span class="diy-form-section-nav__title-row">
+                                <b>{{ section.Title }}</b>
+                                <span v-if="ShowPresentationNavigationHint(section)" class="diy-form-section-nav__hint">
+                                    <DiyFieldDescriptionHint
+                                        :description="section.NavigationDescriptionHtml"
+                                        :label="`${section.Title}导航说明`"
+                                        rich-text
+                                    />
+                                </span>
+                            </span>
+                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)"
+                                v-safe-html="section.NavigationSubtitleHtml"></small>
                         </span>
                         <span v-if="!EffectivePresentationConfig.Navigation.HideBadge" class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
-                    </button>
+                    </div>
                 </div>
                 <div v-if="PresentationNavigationFooter.Visible" class="diy-form-section-nav__footer">
                     <strong v-if="PresentationNavigationFooter.Title">{{ PresentationNavigationFooter.Title }}</strong>
@@ -50,16 +64,28 @@
                 </div>
             </aside>
             <section class="diy-form-presentation-main">
-                <header v-if="IsControlCenterPresentation" class="diy-form-section-head">
+                <header
+                    v-if="IsControlCenterPresentation"
+                    class="diy-form-section-head diy-description-hover-area"
+                    :class="{ 'has-description-hint': ShowActivePresentationSectionHint }"
+                >
                     <div class="diy-form-section-head__identity">
                         <span class="diy-form-section-head__icon" aria-hidden="true">
                             <fa-icon :icon="ResolveTabIcon(ActivePresentationSection.Icon, ActivePresentationSection.Index)" />
                         </span>
                         <div class="diy-form-section-head__copy">
                             <span class="diy-form-section-head__eyebrow">{{ ActivePresentationSection.SectionEyebrow }}</span>
-                            <h3>{{ ActivePresentationSection.SectionTitle }}</h3>
+                            <div class="diy-form-section-head__title-row">
+                                <h3>{{ ActivePresentationSection.SectionTitle }}</h3>
+                                <DiyFieldDescriptionHint
+                                    v-if="ShowActivePresentationSectionHint"
+                                    :description="ActivePresentationSection.SectionSubtitleHtml"
+                                    :label="`${ActivePresentationSection.SectionTitle}分组说明`"
+                                    rich-text
+                                />
+                            </div>
                             <div
-                                v-if="ActivePresentationSection.SectionSubtitleHtml"
+                                v-if="ActivePresentationSection.SectionSubtitleHtml && !ShowActivePresentationSectionHint"
                                 class="diy-form-section-head__description"
                                 v-safe-html="ActivePresentationSection.SectionSubtitleHtml"
                             ></div>
@@ -205,7 +231,7 @@
                                             :title="$t('Msg.DragResizeWidth') + ': ' + field._span + '/24'"
                                             @mousedown="startResizeWidth(field, $event)"
                                         ></div>
-                                        <div class="container-form-item">
+                                        <div class="container-form-item diy-description-hover-area">
                                         <el-form-item
                                             v-show="GetFieldIsShow(field)"
                                             :label-position="GetLabelPosition(field)"
@@ -314,7 +340,7 @@
                                     :xs="24"
                                     :data-field-id="field.Id"
                                 >
-                                    <div class="container-form-item">
+                                    <div class="container-form-item diy-description-hover-area">
                                         <el-form-item
                                             v-show="GetFieldIsShow(field)"
                                             :label-position="GetLabelPosition(field)"
@@ -466,6 +492,7 @@ import { initV8IdentityVerification } from "@/utils/v8-identity-verification.js"
 import { initV8Print } from "@/utils/v8-print.js";
 import { formTrace } from "@/utils/form-engine-trace.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
+import { formDescriptionAppearanceKey } from "./utils/layout-description.js";
 import DiyReadonlyValue from "./diy-field-component/diy-readonly-value.vue";
 import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vue";
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
@@ -515,6 +542,10 @@ export default {
         const SysConfig = computed(() => diyStore.SysConfig);
         const GetCurrentUser = computed(() => diyStore.GetCurrentUser);
         return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache };
+    },
+    provide() {
+        // 嵌套表单重新提供自己的设置，弹层与子字段按当前表单的选项渲染。
+        return { [formDescriptionAppearanceKey]: computed(() => this.EffectivePresentationConfig) };
     },
     props: {
         CodeEditorMini: {

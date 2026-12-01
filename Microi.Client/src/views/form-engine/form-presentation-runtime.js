@@ -1,3 +1,5 @@
+import { normalizeLayoutDescriptionMode } from "./utils/layout-description.js";
+
 const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 
 const LAYOUT_COMPONENTS = new Set([
@@ -291,6 +293,8 @@ export function resolveFormPresentationConfig(table, legacyConfig, presentationM
     merged.Navigation = mergeRecords(normalizeNavigation(legacy), normalizeNavigation(tableConfig));
     merged.Navigation.HideCount = normalizeBoolean(merged.Navigation.HideCount);
     merged.Navigation.HideBadge = normalizeBoolean(merged.Navigation.HideBadge);
+    merged.SectionDescriptionMode = normalizeLayoutDescriptionMode(merged.SectionDescriptionMode);
+    merged.HideDescriptionIconByDefault = normalizeBoolean(merged.HideDescriptionIconByDefault);
 
     const explicitMode = String(presentationMode || "").trim();
     const isClassicEscape = ["classic", "legacy"].includes(explicitMode.toLowerCase());
@@ -377,13 +381,16 @@ export function buildFormPresentationSections(options) {
         });
         const fallbackTitle = normalizeSectionTitle(tab.Name, table);
         const title = normalizeSectionTitle(firstDefined(meta.Title, meta.Label, fallbackTitle), table);
-        const descriptionHtml = String(firstDefined(meta.DescriptionHtml, meta.Description, "") || "");
+        const descriptionHtml = String(firstDefined(meta.DescriptionHtml, meta.Description, "") || "").trim();
         const formSubtitleHtml = tabs.length <= 1
             ? String(firstDefined(config.SectionSubtitleHtml, config.WorkbenchDescription, "") || "")
             : "";
         const subtitleTemplate = firstDefined(meta.SubtitleHtml, meta.NavigationSubtitleHtml);
-        const navigationSubtitleHtml = subtitleTemplate !== undefined && subtitleTemplate !== null && subtitleTemplate !== ""
-            ? formatPresentationText(subtitleTemplate, countContext)
+        const formattedSubtitle = formatPresentationText(subtitleTemplate, countContext).trim();
+        // 自动计数不是说明。图标只收纳已有说明，计数仍沿用分组的显示设置。
+        const navigationDescriptionHtml = formattedSubtitle || descriptionHtml;
+        const navigationSubtitleHtml = formattedSubtitle
+            ? formattedSubtitle
             : (descriptionHtml ? `${descriptionHtml} · ${countLabel}` : countLabel);
 
         return {
@@ -391,6 +398,8 @@ export function buildFormPresentationSections(options) {
             Index: index,
             Title: title,
             Icon: String(firstDefined(meta.Icon, "") || ""),
+            DescriptionMode: normalizeLayoutDescriptionMode(meta.DescriptionMode, normalizeLayoutDescriptionMode(config.SectionDescriptionMode)),
+            NavigationDescriptionHtml: navigationDescriptionHtml,
             NavigationSubtitleHtml: String(navigationSubtitleHtml || ""),
             SectionEyebrow: String(firstDefined(meta.SectionEyebrow, config.SectionEyebrow, "FORM SECTION") || ""),
             SectionTitle: String(firstDefined(meta.SectionTitle, meta.ContentTitle, title) || title),
@@ -400,7 +409,7 @@ export function buildFormPresentationSections(options) {
                 descriptionHtml || undefined,
                 formSubtitleHtml || undefined,
                 ""
-            ) || ""),
+            ) || "").trim(),
             FooterTitle: String(firstDefined(meta.FooterTitle, meta.Footer && meta.Footer.Title, "") || ""),
             FooterDescriptionHtml: String(firstDefined(
                 meta.FooterDescriptionHtml,

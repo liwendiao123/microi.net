@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { compileScript, compileStyle, compileTemplate, parse } from "@vue/compiler-sfc";
+import { chromium } from "@playwright/test";
+import { build } from "esbuild";
+import { compileString } from "sass";
+
+const client = fileURLToPath(new URL("../", import.meta.url));
+const formRoot = path.join(client, "src/views/form-engine");
+const files = [
+    "diy-components/DiyFieldDescriptionHint.vue",
+    "diy-field-component/diy-collapse-group.vue",
+    "diy-field-component/diy-tabs.vue"
+];
+const read = (file) => readFileSync(file, "utf8");
+const sass = (source, file) => compileString(source, {
+    url: pathToFileURL(file),
+    importers: [{ findFileUrl: (url) => url.startsWith("@/") ? pathToFileURL(path.join(client, "src", url.slice(2))) : null }],
+    logger: { debug() {}, warn() {} }
+}).css;
+const components = new Map(files.map((name, index) => {
+    const filename = path.join(formRoot, name);
+    const id = `data-v-layout-hint-${index}`;
+    const { descriptor, errors } = parse(read(filename), { filename });
+    assert.deepEqual(errors, []);
+    const script = compileScript(descriptor, { id, genDefaultAs: "component" });
+    const template = compileTemplate({
+        id, filename, source: descriptor.template.content, scoped: true,
+        compilerOptions: { bindingMetadata: script.bindings }
+    });
+    assert.deepEqual(template.errors, []);
+    const style = descriptor.styles.map((block) => {
+        const result = compileStyle({ id, source: block.lang === "scss" ? sass(block.content, filename) : block.content, scoped: block.scoped });
+        assert.deepEqual(result.errors, []);
+        return result.code;
+    }).join("\n");
+    return [filename, {
+        script: `${script.content}\n${template.code}\ncomponent.render = render;\ncomponent.__scopeId = ${JSON.stringify(id)};\nexport default component;`,
+        style
+    }];
+}));
+
+const forms = read(path.join(formRoot, "diy-form.vue"));
+const navigation = forms.match(/<aside v-if="ShowPresentationSectionNavigation"[\s\S]*?<\/aside>/)?.[0];
+const heading = forms.match(/<header\s+v-if="IsControlCenterPresentation"[\s\S]*?<\/header>/)?.[0];
+assert.ok(navigation && heading);
+const css = [
+    read(path.join(client, "node_modules/element-plus/dist/index.css")),
+    ...[...components.values()].map((component) => component.style),
+    ...["styles/diy-form.scss", "styles/diy-form-full.global.scss"].map((name) => {
+        const file = path.join(formRoot, name);
+        return sass(read(file), file);
+    })
+].join("\n");
+
+const bundle = await build({
+    stdin: { resolveDir: client, contents: `
+        import { computed, createApp, ref, reactive } from "vue/dist/vue.esm-bundler.js";
+        import ElementPlus from "element-plus";
+        import Hint from "./src/views/form-engine/${files[0]}";
+        import CollapseGroup from "./src/views/form-engine/${files[1]}";
+        import FieldTabs from "./src/views/form-engine/${files[2]}";
+        import { SafeHtmlDirective } from "./src/utils/safe-html.js";
+        import { applyUiDensity } from "./src/utils/ui-density.js";
+        import { formDescriptionAppearanceKey } from "./src/views/form-engine/utils/layout-description.js";
+        import { buildFormPresentationSections, resolveFormPresentationConfig } from "./src/views/form-engine/form-presentation-runtime.js";
+
+        const description = "<b>维护生产关联</b>与工单<script>window.invalidDescription = true</script>";
+        const group = reactive({ Label:"生产关联", _collapseChildCount:4, Config:{ CollapseGroup:{ Description:description } } });
+        const tabs = reactive({ Label:"任务页签", Config:{ FieldTabs:{
+            Description:"切换查看任务与工单", Tabs:[{ Key:"tasks", Title:"任务" }, { Key:"orders", Title:"工单" }]
+        } } });
+        const table = { Tabs:[{ Id:"first", Name:"业务信息", Description:"查看业务信息" }, { Id:"second", Name:"其他" }],
+            FormPresentation:{ SectionDescriptionMode:"tooltip" } };
+        const config = reactive(resolveFormPresentationConfig(table));
+        const sections = buildFormPresentationSections({ table, tabs:table.Tabs, config });
+        const active = ref("first");
+        const app = createApp({
+            components:{ DiyFieldDescriptionHint:Hint, CollapseGroup, FieldTabs },
+            data: () => ({ group, tabs, FieldActiveTab:active, EffectivePresentationConfig:config,
+                PresentationSections:sections, ShowPresentationSectionNavigation:true, IsControlCenterPresentation:true,
+                PresentationNavigationTitle:"表单分组", PresentationNavigationCountText:"2 项", PresentationNavigationFooter:{} }),
+            computed:{
+                ActivePresentationSection(){ return sections.find(section => section.Key === this.FieldActiveTab); },
+                ShowActivePresentationSectionHint(){ return this.ActivePresentationSection.DescriptionMode === "tooltip" && !!this.ActivePresentationSection.SectionSubtitleHtml; }
+            },
+            methods:{
+                ShowPresentationNavigationHint(section){ return !config.Navigation.HideCount && section.DescriptionMode === "tooltip" && !!section.NavigationDescriptionHtml; },
+                ResolveTabIcon(){ return "folder"; },
+                ActivatePresentationSection(section){ this.FieldActiveTab = section.Key; },
+                toggleGroup(field, collapsed){ field._collapseCollapsed = collapsed; }
+            },
+            template: ${JSON.stringify(`<div class="itdos-diy-form diy-form--controlcenter">
+                <div class="container-form-item diy-description-hover-area">
+                    <label for="fixture-field">附件<DiyFieldDescriptionHint label="附件" description="附件格式说明" /></label>
+                    <input id="fixture-field" />
+                </div>
+                <CollapseGroup ref="collapseGroup" :field="group" @callback-group-collapse-change="toggleGroup" />
+                <FieldTabs ref="fieldTabs" :field="tabs" />
+                <div class="diy-form-presentation-layout has-section-nav section-nav-left">
+                    ${navigation}<section class="diy-form-presentation-main">${heading}</section>
+                </div></div>`)}
+        });
+        app.config.globalProperties.DiyCommon = { Tips(){} };
+        app.component("fa-icon", { template:"<span aria-hidden='true'>▪</span>" });
+        app.directive("safe-html", SafeHtmlDirective);
+        app.provide(formDescriptionAppearanceKey, computed(() => config));
+        const instance = app.use(ElementPlus).mount("#fixture");
+        window.setFixtureDensity = (value) => applyUiDensity(value, {persist:false});
+        window.setFixtureMode = (value) => { group.Config.CollapseGroup.DescriptionMode=value; tabs.Config.FieldTabs.DescriptionMode=value; };
+        window.hideFixtureIcons = (value) => { config.HideDescriptionIconByDefault = value; };
+        window.setFixtureDescription = (value) => { group.Config.CollapseGroup.Description=value; tabs.Config.FieldTabs.Description=value; };
+        window.openFixtureConfig = (ref) => instance.$refs[ref].openConfig();
+        window.readFixtureModes = () => [group.Config.CollapseGroup.DescriptionMode, tabs.Config.FieldTabs.DescriptionMode];
+    ` },
+    bundle: true, write: false, format: "iife", logLevel: "silent",
+    alias: { "@": path.join(client, "src") },
+    define: { "process.env.NODE_ENV": '"production"', __VUE_OPTIONS_API__: "true", __VUE_PROD_DEVTOOLS__: "false", __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false" },
+    plugins: [{
+        name: "layout-description-sfc",
+        setup(builder) {
+            builder.onResolve({ filter: /dos\.fontawesome\/Fontawesome\.vue$/ }, () => ({ path: "icon-picker", namespace: "unused-fixture-components" }));
+            builder.onLoad({ filter: /.*/, namespace: "unused-fixture-components" }, () => ({ contents: "export default {};" }));
+            builder.onLoad({ filter: /\.vue$/ }, ({ path: filename }) => {
+                assert.ok(components.has(filename), filename);
+                return { contents: components.get(filename).script, loader: "js", resolveDir: path.dirname(filename) };
+            });
+        }
+    }]
+});
+
+let browser;
+before(async () => { browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) }); });
+after(async () => { await browser?.close(); });
+
+async function mount(options) {
+    const page = await browser.newPage(options);
+    try {
+        await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}\nbody{margin:12px}.diy-collapse-group,.diy-field-tabs{margin-bottom:8px}</style><div id="fixture"></div>`);
+        page.setDefaultTimeout(5000);
+        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        return page;
+    } catch (error) {
+        await page.close();
+        throw error;
+    }
+}
+
+test("layout help reclaims subtitle height and keeps each control usable across five densities", async (context) => {
+    const page = await mount({ viewport: { width: 1280, height: 800 } });
+    try {
+        const group = page.locator(".diy-collapse-group__header");
+        const title = group.locator(".diy-collapse-group__title");
+        const groupHint = group.getByRole("button", { name: "折叠分组说明" });
+        const toggle = group.getByRole("button", { name: "生产关联", exact: true });
+        const tabGroup = page.locator(".diy-field-tabs");
+        const nav = page.getByRole("complementary", { name: "表单分组导航" });
+        const originalGroup = group.locator(".diy-collapse-group__desc");
+        const heights = [];
+        for (const density of [90, 95, 100, 105, 110]) {
+            await page.evaluate((density) => { window.setFixtureDensity(density); window.setFixtureMode("inline"); }, density);
+            const legacyHeight = (await group.boundingBox()).height;
+            const legacyTabHeight = (await tabGroup.boundingBox()).height;
+            assert.ok(await originalGroup.isVisible());
+            await page.evaluate(() => window.setFixtureMode("tooltip"));
+            assert.ok(!await originalGroup.isVisible());
+            const headerBox = await group.boundingBox();
+            const titleBox = await title.boundingBox();
+            const hintBox = await groupHint.boundingBox();
+            const center = (box) => box.y + box.height / 2;
+            assert.ok(headerBox.height < legacyHeight, `${density}: ${headerBox.height} < ${legacyHeight}`);
+            assert.ok((await tabGroup.boundingBox()).height < legacyTabHeight);
+            assert.ok(Math.abs(center(headerBox) - center(titleBox)) < 1);
+            assert.ok(Math.abs(center(titleBox) - center(hintBox)) < 1);
+            heights.push(headerBox.height);
+        }
+        assert.ok(heights.every((height, index) => index === 0 || height > heights[index - 1]), `${heights}`);
+        context.diagnostic(`CollapseGroup header at 90/95/100/105/110%: ${heights.map(height => height.toFixed(1)).join(" / ")} CSS px`);
+        await groupHint.hover();
+        await page.getByRole("tooltip").filter({ hasText: "维护生产关联" }).waitFor({ state: "visible" });
+        assert.equal(await page.locator("[role=tooltip] b", { hasText: "维护生产关联" }).count(), 1);
+        assert.equal(await page.locator("[role=tooltip] script").count(), 0);
+        assert.equal(await page.evaluate(() => window.invalidDescription), undefined);
+        await groupHint.click();
+        assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+        await toggle.focus();
+        await page.keyboard.press("Space");
+        assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+
+        const tabHelp = tabGroup.getByRole("button", { name: "任务页签说明" });
+        await tabHelp.focus();
+        await page.getByRole("tooltip").filter({ hasText: "切换查看任务与工单" }).waitFor({ state: "visible" });
+        assert.equal(await tabGroup.getByRole("tab", { name: /任务/ }).getAttribute("aria-selected"), "true");
+        await tabGroup.getByRole("tab", { name: /工单/ }).click();
+        assert.equal(await tabGroup.getByRole("tab", { name: /工单/ }).getAttribute("aria-selected"), "true");
+
+        assert.equal(await nav.getByRole("button", { name: "业务信息", exact: true }).getAttribute("aria-current"), "page");
+        await nav.getByRole("button", { name: "业务信息导航说明" }).hover();
+        await page.getByRole("tooltip").filter({ hasText: "查看业务信息" }).waitFor({ state: "visible" });
+        assert.ok(await nav.getByText("0 项", { exact: true }).isVisible());
+        await nav.getByRole("button", { name: "其他", exact: true }).click();
+        assert.equal(await nav.getByRole("button", { name: "其他", exact: true }).getAttribute("aria-current"), "page");
+
+        await page.emulateMedia({ media: "print" });
+        assert.ok(await originalGroup.isVisible());
+        await page.emulateMedia({ media: "screen" });
+        await page.evaluate(() => window.setFixtureDescription("   "));
+        assert.equal(await groupHint.count(), 0);
+        assert.equal(await tabHelp.count(), 0);
+    } finally { await page.close(); }
+});
+
+test("layout help retains touch targets and opens the note on tap without collapsing", async () => {
+    const page = await mount({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
+    try {
+        await page.evaluate(() => { window.setFixtureDensity(90); window.setFixtureMode("inline"); window.hideFixtureIcons(true); });
+        const tabs = page.locator(".diy-field-tabs");
+        const inlineHeight = (await tabs.boundingBox()).height;
+        await page.evaluate(() => window.setFixtureMode("tooltip"));
+        assert.ok((await tabs.boundingBox()).height < inlineHeight);
+        const hint = page.getByRole("button", { name: "折叠分组说明" });
+        const box = await hint.boundingBox();
+        assert.ok(box.width >= 44 && box.height >= 44);
+        assert.equal(await hint.evaluate(el => getComputedStyle(el).opacity), "1");
+        await hint.tap();
+        await page.getByRole("tooltip").filter({ hasText: "维护生产关联" }).waitFor({ state: "visible" });
+        assert.equal(await page.getByRole("button", { name: "生产关联", exact: true }).getAttribute("aria-expanded"), "true");
+    } finally { await page.close(); }
+});
+
+test("layout controls save the icon mode through their configuration dialogs", async () => {
+    const page = await mount({ viewport: { width: 1280, height: 800 } });
+    try {
+        for (const [ref, name] of [["collapseGroup", "折叠分组配置"], ["fieldTabs", "字段页签配置"]]) {
+            await page.evaluate((ref) => window.openFixtureConfig(ref), ref);
+            const dialog = page.getByRole("dialog", { name, exact: true });
+            assert.ok(await dialog.getByRole("radio", { name: "跟随表单" }).isChecked());
+            await dialog.getByText("图标提示", { exact: true }).click();
+            await dialog.getByRole("button", { name: "确定", exact: true }).click();
+            await dialog.waitFor({ state: "hidden" });
+        }
+        assert.deepEqual(await page.evaluate(() => window.readFixtureModes()), ["tooltip", "tooltip"]);
+        assert.equal(await page.getByRole("button", { name: "折叠分组说明" }).count(), 1);
+        assert.equal(await page.getByRole("button", { name: "任务页签说明" }).count(), 1);
+    } finally { await page.close(); }
+});
+
+test("hover-only mode reveals the icon for the current field, group or tab without shifting its position", async () => {
+    const page = await mount({ viewport: { width: 1280, height: 800 } });
+    try {
+        await page.evaluate(() => window.hideFixtureIcons(true));
+        const field = page.getByRole("button", { name: "附件：附件格式说明" });
+        const group = page.getByRole("button", { name: "折叠分组说明" });
+        const tabs = page.getByRole("button", { name: "任务页签说明" });
+        const navigation = page.getByRole("button", { name: "业务信息导航说明" });
+        const section = page.getByRole("button", { name: "业务信息分组说明" });
+        const opacity = (locator) => locator.evaluate((el) => getComputedStyle(el).opacity);
+        const targets = [[page.getByRole("textbox", { name: /附件/ }), field],
+            [page.getByRole("button", { name: "生产关联", exact: true }), group],
+            [page.getByRole("tab", { name: /任务/ }), tabs],
+            [page.getByRole("button", { name: "业务信息", exact: true }), navigation],
+            [page.getByRole("heading", { name: "业务信息", exact: true }), section]];
+        for (const [target, hint] of targets) {
+            await page.mouse.move(1260, 780);
+            const before = await hint.boundingBox();
+            assert.equal(await opacity(hint), "0");
+            await target.hover();
+            assert.equal(await opacity(hint), "1");
+            assert.deepEqual(await hint.boundingBox(), before);
+        }
+        await page.mouse.move(1260, 780);
+        assert.equal(await opacity(section), "0");
+        await page.keyboard.press("Tab");
+        await field.focus();
+        assert.equal(await opacity(field), "1");
+        await page.getByRole("tooltip").filter({ hasText: "附件格式说明" }).waitFor({ state: "visible" });
+        assert.equal(await opacity(tabs), "0");
+    } finally { await page.close(); }
+});

@@ -1,25 +1,35 @@
 <template>
     <div
         class="diy-collapse-group"
-        :class="['diy-collapse-group--' + theme, isCollapsed ? 'is-collapsed' : 'is-expanded']"
-        role="button"
-        tabindex="0"
-        :aria-expanded="String(!isCollapsed)"
-        @click="toggleCollapse"
-        @keydown.enter.prevent="toggleCollapse"
-        @keydown.space.prevent="toggleCollapse"
+        :class="['diy-collapse-group--' + theme, isCollapsed ? 'is-collapsed' : 'is-expanded', { 'has-description-hint': showDescriptionHint }]"
     >
-        <div class="diy-collapse-group__header">
+        <div class="diy-collapse-group__header diy-description-hover-area">
+            <!-- 展开与查看说明是独立控件，避免将提示按钮嵌入折叠按钮。 -->
+            <button
+                type="button"
+                class="diy-collapse-group__toggle"
+                :aria-labelledby="titleId"
+                :aria-expanded="!isCollapsed"
+                @click="toggleCollapse"
+            ></button>
             <span class="diy-collapse-group__accent" aria-hidden="true"></span>
             <span class="diy-collapse-group__icon-shell">
                 <fa-icon v-if="currentIcon" :icon="currentIcon" class="diy-collapse-group__icon" />
             </span>
             <div class="diy-collapse-group__main">
                 <div class="diy-collapse-group__title-row">
-                    <div class="diy-collapse-group__title" v-safe-html="title"></div>
+                    <div :id="titleId" class="diy-collapse-group__title" v-safe-html="title"></div>
+                    <span v-if="showDescriptionHint" class="diy-collapse-group__hint">
+                        <DiyFieldDescriptionHint label="折叠分组说明" :description="description" rich-text />
+                    </span>
                     <span v-if="showFieldCount" class="diy-collapse-group__count">{{ childCount }} 项</span>
                 </div>
-                <div v-if="description" class="diy-collapse-group__desc" v-safe-html="description"></div>
+                <div
+                    v-if="description"
+                    class="diy-collapse-group__desc"
+                    :class="{ 'is-print-description': showDescriptionHint }"
+                    v-safe-html="description"
+                ></div>
             </div>
             <el-icon class="diy-collapse-group__arrow">
                 <ArrowRight v-if="isCollapsed" />
@@ -59,7 +69,15 @@
             </el-form-item>
 
             <el-form-item label="说明文字">
-                <el-input v-model="configForm.Description" type="textarea" :rows="3" placeholder="显示在分组标题下方，可为空" />
+                <el-input v-model="configForm.Description" type="textarea" :rows="3" placeholder="说明可以留空" />
+            </el-form-item>
+
+            <el-form-item label="说明显示方式">
+                <el-radio-group v-model="configForm.DescriptionMode" aria-label="说明显示方式">
+                    <el-radio value="">跟随表单</el-radio>
+                    <el-radio value="inline">直接显示</el-radio>
+                    <el-radio value="tooltip">图标提示</el-radio>
+                </el-radio-group>
             </el-form-item>
 
             <el-form-item label="图标">
@@ -99,8 +117,10 @@
 </template>
 
 <script setup>
-import { computed, defineAsyncComponent, getCurrentInstance, nextTick, ref } from "vue";
+import { computed, defineAsyncComponent, getCurrentInstance, inject, nextTick, ref, useId } from "vue";
 import { ArrowDown, ArrowRight } from "@element-plus/icons-vue";
+import DiyFieldDescriptionHint from "../diy-components/DiyFieldDescriptionHint.vue";
+import { formDescriptionAppearanceKey, normalizeLayoutDescriptionMode } from "../utils/layout-description.js";
 
 const Fontawesome = defineAsyncComponent(() => import("./dos.fontawesome/Fontawesome.vue"));
 
@@ -132,11 +152,14 @@ const DiyCommon = instance.appContext.config.globalProperties.DiyCommon;
 const configDialogVisible = ref(false);
 const iconPickerRef = ref(null);
 const iconPickerMounted = ref(false);
+const titleId = useId();
+const descriptionAppearance = inject(formDescriptionAppearanceKey, null);
 const configForm = ref({
     DefaultCollapsed: false,
     ScopeMode: "UntilNextGroup",
     FieldCount: 10,
     Description: "",
+    DescriptionMode: "",
     Icon: "fas fa-layer-group",
     Theme: "default",
     ShowFieldCount: true
@@ -147,7 +170,9 @@ const groupConfig = computed(() => {
 });
 
 const title = computed(() => props.field.Label || groupConfig.value.Title || "折叠分组");
-const description = computed(() => groupConfig.value.Description || "");
+const description = computed(() => String(groupConfig.value.Description || "").trim());
+const showDescriptionHint = computed(() => !!description.value
+    && normalizeLayoutDescriptionMode(groupConfig.value.DescriptionMode, descriptionAppearance?.value.SectionDescriptionMode) === "tooltip");
 const currentIcon = computed(() => groupConfig.value.Icon || "fas fa-layer-group");
 const theme = computed(() => groupConfig.value.Theme || "default");
 const childCount = computed(() => props.field._collapseChildCount || 0);
@@ -178,6 +203,7 @@ const openConfig = () => {
         ScopeMode: cfg.ScopeMode || "UntilNextGroup",
         FieldCount: Number(cfg.FieldCount || 10),
         Description: cfg.Description || "",
+        DescriptionMode: normalizeLayoutDescriptionMode(cfg.DescriptionMode, ""),
         Icon: cfg.Icon || "fas fa-layer-group",
         Theme: cfg.Theme || "default",
         ShowFieldCount: cfg.ShowFieldCount !== false
@@ -227,12 +253,6 @@ defineExpose({
         box-shadow: 0 7px 20px rgba(15, 35, 60, 0.07);
     }
 
-    &:focus-visible {
-        box-shadow:
-            0 0 0 2px color-mix(in srgb, var(--group-color) 22%, transparent),
-            0 7px 20px rgba(15, 35, 60, 0.07);
-    }
-
     &.is-expanded {
         border-bottom-left-radius: 0;
         border-bottom-right-radius: 0;
@@ -251,8 +271,25 @@ defineExpose({
         transition: background-color .18s ease;
     }
 
+    &__toggle {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: inherit;
+        background: transparent;
+        cursor: pointer;
+
+        &:focus-visible {
+            outline: 2px solid var(--group-color);
+            outline-offset: -2px;
+        }
+    }
+
     &:hover &__header,
-    &:focus-visible &__header {
+    &:focus-within &__header {
         background: color-mix(in srgb, var(--group-color) 2.5%, var(--group-bg) 97.5%);
     }
 
@@ -323,6 +360,13 @@ defineExpose({
         white-space: nowrap;
     }
 
+    &__hint {
+        position: relative;
+        z-index: 2;
+        display: inline-flex;
+        flex: 0 0 auto;
+    }
+
     &__desc {
         margin-top: calc(1px * var(--mci-ui-scale, 1));
         font-size: calc(11px * var(--mci-ui-scale, 1));
@@ -331,6 +375,8 @@ defineExpose({
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+
+        &.is-print-description { display: none; }
     }
 
     &__count {
@@ -339,6 +385,21 @@ defineExpose({
         font-size: calc(11px * var(--mci-ui-scale, 1));
         font-weight: 500;
         line-height: calc(16px * var(--mci-ui-scale, 1));
+    }
+
+    &.has-description-hint {
+        .diy-collapse-group__header {
+            min-height: calc(42px * var(--mci-ui-scale, 1));
+            padding-block: calc(5px * var(--mci-ui-scale, 1));
+        }
+        .diy-collapse-group__icon-shell {
+            width: calc(28px * var(--mci-ui-scale, 1));
+            height: calc(28px * var(--mci-ui-scale, 1));
+        }
+        .diy-collapse-group__title-row {
+            align-items: center;
+            gap: calc(5px * var(--mci-ui-scale, 1));
+        }
     }
 
     &--primary { --group-color: var(--el-color-primary); }
@@ -359,7 +420,15 @@ defineExpose({
         &__header { min-height: max(var(--mci-touch-target, 44px), calc(52px * var(--mci-ui-scale, 1))); gap: calc(8px * var(--mci-ui-scale, 1)); padding: calc(8px * var(--mci-ui-scale, 1)) calc(10px * var(--mci-ui-scale, 1)) calc(8px * var(--mci-ui-scale, 1)) calc(15px * var(--mci-ui-scale, 1)); }
         &__icon-shell { width: calc(31px * var(--mci-ui-scale, 1)); height: calc(31px * var(--mci-ui-scale, 1)); border-radius: 9px; }
         &__arrow { width: calc(20px * var(--mci-ui-scale, 1)); height: calc(20px * var(--mci-ui-scale, 1)); }
+        &.has-description-hint .diy-collapse-group__header {
+            min-height: var(--mci-touch-target, 44px);
+            padding-block: calc(3px * var(--mci-ui-scale, 1));
+        }
     }
+}
+
+@media print {
+    .diy-collapse-group__desc.is-print-description { display: block; }
 }
 
 .collapse-icon-picker {

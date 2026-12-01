@@ -247,6 +247,26 @@
                                                         @update:model-value="SetFormNavigationVisibility('HideBadge', $event)"
                                                     />
                                                 </label>
+                                                <label>
+                                                    <span>分组说明显示方式</span>
+                                                    <el-select
+                                                        aria-label="分组说明显示方式"
+                                                        class="diy-form-navigation-settings__mode"
+                                                        :model-value="FormPresentationSettings.SectionDescriptionMode"
+                                                        @update:model-value="SetFormSectionDescriptionMode"
+                                                    >
+                                                        <el-option label="直接显示" value="inline" />
+                                                        <el-option label="图标提示" value="tooltip" />
+                                                    </el-select>
+                                                </label>
+                                                <label>
+                                                    <span>默认不显示说明图标</span>
+                                                    <el-switch
+                                                        aria-label="默认不显示说明图标"
+                                                        :model-value="FormPresentationSettings.HideDescriptionIconByDefault"
+                                                        @update:model-value="SetFormDescriptionIconVisibility"
+                                                    />
+                                                </label>
                                                 <small>默认显示。开启后隐藏对应内容，保存后对当前表单的所有分组生效。</small>
                                             </section>
                                         </template>
@@ -384,7 +404,7 @@ import {
 import { generateFormVue } from "../../utils/form-codegen.js";
 import { saveGeneratedFormSource } from "../../utils/form-codegen-publish.js";
 import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
-import { isWorkbenchPropertyTab, setFormNavigationVisibility } from "./form-navigation-settings.js";
+import { isWorkbenchPropertyTab, setFormDescriptionIconVisibility, setFormNavigationVisibility, setFormSectionDescriptionMode } from "./form-navigation-settings.js";
 
 // 异步加载完整表单组件用于预览（与 diy-table 保持一致的复用方式）
 const DiyFormDialog = defineAsyncComponent(() => import("@/views/form-engine/diy-form-full.vue"));
@@ -405,8 +425,11 @@ export default {
         return { diyStore, SysConfig };
     },
     computed: {
+        FormPresentationSettings() {
+            return resolveFormPresentationConfig(this.CurrentDiyTableModel, {});
+        },
         FormNavigationVisibility() {
-            return resolveFormPresentationConfig(this.CurrentDiyTableModel, {}).Navigation;
+            return this.FormPresentationSettings.Navigation;
         },
         DiyComponentListListen: {
             get() {
@@ -791,9 +814,18 @@ export default {
             console.log("CallbackForm_Table");
         },
         SetFormNavigationVisibility(key, value) {
+            this.UpdateFormPresentationSettings(() => setFormNavigationVisibility(this.CurrentDiyTableModel, key, value));
+        },
+        SetFormSectionDescriptionMode(value) {
+            this.UpdateFormPresentationSettings(() => setFormSectionDescriptionMode(this.CurrentDiyTableModel, value));
+        },
+        SetFormDescriptionIconVisibility(value) {
+            this.UpdateFormPresentationSettings(() => setFormDescriptionIconVisibility(this.CurrentDiyTableModel, value));
+        },
+        UpdateFormPresentationSettings(update) {
             try {
                 // 与设计画布共用表模型；保存仍走原有表单设计权限和更新接口。
-                const config = setFormNavigationVisibility(this.CurrentDiyTableModel, key, value);
+                const config = update();
                 const properties = this.$refs.diyform_diy_table;
                 if (properties && properties.FormDiyTableModel) properties.FormDiyTableModel.FormPresentation = config;
             } catch (error) {
@@ -2240,6 +2272,7 @@ export default {
 
     label { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
     small { display: block; margin-top: 8px; line-height: 1.6; color: var(--el-text-color-secondary); }
+    &__mode { width: 120px; }
 }
 :deep(.el-tabs__item){
     span{

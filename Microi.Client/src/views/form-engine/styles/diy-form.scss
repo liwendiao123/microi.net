@@ -70,6 +70,22 @@
         border-color: color-mix(in srgb, var(--form-center-accent) 22%, var(--form-center-line));
         background: color-mix(in srgb, var(--form-center-card) 88%, var(--form-center-accent));
     }
+    // 导航整行和说明按钮分别响应点击，用独立焦点避免切换页签。
+    .diy-form-section-nav__activate {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: inherit;
+        background: transparent;
+        cursor: pointer;
+    }
+    .diy-form-section-nav__activate:focus-visible {
+        outline: 2px solid var(--form-center-accent);
+        outline-offset: -2px;
+    }
     .diy-form-section-nav__item.active {
         border-color: color-mix(in srgb, var(--form-center-accent) 36%, var(--form-center-line));
         color: var(--form-center-accent);
@@ -105,6 +121,15 @@
     .diy-form-section-nav__copy b { font-size: calc(12px * var(--mci-ui-scale, 1)); }
     .diy-form-section-nav__copy small { margin-top: calc(3px * var(--mci-ui-scale, 1)); color: var(--el-text-color-secondary); font-size: calc(9px * var(--mci-ui-scale, 1)); font-weight: 500; }
     .diy-form-section-nav__copy small :deep(*) { display: inline; margin: 0; padding: 0; }
+    .diy-form-section-nav__title-row {
+        display: flex;
+        min-width: 0;
+        align-items: center;
+        gap: calc(4px * var(--mci-ui-scale, 1));
+    }
+    .diy-form-section-nav__title-row b { min-width: 0; }
+    .diy-form-section-nav__hint { position: relative; z-index: 2; display: inline-flex; flex: 0 0 auto; }
+    .diy-form-section-nav__item.has-description-hint { padding-block: calc(5px * var(--mci-ui-scale, 1)); }
     .diy-form-section-nav__count,
     .diy-form-tab-count {
         display: inline-grid;
@@ -184,6 +209,16 @@
         letter-spacing: 1.25px;
     }
     .diy-form-section-head h3 { margin: calc(3px * var(--mci-ui-scale, 1)) 0 0; color: var(--el-text-color-primary); font-size: calc(17px * var(--mci-ui-scale, 1)); line-height: calc(24px * var(--mci-ui-scale, 1)); }
+    .diy-form-section-head.has-description-hint {
+        padding-block: 0;
+        margin-bottom: calc(5px * var(--mci-ui-scale, 1));
+    }
+    .diy-form-section-head.has-description-hint .diy-form-section-head__title-row {
+        display: flex;
+        align-items: center;
+        gap: calc(5px * var(--mci-ui-scale, 1));
+    }
+    .diy-form-section-head.has-description-hint h3 { margin-block-start: 0; }
     .diy-form-section-head__description { margin: calc(3px * var(--mci-ui-scale, 1)) 0 0; color: var(--el-text-color-secondary); font-size: calc(11px * var(--mci-ui-scale, 1)); line-height: calc(17px * var(--mci-ui-scale, 1)); }
     .diy-form-section-head__description :deep(:first-child) { margin-top: 0; }
     .diy-form-section-head__description :deep(:last-child) { margin-bottom: 0; }

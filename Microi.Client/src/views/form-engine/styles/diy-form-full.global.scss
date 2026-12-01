@@ -994,6 +994,7 @@ html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) {
     .itdos-diy-form .diy-form-section-head__eyebrow { font-size: calc(8px * var(--mci-ui-scale, 1)); line-height: calc(10px * var(--mci-ui-scale, 1)); }
     .itdos-diy-form .diy-form-section-head__description { margin-top: 0; line-height: calc(14px * var(--mci-ui-scale, 1)); }
     .diy-collapse-group__header { min-height: calc(40px * var(--mci-ui-scale, 1)) !important; padding: calc(5px * var(--mci-ui-scale, 1)) calc(9px * var(--mci-ui-scale, 1)); gap: calc(8px * var(--mci-ui-scale, 1)); }
+    .diy-collapse-group.has-description-hint .diy-collapse-group__header { min-height: calc(36px * var(--mci-ui-scale, 1)) !important; padding-block: calc(3px * var(--mci-ui-scale, 1)); }
     .diy-collapse-group__icon-shell { width: calc(28px * var(--mci-ui-scale, 1)); height: calc(28px * var(--mci-ui-scale, 1)); flex-basis: calc(28px * var(--mci-ui-scale, 1)); }
     .diy-collapse-group__desc { margin-top: 0; line-height: calc(14px * var(--mci-ui-scale, 1)); }
     .diy-field-tabs { min-height: calc(30px * var(--mci-ui-scale, 1)) !important; margin-block: 0 !important; }
@@ -1020,7 +1021,8 @@ html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) {
     .diy-form-toolbar { --mci-form-toolbar-height: max(44px, var(--mci-touch-target, 44px)); }
     html[data-mci-ui-density] :is(.diy-form-record-selector--mobile .el-select__wrapper, .diy-form-field-search-toolbar--mobile .el-input__wrapper) { min-height: max(44px, var(--mci-touch-target, 44px)) !important; }
     html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) {
-        .diy-collapse-group__header { min-height: max(44px, var(--mci-touch-target, 44px)) !important; }
+        .diy-collapse-group__header,
+        .diy-collapse-group.has-description-hint .diy-collapse-group__header { min-height: max(44px, var(--mci-touch-target, 44px)) !important; }
         .itdos-diy-form .el-tabs__item { min-height: max(44px, var(--mci-touch-target, 44px)) !important; height: max(44px, var(--mci-touch-target, 44px)) !important; }
         .itdos-diy-form .diy-form-section-nav__item { min-height: max(44px, var(--mci-touch-target, 44px)); }
     }

@@ -25,6 +25,14 @@ Microi 吾码低代码提供 **三种** 表单分组能力，但每种都有明�
 不得使用整块主题色填充、蓝色大描边或醒目的实心数量胶囊；分组内容与标题属于同一张
 卡片，展开后不再嵌套第二套外框。深色模式使用 Element 主题变量，不能写死白色/蓝色。
 
+## 分组和页签的说明显示方式
+
+- 折叠分组和字段页签在组件专项配置的「说明显示方式」选择「跟随表单」（空值）、`inline`（直接显示）或 `tooltip`（图标提示）。分别保存到 `Config.CollapseGroup.DescriptionMode`、`Config.FieldTabs.DescriptionMode`，说明原文继续使用同一对象的 `Description`。空白说明不渲染图标。
+- 表级分组在「表单属性 → 工作台与分组 → 分组说明显示方式」保存 `diy_table.FormPresentation.SectionDescriptionMode`。该配置作用于现代工作台的内容标题、导航说明和选择「跟随表单」的布局组件。个别 `diy_table.Tabs[]` 项可用 `DescriptionMode` 覆盖。导航 `HideCount=true` 仍隐藏导航说明，只有自动项数的分组不产生说明图标。
+- 在同一位置开启「默认不显示说明图标」，保存 `diy_table.FormPresentation.HideDescriptionIconByDefault=true`，适用于该表所有图标说明。鼠标移入对应区域或键盘聚焦后显示。触屏上保留可点击图标。批量启用时同时核对普通字段的 `FieldDescriptionMode` 和布局的 `SectionDescriptionMode` 已选 `tooltip`。
+- MCP 使用 `microi_get_form_component_catalog` 查找控件配置，`microi_get_field_list` 读取后通过 `microi_update_field` 合并完整 Config。单项表级页签使用 `microi_update_table` 的 `tabs` 参数提交完整合并后的原数组。表级默认可通过设计器保存，或由有权限的管理员用 `microi_admin_table_data` 精确回读和合并 `FormPresentation`。刷新当前表缓存并回读配置。
+- 验收覆盖初始隐藏、移入显示、移出恢复、键盘聚焦和触屏点击，验证说明图标不触发折叠或切换页签。紧凑、标准和大字模式共用平台密度变量，触屏保持可点击区域，打印保留文字说明。
+
 ## 配置类表单的二级分组硬规则
 
 - `sys_config`、`sys_user`、SaaS 设置、接口参数、打印/工作流设置等“配置类表单”不能因为已经有表级 Tab 就停止信息架构审计。表级 Tab 只负责一级领域；同一 Tab 内存在 **7 个以上可见设置**或 **2 个以上明确语义域**时，必须继续按语义放入 `CollapseGroup`。

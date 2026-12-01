@@ -1,15 +1,30 @@
 <template>
     <div
-        class="diy-field-tabs"
+        class="diy-field-tabs diy-description-hover-area"
         :class="[
             'diy-field-tabs--' + theme,
             {
                 'is-design': LoadMode === 'Design',
-                'is-field-tabs-header': isRuntimeHeader
+                'is-field-tabs-header': isRuntimeHeader,
+                'has-description-hint': showDescriptionHint,
+                'has-horizontal-tab-rail': showDescriptionHint && (tabPosition === 'top' || tabPosition === 'bottom')
             }
         ]"
     >
-        <div v-if="description" class="diy-field-tabs__desc" v-safe-html="description"></div>
+        <div v-if="showDescriptionHint" class="diy-field-tabs__heading">
+            <span class="diy-field-tabs__heading-title">{{ groupTitle }}</span>
+            <DiyFieldDescriptionHint
+                :description="description"
+                :label="`${groupTitle}说明`"
+                rich-text
+            />
+        </div>
+        <div
+            v-if="description"
+            class="diy-field-tabs__desc"
+            :class="{ 'is-print-description': showDescriptionHint }"
+            v-safe-html="description"
+        ></div>
         <el-tabs
             v-model="activeKey"
             class="diy-field-tabs__nav mci-tabs mci-tabs--form"
@@ -121,7 +136,15 @@
             </el-row>
 
             <el-form-item label="说明文字">
-                <el-input v-model="configForm.Description" type="textarea" :rows="2" placeholder="显示在页签上方，可为空" />
+                <el-input v-model="configForm.Description" type="textarea" :rows="2" placeholder="说明可以留空" />
+            </el-form-item>
+
+            <el-form-item label="说明显示方式">
+                <el-radio-group v-model="configForm.DescriptionMode" aria-label="说明显示方式">
+                    <el-radio value="">跟随表单</el-radio>
+                    <el-radio value="inline">直接显示</el-radio>
+                    <el-radio value="tooltip">图标提示</el-radio>
+                </el-radio-group>
             </el-form-item>
 
             <el-divider content-position="left">页签项</el-divider>
@@ -198,9 +221,11 @@
 </template>
 
 <script setup>
-import { computed, getCurrentInstance, ref, watch } from "vue";
+import { computed, getCurrentInstance, inject, ref, watch } from "vue";
 import { ArrowDown, ArrowUp, Delete, Plus } from "@element-plus/icons-vue";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
+import DiyFieldDescriptionHint from "../diy-components/DiyFieldDescriptionHint.vue";
+import { formDescriptionAppearanceKey, normalizeLayoutDescriptionMode } from "../utils/layout-description.js";
 
 defineOptions({
     name: "diy-tabs",
@@ -289,7 +314,11 @@ const paneSignature = computed(() => panes.value.map((pane) => [
     pane._fieldCount
 ].join("\u0001")).join("\u0002"));
 
-const description = computed(() => config.value.Description || "");
+const description = computed(() => String(config.value.Description || "").trim());
+const descriptionAppearance = inject(formDescriptionAppearanceKey, null);
+const groupTitle = computed(() => String(props.field.Label || "").trim() || "页签");
+const showDescriptionHint = computed(() => !!description.value
+    && normalizeLayoutDescriptionMode(config.value.DescriptionMode, descriptionAppearance?.value.SectionDescriptionMode) === "tooltip");
 const theme = computed(() => config.value.Theme || "default");
 const isRuntimeHeader = computed(() => {
     return props.field && typeof props.field._collapseClass === "string" && props.field._collapseClass.indexOf("field-tabs-header") > -1;
@@ -372,6 +401,7 @@ const configForm = ref({
     ShowFieldCount: true,
     CaptureRest: true,
     Description: "",
+    DescriptionMode: "",
     Theme: "default",
     Tabs: defaultPanes()
 });
@@ -422,6 +452,7 @@ const openConfig = () => {
         ShowFieldCount: cfg.ShowFieldCount !== false,
         CaptureRest: cfg.CaptureRest !== false,
         Description: cfg.Description || "",
+        DescriptionMode: normalizeLayoutDescriptionMode(cfg.DescriptionMode, ""),
         Theme: cfg.Theme || "default",
         Tabs: tabList
     };
@@ -463,6 +494,7 @@ const saveConfig = () => {
         active = tabList[0].Key;
     }
     props.field.Config.FieldTabs = {
+        ...config.value,
         ScopeMode: configForm.value.ScopeMode || "FieldCount",
         TotalFieldCount: Number(configForm.value.TotalFieldCount || 0),
         DefaultActiveKey: active,
@@ -472,6 +504,7 @@ const saveConfig = () => {
         ShowFieldCount: configForm.value.ShowFieldCount !== false,
         CaptureRest: configForm.value.CaptureRest !== false,
         Description: configForm.value.Description || "",
+        DescriptionMode: configForm.value.DescriptionMode,
         Theme: configForm.value.Theme || "default",
         Tabs: tabList
     };
@@ -494,7 +527,9 @@ defineExpose({
     --field-tabs-bg: color-mix(in srgb, var(--field-tabs-color) 5%, var(--el-bg-color) 95%);
     --field-tabs-border: var(--el-border-color-light);
     width: 100%;
-    min-height: 44px;
+    --field-tabs-item-height: 40px;
+    --field-tabs-rail-height: 44px;
+    min-height: var(--field-tabs-rail-height);
     border: 0;
     border-radius: 0;
     background: transparent;
@@ -511,10 +546,36 @@ defineExpose({
         line-height: 18px;
         color: var(--el-text-color-secondary);
         word-break: break-word;
+
+        &.is-print-description { display: none; }
     }
 
     &__nav {
         --el-color-primary: var(--field-tabs-color);
+        min-width: 0;
+    }
+
+    &.has-description-hint {
+        --field-tabs-item-height: var(--mci-ui-tab-height, 34px);
+        --field-tabs-rail-height: var(--field-tabs-item-height);
+    }
+
+    &__heading {
+        display: flex;
+        align-items: center;
+        gap: calc(4px * var(--mci-ui-scale, 1));
+        min-width: 0;
+        padding-inline: calc(8px * var(--mci-ui-scale, 1));
+        color: var(--el-text-color-primary);
+        font-size: var(--mci-ui-base-font, 13px);
+        line-height: calc(19px * var(--mci-ui-scale, 1));
+        font-weight: 600;
+    }
+
+    &__heading-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     &__label {
@@ -582,7 +643,7 @@ defineExpose({
     :deep(.el-tabs__nav-wrap) {
         display: flex !important;
         align-items: center !important;
-        min-height: 44px !important;
+        min-height: var(--field-tabs-rail-height) !important;
         margin: 0 !important;
         padding: 0 !important;
         overflow: hidden !important;
@@ -596,7 +657,7 @@ defineExpose({
         display: flex;
         align-items: center;
         gap: 0;
-        height: 40px !important;
+        height: var(--field-tabs-item-height) !important;
         padding: 0;
         box-sizing: border-box;
         background: transparent !important;
@@ -605,8 +666,8 @@ defineExpose({
     }
 
     :deep(.el-tabs__item) {
-        height: 40px;
-        min-height: 40px;
+        height: var(--field-tabs-item-height);
+        min-height: var(--field-tabs-item-height);
         line-height: 1 !important;
         margin: 0 !important;
         padding: 0 14px;
@@ -669,6 +730,12 @@ defineExpose({
     &--danger { --field-tabs-color: var(--el-color-danger); }
 }
 
+.diy-field-tabs.has-horizontal-tab-rail {
+    display: grid;
+    grid-template-columns: fit-content(min(35%, 220px)) minmax(0, 1fr);
+    align-items: center;
+}
+
 :global(.field-tabs-header) .diy-field-tabs {
     border-top-left-radius: 8px !important;
     border-top-right-radius: 8px !important;
@@ -724,9 +791,19 @@ defineExpose({
     .diy-field-tabs {
         padding: 6px 8px 0;
 
+        &.has-description-hint {
+            --field-tabs-item-height: var(--mci-touch-target, 44px);
+            padding-block-start: 0;
+        }
+
         &__label {
             max-width: 128px;
         }
     }
+}
+
+@media print {
+    .diy-field-tabs.has-horizontal-tab-rail { display: block; }
+    .diy-field-tabs__desc.is-print-description { display: block; }
 }
 </style>

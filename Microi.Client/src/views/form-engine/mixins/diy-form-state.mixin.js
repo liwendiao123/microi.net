@@ -224,8 +224,9 @@ export default {
                 statValues: this.PresentationSectionStatValues
             }).map((section) => ({
                 ...section,
+                NavigationDescriptionHtml: sanitizeHtml(section.NavigationDescriptionHtml).trim(),
                 NavigationSubtitleHtml: sanitizeHtml(section.NavigationSubtitleHtml),
-                SectionSubtitleHtml: sanitizeHtml(section.SectionSubtitleHtml),
+                SectionSubtitleHtml: sanitizeHtml(section.SectionSubtitleHtml).trim(),
                 FooterDescriptionHtml: sanitizeHtml(section.FooterDescriptionHtml)
             }));
         },
@@ -237,6 +238,11 @@ export default {
                     SectionSubtitleHtml: '', FooterTitle: '', FooterDescriptionHtml: '', Icon: '',
                     FieldCount: 0, RequiredCount: 0, DisplayValue: 0, CountLabel: '0 项', RequiredLabel: '', Index: 0
                 };
+        },
+        ShowActivePresentationSectionHint() {
+            return !this.PrintAllSections
+                && this.ActivePresentationSection.DescriptionMode === 'tooltip'
+                && !!this.ActivePresentationSection.SectionSubtitleHtml;
         },
         PresentationNavigationTitle() {
             return String(this.EffectivePresentationConfig.Navigation?.Title || '表单分组');
@@ -302,6 +308,11 @@ export default {
         },
     },
     methods: {
+        ShowPresentationNavigationHint(section) {
+            return !this.EffectivePresentationConfig.Navigation.HideCount
+                && section.DescriptionMode === 'tooltip'
+                && !!section.NavigationDescriptionHtml;
+        },
         GetEffectiveTabsPosition() {
             // 工作台已有独立分组导航时，Element Plus 自带 Tab 头会被隐藏。
             // 此时仍给 el-tabs 传 left/right 会让不可见的 header 参与横向 flex

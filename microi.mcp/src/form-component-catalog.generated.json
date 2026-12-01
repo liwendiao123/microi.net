@@ -16,7 +16,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-cascader.vue": "3ec248b0741eb233abccfe58d0b168c0e961f804fc2671ca1c0092ef1b3472ee",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-checkbox.vue": "8cd27ca705808acaedd1491722ce80a5c3b863e35d2b62a35714fec78ea029ca",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-code-editor.vue": "a457681d329c7e0c7bf775331e649fb50b52588813e7c85017e1c975bb27702e",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue": "0b2bc65f971e4e473078a74a135523034ec72f2252cab066683feaa0fe73b0ad",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue": "1a35c2c12e30acf764f195341d06b5c2a35f516cb2c0c8463fb1a267e2d9791a",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-colorpicker.vue": "d1ecf633c09adbf44a8b7785cbe3a87c040fce623a9e10bf22d215f21cef1f18",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-component-list.json": "6ec7e5672b574e27ae7c38a2871a79aa737cb10ad8a07a28d6d6183bac9dab28",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-datetime.vue": "39828ff48c5652c6495b9c9321ae42f756f7aa47ab361c36a82a495f6cd19c84",
@@ -48,7 +48,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-statictext.vue": "fcd6cedc763fe69606c93f95ce68086c694590ad2904f8b66cb90a7f2f6a39e5",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-switch.vue": "af49848a2e7462be598527d42aa42dbc3318c825a844b67f2ecddf0512493271",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-tablechild.vue": "0cd0631fa0b8a835d4e88258e74687252fb6374dac98bcbf06510e59f3cf3e8c",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue": "240384858717e9805dc0f3bc2726a8fbcf35d43cb9fa7872b9a4982f34eafa85",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue": "cb330c32ad7a4e98065b83e1660795ce4046a8417a0fc3dd1a6e6a549b951c1c",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-taginput.vue": "bfbfd6a9d66ec5fe6c7b6d3b78926a00920e309fe610e6bcbad85f882eccdfd6",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-textarea.vue": "c5392da31ab0fbe5b62bd0ce3295a28b5f72aaa439bd40b929467bc35206aaeb",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-transfer.vue": "a40f506e0ba867d3972d99cfd3cff49f9ce12f76c8166d374e4a4faebec35b47",
@@ -2069,6 +2069,7 @@
         "CollapseGroup",
         "CollapseGroup.DefaultCollapsed",
         "CollapseGroup.Description",
+        "CollapseGroup.DescriptionMode",
         "CollapseGroup.FieldCount",
         "CollapseGroup.Icon",
         "CollapseGroup.ScopeMode",
@@ -2078,6 +2079,7 @@
       "designerBindings": [
         "DefaultCollapsed",
         "Description",
+        "DescriptionMode",
         "FieldCount",
         "Icon",
         "ScopeMode",
@@ -2125,6 +2127,27 @@
           "editor": "el-input",
           "source": "Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue",
           "configPath": "CollapseGroup.Description"
+        },
+        {
+          "binding": "configForm.DescriptionMode",
+          "label": "说明显示方式",
+          "editor": "el-radio-group",
+          "choices": [
+            {
+              "value": "",
+              "label": "跟随表单"
+            },
+            {
+              "value": "inline",
+              "label": "直接显示"
+            },
+            {
+              "value": "tooltip",
+              "label": "图标提示"
+            }
+          ],
+          "source": "Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue",
+          "configPath": "CollapseGroup.DescriptionMode"
         },
         {
           "binding": "configForm.Icon",
@@ -2195,6 +2218,7 @@
         "FieldTabs.CaptureRest",
         "FieldTabs.DefaultActiveKey",
         "FieldTabs.Description",
+        "FieldTabs.DescriptionMode",
         "FieldTabs.Position",
         "FieldTabs.ScopeMode",
         "FieldTabs.ShowFieldCount",
@@ -2208,6 +2232,7 @@
         "CaptureRest",
         "DefaultActiveKey",
         "Description",
+        "DescriptionMode",
         "Position",
         "ScopeMode",
         "ShowFieldCount",
@@ -2323,6 +2348,27 @@
           "editor": "el-input",
           "source": "Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue",
           "configPath": "FieldTabs.Description"
+        },
+        {
+          "binding": "configForm.DescriptionMode",
+          "label": "说明显示方式",
+          "editor": "el-radio-group",
+          "choices": [
+            {
+              "value": "",
+              "label": "跟随表单"
+            },
+            {
+              "value": "inline",
+              "label": "直接显示"
+            },
+            {
+              "value": "tooltip",
+              "label": "图标提示"
+            }
+          ],
+          "source": "Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue",
+          "configPath": "FieldTabs.DescriptionMode"
         }
       ],
       "defaultConfig": {

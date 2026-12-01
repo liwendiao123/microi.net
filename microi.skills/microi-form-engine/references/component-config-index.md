@@ -146,17 +146,17 @@ Config 静态路径：`Divider`、`Divider.Icon`、`Divider.Tag`、`DividerPosit
 
 来源：`Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue`。
 
-Config 静态路径：`CollapseGroup`、`CollapseGroup.DefaultCollapsed`、`CollapseGroup.Description`、`CollapseGroup.FieldCount`、`CollapseGroup.Icon`、`CollapseGroup.ScopeMode`、`CollapseGroup.ShowFieldCount`、`CollapseGroup.Theme`。
+Config 静态路径：`CollapseGroup`、`CollapseGroup.DefaultCollapsed`、`CollapseGroup.Description`、`CollapseGroup.DescriptionMode`、`CollapseGroup.FieldCount`、`CollapseGroup.Icon`、`CollapseGroup.ScopeMode`、`CollapseGroup.ShowFieldCount`、`CollapseGroup.Theme`。
 
-设计器绑定（含临时编辑键，不能直接当 Config）：`DefaultCollapsed`、`Description`、`FieldCount`、`Icon`、`ScopeMode`、`ShowFieldCount`、`Theme`。
+设计器绑定（含临时编辑键，不能直接当 Config）：`DefaultCollapsed`、`Description`、`DescriptionMode`、`FieldCount`、`Icon`、`ScopeMode`、`ShowFieldCount`、`Theme`。
 
 ## Tabs（页签分组）
 
 来源：`Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue`。
 
-Config 静态路径：`FieldTabs`、`FieldTabs.CaptureRest`、`FieldTabs.DefaultActiveKey`、`FieldTabs.Description`、`FieldTabs.Position`、`FieldTabs.ScopeMode`、`FieldTabs.ShowFieldCount`、`FieldTabs.Stretch`、`FieldTabs.Tabs`、`FieldTabs.Theme`、`FieldTabs.TotalFieldCount`、`FieldTabs.Type`。
+Config 静态路径：`FieldTabs`、`FieldTabs.CaptureRest`、`FieldTabs.DefaultActiveKey`、`FieldTabs.Description`、`FieldTabs.DescriptionMode`、`FieldTabs.Position`、`FieldTabs.ScopeMode`、`FieldTabs.ShowFieldCount`、`FieldTabs.Stretch`、`FieldTabs.Tabs`、`FieldTabs.Theme`、`FieldTabs.TotalFieldCount`、`FieldTabs.Type`。
 
-设计器绑定（含临时编辑键，不能直接当 Config）：`CaptureRest`、`DefaultActiveKey`、`Description`、`Position`、`ScopeMode`、`ShowFieldCount`、`Stretch`、`TotalFieldCount`、`Type`。
+设计器绑定（含临时编辑键，不能直接当 Config）：`CaptureRest`、`DefaultActiveKey`、`Description`、`DescriptionMode`、`Position`、`ScopeMode`、`ShowFieldCount`、`Stretch`、`TotalFieldCount`、`Type`。
 
 ## Alert（提示说明）
 

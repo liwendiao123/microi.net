@@ -97,6 +97,9 @@ MySQL 的 `ALTER COLUMN DROP DEFAULT` 会让可空列也在省略字段时报 13
 - 普通字段说明由顶层 `diy_table.FieldDescriptionMode` 统一配置：`inline`（空/null 的兼容默认）
   直接显示灰字；`tooltip` 在 Label 旁显示可聚焦的感叹号图标，支持悬停、键盘焦点及窄屏点击。
   不改变 CollapseGroup/Tabs 等布局控件自身的说明，也不改变任何校验和权限。
+- 折叠分组、字段页签和表级页签的副标题支持独立的说明模式，具体设计器入口和 MCP 写入路径见
+  [分组和页签的说明显示方式](../microi-form-layout/SKILL.md#分组和页签的说明显示方式)。
+  `FormPresentation.HideDescriptionIconByDefault` 作用于当前表的普通字段和布局图标提示，桌面进入对应区域后显示。
 - 标准 MCP `microi_add_field/microi_update_field/microi_update_field_list` 使用 `tableAlign`，
   `microi_create_table/microi_update_table` 使用 `fieldDescriptionMode`；Manifest 分别写
   `tables[].fields[].tableAlign` 与 `tables[].fieldDescriptionMode`。未知枚举写前拒绝。
