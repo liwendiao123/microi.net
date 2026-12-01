@@ -1,4 +1,6 @@
 using System;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Microi.net
@@ -10,7 +12,9 @@ namespace Microi.net
     /// </summary>
     internal static class ApiEngineCacheCompatibility
     {
-        internal const string Marker = "MICROI_APIENGINE_CACHE_MULTI_ROUTE_V2";
+        internal const string Marker = "MICROI_APIENGINE_CACHE_INVALIDATE_V3";
+        private const string LegacyJsonMarker = "MICROI_APIENGINE_CACHE_MULTI_ROUTE_V2";
+        private const string StockV2Hash = "dc8078c84e799cfb1fdee7d61192db6c1544b32ca37c2b3d8183f13a41c26ecd";
         private const string LegacyMarker = "MICROI_APIENGINE_CACHE_V3_COMPAT_V1";
         internal const string ValidationMarker = "MICROI_APIENGINE_MULTI_ROUTE_VALIDATE_V1";
 
@@ -94,64 +98,31 @@ if(V8.FormSubmitAction != 'Del'){
         private const string JsonFormModelAssignmentPattern =
             @"var\s+formModel\s*=\s*JSON\.stringify\(V8\.Form\)\s*;";
 
-        internal const string SubmitAfterServerV8 = @"// MICROI_APIENGINE_CACHE_MULTI_ROUTE_V2
+        internal const string SubmitAfterServerV8 = @"// MICROI_APIENGINE_CACHE_INVALIDATE_V3
 /*
  * V8 Event
  * TableKey: sys_apiengine
  * EventType: SubmitAfterServerV8
- * Version: v2.0.0
+ * Version: v3.0.0
  * Function:
- * - 保存后刷新接口引擎 Id、Key、主路由和全部“多路由”缓存。
- * - 多路由使用英文分号分隔；变更或删除时清理全部旧别名。
- * - v3/v6共享Redis时统一写JSON文本，禁止写入System.Dynamic.ExpandoObject。
+ * - 清理旧节点认识的接口别名，兼容共享 Redis 的滚动发布。
+ * - 表单是更新补丁。提交后的完整快照由宿主从主库读取。
  */
 
 var formModel = V8.Form || {};
-var apiEngineKey = formModel.ApiEngineKey;
-var apiEngineId = formModel.Id;
-var apiAddress = formModel.ApiAddress;
-var apiRoutes = formModel.ApiRoutes;
-
-if((!apiEngineKey || !apiEngineId || typeof apiRoutes === 'undefined') && formModel.Id){
-  var latestResult = V8.FormEngine.GetFormData('sys_apiengine', {
-    Id: formModel.Id,
-    _SelectFields: ['Id', 'ApiEngineKey', 'ApiAddress', 'ApiRoutes', 'IsDeleted']
-  });
-  if(latestResult && latestResult.Code == 1 && latestResult.Data){
-    apiEngineKey = apiEngineKey || latestResult.Data.ApiEngineKey;
-    apiEngineId = apiEngineId || latestResult.Data.Id;
-    apiAddress = apiAddress || latestResult.Data.ApiAddress;
-    if(typeof apiRoutes === 'undefined') apiRoutes = latestResult.Data.ApiRoutes;
-    formModel.ApiEngineKey = apiEngineKey;
-    formModel.ApiAddress = apiAddress;
-    formModel.ApiRoutes = apiRoutes || '';
-  }
-}
-
-function splitRoutes(value){
-  if(!value) return [];
-  var seen = {};
-  return String(value).split(';').map(function(item){ return item.trim(); }).filter(function(item){
-    var lower = item.toLowerCase();
-    if(!item || seen[lower]) return false;
-    seen[lower] = true;
-    return true;
-  });
-}
-function cacheKey(alias){
-  return `Microi:${V8.OsClient}:FormData:sys_apiengine:${String(alias).trim().toLowerCase()}`;
-}
 function aliases(model){
   if(!model) return [];
-  return [model.Id, model.ApiEngineKey, model.ApiAddress].concat(splitRoutes(model.ApiRoutes)).filter(function(item){ return !!item; });
+  var values = [model.Id, model.ApiEngineKey, model.ApiAddress];
+  if(model.ApiEngineKey) values.push('/apiengine/' + model.ApiEngineKey);
+  return values.concat(String(model.ApiRoutes || '').split(';'));
 }
-aliases(V8.OldForm).forEach(function(alias){ V8.Cache.Remove(cacheKey(alias)); });
-aliases(formModel).forEach(function(alias){ V8.Cache.Remove(cacheKey(alias)); });
-
-if(!formModel.IsDeleted){
-  var cacheJson = JSON.stringify(formModel);
-  aliases(formModel).forEach(function(alias){ V8.Cache.Set(cacheKey(alias), cacheJson); });
-}
+var removed = Object.create(null);
+aliases(V8.OldForm).concat(aliases(formModel)).forEach(function(value){
+  var alias = String(value || '').trim().toLowerCase();
+  if(!alias || removed[alias]) return;
+  removed[alias] = true;
+  V8.Cache.Remove(`Microi:${V8.OsClient}:FormData:sys_apiengine:${alias}`);
+});
 ";
 
         /// <summary>
@@ -161,19 +132,18 @@ if(!formModel.IsDeleted){
         internal static bool TryUpgradeEvent(string currentCode, out string upgradedCode)
         {
             upgradedCode = currentCode ?? "";
-            if (!string.IsNullOrWhiteSpace(currentCode)
-                && currentCode.IndexOf(LegacyMarker, StringComparison.Ordinal) >= 0)
+            if (string.IsNullOrWhiteSpace(currentCode)) return false;
+            if (currentCode.IndexOf(LegacyMarker, StringComparison.Ordinal) >= 0 || IsStockV2(currentCode))
             {
                 upgradedCode = SubmitAfterServerV8;
                 return !string.Equals(currentCode, upgradedCode, StringComparison.Ordinal);
             }
-            if (!string.IsNullOrWhiteSpace(currentCode)
-                && currentCode.IndexOf(Marker, StringComparison.Ordinal) >= 0)
+            if (currentCode.IndexOf(Marker, StringComparison.Ordinal) >= 0
+                || currentCode.IndexOf(LegacyJsonMarker, StringComparison.Ordinal) >= 0)
             {
                 return false;
             }
-            if (string.IsNullOrWhiteSpace(currentCode)
-                || currentCode.IndexOf(
+            if (currentCode.IndexOf(
                     "FormData:sys_apiengine",
                     StringComparison.OrdinalIgnoreCase) < 0
                 || currentCode.IndexOf(
@@ -208,13 +178,20 @@ if(!formModel.IsDeleted){
                 return false;
             }
 
-            if (normalized.IndexOf(Marker, StringComparison.Ordinal) < 0)
-            {
-                normalized = "// " + Marker + Environment.NewLine + normalized;
-            }
+            normalized = "// " + LegacyJsonMarker + Environment.NewLine + normalized;
 
             upgradedCode = normalized;
             return !string.Equals(currentCode, upgradedCode, StringComparison.Ordinal);
+        }
+
+        private static bool IsStockV2(string code)
+        {
+            if (code.IndexOf(LegacyJsonMarker, StringComparison.Ordinal) < 0) return false;
+            // 只替换随平台发出的原版脚本。租户定制版继续由运行时快照校验保护。
+            using var sha256 = SHA256.Create();
+            var normalized = code.Trim().Replace("\r\n", "\n");
+            var hash = sha256.ComputeHash(Encoding.UTF8.GetBytes(normalized));
+            return string.Equals(BitConverter.ToString(hash).Replace("-", ""), StockV2Hash, StringComparison.OrdinalIgnoreCase);
         }
 
         internal static bool TryUpgradeValidationEvent(string currentCode, out string upgradedCode)

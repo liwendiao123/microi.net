@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc.Routing;
 using Dos.Common;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text.RegularExpressions;
 
@@ -21,20 +20,9 @@ namespace Microi.net.Api
             @"^/apiengine/([A-Za-z0-9_.:-]+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        // 缓存键前缀常量
-        private const string CacheKeyPrefix = "Microi";
-        private const string ApiEngineCacheKey = "FormData:sys_apiengine";
-
         public async Task<DosResult> Init(OsClientSecret clientModel)
         {
             return await ApiEngineRouteCacheInitializer.InitializeAsync(clientModel);
-        }
-        /// <summary>
-        /// 构建缓存键（统一管理，便于维护）
-        /// </summary>
-        private static string BuildCacheKey(string osClient, string key)
-        {
-            return $"{CacheKeyPrefix}:{osClient}:{ApiEngineCacheKey}:{key}";
         }
 
         internal static bool IsHdfsUploadProtocolRoute(string requestMethod, string requestPath)
@@ -122,7 +110,7 @@ namespace Microi.net.Api
         /// <summary>
         /// 根据请求类型和配置决定执行的 Action
         /// </summary>
-        private string DetermineApiAction(HttpContext httpContext, dynamic apiModel)
+        private string DetermineApiAction(HttpContext httpContext, object apiModel)
         {
             bool stopHttp = DynamicHelper.GetDynamicBoolValue(apiModel, "StopHttp");
             if (stopHttp)
@@ -370,21 +358,23 @@ namespace Microi.net.Api
                 // 完整 ApiAddress 是第一事实源。单段地址可能与实际 ApiEngineKey
                 // 不同（例如 /get-microi-store-list -> get-microi-store），因此不能
                 // 先用路径片段命中另一个同名 Key。只有地址明确未配置时才退回 Key。
-                var addressCacheKey = BuildCacheKey(osClient, apiPathLower);
-                var apiModel = await cacheClient.GetAsync<dynamic>(addressCacheKey);
-                if (apiModel is string addressCachedText)
+                var addressCacheKey = ApiEngineRouteCache.Key(osClient, apiPathLower);
+                var cached = await cacheClient.GetAsync<object>(addressCacheKey);
+                object apiModel = null;
+                if (cached != null)
                 {
-                    try
+                    if (ApiEngineRouteCache.TryReadSnapshot(cached, out var snapshot)
+                        && !DynamicHelper.GetDynamicBoolValue(snapshot, "IsDeleted")
+                        && (ApiEngineRouteAliases.ContainsExactRoute(snapshot, apiPathLower)
+                            || string.Equals(canonicalApiEngineKey, snapshot["ApiEngineKey"]?.ToString(), StringComparison.OrdinalIgnoreCase)
+                            || TryMatchConfiguredTemplate(snapshot, apiPath, out _)))
                     {
-                        apiModel = JObject.Parse(addressCachedText);
+                        apiModel = snapshot;
                     }
-                    catch
+                    else
                     {
-                        // 兼容曾由应用商城导入脚本写入的 "System..." 对象类型名。
-                        // 只删除当前确定损坏的别名，随后从数据库回源并重建全部兼容别名。
+                        // 部分提交和历史坏值都不能决定路由或权限。冷路径会回读租户主库。
                         await cacheClient.RemoveAsync(addressCacheKey);
-                        apiModel = null;
-                        MicroiEngine.QueueSystemLog(osClient, "ApiEngine", "InvalidRouteCacheRemoved", "已移除非 JSON 接口引擎缓存", "缓存将在数据库回源后重建。", 2, true, addressCacheKey);
                     }
                 }
 
@@ -436,26 +426,9 @@ namespace Microi.net.Api
 
                     if (fallbackResult.Code == 1 && fallbackResult.Data != null)
                     {
-                        apiModel = JObject.FromObject((object)fallbackResult.Data);
-                        var cacheJson = JsonConvert.SerializeObject((object)fallbackResult.Data);
-                        // 同步重建 Id、Key、主路由及全部多路由缓存别名。
-                        var cacheTasks = ApiEngineRouteAliases.GetCacheAliases((object)apiModel)
-                            .Select(alias => cacheClient.SetAsync(BuildCacheKey(osClient, alias), cacheJson))
-                            .ToList();
-                        if (cacheTasks.Count > 0)
-                        {
-                            await Task.WhenAll(cacheTasks);
-                        }
-                    }
-
-                    // Key 兼容回退命中权威行时，为当前完整地址补一个推导别名，避免
-                    // ApiAddress 未配置的传统 Key 路由在每次请求都访问主库。未来若
-                    // 保存显式 ApiAddress，表事件会用权威行覆盖同一缓存别名。
-                    if (apiModel != null
-                        && !ApiEngineRouteAliases.ContainsExactRoute((object)apiModel, apiPathLower))
-                    {
-                        var inferredCacheJson = JsonConvert.SerializeObject((object)apiModel);
-                        await cacheClient.SetAsync(addressCacheKey, inferredCacheJson);
+                        apiModel = fallbackResult.Data;
+                        // Key 兼容回退也缓存当前完整地址，后续请求使用同一主库快照。
+                        await ApiEngineRouteCache.StoreAliasesAsync(cacheClient, osClient, apiModel, apiPathLower);
                     }
                 }
 
@@ -467,8 +440,7 @@ namespace Microi.net.Api
                     {
                         apiModel = templateRoute.ApiModel;
                         httpContext.Items[ResolvedApiRouteValuesItem] = templateRoute.RouteValues;
-                        var cacheJson = JsonConvert.SerializeObject(templateRoute.ApiModel);
-                        await cacheClient.SetAsync(BuildCacheKey(osClient, apiPathLower), cacheJson);
+                        await ApiEngineRouteCache.StoreAliasesAsync(cacheClient, osClient, apiModel, apiPathLower);
                     }
                 }
 
@@ -517,9 +489,7 @@ namespace Microi.net.Api
                         MicroiEngine.QueueSystemLog(osClient, "ApiEngine", "TenantHeaderWriteFailed", "设置 osclient 请求头失败", ex.ToString(), 2);
                     }
 
-                    // 检查接口是否启用
-                    // 兼容旧缓存/导入包半量缓存：缺失 IsEnable 时按启用处理，显式 0/false 仍然停用。
-                    bool isEnable = DynamicHelper.GetDynamicBoolValue(apiModel, "IsEnable", true);
+                    bool isEnable = DynamicHelper.GetDynamicBoolValue(apiModel, "IsEnable");
                     if (!isEnable)
                     {
                         values["controller"] = "ApiEngine";
