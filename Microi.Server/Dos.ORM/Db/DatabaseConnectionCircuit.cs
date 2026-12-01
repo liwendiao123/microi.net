@@ -40,20 +40,38 @@ namespace Dos.ORM
         internal static string SqlServerOpenReason(int number, string message)
         {
             bool Has(string marker) => message?.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0;
-            return number switch
+            switch (number)
             {
-                18452 or 18456 => "AuthenticationRejected",
-                4060 or 911 => "DatabaseNotFound",
-                -2 or 258 or 10060 => "DriverConnectTimeout",
-                11001 or 11004 => "NameResolutionFailed",
-                10061 => "TcpConnectionRefused",
-                64 or 10053 or 10054 => "TcpConnectionReset",
-                26 or 40 or 53 or 10051 or 10065 => "SqlServerEndpointOpenFailed",
-                _ when Has("timeout expired") || Has("连接超时") || Has("超时时间已到") => "DriverConnectTimeout",
-                _ when Has("network-related or instance-specific") || Has("与网络相关的或特定于实例的")
-                    || Has("error: 40 -") || Has("error: 26 -") => "SqlServerEndpointOpenFailed",
-                _ => "SqlServerOpenFailed"
-            };
+                case 18452:
+                case 18456:
+                    return "AuthenticationRejected";
+                case 4060:
+                case 911:
+                    return "DatabaseNotFound";
+                case -2:
+                case 258:
+                case 10060:
+                    return "DriverConnectTimeout";
+                case 11001:
+                case 11004:
+                    return "NameResolutionFailed";
+                case 10061:
+                    return "TcpConnectionRefused";
+                case 64:
+                case 10053:
+                case 10054:
+                    return "TcpConnectionReset";
+                case 26:
+                case 40:
+                case 53:
+                case 10051:
+                case 10065:
+                    return "SqlServerEndpointOpenFailed";
+            }
+            if (Has("timeout expired") || Has("连接超时") || Has("超时时间已到")) return "DriverConnectTimeout";
+            if (Has("network-related or instance-specific") || Has("与网络相关的或特定于实例的")
+                || Has("error: 40 -") || Has("error: 26 -")) return "SqlServerEndpointOpenFailed";
+            return "SqlServerOpenFailed";
         }
 
         internal static DatabaseConnectionFailureEvidence FromException(Exception error, DateTime now, TimeSpan elapsed)

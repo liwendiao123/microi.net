@@ -1530,6 +1530,10 @@ fi
 
 # 选定版本已准备；在官方资源写入、NuGet/Docker 推送之前执行平台自动化回归。
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-}" ]; then
+    # 平台测试只加载宿主目标，先编译 NuGet 的兼容目标以发现语言版本和 API 差异。
+    run_release_command dotnet build Microi.Server/Dos.ORM/Dos.ORM.csproj -c Release -f netstandard2.1 \
+        -p:GeneratePackageOnBuild=false -m:1 --nologo -v:q \
+        || print_fail "Dos.ORM 的 netstandard2.1 目标编译失败，请修复后续发。"
     # 五个共享包在本地三方合并后已确定。先只读核对可重复生成，再启动耗时的 C# 回归。
     node Microi.Server/OfficialApplications/Resource/configure-official-package-changelogs.mjs --check-runtime-packages \
         || print_fail "共享运行包的最低版本或更新日志不能原样再生成，请修复责任生成器并复验。"
