@@ -590,7 +590,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysUser(SysUserParam param)
         {
-            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", null, null);
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", null, null, creating: true);
             #region Check
             if (param.OsClient.DosIsNullOrWhiteSpace())
             {
@@ -788,7 +788,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysUserDynamic(SysUserParam param)
         {
-            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", null, null);
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_user", null, null, creating: true);
             #region Check
             if (param.OsClient.DosIsNullOrWhiteSpace())
             {
@@ -2161,7 +2161,8 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                 param._EncodeNewPwd = null;
                 passwordChanged = true;
             }
-            else if (!param.Pwd.DosIsNullOrWhiteSpace() && param._CurrentUser?["Account"].Val<string>().ToLower() == "admin")
+            else if (!param.Pwd.DosIsNullOrWhiteSpace()
+                && PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(dbSession, param._CurrentUser))
             {
                 var checkPwdResult = await CheckPwd(param.Pwd, param._Lang, param.OsClient);
                 if (!checkPwdResult.DosIsNullOrWhiteSpace())
@@ -2176,7 +2177,8 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                 passwordChanged = true;
             }
             //如果是管理员，直接修改密码
-            else if (!param.NewPwd.DosIsNullOrWhiteSpace() && param._CurrentUser?["_IsAdmin"].Val<bool>() == true)
+            else if (!param.NewPwd.DosIsNullOrWhiteSpace()
+                && PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(dbSession, param._CurrentUser))
             {
                 var checkPwdResult = await CheckPwd(param.NewPwd, param._Lang, param.OsClient);
                 if (!checkPwdResult.DosIsNullOrWhiteSpace())

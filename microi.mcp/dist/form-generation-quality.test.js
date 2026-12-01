@@ -59,6 +59,12 @@ test('MCP exposes all current components with focused configuration and source e
     const focused = parsed(await handler({ component: 'DateTime' }));
     assert.ok(focused.components[0].configPaths.includes('DateTimeType'));
     assert.ok(focused.sourceHash);
+    for (const [component, configKey] of [['CollapseGroup', 'CollapseGroup'], ['Tabs', 'FieldTabs']]) {
+        const { components: [layout] } = parsed(await handler({ component }));
+        assert.ok(layout.configPaths.includes(`${configKey}.DescriptionMode`));
+        const editor = layout.settings.find((setting) => setting.binding === 'configForm.DescriptionMode');
+        assert.deepEqual(editor.choices.map((choice) => choice.value), ['', 'inline', 'tooltip']);
+    }
     assert.equal((await handler({ component: 'invented' })).isError, true);
 });
 test('builder validates every native component and keeps supplied false and zero', async () => {

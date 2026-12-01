@@ -1,4 +1,3 @@
-using System.Dynamic;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
@@ -13,6 +12,21 @@ namespace Microi.Tests.Common;
 
 public class FormDataFilterResultPolicyTests
 {
+    // 六个生产分支共用同一组编译引用。测试宿主还装载全部数据库和媒体驱动，
+    // 把它们逐次映射给 Roslyn 会让只验证表单返回值的探针耗尽提交内存。
+    private static readonly MetadataReference[] ProbeReferences = new[]
+    {
+        typeof(object).Assembly,
+        Assembly.Load("System.Runtime"),
+        Assembly.Load("System.Collections"),
+        Assembly.Load("netstandard"),
+        typeof(System.Linq.Expressions.Expression).Assembly,
+        typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly,
+        typeof(DosResult).Assembly,
+        typeof(V8EngineParam).Assembly,
+        typeof(JObject).Assembly
+    }.Distinct().Select(assembly => MetadataReference.CreateFromFile(assembly.Location)).ToArray();
+
     [Theory]
     [InlineData("({Code:0,Msg:'RECORD_DENIED'})", true, 0)]
     [InlineData("({Code:1002,Msg:'DENIED'})", true, 1002)]
@@ -75,13 +89,8 @@ public class FormDataFilterResultPolicyTests
             + body + "return new DosResult<object>(1,v8EngineParam.Form);}}"
             + "public static class MicroiEngine {public static Executor V8Engine {get;}=new Executor();}"
             + "public sealed class Executor {public Task<DosResult<V8EngineParam>> Run(V8EngineParam p)=>Task.FromResult(new DosResult<V8EngineParam>(1,p));}}";
-        var trusted = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Concat(new[] { typeof(DosResult).Assembly.Location, typeof(V8EngineParam).Assembly.Location,
-                typeof(JObject).Assembly.Location, typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
-            .Distinct(StringComparer.OrdinalIgnoreCase);
         var compilation = CSharpCompilation.Create("ReadResultProbe_" + Guid.NewGuid().ToString("N"),
-            new[] { CSharpSyntaxTree.ParseText(probeSource) }, trusted.Select(p => MetadataReference.CreateFromFile(p)),
+            new[] { CSharpSyntaxTree.ParseText(probeSource) }, ProbeReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var pe = new MemoryStream();
         var emitted = compilation.Emit(pe, cancellationToken: TestContext.Current.CancellationToken);

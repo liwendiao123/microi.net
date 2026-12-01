@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import vm from "node:vm";
-import { readListQueryOption } from "../src/views/form-engine/utils/table-presentation-query.js";
-import { appendWhereList, buildSearchWhere, normalizeMixedWhereList } from "../src/views/form-engine/utils/diy-table-where.js";
+import { parse } from "@babel/parser";
+import { parse as parseSfc } from "@vue/compiler-sfc";
+import _u from "underscore";
+import { createRenderer } from "vue";
+import tableState from "../src/views/form-engine/mixins/diy-table-state.mixin.js";
+import * as queryTarget from "../src/views/form-engine/utils/diy-table-query-target.js";
+import * as where from "../src/views/form-engine/utils/diy-table-where.js";
+import { appendPresentationSelectFields, readListQueryOption } from "../src/views/form-engine/utils/table-presentation-query.js";
 
+const source = (file) => readFileSync(new URL("../src/views/form-engine/" + file, import.meta.url), "utf8");
 const option = {
     Label: "任务时效",
     Placeholder: "全部时效",
@@ -27,9 +33,9 @@ test("计算条件兼容对象和 JSON 并限制接口为当前租户的接口�
 });
 
 test("更多搜索从第一页刷新，选中时合并当前菜单和已有条件，标准导出不会忽略该条件", () => {
-    const source = (file) => readFileSync(new URL("../src/views/form-engine/" + file, import.meta.url), "utf8");
     const table = source("diy-table.vue");
-    assert.match(table, /search-more-group[\s\S]+v-model="ListQueryOptionValue"[\s\S]+@change="GetDiyTableRow\(\{ _PageIndex: 1 \}\)"/);
+    assert.ok(/search-more-group[\s\S]+v-model="ListQueryOptionValue"[\s\S]+@change="GetDiyTableRow\(\{ _PageIndex: 1 \}\)"/.test(table),
+        "更多搜索应绑定计算条件，并在修改后从第一页刷新");
     const data = source("mixins/diy-table-data.mixin.js");
     assert.match(data, /if \(self.ActiveListQueryOption\) \{[\s\S]+param\._SysMenuId = self.SysMenuId;[\s\S]+param\.ListQueryOption = self.ListQueryOptionValue;/);
     const operations = source("mixins/diy-table-operations.mixin.js");
@@ -37,54 +43,112 @@ test("更多搜索从第一页刷新，选中时合并当前菜单和已有条�
     assert.match(operations, /ExportDiyTableRow\(btn\) \{[\s\S]+if \(activeOption && !optionExportKey\)[\s\S]+清除/);
 });
 
-test("计算条件的导出携带时效和现有筛选，清除后继续走标准导出", async () => {
-    const source = readFileSync(new URL("../src/views/form-engine/mixins/diy-table-operations.mixin.js", import.meta.url), "utf8");
-    const scripts = source.replace(/^import[\s\S]*?from ["'][^"']+["'];\s*/gm, "").replace("export default", "mixin =");
-    const sandbox = { appendWhereList, buildSearchWhere, normalizeMixedWhereList };
-    vm.runInNewContext(scripts, sandbox);
+function readComponentMethods(script, section, names, dependencies) {
+    const ast = parse(script, { sourceType: "module" });
+    const component = ast.program.body.find(node => node.type === "ExportDefaultDeclaration").declaration;
+    const properties = component.properties.find(node => node.key?.name === section).value.properties;
+    const methods = names.map((name) => {
+        const method = properties.find(node => node.key?.name === name);
+        assert.ok(method, `列表组件应注册 ${name}`);
+        return script.slice(method.start, method.end);
+    });
+    return new Function(...Object.keys(dependencies), `return ({${methods.join(",")}});`)(...Object.values(dependencies));
+}
+
+test("Vue 实例读取空条件后选择、清空，列表和导出使用同一计算条件", async () => {
+    const script = parseSfc(source("diy-table.vue")).descriptor.script.content;
+    const computed = readComponentMethods(script, "computed", ["ListQueryOption", "ActiveListQueryOption"], { readListQueryOption });
+    const listMethods = readComponentMethods(source("mixins/diy-table-data.mixin.js"), "methods",
+        ["GetDiyTableRow", "cloneWhereItem", "cloneWhereList", "composeTableWhere"],
+        { _u, ...queryTarget, ...where, appendPresentationSelectFields });
+    const exportMethods = readComponentMethods(source("mixins/diy-table-operations.mixin.js"), "methods", ["ExportDiyTableRow"], where);
     const dates = { YujiSHSJ: ["2026-11-01", "2026-11-30"] };
-    const calls = [];
-    const table = {
-        DiyCommon: {
-            IsNull: (value) => value == null || value === "",
-            GetApiBase: () => "https://tenant.example/",
-            FormExportFileV2: async (url, payload, _callback, _name, type) => calls.push({ url, payload, type })
+    const queries = [];
+    const exports = [];
+    const notices = [];
+    const renderer = createRenderer({ createComment: () => ({}), insert() {}, remove() {} });
+    const app = renderer.createApp({
+        // 使用真实 data() 和计算属性。不能用普通对象手工赋 ActiveListQueryOption，
+        // 否则首次读取为空后缺少响应式依赖时，测试仍会把筛选误判为成功。
+        mixins: [{ data: tableState.data }],
+        data: () => ({
+            DiyCommon: {
+                IsNull: (value) => value == null || value === "",
+                GetApiBase: () => "https://tenant.example",
+                GetCurrentLang: () => "zh-CN",
+                Post: (url, payload, _callback, _error, _options, type) => queries.push({ url, payload, type }),
+                FormExportFileV2: async (url, payload, _callback, _name, type) => exports.push({ url, payload, type }),
+                Tips: (message) => notices.push(message)
+            },
+            DiyApi: { GetDiyTableRow: "/api/FormEngine/GetDiyTableRow" },
+            SysMenuModel: { Name: "售后任务", ModuleEngineKey: "tasks",
+                ViewSchema: { ListQueryOption: { ...option, ExportApiEngineKey: "task-timeliness-export" } } },
+            diyStore: { OsClient: "tenant", IsPhoneView: false },
+            CurrentDiyTableModel: { Name: "diy_tasks" },
+            SysMenuId: "task-menu",
+            TableId: "task-table",
+            GetCurrentUser: { Id: "employee" },
+            SearchModel: { KehuMC: "客户" },
+            SearchDateTime: dates,
+            SearchWhere: [{ Name: "Leixing", Type: "=", Value: "维修" }],
+            Where: [["ShifouZQXSH", "=", 1]],
+            Keyword: "维修",
+            DiyTableRowPageIndex: 3
+        }),
+        computed,
+        methods: {
+            ...listMethods, ...exportMethods,
+            IsTableChild: () => false,
+            ApplyTableChildAuthContext() {},
+            applyTableOrderParams(payload) { payload._OrderBys = { FinishTime: "DESC" }; }
         },
-        SysMenuModel: { Name: "售后任务", ModuleEngineKey: "tasks" },
-        diyStore: { OsClient: "tenant" },
-        SysMenuId: "task-menu",
-        TableId: "task-table",
-        GetCurrentUser: { Id: "employee" },
-        SearchModel: { KehuMC: "客户" },
-        SearchDateTime: dates,
-        SearchWhere: [{ Name: "Leixing", Type: "=", Value: "维修" }],
-        Where: [["ShifouZQXSH", "=", 1]],
-        Keyword: "维修",
-        SearchCheckbox: {},
-        SearchEqual: {},
-        ListQueryOptionValue: "overdue",
-        ActiveListQueryOption: { ...option, ExportApiEngineKey: "task-timeliness-query" },
-        ApplyTableChildAuthContext() {},
-        applyTableOrderParams(payload) { payload._OrderBys = { FinishTime: "DESC" }; },
-        cloneWhereItem: (value) => structuredClone(value),
-        cloneWhereList: (value) => structuredClone(value)
-    };
-    const run = () => sandbox.mixin.methods.ExportDiyTableRow.call(table);
-    await run();
-    assert.equal(calls[0].url, "https://tenant.example/apiengine/task-timeliness-query");
-    const { payload } = calls[0];
-    assert.equal(payload.ListQueryOption, "overdue");
-    assert.equal(payload.ListQueryDownload, true);
-    assert.equal(payload._SysMenuId, "task-menu");
-    assert.equal(payload._Keyword, "维修");
-    assert.equal(payload._SearchDateTime, dates);
-    assert.equal(payload._OrderBys.FinishTime, "DESC");
-    assert.ok(JSON.stringify(payload._Where).includes("维修") && JSON.stringify(payload._Where).includes("ShifouZQXSH"));
-    assert.equal(payload._PageSize, undefined);
-    assert.equal(calls[0].type, "json");
-    table.ActiveListQueryOption = null;
-    await run();
-    assert.match(calls[1].url, /\/api\/FormEngine\/ExportDiyTableRow$/);
-    assert.equal(calls[1].payload.ListQueryOption, undefined);
-    assert.equal(table.BtnExportLoading, false);
+        render: () => null
+    });
+    app.config.globalProperties.$route = { query: {} };
+    const table = app.mount({});
+    try {
+        assert.equal(table.ActiveListQueryOption, null);
+        table.GetDiyTableRow({});
+        assert.equal(queries[0].url, "/api/FormEngine/GetTableData-tasks");
+        assert.equal(queries[0].payload._PageIndex, 3);
+        await table.ExportDiyTableRow();
+        assert.match(exports[0].url, /\/api\/FormEngine\/ExportDiyTableRow$/);
+
+        // 真实 v-model 将所选值赋给组件，随后 change 回调立即加载第一页。
+        table.ListQueryOptionValue = "overdue";
+        assert.equal(table.ActiveListQueryOption?.ApiEngineKey, "task-timeliness-query");
+        table.GetDiyTableRow({ _PageIndex: 1 });
+        assert.equal(queries[1].url, "/apiengine/task-timeliness-query");
+        assert.equal(queries[1].payload._PageIndex, 1);
+        assert.equal(queries[1].payload.ListQueryDownload, undefined);
+        await table.ExportDiyTableRow();
+        assert.equal(exports[1].url, "https://tenant.example/apiengine/task-timeliness-export");
+        assert.equal(exports[1].payload.ListQueryDownload, true);
+        assert.equal(exports[1].payload._PageSize, undefined);
+        for (const { payload, type } of [queries[1], exports[1]]) {
+            assert.equal(payload.ListQueryOption, "overdue");
+            assert.equal(payload._SysMenuId, "task-menu");
+            assert.equal(payload._Keyword, "维修");
+            assert.deepEqual(payload._SearchDateTime, dates);
+            assert.equal(payload._OrderBys.FinishTime, "DESC");
+            assert.ok(JSON.stringify(payload._Where).includes("维修") && JSON.stringify(payload._Where).includes("ShifouZQXSH"));
+            assert.equal(type, "json");
+        }
+
+        table.SysMenuModel.ViewSchema.ListQueryOption = option;
+        await table.ExportDiyTableRow();
+        assert.equal(exports.length, 2, "筛选没有专用导出接口时不能退回未筛选导出");
+        assert.match(notices[0], /请先清除.*筛选再导出/);
+
+        table.ListQueryOptionValue = "";
+        assert.equal(table.ActiveListQueryOption, null);
+        table.GetDiyTableRow({ _PageIndex: 1 });
+        await table.ExportDiyTableRow();
+        assert.equal(queries[2].url, "/api/FormEngine/GetTableData-tasks");
+        assert.match(exports[2].url, /\/api\/FormEngine\/ExportDiyTableRow$/);
+        for (const { payload } of [queries[2], exports[2]]) assert.equal(payload.ListQueryOption, undefined);
+        assert.equal(table.BtnExportLoading, false);
+    } finally {
+        app.unmount();
+    }
 });

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
 using Dos.Common;
@@ -14,6 +15,8 @@ namespace Microi.net
     {
         internal const string CredentialRevisionClaim = "MicroiEnterpriseCredentialRevision";
         internal const string AuthorizationClaim = "MicroiEnterpriseAuthorization";
+        internal const string ReleasedMember = "Released";
+        internal const string ExitPreparedMember = "ExitPrepared";
         private static readonly ConcurrentDictionary<string, (DateTime Expires, bool Installed)> Installation =
             new ConcurrentDictionary<string, (DateTime, bool)>(StringComparer.OrdinalIgnoreCase);
 
@@ -39,17 +42,46 @@ namespace Microi.net
             return rows.Count == 0 ? null : JObject.FromObject((object)rows[0]);
         }
 
-        internal static JObject Membership(string target, string userId)
+        internal static JObject Membership(string target, string userId, DbTrans transaction = null)
         {
-            var rows = EnterpriseDirectoryStore.Master.FromSql(
-                "SELECT * FROM " + EnterpriseDirectoryStore.Prefix + "membership "
+            var sql = "SELECT * FROM " + EnterpriseDirectoryStore.Prefix + "membership "
                 + "WHERE TargetOsClient=@target AND TargetUserId=@user AND RuntimeType=@type AND RuntimeNetwork=@network "
-                + "AND (IsDeleted=0 OR IsDeleted IS NULL)")
+                + "AND (IsDeleted=0 OR IsDeleted IS NULL)";
+            var rows = (transaction == null ? EnterpriseDirectoryStore.Master.FromSql(sql) : transaction.FromSql(sql))
                 .AddInParameter("target", target).AddInParameter("user", userId)
                 .AddInParameter("type", OsClientDefault.OsClientType).AddInParameter("network", OsClientDefault.OsClientNetwork).ToList<dynamic>();
             if (rows.Count > 1) throw new InvalidOperationException("企业成员存在重复身份映射。");
             return rows.Count == 0 ? null : JObject.FromObject((object)rows[0]);
         }
+
+        internal static JObject ActiveLink(string target, string kind, string id, DbTrans transaction = null)
+        {
+            var sql = "SELECT Id,SourceId,TargetId FROM " + EnterpriseDirectoryStore.Prefix + "link "
+                + "WHERE TargetOsClient=@target AND Kind=@kind AND TargetId=@id AND RuntimeType=@type "
+                + "AND RuntimeNetwork=@network AND (IsDeleted=0 OR IsDeleted IS NULL) AND State IN ('Active','Prepared')";
+            var rows = (transaction == null ? EnterpriseDirectoryStore.Master.FromSql(sql) : transaction.FromSql(sql))
+                .AddInParameter("target", target).AddInParameter("kind", kind).AddInParameter("id", id)
+                .AddInParameter("type", OsClientDefault.OsClientType).AddInParameter("network", OsClientDefault.OsClientNetwork)
+                .SetCommandTimeout(5).ToList<dynamic>();
+            if (rows.Count > 1) throw new InvalidOperationException("目录记录存在重复映射。");
+            return rows.Count == 0 ? null : JObject.FromObject((object)rows[0]);
+        }
+
+        internal static bool IsLinkedMember(JObject membership) =>
+            membership != null && membership.Value<string>("AuthorizationSource") != ReleasedMember;
+
+        internal static bool IsManagedMode(string mode) => mode == "Managed" || mode == "Detaching";
+
+        internal static bool IsLocallyOwned(string target, string kind, string id, DbTrans transaction = null)
+        {
+            if (string.IsNullOrWhiteSpace(id)) return false;
+            if (kind == "Role") return true;
+            if (kind == "User" && IsLinkedMember(Membership(target, id, transaction))) return false;
+            return ActiveLink(target, kind, id, transaction) == null;
+        }
+
+        private static bool HasEnterpriseClaims(IEnumerable<Claim> claims) =>
+            claims?.Any(claim => claim.Type == CredentialRevisionClaim || claim.Type == AuthorizationClaim) == true;
 
         internal static bool AllowsSession(string tenant, string userId, JObject primaryUser, IEnumerable<Claim> claims = null)
         {
@@ -59,81 +91,79 @@ namespace Microi.net
                     && string.Equals(tenant, OsClientDefault.OsClient, StringComparison.OrdinalIgnoreCase))
                     return false;
                 var policy = Policy(tenant);
-                if (policy?.Value<string>("Mode") == "Detaching") return false;
-                if (policy?.Value<string>("Mode") != "Managed") return true;
-                if (EnterpriseDirectoryPolicy.IsProtectedAccount(primaryUser)) return true;
-                var localObjects = JObject.Parse(policy.Value<string>("PolicyJson") ?? "{}")["LocalObjects"] as JObject;
-                if ((localObjects?["User"] as JArray)?.Any(value => value.ToString() == userId) == true) return true;
+                var mode = policy?.Value<string>("Mode");
+                if (!IsManagedMode(mode)) return !HasEnterpriseClaims(claims);
                 var membership = Membership(tenant, userId);
-                if (membership?.Value<int?>("Enabled") != 1) return false;
-                if (!EnterpriseDirectoryPolicy.IsDeadlineCurrent(membership["ExpiresTime"], DateTime.UtcNow, allowEmpty: true))
-                    return false;
+                if (!IsLinkedMember(membership))
+                    return !HasEnterpriseClaims(claims)
+                        && (EnterpriseDirectoryPolicy.IsProtectedAccount(primaryUser)
+                            || ActiveLink(tenant, "User", userId) == null);
+                if (mode != "Managed" || !MemberIsCurrent(membership)) return false;
                 var sourceId = membership.Value<string>("SourceUserId");
                 var person = PasswordCredentialStateRuntime.ReadPrimary(OsClientDefault.OsClient, sourceId);
-                if (person?.Value<int?>("State") != 1 || person.Value<int?>("IsDeleted") == 1) return false;
-                if (!MatchesSharedAuthorizationProjection(tenant, person, primaryUser)) return false;
+                if (!MatchesMemberAuthorization(tenant, membership, person, primaryUser)) return false;
                 if (claims != null && claims.FirstOrDefault(claim => claim.Type == CredentialRevisionClaim)?.Value
                     != (person.Value<long?>("PwdRevision") ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture))
                     return false;
                 if (claims != null && (PasswordCredentialState.Read(person).ChangeRequired
                     || claims.FirstOrDefault(claim => claim.Type == AuthorizationClaim)?.Value
                     != AuthorizationHash(policy, membership, person, primaryUser))) return false;
-                var expectedRoles = PlatformAdministratorSecurity.ParseRoleIds(membership.Value<string>("RoleIdsJson"));
-                var jobs = PlatformAdministratorSecurity.ParseRoleIds(person.Value<string>("Jobs"));
-                var grants = EnterpriseDirectoryStore.Master.FromSql(
-                    "SELECT SourceJobId,RoleIdsJson FROM " + EnterpriseDirectoryStore.Prefix + "job_grant "
-                    + "WHERE TargetOsClient=@target AND RuntimeType=@type AND RuntimeNetwork=@network AND Enabled=1 AND IsDeleted=0")
-                    .AddInParameter("target", tenant).AddInParameter("type", OsClientDefault.OsClientType)
-                    .AddInParameter("network", OsClientDefault.OsClientNetwork).ToList<dynamic>();
-                foreach (var grantValue in grants)
-                {
-                    var grant = JObject.FromObject((object)grantValue);
-                    if (jobs.Contains(grant.Value<string>("SourceJobId")))
-                        expectedRoles.AddRange(PlatformAdministratorSecurity.ParseRoleIds(grant.Value<string>("RoleIdsJson")));
-                }
-                return expectedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(
-                    PlatformAdministratorSecurity.ParseRoleIds(primaryUser.Value<string>("RoleIds")));
+                return true;
             }
             catch { return false; }
         }
 
-        internal static void ValidateWrite(string tenant, string table, string id, JObject values)
+        internal static bool MemberIsCurrent(JObject membership) =>
+            membership?.Value<int?>("Enabled") == 1
+            && EnterpriseDirectoryPolicy.IsDeadlineCurrent(membership["ExpiresTime"], DateTime.UtcNow, allowEmpty: true);
+
+        internal static bool MatchesMemberAuthorization(string tenant, JObject membership, JObject person, JObject local)
+        {
+            if (!PasswordResetSecurity.IsResettable(person) || !PasswordResetSecurity.IsResettable(local)
+                || EnterpriseDirectoryPolicy.IsProtectedAccount(local) || !MatchesSharedAuthorizationProjection(tenant, person, local))
+                return false;
+            var expectedRoles = PlatformAdministratorSecurity.ParseRoleIds(membership.Value<string>("RoleIdsJson"));
+            var jobs = PlatformAdministratorSecurity.ParseRoleIds(person.Value<string>("Jobs"));
+            var grants = EnterpriseDirectoryStore.Master.FromSql(
+                "SELECT SourceJobId,RoleIdsJson FROM " + EnterpriseDirectoryStore.Prefix + "job_grant "
+                + "WHERE TargetOsClient=@target AND RuntimeType=@type AND RuntimeNetwork=@network AND Enabled=1 AND IsDeleted=0")
+                .AddInParameter("target", tenant).AddInParameter("type", OsClientDefault.OsClientType)
+                .AddInParameter("network", OsClientDefault.OsClientNetwork).ToList<dynamic>();
+            foreach (var grantValue in grants)
+            {
+                var grant = JObject.FromObject((object)grantValue);
+                if (jobs.Contains(grant.Value<string>("SourceJobId")))
+                    expectedRoles.AddRange(PlatformAdministratorSecurity.ParseRoleIds(grant.Value<string>("RoleIdsJson")));
+            }
+            return expectedRoles.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(
+                PlatformAdministratorSecurity.ParseRoleIds(local.Value<string>("RoleIds")));
+        }
+
+        internal static void ValidateWrite(string tenant, string table, string id, JObject values, bool creating = false)
         {
             if (string.IsNullOrWhiteSpace(table)) return;
             if (string.IsNullOrWhiteSpace(tenant)) tenant = V8TenantContext.Current?.OsClient ?? DiyToken.GetCurrentOsClient();
             var normalized = table.ToLowerInvariant();
             if (normalized.StartsWith(EnterpriseDirectoryStore.Prefix, StringComparison.Ordinal))
                 throw new InvalidOperationException("企业目录运行记录只能由受控目录协议修改。");
-            if (normalized != "sys_user" && normalized != "sys_dept" && normalized != "diy_job"
-                && normalized != "sys_role" && normalized != "sys_rolelimit") return;
-            var policy = Policy(tenant);
-            if (policy?.Value<string>("Mode") != "Managed" && policy?.Value<string>("Mode") != "Detaching") return;
-            var kind = normalized == "sys_user" ? "User" : normalized == "sys_dept" ? "Department"
-                : normalized == "diy_job" ? "Job" : "Role";
-            var localObjects = JObject.Parse(policy.Value<string>("PolicyJson") ?? "{}")["LocalObjects"] as JObject;
-            if (!string.IsNullOrEmpty(id) && (localObjects?[kind] as JArray)?.Any(value => value.ToString() == id) == true) return;
-            if (normalized == "sys_user" && !string.IsNullOrWhiteSpace(id))
-            {
-                var user = OsClientExtend.GetClient(tenant).Db.FromSql(
-                    "SELECT Id,Account,Level FROM sys_user WHERE Id=@id").AddInParameter("id", id).First<dynamic>();
-                if (user != null && EnterpriseDirectoryPolicy.IsProtectedAccount(JObject.FromObject((object)user))) return;
-            }
-            if (normalized == "sys_role" && !string.IsNullOrWhiteSpace(id))
-            {
-                var level = OsClientExtend.GetClient(tenant).Db.FromSql("SELECT Level FROM sys_role WHERE Id=@id")
-                    .AddInParameter("id", id).ToScalar<int>();
-                if (level >= DiyCommon.MaxRoleLevel) return;
-            }
+            // 角色及权限表属于当前系统，继续由原生角色权限及原始 SQL 门禁负责。
+            if (normalized != "sys_user" && normalized != "sys_dept" && normalized != "diy_job") return;
+            if (!IsManagedMode(Policy(tenant)?.Value<string>("Mode"))) return;
+            var kind = normalized == "sys_user" ? "User" : normalized == "sys_dept" ? "Department" : "Job";
+            if (creating && string.IsNullOrWhiteSpace(id)) id = values?.GetValue("Id", StringComparison.OrdinalIgnoreCase)?.ToString();
+            if ((creating && string.IsNullOrWhiteSpace(id)) || IsLocallyOwned(tenant, kind, id)) return;
             var shared = normalized == "sys_user"
                 ? new[] { "Account", "Name", "Email", "Phone", "Avatar", "HeadImgUrl", "State", "DeptId", "DeptName", "DeptCode",
                     "DeptIds", "Jobs", "JobLevel", "RoleIds", "Level", "Pwd", "NewPwd", "PwdEncode", "PwdRevision",
                     "PwdChangeRequired", "EnterpriseDirectoryOnly", "IsDeleted" }
                 : normalized == "sys_dept" ? new[] { "Name", "ParentId", "Code", "Sort", "State", "IsCompany", "IsDeleted" }
-                : normalized == "diy_job" ? new[] { "JobName", "JobLevel", "Depts", "IsDeleted" }
-                : new[] { "Name", "Remark", "BaseLimit", "Level", "DeptIds", "RolePermissionDetails", "SysRoleLimits", "TableRoleLimits", "IsDeleted" };
-            if (normalized != "sys_rolelimit" && !string.IsNullOrWhiteSpace(id) && values != null
-                && !values.Properties().Any(property => shared.Contains(property.Name))) return;
-            throw new InvalidOperationException("该系统目录已统一纳管，请在主租户目录中修改，或通过企业成员授权办理。");
+                : new[] { "JobName", "JobLevel", "Depts", "IsDeleted" };
+            if (!string.IsNullOrWhiteSpace(id) && values != null
+                && !values.Properties().Any(property => shared.Contains(property.Name, StringComparer.OrdinalIgnoreCase))) return;
+            if (normalized == "sys_user" && values?.Properties().Any(property =>
+                new[] { "Pwd", "NewPwd" }.Contains(property.Name, StringComparer.OrdinalIgnoreCase)) == true)
+                throw new InvalidOperationException("该成员使用统一密码。本人可在个人中心改密，管理员可在主库的系统帐号中重置。");
+            throw new InvalidOperationException("该记录由企业目录管理。请在主库修改共享资料，或在企业成员中调整授权。");
         }
 
         internal static JObject MutationFields(object parameter)
@@ -150,26 +180,23 @@ namespace Microi.net
         {
             if (string.Equals(tenant, OsClientDefault.OsClient, StringComparison.OrdinalIgnoreCase)) return null;
             var policy = Policy(tenant);
-            if (policy?.Value<string>("Mode") != "Managed" || EnterpriseDirectoryPolicy.IsProtectedAccount(localUser))
-                return null;
-            var membership = Membership(tenant, localUser.Value<string>("Id"));
-            if (membership == null && AllowsSession(tenant, localUser.Value<string>("Id"), localUser)) return null;
-            if (!AllowsSession(tenant, localUser.Value<string>("Id"), localUser)
-                || !string.IsNullOrEmpty(preEncodedPassword))
+            if (!IsManagedMode(policy?.Value<string>("Mode"))) return null;
+            var userId = localUser.Value<string>("Id");
+            var membership = Membership(tenant, userId);
+            var allowed = AllowsSession(tenant, userId, localUser);
+            if (!IsLinkedMember(membership) && allowed) return null;
+            if (!allowed || string.IsNullOrEmpty(password) || !string.IsNullOrEmpty(preEncodedPassword))
                 return new SysUserLogic.EncodePwdResult { IsPass = false };
-            var source = EnterpriseDirectoryStore.Master.FromSql("SELECT * FROM sys_user WHERE Id=@id")
-                .AddInParameter("id", membership.Value<string>("SourceUserId")).First<dynamic>();
-            if (source == null) return new SysUserLogic.EncodePwdResult { IsPass = false };
-            var sourceUser = JObject.FromObject((object)source);
+            var sourceUser = PasswordCredentialStateRuntime.ReadPrimary(OsClientDefault.OsClient, membership.Value<string>("SourceUserId"));
             var verified = VerifySourcePassword(sourceUser, password);
             if (verified && DiyHttpContext.Current != null)
-                DiyHttpContext.Current.Items["EnterpriseDirectoryPassword:" + tenant + ":" + localUser.Value<string>("Id")]
-                    = sourceUser.Value<long?>("PwdRevision") ?? 0;
+                DiyHttpContext.Current.Items["EnterpriseDirectoryPassword:" + tenant + ":" + userId] = CredentialProof(sourceUser);
             return new SysUserLogic.EncodePwdResult { IsPass = verified, EncodePwd = localEncodedPassword };
         }
 
         private static bool VerifySourcePassword(JObject source, string password)
         {
+            if (string.IsNullOrEmpty(password) || string.IsNullOrEmpty(source.Value<string>("Pwd"))) return false;
             if (PasswordHashSecurity.IsRecognizedHash(source.Value<string>("Pwd")))
                 return PasswordHashSecurity.VerifyPassword(password, source.Value<string>("Pwd"));
             var legacy = SysUserLogic.DecodeStoredPassword(source.Value<string>("Pwd"), source.Value<string>("PwdEncode"));
@@ -178,23 +205,24 @@ namespace Microi.net
 
         internal static Claim SessionClaim(string tenant, string userId)
         {
-            if (Policy(tenant)?.Value<string>("Mode") != "Managed") return null;
-            var member = Membership(tenant, userId);
-            if (member == null) return null;
-            var revision = EnterpriseDirectoryStore.Master.FromSql("SELECT PwdRevision FROM sys_user WHERE Id=@id")
-                .AddInParameter("id", member.Value<string>("SourceUserId")).ToScalar<long>();
+            var member = Policy(tenant)?.Value<string>("Mode") == "Managed" ? Membership(tenant, userId) : null;
+            var source = IsLinkedMember(member)
+                ? PasswordCredentialStateRuntime.ReadPrimary(OsClientDefault.OsClient, member.Value<string>("SourceUserId")) : null;
             if (DiyHttpContext.Current?.Items.TryGetValue("EnterpriseDirectoryPassword:" + tenant + ":" + userId, out var proof) == true
-                && Convert.ToInt64(proof) != revision)
-                throw new InvalidOperationException("统一密码在登录期间已变化，请重新登录。");
-            return new Claim(CredentialRevisionClaim, revision.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                && (source == null || !OpaqueTokenSecurity.FixedEquals(proof as string, CredentialProof(source))))
+                throw new InvalidOperationException("统一身份或密码在登录期间已变化，请重新登录。");
+            return source == null ? null : new Claim(CredentialRevisionClaim, PasswordCredentialState.Read(source).Revision.ToString(CultureInfo.InvariantCulture));
         }
+
+        private static string CredentialProof(JObject source) => EnterpriseDirectoryPolicy.Hash(new JArray(
+            source["Id"], PasswordCredentialState.Read(source).Revision, PasswordCredentialStateRuntime.CredentialFingerprint(source)));
 
         internal static JObject ManagedMember(string tenant, JObject localUser)
         {
             if (string.Equals(tenant, OsClientDefault.OsClient, StringComparison.OrdinalIgnoreCase)
-                || EnterpriseDirectoryPolicy.IsProtectedAccount(localUser)
                 || Policy(tenant)?.Value<string>("Mode") != "Managed") return null;
-            return Membership(tenant, localUser.Value<string>("Id"));
+            var member = Membership(tenant, localUser.Value<string>("Id"));
+            return IsLinkedMember(member) ? member : null;
         }
 
         // 子系统保留自己的凭据版本用于退出；运行中的统一身份以企业源的改密状态为准。

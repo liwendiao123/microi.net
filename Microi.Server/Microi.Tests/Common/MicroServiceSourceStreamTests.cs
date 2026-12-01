@@ -17,6 +17,7 @@ public class MicroServiceSourceStreamTests
         var capabilities = JObject.FromObject(V8McpLogic.GetMicroServiceSourceStreamCapabilities());
 
         Assert.True(capabilities.Value<bool>("SourceStreamPublish"));
+        Assert.True(capabilities.Value<bool>("SourceEditPublishCas"));
         Assert.Equal(1, capabilities.Value<int>("SourceStreamProtocolVersion"));
         Assert.Equal(
             "/api/V8Debug/StageMicroServiceSourceFile",
@@ -25,6 +26,17 @@ public class MicroServiceSourceStreamTests
             "/api/V8Debug/FinalizeMicroServiceSourceManifest",
             capabilities.Value<string>("FinalizeRoute"));
         Assert.Contains("ExpectedSourceManifestHash", capabilities["CasFields"]!.Values<string>());
+    }
+
+    [Fact]
+    public void BackendSourceDownload_RestrictsTheObjectToTheCurrentTenantsPrivateZip()
+    {
+        var upload = "fup1-" + new string('a', 40);
+        Assert.True(V8McpLogic.IsActiveBackendWorkloadSourceObject("Tenant-A", $"tenant-a/private-upload-objects/{upload}/service.zip"));
+        Assert.False(V8McpLogic.IsActiveBackendWorkloadSourceObject("Tenant-A", $"tenant-b/private-upload-objects/{upload}/service.zip"));
+        Assert.False(V8McpLogic.IsActiveBackendWorkloadSourceObject("Tenant-A", $"tenant-a/public-import-objects/{upload}/service.zip"));
+        Assert.False(V8McpLogic.IsActiveBackendWorkloadSourceObject("Tenant-A", $"tenant-a/private-upload-objects/{upload}/../service.zip"));
+        Assert.False(V8McpLogic.IsActiveBackendWorkloadSourceObject("Tenant-A", $"tenant-a/private-upload-objects/{upload}/service.tar"));
     }
 
     [Fact]

@@ -46,7 +46,7 @@ AI CAD、AI 员工中心和邮箱的统一 Node 入口使用
   执行 FormEngine 单条、批量、按条件 CRUD、查询、计数，以及 ApiEngine
   GET/POST 调用，最后清理本次唯一前缀的数据；同时覆盖 API 实际启动、健康
   检查、真实 Token、匿名系统配置脱敏和数据库连接串兼容。
-  还会运行独立 MySQL/SQL Server 结构升级夹具、主租户指定子租户维护、子租户
+  还会运行独立 MySQL 结构升级夹具及明确选入的 SQL Server 实库用例、主租户指定子租户维护、子租户
   安装/更新全部平台应用、重复幂等提交、任务成功终态及零更新复跑；最后通过
   独立浏览器 Context 完成真实登录和通知中心按钮操作。官方 iTdos 是发布源，
   测试其控制子租户的维护能力，并断言不会出现给自身安装应用的按钮。
@@ -62,43 +62,30 @@ MongoDB 实库回归默认使用当前 MCP 对应的实际服务端版本，不�
 两项必须成对、版本必须精确，且不能与当前端点重复（`localhost` 与 `127.0.0.1` 视为同一主机）。
 报告只声明实际覆盖版本，单一 5.0.5 实测不代表覆盖 3.6 或 7。
 
-`run-node-regressions.mjs` 自动发现本测试目录、`OfficialApplications/Resource` 和
-`Microi.Client/tests` 的确定性 Node 测试；新增文件无需再维护手工清单。
+`run-node-regressions.mjs` 自动发现本测试目录、`OfficialApplications/Resource`、
+`Microi.Client/tests` 和内置 `OfficialApplications/PlatformService/test` 的确定性 Node 测试。新增文件无需再维护手工清单。
 无法分类、零测试、失败、取消、跳过或 todo 均失败关闭。Playwright 文件由真实
 浏览器入口负责，不能混入 Node 单测冒充 E2E。
 
-### 显式 SQL Server 集成例外
+`PlatformRelease` 构建测试程序集后，用 VSTest 按同一过滤条件生成
+`microi-platform-dotnet-methods.txt`。TRX 通过 `testId` 关联实际执行的 C# 方法，
+漏跑或额外执行时停止。回执保存发现清单、原始 TRX 和 TAP 的指纹。参数化测试的
+执行行保留独立结果。测试总数随候选源码变化。
 
-默认 `Full` 仍要求 SQL Server 配置及零跳过。只有用户明确授权 SQL Server 未覆盖时，
-才接受测试专用授权回执；它不能用于跳过 MySQL、MongoDB、Quick、浏览器或其它失败。
-`ReleaseGate/sqlserver-exemption.mjs` 固定精确24个 SQL Server 数据用例，三个混合
-数据库 Theory 按 provider 数据行判断依赖，MySQL 的6个数据用例仍执行完整断言。
+### SQL Server 实库专项
 
-执行任务先回读人类授权，再在最终源码提交和冻结后生成 UTF-8 JSON 回执。回执必须包含
-`schemaVersion:1`、`kind:"microi-sqlserver-integration-exemption"`、`issuedAt`、
-真实 `sourceHead`、固定责任文件 `sourceFiles` 摘要、完整 `caseNames`，以及
-`authorization` 中的 `source:"explicit-human-message"`、
-`scope:"SQLServer integration only"`、真实 `threadId/turnId/messageId` 与非空原因。
-源码绑定和24用例名单直接使用导出的 `currentSqlServerSource(候选根)` 与
-`SQL_SERVER_CASES`，不能手工扩大例外名单或复用旧 HEAD 的回执。回执保存在任务临时目录，
-执行方另行固定回执 SHA-256；回执正文不包含连接密码、Token 或其它秘密。
+常规 `PlatformRelease` 执行 SQL Server 方言、字段类型与调度配置等离线回归，
+并将实库专项 `SqlServerSpecialAcceptance` 列为未执行。显式 `Full` 在已授权的
+`-TestMatrixFile` 中通过 `dependencies.sqlServer` 选择实库版本，填写 `version`
+及 `explicitlyRequested: true`，另由私有测试环境提供 `MICROI_UPGRADE_SQLSERVER_TEST_CONN`。
+未选入时按 `DatabaseProvider` 排除 SQL Server 实库用例，混合 Theory 的 MySQL 数据行继续执行。
+历史 SQL Server 跳过豁免入口已退役。
 
-```powershell
-# 此文件由执行任务依据已回读的人类授权生成，不由 Full 自动创建或默认发现。
-$receipt = '<授权回执绝对路径>'
-$receiptSha256 = (Get-FileHash -LiteralPath $receipt -Algorithm SHA256).Hash.ToLowerInvariant()
-Remove-Item Env:MICROI_UPGRADE_SQLSERVER_TEST_CONN -ErrorAction SilentlyContinue
-.\Microi.Server\Microi.Tests\run-tests.ps1 -Mode Full `
-  -SqlServerExemptionReceipt $receipt -SqlServerExemptionSha256 $receiptSha256
-```
-
-原一键发布入口通过测试进程变量 `MICROI_TEST_SQLSERVER_EXEMPTION_RECEIPT` 与
-`MICROI_TEST_SQLSERVER_EXEMPTION_SHA256` 传入相同回执；两项缺一、源码漂移、名单不符、
-任何未授权跳过或失败均拒绝。独立回读重新解析本轮同一物理目录下的规范 TRX，核对 XML
-完成状态、全部用例与统计，拒绝改写 JSON 投影、旧目录或链接替换。结果目录保留原 TRX、`sqlserver-exemption-outcomes.json`
-和 `sqlserver-exemption-result.json`，一键脚本在候选一致性检查前再次核验这些指纹。
-报告必须写“已执行用例通过，SQL Server 24项未覆盖”，不得称为原零跳过 Full；
-没有显式回执的运行保持原严格行为。此例外不授权新建 Docker 依赖或写入业务数据库。
+选择 SQL Server 后，专用夹具须通过归属保护，同时通过实际版本、FormEngine `bit/int`
+往返以及存量架构启动升级用例。实库不通、实际版本不符或所选用例失败、跳过均阻断验收。
+SaaS 业务租户的只读验证可用于确认线上版本和入口。DDL、事务及写入回归在隔离夹具执行。
+复用指定 MCP 所登记的 SQL Server 时，先核实提供商、租户类型和网络，再绑定对应租户的连接。
+依赖验证只使用现有环境，测试入口不在本机 Docker Desktop 拉取、构建、导入或运行数据库及其它测试镜像。
 
 AI 回归分三层：源码模式条件编译 `Microi.AI.Tests` 的模型协议、租户/身份、
 授权、Schema、媒体任务和 Jint 用例；Resource Node 测试执行真实 Managed AI
@@ -146,6 +133,10 @@ Microi Code/Agent、VS Code 扩展使用各自独立产品发布入口；其测�
 
 ## 新功能与缺陷修复的测试评审
 
+功能、修复和兼容调整与自动化回归一起交付。记录功能入口、测试文件、用例名和执行范围，
+并用实际 TRX 或 TAP 证明已进入门禁。常规发布保留确定性行为回归。涉及真实环境的
+存量升级、关键浏览器路径和故障场景继续交付相应专项证据。
+
 | 风险 | 必须补充的测试位置/层次 |
 |---|---|
 | C# 公共能力、权限、V8、ORM、缓存、存储 | 本项目责任目录，正常/边界/拒绝/旧格式兼容 |
@@ -172,6 +163,7 @@ Quick：
 Full 必须使用专用测试租户、专用测试表和可安全调用的测试接口引擎：
 
 ```powershell
+$env:MICROI_TEST_MATRIX_FILE = "<authorized dependency matrix JSON absolute path>"
 $env:MICROI_TEST_API_BASE = "http://127.0.0.1:1052/"
 $env:MICROI_TEST_PEER_API_BASE = "http://127.0.0.1:1053/"
 $env:MICROI_TEST_OSCLIENT = "integration-test"
@@ -186,7 +178,6 @@ $env:MICROI_TEST_PASSWORD = "<main-test-password>"
 $env:MICROI_TEST_CHILD_ACCOUNT = "<child-test-account>"
 $env:MICROI_TEST_CHILD_PASSWORD = "<child-test-password>"
 $env:MICROI_UPGRADE_TEST_CONN = "<isolated MySQL upgrade_fixture connection on 127.0.0.1:62606>"
-$env:MICROI_UPGRADE_SQLSERVER_TEST_CONN = "<isolated SQL Server upgrade_fixture connection on 127.0.0.1,62616>"
 $env:MICROI_TEST_SCHEDULE_REDIS = "127.0.0.1:62681"
 $env:MICROI_TEST_SCHEDULE_MYSQL = "<isolated schedule_gate MySQL connection on 127.0.0.1:62680>"
 $env:MICROI_TEST_ALLOW_WRITES = "YES"
@@ -203,9 +194,8 @@ $env:MICROI_TEST_ALLOW_WRITES = "YES"
 
 共享工作区可用独立编译配置及 `run-tests.ps1 -SolutionPath <隔离解决方案路径>`
 运行完整构建。隔离解决方案应保留原解决方案全部项目，仅更改输出配置和项目路径，
-不能为通过 Full 门禁排除项目。MySQL 和 SQL Server 升级集成测试只接受本机连接，
-各用例创建独立随机数据库并在结束时删除，不清空传入的 `upgrade_fixture` 数据库，
-也不要求复用其它任务占用的固定端口。
+不能为通过 Full 门禁排除项目。历史固定名 `upgrade_fixture` 只走本机连接。具备明确库名及
+所有者标记的隔离夹具由各提供商的测试保护器核验。用例使用本轮专属测试资源并在结束时清理。
 
 默认复用当前 MCP 对应的 MySQL、Redis、MongoDB 和 HDFS/OSS/MinIO 服务，在已授权
 范围分配本任务测试命名空间；需要回环地址的现有夹具可使用已登记的本地连接映射。

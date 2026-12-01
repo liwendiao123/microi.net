@@ -131,6 +131,8 @@
 按右击的页签读取 AppKey、页面及源码位置；右击非当前页签不会切换或重挂业务页。
 即使关闭了胶囊，仍可从页签打开详情。普通菜单、普通用户与受限访问密钥不显示此项。
 
+管理员可以在来源弹窗底部点击【在线开发】。平台按当前租户和应用 Key 查找商城记录，再打开对应的开发工作台。该入口位于【复制 AI 修改指令】左侧，随 PC 前端更新生效。
+
 ## 整体架构
 
 <div class="micro-app-flow" aria-label="微服务从开发到运行的流程">
@@ -178,13 +180,14 @@
 
 | 操作 | 用途 |
 |---|---|
-| `源码树` | 查看应用全部目录和文件。 |
+| `应用文件` | 切换源码与编译文件，选中文件后查看内容。 |
 | `保存源码` | 在线保存当前文件到私有 HDFS。 |
 | `运行/发布` | 生成在线预览，并同步微服务运行元数据。 |
-| `预览视图` | 在工作台内查看最新运行效果。 |
+| `预览视图` | 切换桌面或手机预览，也可复制或打开当前预览地址。 |
+| `代码视图` | 查看和编辑当前文件，并显示文件路径和大小。 |
 | `版本记录` | 查看构建版本、状态、预览地址和创建时间。 |
-| `下载源码ZIP` | 下载当前私有源码，供备份或本地继续开发。 |
-| `下载编译ZIP` | 下载最新编译产物。 |
+| `下载 → 下载源码 ZIP` | 下载当前私有源码，供备份或本地继续开发。 |
+| `下载 → 下载编译 ZIP` | 下载最新编译产物。 |
 | `制作离线包` | 生成可在无外网环境安装的 `.microi-app.json` 应用包。 |
 | `发布应用商城` | 将私有源码、最新构建产物和运行时信息发布到应用商城。 |
 
@@ -424,10 +427,10 @@ http://localhost:61500/?OsClient={编码后的租户}&ApiBase={编码后的API�
 ```text
 1. microi_list_applications：先盘点现有应用和文件清单
 2. microi_get_application_context：先读元数据与必要的小文件
-3. 修改已有应用前拉取完整私有源码，校验文件哈希并合并本地与线上改动
+3. microi_prepare_microservice_edit：每次改动前拉取完整私有源码并完成三方比较
 4. 优先在合适的现有微服务中增加页面
 5. 没有合适应用时才创建新的微服务
-6. microi_sync_microservice_source 使用本地 directory 和编辑前的 expectedSourceManifestHash
+6. microi_sync_microservice_source：使用 directory、editId 和开工回执中的 expectedSourceManifestHash
 7. 构建产物使用目录流式发布，发布后检查运行时、路由和真实页面
 ```
 
@@ -447,9 +450,10 @@ http://localhost:61500/?OsClient={编码后的租户}&ApiBase={编码后的API�
 | MCP 工具 | 关键参数 | 说明 |
 |---|---|---|
 | `microi_create_microservice` | `microService`、`confirmExecution?` | 创建或更新 `sys_microiservice` 元数据，不上传源码或构建文件。 |
-| `microi_sync_microservice_source` | `microService`、`directory?`、`sourceFiles?`、`replace?`、`confirmExecution?` | **本地工程首选 `directory`**。MCP 在进程内扫描、哈希和读取源码，模型不接触文件字节；`sourceFiles` 仅保留旧调用兼容。 |
-| `microi_publish_microservice` | `microService`、`assets`、`routes?`、`confirmExecution?` | 上传构建产物，更新运行时并同步 `sys_microiservice_page`。 |
-| `microi_publish_application_directory_stream` | `appIdOrKey`、`directory`、`versionNo`、`changeSummary`、v3 冻结参数 | 正式编译目录使用二进制流；分别执行 `stage` 与 `finalize` 并回读完成状态。 |
+| `microi_prepare_microservice_edit` | `kind`、`appIdOrKey`、`directory` | 下载并验签私有源码，比较共同基线与本地、线上文件。取得 `readyToEdit=true` 和 `editId` 后开始编辑。 |
+| `microi_sync_microservice_source` | `microService`、`directory`、`editId`、`expectedSourceManifestHash`、`confirmExecution` | 在工具进程内读取并上传完整工程到私有桶，原子更新私有源码清单。 |
+| `microi_publish_microservice` | `microService`、`assets`、`routes?`、`confirmExecution?` | 小型新应用的历史兼容入口。已有微应用通过目录流式发布更新。 |
+| `microi_publish_application_directory_stream` | `appIdOrKey`、`directory`、`sourceDirectory`、`editId`、`sourceManifestHash`、`versionNo`、v3 冻结参数 | 上传编译目录，切换前再次核对私有源码和应用版本，发布后回读运行状态。 |
 
 发布前为应用精确版本写入商城更新日志，并显式传入含义一致的 `changeSummary`（最多 2000 字符的文本）。支持摘要持久化的 v3 后端在首次 stage 创建版本时保存 `mci_ai_app_version.ChangeSummary`，重试和恢复不会覆盖原说明，也不会因此改变既有发布指纹。旧节点若显示发布完成但摘要为空，仍需升级后端并核对日志；编译文件验证通过不能代替版本说明验收。
 
@@ -919,6 +923,10 @@ function navigateMicroRoute(path) {
 
 所有微服务必须即时跟随吾码主题色、明暗模式和界面密度。首次挂载、宿主数据更新及缓存页签重新显示时，读取 `themeColor`、`themeMode`、`themeTokens` 和 `uiDensity`，把 `uiDensity.variables` 写入本应用唯一根容器，并同步 `data-mci-ui-density`。iframe 不继承父页面 CSS，因此需要显式接收这些值。嵌入时以宿主快照为准，不用应用内旧个人设置覆盖宿主，也不通过重新挂载页面刷新主题，以免丢失未保存表单。
 
+在吾码使用的 `micro-app` iframe 沙箱中，子应用的 `document.documentElement` 可能指向宿主 `<html>`。主题类、`dataset` 和 CSS 变量应通过组件属性绑定写入当前 AppKey 根节点。使用 Teleport 的反馈层应在自己的根节点绑定同一份主题快照。
+
+菜单、弹窗和表单内嵌宿主仅在平台外观设置提交、快照发生变化时更新子应用主题。升级 PC 前端后，旧应用即使写入宿主根节点也不会触发主题回发循环。旧应用仍需迁移根节点写入，以恢复样式隔离。`microi_scaffold_vue_microservice` 生成的 Vue 模板已使用应用级主题属性和 CSS 变量，切换主题时保留内部路由。
+
 使用 `--mci-ui-scale` 和传入的字号、控件尺寸、间距变量调整表格、表单、按钮、页头及弹窗各区；禁止整页 `zoom/transform:scale`。浅色、深色及非默认主题色分别保持表面和文字可读，边角、关闭渐变及阴影等开关也从 `themeTokens` 应用到本页面。全局 CSS 文件改为带作用域导入或 AppKey 命名空间，避免商城等页面的通用类名污染个人中心。
 
 玻璃材质由 `themeTokens.material` 标识，固定语义值包括 `materialSurface/materialOverlay/materialControl/materialRowHover`、`materialText/materialTextSecondary/materialTextMuted`、`materialBorder/materialControlBorder/materialFocus`、主操作按钮的 `materialPrimaryBg/materialPrimaryHover/materialPrimaryText`，以及原有模糊和饱和度。大面板只铺一层低透明表面，内部画布透明；静态边界保持细暗，活动控件及键盘焦点再加强，不能通过容器 `opacity` 淡化文字或图片。实色模式清除旧材质令牌，原生选项菜单等无法采样宿主背景的区域采用同调实色回退。
@@ -1161,9 +1169,9 @@ gRPC 是后端微服务之间使用的远程调用协议。开发者通过 `.pro
 
 已有线上 Java JAR 试点。镜像归档部署需要配套的 API、面板与 MCP 版本。运维先登记隔离网络、协议、操作和归档发布权限，开发者再从本地提交镜像归档。Python HTTP 与 Node.js gRPC 沿用容器就绪检查、已登记方法的业务响应、更新及回滚验收。
 
-1. 在 `AI应用/{appKey}` 开发并测试任意语言的服务。镜像内监听 `0.0.0.0:8080`。HTTP 服务提供 `/readyz`，响应包含 `status: "ready"` 和当前版本。gRPC 服务在隔离网络使用 HTTP/2 并提供标准 `grpc.health.v1.Health/Check`。
+1. 用 `microi_prepare_microservice_edit kind=backend` 将当前租户的活动源码 ZIP 拉到 `AI应用/{appKey}`。取得有效回执后开发并测试。镜像内监听 `0.0.0.0:8080`。HTTP 服务提供 `/readyz` 和版本，gRPC 服务提供标准 `grpc.health.v1.Health/Check`。
 2. 按目标节点架构构建单平台 Linux 镜像。例如使用 `docker build --platform linux/amd64 --provenance=false --load -t order-service:1.0.0 .`，再用 `docker image save -o order-service.tar order-service:1.0.0` 导出。归档大小上限为 256 MiB，制品通过认证通道传至面板。团队可在私有 HDFS 另存归档供后续重建。
-3. 将源码 ZIP 上传私有 HDFS。回读当前环境世代后，调用 `microi_deploy_backend_image` 提交源码回执、版本、`imageId`、`localArchivePath`、`archiveSha256` 和 `expectedGeneration`。`imageId` 从 `docker image inspect` 读取。面板校验归档和镜像身份，并在候选就绪后启用新版本。已由运维导入的镜像也可按登记的镜像 ID 激活。
+3. 将合并后工程的源码 ZIP 上传私有 HDFS。调用 `microi_deploy_backend_image`，同时传开工回执的 `editId`、`expectedGeneration`，以及 `sourceDirectory`、`sourceArchivePath`、上传回执、版本和镜像制品信息。工具核对 ZIP 内容与本地工程，面板校验归档、镜像身份及运行世代，候选就绪后才切换。
 4. 回读活动版本、运行状态和业务结果。gRPC 面板调用覆盖已登记的一元方法，吾码鉴权的 HTTP API 使用 `messageBase64` 收发 `.proto` 编解码后的消息。需要回滚时带上当前世代调用 `microi_control_java_workload`。
 
 #### 一台面板部署同租户的多个应用
@@ -1177,7 +1185,7 @@ gRPC 是后端微服务之间使用的远程调用协议。开发者通过 `.pro
 
 面板可在独立端口为多个微服务终止 TLS。运维登记公网 IPv4、宿主端口和允许预览的应用，面板启动时自动生成包含该 IP 的自签证书并持久化私钥。应用容器继续使用已有内网 HTTP 或 gRPC 端口。
 
-新装请选择支持工作负载 HTTPS 协议的 `v2.0.4` 面板镜像，并传 `--workload-https https://<公网IPv4>:<独立端口>`。已有面板升级后，在原编排映射选定的宿主端口到容器 `8444`，并设置 `OPS_WORKLOAD_HTTPS_URL` 为相同的公网地址。在节点应用登记中设 `publicHttps: true`，使发布和回滚校验该监听。云安全组按实际需要开放该测试端口。
+新装面板可传 `--workload-https https://<公网IPv4>:<独立端口>`。已有面板升级后，在原编排映射选定的宿主端口到容器 `8444`，并设置 `OPS_WORKLOAD_HTTPS_URL` 为相同的公网地址。在节点应用登记中设 `publicHttps: true`，使发布和回滚校验该监听。云安全组按实际需要开放该测试端口。
 
 发布后，通过 MCP 的 `Status` 取得 `publicHttps.readinessUrl`、公开证书与 SHA-256。从公网使用该证书验证 TLS、IP 和就绪返回的活动版本。`/readyz` 只返回就绪状态及版本；业务操作仍使用已登记的调用凭据。前端微应用可经已受浏览器信任的吾码 API 发起业务测试，自签证书的直连接口可用信任该证书的客户端独立验证。
 
@@ -1208,24 +1216,30 @@ Java JAR ──MCP──→ 吾码 API ──→ Microi.Panel ──→ Docker �
 
 ### 用 Java 发布一个服务
 
-1. 在当前租户的 `AI应用/{appKey}` 下维护 Java 工程。本地生成可执行 JAR，启动后验证 HTTP 契约和 `/readyz` 返回的版本。一个最小示例可提供 `GET /ping`、`GET /echo?text=hello` 和 `GET /sum?a=7&b=5`。
-2. 使用 `microi_control_java_workload` 的 `Status` 回读活动版本、运行世代和上一版本。更新已有服务时，从活动版本关联的 `sourceObject` 拉取私有源码，核对 `sourceSha256`，再将线上、基线和本地改动三方合并。
+1. 用 `microi_prepare_microservice_edit kind=backend` 拉取当前租户的完整工程，校验私有 ZIP SHA-256 和运行世代，并合并 `AI应用/{appKey}` 的现有改动。
+2. 从已核验的工作目录生成可执行 JAR，启动后验证 HTTP 契约和 `/readyz` 返回的版本。一个最小示例可提供 `GET /ping`、`GET /echo?text=hello` 和 `GET /sum?a=7&b=5`。
 3. 将源码 ZIP 上传至 `microi_upload_file_stream` 的 `Primary` 私有目标，并用 `microi_manage_file_stream_upload` 的 `Verify` 回读。记录上传会话、存储绑定哈希、源码 SHA-256 与本次 JAR SHA-256。
-4. 用 `microi_publish_java_workload` 提交 `appKey`、`version`、`localJarPath`、`sourceSession`、`sourceBindingHash`、`sourceSha256`、`artifactSha256`、`expectedGeneration` 和稳定的 `requestId`。先检查预检，确认执行时将 `confirmExecution` 设为该 `requestId`。
+4. 用 `microi_publish_java_workload` 提交应用、版本、`localJarPath`、JAR 摘要和上传回执，同时提交 `sourceDirectory`、`sourceArchivePath`、`editId`、`expectedGeneration` 与稳定的 `requestId`。预检后将 `confirmExecution` 设为该 `requestId`。
 5. 面板启动候选容器并验证 `/readyz` 返回预期版本，然后切换活动路由。发布后从吾码后台 `/#/micori-service` 或 `Status` 回读活动版本、上一版本和健康状态，再通过业务入口验证实际响应。
 
 后端管理动作需要交互式租户管理员会话。**连接后先检查 MCP 工具目录**。Java 发布和回滚使用实际提供 `microi_publish_java_workload`、`microi_control_java_workload` 的 MCP 客户端。公开 CLI `6.3.8` 的目录尚未提供这两个动作，真实租户试点使用包含这两个工具的候选客户端进行端到端验收。
 
 ### 多人协作、热更新与回滚
 
-| 阶段 | 前端微应用 | Java 后端微服务 |
+| 阶段 | 前端微应用 | 后端微服务 |
 |---|---|---|
-| 开始编辑 | 先拉取完整源码，对照 `SourceManifestHash` 和上次同步基线。 | 回读活动版本的源码对象、摘要和运行世代，再比较本地改动。 |
-| 提交更新 | 传 `expectedSourceManifestHash` 同步源码。使用 v3 目录发布时核对 `expectedCurrentVersion`、`expectedAppVersion` 和清单哈希。 | 传 `expectedGeneration`、私有源码回执和 JAR 摘要。同一版本绑定固定的源码与制品摘要。 |
+| 开始编辑 | `microi_prepare_microservice_edit` 的 `kind=frontend` 读取完整私有源码，逐文件校验路径、字节数和 SHA-256。 | `kind=backend` 下载活动版本的私有 ZIP，核对归档摘要和运行世代后解包。 |
+| 提交更新 | 使用该本地副本的 `editId` 和 `expectedSourceManifestHash` 同步。切换运行产物时在应用锁内核对源码清单。 | 使用该本地副本的 `editId`、源码 ZIP、上传回执和 `expectedGeneration`。面板按世代切换 JAR 或容器。 |
 | 切换与回读 | 构建产物校验后提交新版本，检查稳定入口、路由、静态资源及真实交互。 | 新容器就绪后切换，失败时保持旧活动版本。网络中断或结果未知时先回读并使用原 `requestId`。 |
 | 恢复历史版本 | 先验证可用的历史版本与文件清单，再按当前环境支持的发布流程恢复。核对固定入口实际指向的版本。 | 使用 `Rollback` 和当前 `expectedGeneration`，确认值为 `{appKey}:{expectedGeneration}`。切换后再核对运行版本及业务响应。 |
 
-例如，两位开发者都从世代 `4` 开发，第一位发布后活动世代变为 `5`，第二位的旧世代请求被拒绝。第二位应重新拉取世代 `5` 对应的源码、合并并测试，再提交新的版本。回滚针对运行版本，数据结构变更和业务写入按应用的迁移方案处理。
+在每次开工、接续及修复前查看 `readyToEdit`、`verifiedFileCount`、`verifiedBytes`、`verifiedAt` 和 `sourceSha256`。例如 A、B 从同一版本开发，A 先提交后，B 即使重新读取了哈希或世代，也要用工具重新拉取并合并，才能提交自己的改动。
+
+当 `parallelEdit=true` 时，AI 应提示已有另一编辑会话，并建议其中一方暂停。这个提示依据共享编辑状态，30 分钟后过期。完成或暂停可调用 `action=end`。远端版本变化也会触发提示并拦截旧候选。
+
+工具会合并不重叠的修改。若 `readyToEdit=false`，通过 `conflicts`、`baseDirectory` 和 `incomingDirectory` 对照本地、基线及服务器文件。人工合并后带原 `preparationId` 和 `resolution.files` 再次准备。`resolution.files` 填合并后每个冲突文件的 SHA-256，已核对的删除填 `null`。`.microi-source-edit` 中的拉取回执和快照应保留在本机，排除在 Git、源码 ZIP 和运行产物之外。
+
+共享提示、后端源码下载及前端运行切换校验需要配套吾码 API 和具备 `microi_prepare_microservice_edit` 的工具版本。升级后可先检查工具列表和目标应用回执，再用两份独立工程验证并发。
 
 ### 前端如何调用后端服务
 

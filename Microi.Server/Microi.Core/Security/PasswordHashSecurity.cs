@@ -61,27 +61,31 @@ namespace Microi.net
 
         public static bool VerifyPassword(string password, string storedValue)
         {
-            if (string.IsNullOrEmpty(password) || string.IsNullOrWhiteSpace(storedValue))
-            {
+            if (string.IsNullOrEmpty(password) || !TryReadHash(storedValue, out var iterations, out var salt, out var expected))
                 return false;
-            }
+            return FixedTimeEquals(Derive(password, salt, iterations, expected.Length), expected);
+        }
 
-            var parts = storedValue.Split('$');
+        internal static bool IsUsableHash(string storedValue) => TryReadHash(storedValue, out _, out _, out _);
+
+        private static bool TryReadHash(string storedValue, out int iterations, out byte[] salt, out byte[] expected)
+        {
+            iterations = 0;
+            salt = expected = null;
+            var parts = storedValue?.Split('$') ?? Array.Empty<string>();
             if (parts.Length != 4
                 || !string.Equals(parts[0], FormatPrefix, StringComparison.Ordinal)
                 || !int.TryParse(
                     parts[1],
                     System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture,
-                    out var iterations)
+                    out iterations)
                 || iterations < MinimumIterations
                 || iterations > MaximumAcceptedIterations)
             {
                 return false;
             }
 
-            byte[] salt;
-            byte[] expected;
             try
             {
                 salt = Convert.FromBase64String(parts[2]);
@@ -91,13 +95,7 @@ namespace Microi.net
             {
                 return false;
             }
-            if (salt.Length < SaltSize || salt.Length > 64 || expected.Length < HashSize || expected.Length > 64)
-            {
-                return false;
-            }
-
-            var actual = Derive(password, salt, iterations, expected.Length);
-            return FixedTimeEquals(actual, expected);
+            return salt.Length >= SaltSize && salt.Length <= 64 && expected.Length >= HashSize && expected.Length <= 64;
         }
 
         private static byte[] Derive(string password, byte[] salt, int iterations, int size)

@@ -25,4 +25,15 @@ export function resolveMcpDid(configuredDid, hostname = 'Unknown') {
     const maxStemLength = MAX_DID_LENGTH - digest.length - 1;
     return `${stem.slice(0, maxStemLength)}-${digest}`;
 }
+export function resolveSessionDid(token, fallback) {
+    try {
+        const payload = JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8'));
+        const did = payload?.Did;
+        if (typeof did === 'string' && did === did.trim() && did.length <= MAX_DID_LENGTH
+            && !/^empty$/i.test(did) && PRINTABLE_ASCII_PATTERN.test(did))
+            return did;
+    }
+    catch { /* 旧版或不透明会话继续沿用配置的终端标识。 */ }
+    return fallback;
+}
 //# sourceMappingURL=mcp-did.js.map

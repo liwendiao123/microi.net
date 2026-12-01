@@ -618,6 +618,7 @@ export default {
             BtnLoading: false,
             BusinessDataTranslateLoading: false,
             tableLoading: true,
+            ListQueryOptionValue: "",
             SearchModel: {},
             SearchEqual: {},
             V8SearchModel: {},

@@ -30,3 +30,13 @@ export function resolveMcpDid(configuredDid?: string, hostname = 'Unknown'): str
 
   return `${stem.slice(0, maxStemLength)}-${digest}`;
 }
+
+export function resolveSessionDid(token: string, fallback: string): string {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1] || '', 'base64url').toString('utf8'));
+    const did = payload?.Did;
+    if (typeof did === 'string' && did === did.trim() && did.length <= MAX_DID_LENGTH
+      && !/^empty$/i.test(did) && PRINTABLE_ASCII_PATTERN.test(did)) return did;
+  } catch { /* 旧版或不透明会话继续沿用配置的终端标识。 */ }
+  return fallback;
+}

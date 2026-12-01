@@ -69,9 +69,10 @@ if ([string]::IsNullOrWhiteSpace($ResultsDirectory)) {
 $ResultsDirectory = [IO.Path]::GetFullPath($ResultsDirectory)
 $testStartedAt = [DateTimeOffset]::UtcNow
 $testTrxName = if ($Mode -eq 'PlatformRelease') { 'microi-platform.trx' } else { 'microi-quick.trx' }
+$platformDotnetMethodsName = 'microi-platform-dotnet-methods.txt'
 if ($Mode -eq 'PlatformRelease') {
     # 平台发布使用独立范围和新回执，不能把历史 Quick/Full 结果冒充本轮执行。
-    foreach ($name in @($testTrxName, 'node-regressions.json', 'platform-release-plan.json', 'platform-release-tests.json', 'platform-release-result.json')) {
+    foreach ($name in @($testTrxName, $platformDotnetMethodsName, 'node-regressions.json', 'platform-release-plan.json', 'platform-release-tests.json', 'platform-release-result.json')) {
         if (Test-Path -LiteralPath (Join-Path $ResultsDirectory $name)) {
             throw "PlatformRelease requires fresh result files: $name"
         }
@@ -413,7 +414,21 @@ dotnet build $project `
 if ($LASTEXITCODE -ne 0) { throw "dotnet build failed with exit code $LASTEXITCODE." }
 
 Write-Host $(if ($AllPlatformTests) { 'Running every Microi.Tests C# test without a category exclusion...' } else { 'Running deterministic unit/component regression tests...' })
-$categoryFilterArguments = if ($AllPlatformTests) { @() } else { @('--filter', 'Category!=FullStack') }
+$componentTestFilter = 'Category!=FullStack'
+$categoryFilterArguments = if ($AllPlatformTests) { @() } else { @('--filter', $componentTestFilter) }
+if ($Mode -eq 'PlatformRelease') {
+    $testAssembly = @(dotnet msbuild $project -nologo -getProperty:TargetPath "-p:Configuration=$Configuration")
+    if ($LASTEXITCODE -ne 0 -or $testAssembly.Count -ne 1 -or -not (Test-Path -LiteralPath $testAssembly[0] -PathType Leaf)) {
+        throw 'PlatformRelease cannot identify the freshly built Microi.Tests assembly.'
+    }
+    $platformDotnetMethods = Join-Path $ResultsDirectory $platformDotnetMethodsName
+    $discoveryArguments = @($testAssembly[0], '/ListFullyQualifiedTests', "/ListTestsTargetPath:$platformDotnetMethods")
+    if (-not $AllPlatformTests) { $discoveryArguments += "/TestCaseFilter:$componentTestFilter" }
+    dotnet vstest @discoveryArguments
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $platformDotnetMethods -PathType Leaf)) {
+        throw 'PlatformRelease C# method discovery failed.'
+    }
+}
 dotnet test $project `
     -c $Configuration `
     --no-build `
@@ -427,6 +442,9 @@ if ($LASTEXITCODE -ne 0) { throw "$Mode component regression tests failed with e
 
 # 平台发布先证明 C# 可编译且组件执行成功，再启动耗时的四组 Node 回归；范围和断言原样保留。
 if ($Mode -eq 'PlatformRelease') {
+    $platformDotnetJson = node $platformMatrixTool verify-platform-dotnet (Join-Path $ResultsDirectory $testTrxName) $platformDotnetMethods
+    if ($LASTEXITCODE -ne 0) { throw 'PlatformRelease C# methods or TRX evidence did not pass verification.' }
+    $platformDotnet = $platformDotnetJson | ConvertFrom-Json
     # Node 中的真实 SDK 夹具管理自己的输出布局，不能继承组件构建的隔离目录。
     $componentArtifactsPath = $env:ArtifactsPath
     $componentUseArtifactsOutput = $env:UseArtifactsOutput
@@ -659,16 +677,6 @@ if ($Mode -eq 'Full') {
 }
 
 if ($Mode -eq 'PlatformRelease') {
-    # 使用统一安全 XML 读取器核对真实用例及原字节哈希；产物清理失败时不会到达此处。
-    $platformTrx = & (Join-Path $testRoot 'ReleaseGate/read-release-matrix-trx.ps1') -TrxFile (Join-Path $ResultsDirectory $testTrxName) | ConvertFrom-Json
-    $counters = $platformTrx.counters
-    if ($platformTrx.summaryOutcome -notin @('Completed', 'Passed') -or
-        [int]$counters.total -le 0 -or [int]$counters.passed -ne [int]$counters.total -or
-        [int]$counters.failed -ne 0 -or [int]$counters.notExecuted -ne 0 -or
-        @($platformTrx.tests).Count -ne [int]$counters.total -or
-        @($platformTrx.tests | Where-Object { $_.outcome -cne 'Passed' }).Count -ne 0) {
-        throw 'PlatformRelease requires complete, non-empty passing TRX cases without failures or skips.'
-    }
     $nodeReportFile = Join-Path $ResultsDirectory 'node-regressions.json'
     $nodeGroups = @(Get-Content -LiteralPath $nodeReportFile -Raw | ConvertFrom-Json)
     if ($nodeGroups.Count -eq 0) { throw 'PlatformRelease requires discovered platform Node regression evidence.' }
@@ -681,14 +689,14 @@ if ($Mode -eq 'PlatformRelease') {
     $nodeTests = [int](($nodeGroups | Measure-Object -Property tests -Sum).Sum)
     $completedAt = [DateTimeOffset]::UtcNow
     $receipt = [ordered]@{
-        schemaVersion = 1; scope = 'PlatformRelease'; status = 'Passed'; filter = $(if ($AllPlatformTests) { 'AllPlatformTests' } else { 'Category!=FullStack' })
+        schemaVersion = 1; scope = 'PlatformRelease'; status = 'Passed'; filter = $(if ($AllPlatformTests) { 'AllPlatformTests' } else { $componentTestFilter })
         allPlatformTests = [bool]$AllPlatformTests
         platformFrontendTests = [bool]$PlatformFrontendTests
         startedAt = $testStartedAt.ToString('o'); completedAt = $completedAt.ToString('o')
         elapsedSeconds = [Math]::Round(($completedAt - $testStartedAt).TotalSeconds, 3)
-        dotnet = [ordered]@{ trxFile = $platformTrx.trxFile; trxSha256 = $platformTrx.trxSha256; tests = [int]$counters.total; passed = [int]$counters.passed; failed = 0; skipped = 0 }
+        dotnet = $platformDotnet
         node = [ordered]@{ reportFile = $nodeReportFile; reportSha256 = (Get-FileHash -LiteralPath $nodeReportFile -Algorithm SHA256).Hash.ToLowerInvariant(); groups = $nodeGroups.Count; tests = $nodeTests; passed = $nodeTests; failed = 0; skipped = 0 }
-        excludedScopes = $(if ($AllPlatformTests) { @('CodeAgentDesktopAndVSIX') } elseif ($PlatformFrontendTests) { @('CodeAgentDesktopAndVSIX', 'NewTenantAdmission', 'FullStackDependencyMatrix', 'ChatInstallation', 'RealPaidAI', 'CustomerSpecificAcceptance', 'SqlServerSpecialAcceptance') } else { @('CodeAgentDesktopAndVSIX', 'NewTenantAdmission', 'FullStackDependencyMatrix', 'NotificationChatInstallationAndBrowser') })
+        excludedScopes = $(if ($AllPlatformTests) { @('CodeAgentDesktopAndVSIX') } elseif ($PlatformFrontendTests) { @('CodeAgentDesktopAndVSIX', 'NewTenantAdmission', 'FullStackDependencyMatrix', 'ChatInstallation', 'RealPaidAI', 'CustomerSpecificAcceptance', 'SqlServerSpecialAcceptance') } else { @('CodeAgentDesktopAndVSIX', 'NewTenantAdmission', 'FullStackDependencyMatrix', 'NotificationChatInstallationAndBrowser', 'SqlServerSpecialAcceptance') })
     }
     $frozenNodeScope = (Get-Content -LiteralPath $platformPlanFile -Raw | ConvertFrom-Json).nodeRuntimeScope
     if ($null -ne $frozenNodeScope) { $receipt.nodeRuntimeScope = $frozenNodeScope }

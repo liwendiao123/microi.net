@@ -66,6 +66,58 @@ test('token rotation preserves unrelated connections and required platform prote
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+test('running MCP adopts an explicit replacement and ignores a late rotation from the old session', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-running-session-'));
+    const file = path.join(dir, 'tokens.json');
+    const apiBaseUrl = 'http://127.0.0.1:8888';
+    const [own] = buildTokenFileLookupKeys(apiBaseUrl, 'fixture', 'Product', 'Internal');
+    const [other] = buildTokenFileLookupKeys(apiBaseUrl, 'fixture', 'Product', 'External');
+    const makeToken = (Did) => `header.${Buffer.from(JSON.stringify({ Did, OsClient: 'fixture' })).toString('base64url')}.signature`;
+    const original = makeToken('CLI:old');
+    const imported = makeToken('CLI:admin');
+    const denied = makeToken('CLI:denied');
+    const requests = [];
+    let completeOldRequest;
+    const oldResponse = new Promise(resolve => { completeOldRequest = resolve; });
+    t.mock.method(globalThis, 'fetch', async (_input, options) => {
+        const headers = new Headers(options.headers);
+        const authorization = headers.get('Authorization');
+        requests.push([authorization, headers.get('did')]);
+        if (requests.length === 1)
+            return oldResponse;
+        return authorization === `Bearer ${imported}`
+            ? Response.json({ Code: 1, Data: { OsClient: 'fixture' } })
+            : Response.json({ Code: 0, Msg: 'No MCP permission' }, { status: 403 });
+    });
+    const config = { apiBaseUrl, osClient: 'fixture', osClientType: 'Product', osClientNetwork: 'Internal',
+        username: '', password: '', token: original, tokenFilePath: file, followSharedSession: true };
+    fs.writeFileSync(file, JSON.stringify({ [own]: original, [other]: 'other-environment-token' }));
+    const client = new MicroiClient(config);
+    try {
+        const inFlight = client.getStatus();
+        fs.writeFileSync(file, JSON.stringify({ [own]: imported, [other]: 'other-environment-token' }));
+        assert.equal((await client.getStatus()).Code, 1);
+        completeOldRequest(Response.json({ Code: 1 }, { headers: { authorization: makeToken('CLI:old-rotation') } }));
+        await inFlight;
+        assert.equal((await client.getStatus()).Code, 1);
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[own], imported);
+        fs.writeFileSync(file, JSON.stringify({ [own]: denied, [other]: 'other-environment-token' }));
+        await assert.rejects(client.getStatus(), /HTTP 403/);
+        assert.deepEqual(requests, [
+            [`Bearer ${original}`, 'CLI:old'],
+            [`Bearer ${imported}`, 'CLI:admin'],
+            [`Bearer ${imported}`, 'CLI:admin'],
+            [`Bearer ${denied}`, 'CLI:denied'],
+        ]);
+    }
+    finally {
+        completeOldRequest(Response.json({ Code: 0 }));
+        client.destroy();
+        const resolved = fs.realpathSync(dir);
+        assert.equal(path.dirname(resolved), fs.realpathSync(os.tmpdir()));
+        fs.rmSync(resolved, { recursive: true });
+    }
+});
 test('micro-app entry URL preserves tenant binding and escapes path segments', () => {
     assert.equal(buildMicroAppEntryUrl('https://microi.test/', 'junchi tenant', 'mcp/vue-test'), 'https://microi.test/micro-app/junchi%20tenant/mcp%2Fvue-test/index.html');
 });

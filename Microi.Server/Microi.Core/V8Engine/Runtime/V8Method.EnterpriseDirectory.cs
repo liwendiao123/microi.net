@@ -73,6 +73,7 @@ namespace Microi.net
                         Installed = EnterpriseDirectoryStore.Installed(EnterpriseDirectoryStore.Master),
                         RuntimeType = OsClientDefault.OsClientType,
                         RuntimeNetwork = OsClientDefault.OsClientNetwork,
+                        LifecycleVersion = 2,
                         BackgroundTaskId = V8TrustedExecutionContext.CurrentBackgroundTask?.Value<string>("Id")
                     });
                 if (!master || !administrator || UserAccessKeySecurity.IsSession(actor))
@@ -117,6 +118,8 @@ namespace Microi.net
                         request.Value<int?>("Page") ?? 1, request.Value<int?>("Take") ?? 100, request.Value<string>("Search")));
                 if (action == "ReadRow")
                     return new DosResult(1, ReadEnterpriseDirectoryRow(target, request.Value<string>("Kind"), request.Value<string>("Id")));
+                if (action == "ReadForEdit")
+                    return new DosResult(1, ReadEnterpriseDirectoryEdit(owner, target, request));
                 if (action == "ApplyRow" || action == "ApplyMembership")
                     return new DosResult(1, ApplyEnterpriseDirectoryRow(owner, target, actor, request));
                 if (action == "RoleCatalog")
@@ -125,6 +128,10 @@ namespace Microi.net
                     return new DosResult(1, EnterpriseAdoptionReadiness(target));
                 if (action == "ExitReadiness")
                     return new DosResult(1, EnterpriseExitReadiness(target));
+                if (action == "ProcessExitBatch")
+                    return new DosResult(1, ProcessEnterpriseExitBatch(target, request));
+                if (action == "RemoveMember")
+                    return new DosResult(1, RemoveEnterpriseMember(target, request));
                 if (action == "StageIndependentCredential")
                     return StageEnterpriseIndependentCredential(target, request);
                 if (action == "RevokeManagedSessions")
@@ -248,6 +255,41 @@ namespace Microi.net
             return row == null ? null : JObject.FromObject((object)row);
         }
 
+        internal static JObject ReadEnterpriseDirectoryEdit(string owner, string target, JObject request)
+        {
+            var kind = request.Value<string>("Kind");
+            EnterpriseDirectoryPolicy.Table(kind);
+            var id = EnterpriseDirectoryPolicy.Identifier(request.Value<string>("Id"), "目录记录");
+            var editTarget = target;
+            var scope = kind == "Role" ? "Role" : "Source";
+            if (kind != "Role" && !string.Equals(owner, target, StringComparison.OrdinalIgnoreCase))
+            {
+                if (EnterpriseDirectoryRuntime.Policy(target)?.Value<string>("Mode") != "Managed")
+                    throw new InvalidOperationException("目标系统已变更纳管状态，请刷新目录。");
+                var member = kind == "User" ? EnterpriseDirectoryRuntime.Membership(target, id) : null;
+                var link = EnterpriseDirectoryRuntime.ActiveLink(target, kind, id);
+                if (EnterpriseDirectoryRuntime.IsLinkedMember(member) || link != null)
+                {
+                    var sourceId = member?.Value<string>("SourceUserId") ?? link?.Value<string>("SourceId");
+                    if (kind == "User" && (!EnterpriseDirectoryRuntime.IsLinkedMember(member) || sourceId != link?.Value<string>("SourceId")))
+                        throw new InvalidOperationException("该账号的目录映射尚未一致，请在同步与恢复中核对。");
+                    id = sourceId;
+                    editTarget = owner;
+                }
+                else scope = "Local";
+            }
+            var row = ReadEnterpriseDirectoryRow(editTarget, kind, id);
+            if (row == null || row.Value<int?>("IsDeleted") == 1)
+                throw new InvalidOperationException("记录已不存在，请刷新目录。");
+            var roleCatalog = kind == "Role" ? ReadEnterpriseRoleCatalog(editTarget) : null;
+            var permissions = roleCatalog == null ? null : new JArray(roleCatalog["Limits"].Where(limit => limit.Value<string>("RoleId") == id));
+            return new JObject
+            {
+                ["Target"] = editTarget, ["Scope"] = scope, ["Row"] = row, ["Hash"] = EnterpriseDirectoryPolicy.Hash(row),
+                ["RoleCatalog"] = roleCatalog, ["PermissionHash"] = permissions == null ? null : EnterpriseDirectoryPolicy.Hash(permissions)
+            };
+        }
+
         private static JObject ApplyEnterpriseDirectoryRow(string owner, string target, JObject actor, JObject request)
         {
             var kind = request.Value<string>("Kind");
@@ -255,6 +297,8 @@ namespace Microi.net
             var id = EnterpriseDirectoryPolicy.Identifier(request.Value<string>("Id"), "目录记录");
             var patch = EnterpriseDirectoryPolicy.ValidatePatch(kind, request["Patch"] as JObject);
             var expectedHash = request.Value<string>("ExpectedHash") ?? "";
+            var localOnly = request.Value<bool?>("LocalOnly") == true;
+            var applyMembership = request.Value<string>("Action") == "ApplyMembership";
             using var admission = string.Equals(owner, target, StringComparison.OrdinalIgnoreCase)
                 ? null : EnterpriseDirectoryStore.Master.BeginTransaction(IsolationLevel.Serializable);
             if (!string.Equals(owner, target, StringComparison.OrdinalIgnoreCase))
@@ -268,6 +312,14 @@ namespace Microi.net
                     || policy.Value<string>("RuntimeType") != OsClientDefault.OsClientType
                     || policy.Value<string>("RuntimeNetwork") != OsClientDefault.OsClientNetwork)
                     throw new InvalidOperationException("纳管策略已变化，旧同步任务不可继续写入。");
+                if (localOnly && (kind == "Role" || applyMembership || !EnterpriseDirectoryRuntime.IsLocallyOwned(target, kind, id, admission)))
+                    throw new InvalidOperationException("该记录已由企业目录接管，请重新打开后编辑。");
+                if (applyMembership)
+                {
+                    var member = EnterpriseDirectoryRuntime.Membership(target, id, admission);
+                    if (!EnterpriseDirectoryRuntime.IsLinkedMember(member))
+                        throw new InvalidOperationException("该成员已经移出，旧同步任务不能恢复授权。");
+                }
                 if (!string.IsNullOrEmpty(request.Value<string>("ChangeId")))
                 {
                     var leaseRow = admission.FromSql("SELECT Status,Revision,LeaseOwner,LeaseUntil,TargetOsClient,PolicyRevision,RuntimeType,RuntimeNetwork FROM "
@@ -294,9 +346,16 @@ namespace Microi.net
             if (current != null && (kind == "User" ? EnterpriseDirectoryPolicy.IsProtectedAccount(current)
                 : kind == "Role" && (current.Value<int?>("Level") ?? 0) >= DiyCommon.MaxRoleLevel))
                 throw new InvalidOperationException("受保护的系统管理员账号或角色不能纳入普通目录同步。");
-            if ((current == null ? "" : EnterpriseDirectoryPolicy.Hash(current)) != expectedHash)
+            if ((localOnly && current == null) || (current == null ? "" : EnterpriseDirectoryPolicy.Hash(current)) != expectedHash)
                 throw new InvalidOperationException("目标数据已变化，请重新对账后再提交。");
             var payload = (JObject)patch.DeepClone();
+            if (localOnly)
+            {
+                var editable = kind == "User" ? new[] { "Name", "Email", "Phone" }
+                    : kind == "Department" ? new[] { "Name" } : new[] { "JobName" };
+                if (payload.Properties().Any(property => !editable.Contains(property.Name)))
+                    throw new InvalidOperationException("企业目录只编辑本地基础资料。帐号状态和组织权限请在子系统原菜单维护。");
+            }
             if (kind == "Department" && current == null && string.IsNullOrWhiteSpace(payload.Value<string>("Code")))
             {
                 var parentId = payload.Value<string>("ParentId") ?? "";
@@ -351,7 +410,7 @@ namespace Microi.net
                     throw new InvalidOperationException("账号已存在，请明确处理账号冲突。");
                 payload["Account"] = account;
             }
-            if (request.Value<string>("Action") == "ApplyMembership")
+            if (applyMembership)
             {
                 if (kind != "User" || current == null) throw new ArgumentException("企业成员必须绑定已存在的本地账号。");
                 var roleIds = EnterpriseDirectoryPolicy.ParseIds(request["RoleIds"]);
@@ -410,7 +469,7 @@ namespace Microi.net
             if (kind == "Role" && request["RoleDetails"] is JObject details)
                 ApplyEnterpriseRoleDetails(transaction, database, target, id, current?.Value<int>("Level") ?? 1,
                     details, request.Value<string>("ExpectedPermissionHash"));
-            if (kind == "Department" && target == owner && patch["Name"] != null && request.Value<bool?>("ConfirmOnly") != true)
+            if (kind == "Department" && (target == owner || localOnly) && patch["Name"] != null && request.Value<bool?>("ConfirmOnly") != true)
                 transaction.FromSql("UPDATE sys_user SET DeptName=@name WHERE DeptId=@id AND IsDeleted=0")
                     .AddInParameter("name", patch.Value<string>("Name")).AddInParameter("id", id).ExecuteNonQuery();
             transaction.Commit();
@@ -605,6 +664,7 @@ namespace Microi.net
             var pending = new JArray();
             foreach (var member in ReadEnterpriseMemberships(target))
             {
+                if (!EnterpriseDirectoryRuntime.IsLinkedMember(member)) continue;
                 var user = ReadEnterpriseDirectoryRow(target, "User", member.Value<string>("TargetUserId"));
                 if (user == null) { pending.Add(new JObject { ["MemberId"] = member["Id"], ["Reason"] = "原系统人员记录缺失" }); continue; }
                 if (user.Value<int?>("State") != 1) continue;
@@ -637,6 +697,7 @@ namespace Microi.net
                     pending.Add(new JObject { ["Reason"] = "目标数据库已由另一系统标识纳管，不能重复接入。" });
             foreach (var member in ReadEnterpriseMemberships(target))
             {
+                if (!EnterpriseDirectoryRuntime.IsLinkedMember(member)) continue;
                 if (member.Value<int?>("Enabled") != 1) continue;
                 var sourceRaw = EnterpriseDirectoryStore.Master.FromSql("SELECT * FROM sys_user WHERE Id=@id")
                     .AddInParameter("id", member.Value<string>("SourceUserId")).First<dynamic>();
@@ -677,7 +738,7 @@ namespace Microi.net
             var policy = EnterpriseDirectoryRuntime.Policy(target);
             if (policy?.Value<string>("Mode") != "Managed") throw new InvalidOperationException("目标系统当前不允许准备独立登录。");
             var member = EnterpriseDirectoryStore.Read("membership", request.Value<string>("MemberId"));
-            if (member == null || member.Value<string>("TargetOsClient") != target
+            if (!EnterpriseDirectoryRuntime.IsLinkedMember(member) || member.Value<string>("TargetOsClient") != target
                 || member.Value<long>("Revision") != request.Value<long>("ExpectedRevision"))
                 throw new InvalidOperationException("成员关系已变化，请刷新后重试。");
             var userId = member.Value<string>("TargetUserId");

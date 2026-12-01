@@ -106,7 +106,7 @@ async function main() {
             console.error('  MICROI_OS_CLIENT_NETWORK - Optional OsClient network for exact transport/token identity');
             process.exit(1);
         }
-        const client = new MicroiClient(config);
+        const client = new MicroiClient({ ...config, followSharedSession: true });
         await client.login();
         const serverContext = {
             osClient: config.osClient || '',

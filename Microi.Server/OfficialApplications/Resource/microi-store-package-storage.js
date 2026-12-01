@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: microi-store-package-storage
- * Version: v1.2.1
+ * Version: v1.2.2
  * Function:
  * - 将应用商城 JSON 安装包以 UTF-8 Base64 无损传输写入公有或私有 HDFS，完成字节数与 SHA-256 回读校验，并复用已验证的内容寻址包对象。
  */
@@ -101,6 +101,58 @@ function writePointerCache(cacheKey, row) {
   var pointer = packagePointer(row);
   V8.Cache.Set(cacheKey, JSON.stringify(pointer), '1.00:00:00');
   return pointer;
+}
+function bindPackageContent(query, storeId, sha, mode) {
+  return query.AddInParameter('@tenant', V8.OsClient).AddInParameter('@store', storeId)
+    .AddInParameter('@sha', sha).AddInParameter('@mode', mode);
+}
+function mysqlPackageContentScope() {
+  var slots = V8.Db.FromSql(
+    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() "
+    + "AND TABLE_NAME='sys_microistore_package' AND COLUMN_NAME='ContentIndexSlot'"
+  ).ToArray();
+  if (!slots) throw new Error('应用包内容索引列读取无返回。');
+  return 'OsClient=@tenant AND StoreId=@store AND Sha256=@sha AND StorageMode=@mode'
+    + (slots.length ? ' AND ContentIndexSlot=1' : '');
+}
+function readPackageContentRows(storeId, sha, mode, mysqlScope) {
+  if (mysqlScope) {
+    var rows = bindPackageContent(V8.Db.FromSql(
+      'SELECT Id,AppVersion,StorageMode,HdfsPath,Sha256,Size,ContentType,FormatVersion,Status,VerifiedTime,IsDeleted '
+      + 'FROM sys_microistore_package WHERE ' + mysqlScope + ' LIMIT 2'
+    ), storeId, sha, mode).ToArray();
+    if (!rows) throw new Error('应用包内容记录读取无返回。');
+    return rows;
+  }
+  var result = V8.FormEngine.GetTableData('sys_microistore_package', {
+    _Where: [
+      ['OsClient', '=', V8.OsClient], ['AND', 'StoreId', '=', storeId],
+      ['AND', 'Sha256', '=', sha], ['AND', 'StorageMode', '=', mode],
+      ['AND', 'Status', '=', 'Verified'], ['AND', 'IsDeleted', '<>', 1]
+    ],
+    _SelectFields: ['Id', 'AppVersion', 'StorageMode', 'HdfsPath', 'Sha256', 'Size', 'ContentType', 'FormatVersion', 'Status', 'VerifiedTime'],
+    _PageIndex: 1,
+    _PageSize: 2
+  });
+  if (!result || result.Code !== 1 || !result.Data) throw new Error('应用包内容记录读取失败：' + ((result && result.Msg) || '无返回'));
+  return result.Data;
+}
+function isVerifiedPackageRow(row, expectedSize) {
+  return row && row.Status === 'Verified' && !flag(row.IsDeleted, false) && Number(row.Size) === expectedSize;
+}
+function repairExistingPackageRow(scope, previous, next) {
+  return bindPackageContent(V8.Db.FromSql(
+    "UPDATE sys_microistore_package SET HdfsPath=@path, Size=@size, AppVersion=@version, "
+    + "ContentType=@type, FormatVersion=@format, Status='Verified', VerifiedTime=@verified, IsDeleted=0 "
+    + "WHERE " + scope + " AND Id=@id AND COALESCE(HdfsPath,'')=@oldPath AND COALESCE(Status,'')=@oldStatus "
+    + "AND COALESCE(IsDeleted,0)=@oldDeleted AND COALESCE(VerifiedTime,'')=@oldVerified"
+  ), next.StoreId, next.Sha256, next.StorageMode)
+    .AddInParameter('@path', next.HdfsPath).AddInParameter('@size', next.Size)
+    .AddInParameter('@version', next.AppVersion).AddInParameter('@type', next.ContentType)
+    .AddInParameter('@format', next.FormatVersion).AddInParameter('@verified', next.VerifiedTime)
+    .AddInParameter('@id', previous.Id).AddInParameter('@oldPath', text(previous.HdfsPath))
+    .AddInParameter('@oldStatus', text(previous.Status)).AddInParameter('@oldDeleted', flag(previous.IsDeleted, false) ? 1 : 0)
+    .AddInParameter('@oldVerified', text(previous.VerifiedTime)).ExecuteNonQuery();
 }
 function ensurePackagePointerColumns() {
   var dbType = trim(V8.OsClientModel && (V8.OsClientModel.DbType || V8.OsClientModel.OsClientDbType) || 'MySql').toLowerCase();
@@ -225,76 +277,64 @@ if (flag(V8.Param.TrustContentAddressedCache, false)) {
   }
 }
 
-var existingResult = V8.FormEngine.GetTableData('sys_microistore_package', {
-  _Where: [
-    ['OsClient', '=', V8.OsClient],
-    ['AND', 'StoreId', '=', storeId],
-    ['AND', 'Sha256', '=', expectedSha],
-    ['AND', 'StorageMode', '=', storageMode],
-    ['AND', 'Status', '=', 'Verified'],
-    ['AND', 'IsDeleted', '<>', 1]
-  ],
-  _SelectFields: ['Id', 'StoreId', 'AppVersion', 'StorageMode', 'HdfsPath', 'Sha256', 'Size', 'ContentType', 'FormatVersion', 'Status', 'VerifiedTime', 'CreateTime', 'UpdateTime'],
-  _PageIndex: 1,
-  _PageSize: 2
-});
-var existingRows = existingResult && existingResult.Code === 1 ? (existingResult.Data || []) : [];
+var runtimeDatabase = trim(V8.OsClientModel && (V8.OsClientModel.DbType || V8.OsClientModel.OsClientDbType) || 'MySql').toLowerCase();
+var mysqlScope = '';
+var existingRows;
+try {
+  if (/mysql|mariadb|oceanbase/.test(runtimeDatabase)) mysqlScope = mysqlPackageContentScope();
+  existingRows = readPackageContentRows(storeId, expectedSha, storageMode, mysqlScope);
+} catch (readError) {
+  return { Code: 0, Msg: '应用包内容记录读取失败：' + readError.message };
+}
 if (existingRows.length > 1) return { Code: 0, Msg: '同一应用包存在重复内容指针，已停止发布。' };
-if (existingRows.length === 1) {
+var existing = existingRows.length === 1 ? existingRows[0] : null;
+var hdfsPath = '';
+if (existing) {
   try {
-    verifyStoredText(existingRows[0].HdfsPath, isPrivate, expectedSha, expectedSize);
-    return { Code: 1, Data: writePointerCache(cacheKey, existingRows[0]), DataAppend: { Reused: true }, Msg: '已复用并回读校验现有应用包。' };
+    if (existing.Status === 'Verified') {
+      verifyStoredText(existing.HdfsPath, isPrivate, expectedSha, expectedSize);
+      if (isVerifiedPackageRow(existing, expectedSize)) {
+        return { Code: 1, Data: writePointerCache(cacheKey, existing), DataAppend: { Reused: true }, Msg: '已复用并回读校验现有应用包。' };
+      }
+      if (mysqlScope) hdfsPath = existing.HdfsPath;
+    }
   } catch (reuseError) {
     V8.Cache.Remove(cacheKey);
-    V8.FormEngine.UptFormData('sys_microistore_package', {
-      Id: existingRows[0].Id,
-      Status: 'Corrupted',
-      Remark: '回读校验失败：' + reuseError.message
-    });
   }
 }
 
-var fileName = safeSegment(storeResult.Data.AppKey || storeResult.Data.AppId || storeId, 'microi-app')
-  + '-' + safeSegment(packageVersion, 'v1.0.0') + '-' + expectedSha.substring(0, 16) + '.json';
-var uploadParam = {
-  OsClient: V8.OsClient,
-  Path: 'microi-store/packages/' + safeSegment(storeId, 'store'),
-  FileName: fileName,
-  Limit: isPrivate,
-  Preview: false,
-  Multiple: false
-};
-// MARKETPLACE_PACKAGE_UPLOAD_BASE64_SINGLE_ATTEMPT_V1：UploadText 在真实
-// ApiEngine -> HDFS 链路完成非空返回契约和端到端门禁前，不做运行时自动探测，
-// 更不能在结果为空/异常后回退重传；因为第一次写入结果未知时，第二次上传可能
-// 生成孤儿对象。这里始终只执行一次已经过生产发布验证的 Base64 上传。
-var uploadFiles = {};
-uploadFiles[fileName] = packageByteBase64 || V8.Base64.StringToBase64(packageText);
-var uploadResult = V8.Method.Upload({
-  OsClient: uploadParam.OsClient,
-  Path: uploadParam.Path,
-  Limit: uploadParam.Limit,
-  Preview: false,
-  Multiple: false,
-  FilesByteBase64: uploadFiles
-});
-if (!uploadResult || uploadResult.Code !== 1) {
-  return {
-    Code: 0,
-    Msg: '应用包上传 HDFS 失败：' + ((uploadResult && uploadResult.Msg) || '上传原子未返回标准结果'),
-    DataAppend: {
-      UploadMode: packageByteBase64 ? 'Utf8Base64TransportSingleAttempt' : 'LegacyStringBase64SingleAttempt',
-      HasResult: !!uploadResult,
-      ResultCode: uploadResult && uploadResult.Code !== undefined ? uploadResult.Code : null
-    }
-  };
+if (!hdfsPath) {
+  var fileName = safeSegment(storeResult.Data.AppKey || storeResult.Data.AppId || storeId, 'microi-app')
+    + '-' + safeSegment(packageVersion, 'v1.0.0') + '-' + expectedSha.substring(0, 16) + '.json';
+  // MARKETPLACE_PACKAGE_UPLOAD_BASE64_SINGLE_ATTEMPT_V1：保持单次上传，结果未知时不回退重传。
+  var uploadFiles = {};
+  uploadFiles[fileName] = packageByteBase64 || V8.Base64.StringToBase64(packageText);
+  var uploadResult = V8.Method.Upload({
+    OsClient: V8.OsClient,
+    Path: 'microi-store/packages/' + safeSegment(storeId, 'store'),
+    Limit: isPrivate,
+    Preview: false,
+    Multiple: false,
+    FilesByteBase64: uploadFiles
+  });
+  if (!uploadResult || uploadResult.Code !== 1) {
+    return {
+      Code: 0,
+      Msg: '应用包上传 HDFS 失败：' + ((uploadResult && uploadResult.Msg) || '上传原子未返回标准结果'),
+      DataAppend: {
+        UploadMode: packageByteBase64 ? 'Utf8Base64TransportSingleAttempt' : 'LegacyStringBase64SingleAttempt',
+        HasResult: !!uploadResult,
+        ResultCode: uploadResult && uploadResult.Code !== undefined ? uploadResult.Code : null
+      }
+    };
+  }
+  hdfsPath = firstPath(uploadResult.Data);
+  if (!hdfsPath) return { Code: 0, Msg: '应用包上传成功但未返回 HDFS 路径。' };
+  try { verifyStoredText(hdfsPath, isPrivate, expectedSha, expectedSize); }
+  catch (verifyError) { return { Code: 0, Msg: verifyError.message }; }
 }
-var hdfsPath = firstPath(uploadResult.Data);
-if (!hdfsPath) return { Code: 0, Msg: '应用包上传成功但未返回 HDFS 路径。' };
-try { verifyStoredText(hdfsPath, isPrivate, expectedSha, expectedSize); }
-catch (verifyError) { return { Code: 0, Msg: verifyError.message }; }
 
-var packageId = V8.Method.NewUlid ? V8.Method.NewUlid() : V8.Method.NewGuid();
+var packageId = existing && mysqlScope ? existing.Id : (V8.Method.NewUlid ? V8.Method.NewUlid() : V8.Method.NewGuid());
 var verifiedTime = DateNow('yyyy-MM-dd HH:mm:ss');
 var packageRow = {
   Id: packageId,
@@ -313,18 +353,34 @@ var packageRow = {
     ? ('历史非标准版本已按内容安全外置；原版本保留在包正文/历史快照中：' + sourcePackageVersion.substring(0, 100))
     : '内容寻址应用包；数据库只保存指针、哈希与字节数。'
 };
-var addResult = V8.FormEngine.AddFormData('sys_microistore_package', packageRow);
-if (!addResult || addResult.Code !== 1) {
-  var concurrent = V8.FormEngine.GetTableData('sys_microistore_package', {
-    _Where: [['OsClient', '=', V8.OsClient], ['AND', 'StoreId', '=', storeId], ['AND', 'Sha256', '=', expectedSha], ['AND', 'StorageMode', '=', storageMode], ['AND', 'Status', '=', 'Verified'], ['AND', 'IsDeleted', '<>', 1]],
-    _PageIndex: 1,
-    _PageSize: 1
-  });
-  if (!concurrent || concurrent.Code !== 1 || !concurrent.Data || concurrent.Data.length !== 1) {
-    return { Code: 0, Msg: '应用包元数据写入失败：' + ((addResult && addResult.Msg) || '接口无返回') };
+var writeError = '';
+try {
+  if (existing && mysqlScope) {
+    repairExistingPackageRow(mysqlScope, existing, packageRow);
+  } else {
+    var addResult = V8.FormEngine.AddFormData('sys_microistore_package', packageRow);
+    if (!addResult || addResult.Code !== 1) writeError = (addResult && addResult.Msg) || '接口无返回';
   }
-  verifyStoredText(concurrent.Data[0].HdfsPath, isPrivate, expectedSha, expectedSize);
-  return { Code: 1, Data: writePointerCache(cacheKey, concurrent.Data[0]), DataAppend: { Reused: true, Concurrent: true }, Msg: '并发发布已复用相同应用包。' };
+} catch (error) {
+  writeError = String(error && error.message || error || '应用包写入异常');
+}
+if ((existing && mysqlScope) || writeError) {
+  try {
+    var persisted = readPackageContentRows(storeId, expectedSha, storageMode, mysqlScope);
+    if (persisted.length !== 1 || !isVerifiedPackageRow(persisted[0], expectedSize)) {
+      return { Code: 0, Msg: '应用包元数据写入后回读未通过：' + (writeError || '缺少唯一已校验记录') };
+    }
+    var reusedConcurrent = persisted[0].Id !== packageRow.Id || persisted[0].HdfsPath !== hdfsPath;
+    if (reusedConcurrent) verifyStoredText(persisted[0].HdfsPath, isPrivate, expectedSha, expectedSize);
+    return {
+      Code: 1,
+      Data: writePointerCache(cacheKey, persisted[0]),
+      DataAppend: { Reused: reusedConcurrent, Repaired: !!existing && !reusedConcurrent, Concurrent: reusedConcurrent },
+      Msg: '应用包内容指针已回读校验。'
+    };
+  } catch (readbackError) {
+    return { Code: 0, Msg: '应用包元数据回读失败：' + readbackError.message };
+  }
 }
 
 return {

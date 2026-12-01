@@ -161,7 +161,7 @@ app.Use(async (context, next) =>
 });
 app.UseRateLimiter();
 app.MapJavaWorkloads();
-app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.4" }));
+app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.2" }));
 app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEngine docker, PanelAuthGuardClient guard, HostDiskMaintenanceClient maintenance, CancellationToken ct) =>
 {
     _ = store.Get<string>("panel-owner-id");
@@ -181,7 +181,7 @@ app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEn
 app.MapGet("/ops-api/session", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new
 {
     authenticated = ctx.User.Identity?.IsAuthenticated == true, account = ctx.User.Identity?.Name,
-    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.4"
+    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.2"
 }));
 app.MapPost("/ops-api/login", async (OpsLogin request, HttpContext ctx, OpsAudit audit, PanelLoginSecurity security, PanelAuthGuardClient guard) =>
 {
@@ -228,7 +228,7 @@ api.MapGet("/snapshot", async (DockerEngine docker, OpsStore store, PlatformConn
     catch (Exception error) when (error is not OperationCanceledException) { dockerError = error is OpsException ? error.Message : "Docker 连接不可用；历史记录仍可查看。"; }
     return Results.Ok(new
     {
-        deployment = new { options.Deployment.Id, options.Deployment.Name, services = options.Deployment.Services.Select(x => new { x.Name, x.Role, x.Repository, x.Tag, x.AllowAutomatic, x.ImageRollbackCompatible }), options.Deployment.WatchtowerName },
+        deployment = new { options.Deployment.Id, options.Deployment.Name, options.Deployment.ReleaseObservationOnly, services = options.Deployment.Services.Select(x => new { x.Name, x.Role, x.Repository, x.Tag, x.AllowAutomatic, x.ImageRollbackCompatible }), options.Deployment.WatchtowerName },
         containers, dockerError, policy = store.Get<UpdatePolicy>("policy") ?? new(), tasks = store.Tasks(), platform = platform.Status(),
         logDirectory = options.LogDir, logWarning = audit.LastFileError, dataDirectory = options.DataDir, publicUrl = options.PublicUrl.ToString()
     });
@@ -251,6 +251,7 @@ api.MapPost("/tasks/{id}/restore", async (string id, RestoreRequest request, Upd
 api.MapPut("/policy", (UpdatePolicy policy, OpsStore store, OpsAudit audit, HttpContext ctx) =>
 {
     policy.Validate(); policy.NextCheck = DateTimeOffset.UtcNow.AddSeconds(policy.IntervalSeconds);
+    options.Deployment.RequireAllowedPolicy(policy.Mode);
     store.Set("policy", policy); audit.Write("PolicyChanged", ctx.User.Identity!.Name!, "更新模式：" + policy.Mode); return Results.Ok(policy);
 });
 api.MapPost("/watchtower", async (WatchtowerRequest request, UpdateCoordinator updates, HttpContext ctx) =>

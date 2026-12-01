@@ -367,6 +367,21 @@ export function validateOfficialPackageInstallContracts(name, content) {
   }
 
   if (name === 'app.microi.saas-engine.json') assertLicenseLayoutPhysicalClosure(packageModel);
+  if (name === 'app.microi.saas-engine.json' || name === 'app.microi.sys_user.json') {
+    const isUserTable = value => String(value || '').toLowerCase() === 'sys_user';
+    const userTableIds = new Set((packageModel.DiyTables || []).filter(table => isUserTable(table.Name)).map(table => table.Id));
+    const isPasswordButton = value => String(value || '').toLowerCase() === 'btndisplaypwd';
+    const buttonHasPhysicalType = (packageModel.DiyFields || []).some(field => isPasswordButton(field.Name)
+      && (isUserTable(field.TableName) || userTableIds.has(field.TableId))
+      && (field.Component !== 'Button' || !['', '1'].includes(String(field.Type ?? ''))));
+    const buttonHasPhysicalColumn = (packageModel.PhysicalColumns || []).some(column => isUserTable(column.TABLE_NAME ?? column.TableName)
+      && isPasswordButton(column.COLUMN_NAME ?? column.ColumnName));
+    const buttonInDdl = (packageModel.DDLStatements || []).some(statement => isUserTable(statement.TableName)
+      && /\bBtnDisplayPwd\b/i.test(statement.DDL));
+    if (buttonHasPhysicalType || buttonHasPhysicalColumn || buttonInDdl) {
+      throw new Error(`${name} 的 sys_user.BtnDisplayPwd 只允许按钮元数据，禁止声明物理列。`);
+    }
+  }
   // 维护原子首次进入 8.6.5；仅列能力名不能让缺少该宿主能力的旧版本安装新入口。
   if (name === 'app.microi.message-notification.json'
       && getMessageNotificationContractKeys(packageModel).includes('platform-chat-maintenance')) {

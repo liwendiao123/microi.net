@@ -138,6 +138,7 @@ namespace Microi.net
             var policy = policyRow == null ? null : JObject.FromObject((object)policyRow);
             if (policy?.Value<string>("Mode") != "Managed" || policy.Value<long>("PolicyEpoch") != admission.Value<long>("PolicyEpoch"))
                 throw new InvalidOperationException("同步纳管版本已失效。");
+            if (string.IsNullOrEmpty(admission.Value<string>("ChangeId"))) return;
             var leaseRow = transaction.FromSql("SELECT Status,Revision,LeaseOwner,LeaseUntil FROM " + Prefix
                 + "change WHERE Id=@id AND RuntimeType=@type AND RuntimeNetwork=@network")
                 .AddInParameter("id", admission.Value<string>("ChangeId")).AddInParameter("type", OsClientDefault.OsClientType)

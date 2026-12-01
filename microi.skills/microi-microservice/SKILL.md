@@ -1,13 +1,13 @@
 ---
 name: microi-microservice
-description: Microi 前端微服务 MicroService 开发与交付指南。用于创建、读取、修改、构建、发布或修复 Vue3 微应用，识别线上 ApiBase/OsClient 并用本地 61500 隔离复现，维护 microi.routes.json，绑定 sys_menu，使用 V8.OpenAppDialog，处理菜单页签 keep-alive、appstate-change、状态保留、滚动条、骨架屏或白屏，或通过 MCP 管理 Web、UniApp、MicroService 应用源码和运行时。
+description: Microi 前端微应用与后端微服务开发及交付指南。用于私有源码拉取校验、多人三方合并、版本冲突和热更新，或通过 MCP 管理微应用源码与运行时、交付 Vue3 微应用和多语言容器。覆盖 microi.routes.json、sys_menu、V8.OpenAppDialog、浏览器租户隔离和微应用宿主生命周期。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
 
 # Microi 前端微服务
 
-> **每次修改前必做：** 重新拉取当前租户完整私有源码，逐文件核对本地字节与远端哈希，并完成 Base/Local/Remote 合并后才开始编辑。记录修改前的 `SourceManifestHash`，源码同步显式传 `expectedSourceManifestHash`。禁止用刚读取的新哈希为旧代码补票；正文不全、远端漂移或冲突未解决时停止写入。完整下载由工具完成，模型只按需要阅读正文。
+> **每次修改前必做：** 在当前 MCP 连接调用 `microi_prepare_microservice_edit`，传入 `kind`、`appIdOrKey` 和工程绝对 `directory`。以本轮 `readyToEdit=true`、实际文件数、字节数、版本、`sourceSha256` 和 `verifiedAt` 为开工证据，保留 `editId`。工具完整下载、核验和三方合并后才编辑。只读清单、最新哈希或运行世代不能代替开工回执。
 
 这里的 MicroService 是运行在吾码主站中的前端微应用，不是 .NET/Java 后端微服务。
 它适合复杂租户页面、多页面应用、完整表格/上传/步骤交互和独立版本交付；业务事务、
@@ -59,15 +59,15 @@ description: Microi 前端微服务 MicroService 开发与交付指南。用于�
 业务服务调用吾码主 API 时，使用 `Microi.gRPC/proto/microi_form_engine.proto` 中的 `FormEngine`、`ApiEngine` 和 `Controller`，沿用原接口权限、DiyToken、`osclient` 和 `did`。吾码通过面板调用业务容器时，使用业务服务的 `.proto`、已登记操作和 `messageBase64`。本地跨语言夹具、面板容器和真实租户各有验收入口，结果分别回读。接入细节维护在官网「微服务 → 后端微服务 → 多语言运行与 gRPC」。
 
 - Vue 前端发布静态产物，后端发布 Linux 容器。后端工程可以使用 Java、.NET、PHP、Node.js、Python、Go 等语言，Docker 镜像须匹配部署节点架构。源码 ZIP 一律同步到私有 HDFS。
-- 同一租户下的多个服务分别登记 AppKey 和调用、发布授权。复用 `microi_control_java_workload` 对精确 AppKey 读 `Status`，取得世代后才提交。面板未登记、证书不符或网络不可达时，保留候选并请运维补齐对应配置。
-- 核对部署节点及已部署 API/面板/MCP 版本。运维已为应用启用归档导入时，使用 `docker image save` 生成单平台 `.tar`，调用 `microi_deploy_backend_image` 提交本地归档、SHA-256、镜像 ID、私有源码回执和运行世代。前次提交结果未知时先回读，再复用原请求编号。
+- 同一租户下的多个服务分别登记 AppKey 和调用、发布授权。先用 `microi_prepare_microservice_edit kind=backend` 拉取并解包活动版本的私有源码 ZIP，核对面板记录的世代和 SHA-256。`Status` 用于查看状态和回读发布结果。面板未登记、证书不符或网络不可达时，保留本地工程并定位对应接入配置。
+- 核对部署节点及已部署 API/面板/MCP 版本。运维启用归档导入时，用 `docker image save` 生成单平台 `.tar`，通过 `microi_deploy_backend_image` 提交镜像制品及 `editId`、`sourceDirectory`、`sourceArchivePath`、私有 ZIP 上传回执与期望世代。ZIP 内直接存工程相对路径，排除构建目录和 `.microi-source-edit`，放在工程目录外。前次结果未知时先回读，再复用原请求编号。
 - HTTP 服务监听 `8080`，在 `/readyz` 返回当前版本。gRPC 服务使用容器内网 HTTP/2 与标准 `grpc.health.v1.Health/Check`，按已登记的一元方法验证业务数据。记录活动版本、失败候选和回滚回执，详见部署 Skill 及官网微服务指南。
 - 后端容器调用主 API 前，从目标隔离网络验证 HTTP/2 TLS 与 trailers，并按需执行 `Login → Invoke → Logout`。探针区分 gRPC 传输失败和业务鉴权拒绝。只向页面回传必要结果，使用专用测试身份和独立设备标识。
 - 需要公网 HTTPS 测试时，使用面板的独立工作负载监听和节点 `publicHttps` 登记。面板自动签发 IP SAN 证书，MCP `Status` 返回就绪地址、公开证书和 SHA-256。用回读的公开证书校验 TLS、IP、版本及切换结果。业务测试继续使用有权限的面板调用或受信吾码 API。
 
 ### Java 后端微服务试点
 
-- 用 `microi_control_java_workload` 的 `Status` 回读指定应用的运行世代与上一版本。更新前从活动版本的 `sourceObject` 拉取私有源码，核对 `sourceSha256`，再与本地基线做三方比较。
+- 使用与容器发布相同的 `kind=backend` 开工流程。收到有效回执并处理冲突后再修改 Java 源码。Java JAR 发布需要同一工作目录、源码 ZIP、`editId` 与期望世代。
 - 在 `AI应用/{appKey}` 开发完整 Java 工程，本地编译并独立验证 HTTP 契约和 `/readyz` 的版本。将源码快照通过 `microi_upload_file_stream` 的 `Primary` 目标上传并保留已完成回执。发布用 `microi_publish_java_workload` 提交本机 JAR、源码回执、版本、摘要、期望世代和稳定请求编号。
 - 面板需绑定租户及应用。发布端只使用吾码 MCP 会话，机器凭据由可信 API 读取。首次接入由运维登记运行镜像、证书和专属网络。JAR 通过平台原始字节通道传给面板，应用可复用运维登记的 Java 运行镜像。
 - 成功以面板实际活动版本和业务探测为准。结果未知时先回读活动世代与发布请求编号，复用原编号。回滚用 `microi_control_java_workload` 的 `Rollback` 携带当前世代。首版要求授权的交互式管理员。
@@ -145,10 +145,12 @@ AppKey 稳定且只含安全字符。`microi.routes.json` 是页面事实源，�
 
 ### 多人协作发布前远端合并门禁（强制）
 
-- 此门禁首先在**开始修改之前**执行，再在发布前复核。同步现有源码必须显式传修改前记录的 `expectedSourceManifestHash`；缺失或不匹配分别报 `SOURCE_EDIT_BASELINE_REQUIRED/CHANGED`，不能在工具内部用当前远端哈希替调用方建立编辑基线。旧 API 没有原子源码 CAS 时不得覆盖已有源码，先升级；空应用仍可初始化。
+- 前端在开工前调用 `microi_prepare_microservice_edit kind=frontend`。同步传 `directory`、`editId` 及回执 `sourceSha256` 对应的 `expectedSourceManifestHash`。完整目录发布再传 `sourceDirectory`、当前 `editId` 及已同步的 `sourceManifestHash`。已有源码的运行切换依赖 API 的 `SourceEditPublishCas` 能力。空应用可以初始化。
+- 回执中的 `parallelEdit=true` 表示共享状态已发现另一编辑会话。`parallelEdit=null` 表示当前无法读取该状态。编辑提示持续 30 分钟，重新拉取可刷新，完成或暂停用 `action=end` 释放。远端基线变化时提示可能有并行开发，需重新拉取、合并和构建。
+- 自动合并互不冲突的新增、删除和文本改动。收到 `readyToEdit=false` 时，用 `conflicts`、`baseDirectory`、本地文件及 `incomingDirectory` 比较双方差异。手工合并后用原 `preparationId` 和 `resolution.files` 提交各文件当前 SHA-256，确认删除使用 `null`。新一轮核验成功后才继续；保留快照目录为私有，不加入 Git、镜像构建上下文或公有产物。
 - 路由清单同时维护组件实际注册、`microi.routes.json` 和数据库页面映射。顶层或 `RouteMetaJson` 中的 `LegacyComponentPaths/LegacyMenuUrls` 都应保留。旧发布协议会合并现存兼容别名；V3 不可变快照若遗漏现有启用路由或兼容别名会报 `MICROSERVICE_ROUTE_BASELINE_LOST`。确需停用时保留路由并明确设置 `IsEnable=0`，不能通过空对象或漏传页面隐式删除。
 
-- 每一次同步或发布（包括同版本重试、紧急修复和仅编译产物发布）开始前，必须重新调用 `microi_get_application_context` 拉取目标租户当前完整私有源码清单、正文、版本与逐文件哈希；禁止沿用任务开始时或上一次发布后的旧快照。
+- 每次同步、更新或仅发布编译产物前复核工具回执与远端当前版本。收到 `SOURCE_EDIT_RECEIPT_REQUIRED` 重新完成拉取，收到 `SOURCE_EDIT_BASELINE_CHANGED` 用当前私有源码三方比较、合并、重构建及测试。
 - 以最近一次已确认同步的源码清单为 Base，对 Base、本地 Local、远端 Remote 做逐文件三方比较：仅远端变化先拉取，仅本地变化保留本地，双方变化必须按真实业务语义合并并重新构建测试；删除/重命名同样纳入冲突判断。没有可靠 Base、远端源码不完整或冲突未解决时失败关闭，不能把时间戳较新当作自动胜出规则。
 - `replace`、`ReplacePrivateSourceOnly` 和流式发布都不是覆盖他人代码的授权。发现远端版本、文件正文或哈希晚于本地基线时，禁止直接用本地目录整包覆盖；必须先完成上述合并，并让本地唯一事实源保存合并结果。
 - 合并完成后冻结 `expectedCurrentVersion`、`expectedAppVersion`、`SourceManifestHash`、`RuntimeManifestHash` 与 `DeliveryBatchId`。在源码同步、stage、finalize 任一步之前再次回读；任一版本或哈希漂移都说明期间有人发布，必须废弃当前 stage，重新拉取、三方合并、构建和预检。
@@ -363,6 +365,9 @@ window.addEventListener('appstate-change', (event) => {
 宿主值优先，独立预览才允许使用已保存偏好或 `prefers-color-scheme` 作为回退。
 
 - 唯一根容器必须同时写入 `data-mci-ui-root="{AppKey}"`、`data-theme`、`data-mci-palette`，并把宿主字段映射为本应用的语义 Token；禁止把宿主页面的 `html/body` 当作子应用样式开关。
+- `micro-app` 的 iframe 沙箱可将 `document.documentElement` 映射到宿主 `<html>`。微应用不得在该节点写入主题类名、`dataset`、内联 CSS 或变量，也不得通过 `document.body` 应用全局主题。优先用 Vue `:style` 和属性绑定更新 AppKey 根节点；Teleport 脱离继承范围时，把同一份当前快照单独绑定到该应用自己的弹层根节点。
+- 菜单、弹窗与表单内嵌宿主统一订阅平台提交的外观快照。主题变化入口应使用平台配色、深浅模式、密度、材质与边角设置，禁止恢复通过观察宿主 `<html>` 变化向子应用回发主题的实现。MCP 脚手架 `microi_scaffold_vue_microservice` 默认生成局部主题绑定，主题更新保留内部路由。旧应用仍应修掉根节点写入，避免宿主样式被污染。
+- 回归须同时断言旧子应用写宿主根节点不会触发第二次主题下发、合法平台设置仍即时同步、同一快照重复提交不重复发送、卸载解除订阅。覆盖菜单、弹窗与表单内嵌，并检查切主题后内部路由、未保存数据及宿主菜单继续可用。
 - 主操作色优先使用 `--mci-color-primary` / `--el-color-primary` 或宿主 `themeColor`；表面、文字、边框分别使用 `themeTokens.surface/surfaceSoft/textPrimary/textSecondary/border`。成功、警告、错误色可以保持语义独立，但必须分别提供浅色与深色可读状态。
 - 材质从 `themeTokens.material` 及固定语义值 `materialSurface/materialOverlay/materialControl/materialRowHover/materialText/materialTextSecondary/materialTextMuted/materialBorder/materialControlBorder/materialFocus` 接收，小范围主操作用 `materialPrimaryBg/materialPrimaryHover/materialPrimaryText` 配对；模糊/饱和度继续用既有材质值，不传CSS正文、壁纸URL或身份。大容器只铺一层低alpha表面，内层透明，文字/媒体不使用整容器opacity；静态细暗边与活动控件/键盘焦点分开，Solid清除旧值。原生选项菜单等无法采样玻璃的区域使用同调实色回退。真正跨文档iframe须显式消费快照；当前micro-app iframe沙箱把可见DOM投影到宿主lightDOM的micro-app-body时，宿主也只能在精确AppKey所属根及弹窗区域提供兼容样式，禁止据此读取父DOM或对其他应用强行注入通用样式。
 - 表格、表单、弹窗、上传、骨架屏、空状态、错误态、禁用态、悬停和焦点环都必须覆盖浅色与深色；大面积背景不能直接写死 `#fff` 或某个深色，主题色不能只改按钮而其它视觉仍留在旧配色。

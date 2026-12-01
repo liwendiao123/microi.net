@@ -27,11 +27,19 @@ public sealed class V8McpAuthorizationTests
             .ToArray();
 
         // 本地媒体配置属于管理员控制面；新增动作仍须纳入逐项权限审计，不能隐式获得权限。
-        Assert.Equal(125, actions.Length);
+        Assert.Equal(127, actions.Length);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.ControlJavaWorkload)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.PublishJavaWorkload)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.TrackMicroserviceEdit)
+            && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Write);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.DownloadBackendWorkloadSource)
+            && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
+        var fullDeveloper = new Microi.net.McpRolePermissionPolicy { Enabled = true, Scope = "Full", CanWrite = true, CanDelete = true };
+        Assert.False(Microi.net.McpRoleRequestAuthorization.AllowsOperation(fullDeveloper, nameof(V8EngineController.ControlJavaWorkload), V8McpScope.Admin));
+        Assert.False(Microi.net.McpRoleRequestAuthorization.AllowsOperation(fullDeveloper, nameof(V8EngineController.PublishJavaWorkload), V8McpScope.Admin));
+        Assert.False(Microi.net.McpRoleRequestAuthorization.AllowsOperation(fullDeveloper, nameof(V8EngineController.DownloadBackendWorkloadSource), V8McpScope.Admin));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.RestoreModule)
             && action.GetCustomAttribute<V8McpCapabilityAttribute>(true)!.Scope == V8McpScope.Admin);
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.CopyMainTenantSmsCredentials)

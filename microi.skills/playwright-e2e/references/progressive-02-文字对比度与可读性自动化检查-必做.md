@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=playwright-e2e-013 sha256=ca9bd62faa3dbc125592e1185577e24f58d4bdc391afdc9c4537d261651442ec -->
+<!-- microi-progressive:chunk id=playwright-e2e-013 sha256=d2448e6b9c1a8c4bb527d1432f3fce3b506209a93c0b03ca2d6af60482ad7b93 -->
 ## 文字对比度与可读性自动化检查（必做）
 
 凡涉及前端样式、卡片、芯片、按钮、价格区间筛选条、退出登录、徽章、覆盖文字（金色/渐变背景上的小字）、列表副标题、空状态等，**测试与人眼复核都必须执行对比度检查**。典型教训：筛选条文字、幽灵按钮、轻色副标题在近似底色下肉眼几乎不可见，但接口/DOM 断言全部通过——这类对比度问题必须通过自动化审计捕捉。
@@ -49,7 +49,7 @@ expect(lowContrast, '低对比度文字: ' + JSON.stringify(lowContrast.slice(0,
 
 ### 必须人眼复核（view_image）的页面
 
-完成功能后强制 `fullPage` 截图并 `view_image` 人眼审阅以下页面，截图存入 `tests/e2e/screenshots/`：
+完成功能后人眼审阅以下页面。需要全页取证时使用 `fullPage` 截图，优先通过宿主直接预览，确需写盘时保存到本轮测试产物目录。
 
 | 页面 | 路径（以项目实际路由为准） | 重点检查 |
 |------|------|---------|
@@ -72,13 +72,10 @@ expect(lowContrast, '低对比度文字: ' + JSON.stringify(lowContrast.slice(0,
 5. 价格区间、状态、筛选这类**导航/筛选元素出现在列表中部作为标题**——必须移到顶部 sticky 工具栏，并与正文形成色彩区隔。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-014 sha256=fa0a033169b6c3e53a2e8124c762d1d98b2e7c91f1cde56b4fdcecab58c43f65 -->
+<!-- microi-progressive:chunk id=playwright-e2e-014 sha256=4b427142968431d1f42e31a71d7199d9e842e0b527dd535244eb4d8264d85635 -->
 ## 安装
 
-```bash
-npm i -D @playwright/test
-npx playwright install chromium
-```
+复用项目已有的 Playwright 测试工程及浏览器。需要长期维护测试且项目确实缺少 `@playwright/test` 时，再通过项目使用的包管理器添加开发依赖。
 
 ### 独立 Playwright 进程的外部浏览器探测顺序
 
@@ -86,17 +83,17 @@ npx playwright install chromium
 
 1. 优先读取 `PW_CHROMIUM_EXECUTABLE` / `PW_BROWSER_EXECUTABLE`。
 2. Windows 优先探测本机 Edge / Chrome：`C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe`、`C:/Program Files/Microsoft/Edge/Application/msedge.exe`、`C:/Users/Administrator/AppData/Local/Google/Chrome/Bin/chrome.exe`、`C:/Program Files/Google/Chrome/Application/chrome.exe`、`C:/Program Files (x86)/Google/Chrome/Application/chrome.exe`。
-3. 再探测工作区本地缓存：`.cache/chromium/**/chrome.exe`、`.tmp/playwright-browsers/**/chrome.exe`。
-4. 仍没有浏览器时，才从吾码 CDN 下载到 `.tmp/playwright-browsers/`，并设置 `PW_CHROMIUM_EXECUTABLE`。
-5. 只有系统浏览器、本地缓存和 CDN 下载全部失败时，才允许报告“浏览器不可用”；报告中必须说明已经尝试过哪些路径。
+3. 再检查可复用的 Playwright 浏览器缓存或工作区已有的 `.cache/chromium/`。
+4. 必须使用指定浏览器且没有可复用的候选时，按磁盘容量预检在本轮独占目录内下载和解压，再设置 `PW_CHROMIUM_EXECUTABLE`。
+5. 当前模式的可用途径均无效时，报告已尝试的具体路径和错误。
 
-手写一次性脚本必须把浏览器探测逻辑写在 `.tmp/*.mjs` 中，截图和报告也必须输出到 `.tmp/screenshots/` 或 `.tmp/reports/`，不要写到 `Microi.Client/`、`Microi.Server/` 等子项目目录。
+一次性探测直接在终端运行。实际需要生成报告或截图时使用本轮独占的测试输出位置。
 
-在上述外部浏览器模式中，国内或内网下载浏览器困难时可以使用本机 Edge：
+在上述外部浏览器模式中，可使用本机 Edge，并将 `$taskOutputDirectory` 设为本轮已登记的输出目录。
 
-```bash
+```powershell
 $env:PW_BROWSER_CHANNEL='msedge'
-npx playwright test
+npx playwright test --output $taskOutputDirectory
 ```
 
 如果本机没有可用 Edge，或必须使用 Chromium，优先从吾码 CDN 下载浏览器压缩包，不要反复卡在 Playwright 官方下载通道：
@@ -107,23 +104,15 @@ npx playwright test
 | macOS x64 | `https://static.itdos.com/openclaw/chromium/chrome-mac-x64-137.0.7151.68.zip` |
 | macOS arm64 | `https://static.itdos.com/openclaw/chromium/chrome-mac-arm64-137.0.7151.68.zip` |
 
-Windows 示例：
-
-```powershell
-$browserRoot = Join-Path (Resolve-Path '.tmp').Path 'playwright-browsers'
-New-Item -ItemType Directory -Force -Path $browserRoot | Out-Null
-$zipPath = Join-Path $browserRoot 'chrome-win64-137.0.7151.68.zip'
-Invoke-WebRequest 'https://static.itdos.com/openclaw/chromium/chrome-win64-137.0.7151.68.zip' -OutFile $zipPath
-Expand-Archive $zipPath -DestinationPath $browserRoot -Force
-$env:PW_CHROMIUM_EXECUTABLE = (Resolve-Path (Join-Path $browserRoot 'chrome-win64/chrome.exe')).Path
-npx playwright test
-```
+解压后核实浏览器可执行路径，随即删除已无用途的压缩包。测试退出并关闭本轮浏览器后，回收解压目录，复查本轮路径不存在。
 
 手写 Playwright 脚本时读取 `PW_CHROMIUM_EXECUTABLE` / `PW_BROWSER_EXECUTABLE` 并传给 `chromium.launch({ executablePath })`；Playwright Test 配置中通过 `use.launchOptions.executablePath` 读取该环境变量。只有 CDN、系统浏览器和本地缓存都不可用时，才报告浏览器不可用。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-015 sha256=0ceff2869cb591370ba1cf1766ae673e7ed99f97f42bb757aadeae832f0f8803 -->
+<!-- microi-progressive:chunk id=playwright-e2e-015 sha256=96a02d21935f4b0f0f19a8b672326facfc8744f40e8006e511c43dc67f6c1b94 -->
 ## playwright.config.js 模板
+
+运行独立测试时，通过 `--output` 将产物写到本轮已登记的目录。模板使用终端 reporter，自动截图、trace 和录像默认关闭。正式取证或故障复现需要额外产物时按需启用。
 
 ```js
 import { defineConfig, devices } from '@playwright/test';
@@ -144,13 +133,13 @@ export default defineConfig({
   fullyParallel: false,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'tests/e2e/report' }]],
+  reporter: 'list',
   use: {
     baseURL,
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
-    trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    trace: 'off',
+    screenshot: 'off',
+    video: 'off',
     extraHTTPHeaders: {
       OsClient: process.env.PW_OS_CLIENT || 'demo'
     }

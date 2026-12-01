@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$ResultsDirectory, [string]$OutputFile, [string]$TrxFile)
+param([string]$ResultsDirectory, [string]$OutputFile, [string]$TrxFile, [switch]$IncludeMethods)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 function Read-ReleaseTrx([string]$File) {
@@ -27,12 +27,31 @@ function Read-ReleaseTrx([string]$File) {
         }
         $hasher = [Security.Cryptography.SHA256]::Create()
         try { $fingerprint = [BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() } finally { $hasher.Dispose() }
-        return [ordered]@{
+        $rows = $results[0].SelectNodes('t:UnitTestResult', $namespaces)
+        $report = [ordered]@{
             trxFile = $resolved; trxSha256 = $fingerprint; summaryOutcome = $summary[0].GetAttribute('outcome'); counters = $counters
-            tests = @($document.SelectNodes('/t:TestRun/t:Results/t:UnitTestResult', $namespaces) | ForEach-Object {
+            tests = @($rows | ForEach-Object {
                 [ordered]@{ testName = $_.GetAttribute('testName'); outcome = $_.GetAttribute('outcome') }
             })
         }
+        if ($IncludeMethods) {
+            $definitionMethods = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+            foreach ($definition in $document.SelectNodes('/t:TestRun/t:TestDefinitions/t:UnitTest', $namespaces)) {
+                $method = $definition.SelectSingleNode('t:TestMethod', $namespaces)
+                if (-not $method -or -not $method.GetAttribute('className') -or -not $method.GetAttribute('name') -or -not $definition.GetAttribute('id')) {
+                    throw 'TRX has a test definition without a method identity.'
+                }
+                $definitionMethods.Add($definition.GetAttribute('id'), "$($method.GetAttribute('className')).$($method.GetAttribute('name'))")
+            }
+            $executedMethods = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($row in $rows) {
+                $testId = $row.GetAttribute('testId')
+                if (-not $definitionMethods.ContainsKey($testId)) { throw 'TRX result is missing its test method definition.' }
+                [void]$executedMethods.Add($definitionMethods[$testId])
+            }
+            $report.methods = @($executedMethods)
+        }
+        return $report
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
 if ($TrxFile) { Read-ReleaseTrx $TrxFile | ConvertTo-Json -Depth 8 -Compress; exit 0 }

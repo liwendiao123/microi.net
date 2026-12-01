@@ -93,6 +93,35 @@ public sealed class PlatformOsClientDomainResolutionTests
     }
 
     [Fact]
+    public void SharedIpUsesBrowserPortToFindTheRegisteredTenant()
+    {
+        var primary = new OsClientSecret
+        {
+            OsClient = "main",
+            OsClientModel = new JObject { ["DomainName"] = "192.0.2.10:61600" }
+        };
+        var child = new OsClientSecret
+        {
+            OsClient = "child",
+            OsClientModel = new JObject { ["DomainName"] = "http://192.0.2.10:61651/" }
+        };
+
+        string? lookupDomain = null;
+        var candidates = V8Method.ResolveOsClientCandidates("192.0.2.10:61651", new[] { primary, child }, domain =>
+        {
+            lookupDomain = domain;
+            return Array.Empty<string>();
+        });
+
+        Assert.Equal(new[] { "child" }, candidates);
+        Assert.Equal("192.0.2.10:61651", lookupDomain);
+        var variants = V8Method.ExactDomainStorageVariants(lookupDomain!);
+        Assert.Contains("192.0.2.10:61651", variants);
+        Assert.Contains("http://192.0.2.10:61651/", variants);
+        Assert.DoesNotContain("192.0.2.10:61600", variants);
+    }
+
+    [Fact]
     public void MainDatabaseLookupSql_SelectsOnlyOsClientAndRequiresEnabledExactTokens()
     {
         var variants = V8Method.ExactDomainStorageVariants("https://LAZY.example.com/path");

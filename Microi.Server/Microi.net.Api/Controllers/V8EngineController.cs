@@ -23,6 +23,18 @@ namespace Microi.net.Api
         public Task<IActionResult> ControlJavaWorkload([FromBody] JObject param)
             => Mcp.ControlJavaWorkload(param);
 
+        [HttpPost]
+        [RequestSizeLimit(4096)]
+        [V8McpCapability(V8McpScope.Write)]
+        public Task<IActionResult> TrackMicroserviceEdit([FromBody] JObject param)
+            => Mcp.TrackMicroserviceEdit(param);
+
+        [HttpGet]
+        [V8McpCapability(V8McpScope.Admin)]
+        public Task<IActionResult> DownloadBackendWorkloadSource([FromQuery] string appKey,
+            [FromQuery] long expectedGeneration, [FromQuery] string expectedSourceSha256, [FromQuery] string editId)
+            => Mcp.DownloadBackendWorkloadSource(appKey, expectedGeneration, expectedSourceSha256, editId);
+
         /// <summary>原始 JAR 字节旁路可编辑 V8。可信宿主验证租户、私有源码快照并发到预登记面板。</summary>
         [HttpPost]
         [Consumes("application/octet-stream")]
@@ -31,9 +43,9 @@ namespace Microi.net.Api
         public Task<IActionResult> PublishJavaWorkload([FromQuery] string appKey, [FromQuery] string version,
             [FromQuery] string sourceSession, [FromQuery] string sourceBindingHash, [FromQuery] string sourceSha256,
             [FromQuery] string artifactSha256, [FromQuery] string requestId, [FromQuery] long expectedGeneration,
-            [FromQuery] string imageId = null)
+            [FromQuery] string imageId = null, [FromQuery] string editId = null)
             => Mcp.PublishJavaWorkload(appKey, version, sourceSession, sourceBindingHash, sourceSha256,
-                artifactSha256, requestId, expectedGeneration, imageId);
+                artifactSha256, requestId, expectedGeneration, imageId, editId);
 
         /// <summary>普通私有文件的固定存储目标与持久分片控制面，不接受 Endpoint/凭据/服务端文件路径。</summary>
         [HttpPost]

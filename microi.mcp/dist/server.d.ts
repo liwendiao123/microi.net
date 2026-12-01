@@ -3,6 +3,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ApiResponse, MicroiClient, MicroServiceSourceFinalizeRequest, MicroServiceSourceStageRequest } from './microi-client.js';
 export { buildMcpOcrResult, decodeMcpTranslatedFile, prepareMcpOcrInput, prepareMcpTranslateFileInput, } from './document-inputs.js';
 export type { PreparedMcpOcrInput, PreparedMcpTranslateFileInput } from './document-inputs.js';
+import { type SourceEditSnapshot } from './microservice-edit.js';
 /** MCP Server 上下文（用于区分不同租户） */
 export interface McpServerContext {
     osClient: string;
@@ -224,6 +225,8 @@ export declare function buildLocalApplicationAssetManifest(rootDirectory: string
 export declare function buildLocalMicroServiceSourceManifest(rootDirectory: string, options?: {
     maxFiles?: number;
     maxTotalBytes?: number;
+    allowEmpty?: boolean;
+    backend?: boolean;
 }): Promise<LocalMicroServiceSourceManifest>;
 export interface MicroServiceSourceSyncClient {
     getApplicationContext(data: Record<string, unknown>): Promise<ApiResponse>;
@@ -244,7 +247,7 @@ export declare function buildMicroServiceSourceDeliveryBatchId(appIdOrKey: strin
  * Execute private-source delivery independently of MCP registration so exact
  * stage/finalize/CAS/recovery semantics can be unit tested.
  */
-export declare function runMicroServiceSourceSync(client: MicroServiceSourceSyncClient, input: MicroServiceSourceSyncInput): Promise<CallToolResult>;
+export declare function runMicroServiceSourceSync(client: MicroServiceSourceSyncClient, input: MicroServiceSourceSyncInput, verifyEdit?: (result: ApiResponse) => Promise<void>): Promise<CallToolResult>;
 export interface LegacyStreamPublishFallbackResult {
     attempted: boolean;
     reason: string;
@@ -298,7 +301,7 @@ export declare function tryLegacyMicroServiceStreamPublishFallback(client: Micro
  * Execute the application-directory stream protocol independently of MCP tool
  * registration so stage/finalize/retry semantics can be tested directly.
  */
-export declare function runApplicationDirectoryStreamPublish(client: MicroiClient, input: ApplicationDirectoryStreamPublishInput): Promise<CallToolResult>;
+export declare function runApplicationDirectoryStreamPublish(client: MicroiClient, input: ApplicationDirectoryStreamPublishInput, verifySource?: () => Promise<SourceEditSnapshot | undefined>): Promise<CallToolResult>;
 interface AccessKeyCreationConfirmationInput {
     name: string;
     allowedRoutes: string[];

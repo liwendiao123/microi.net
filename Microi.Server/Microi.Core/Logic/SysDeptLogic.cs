@@ -180,7 +180,7 @@ namespace Microi.net
         /// <returns></returns>
         public async Task<DosResult> AddSysDept(SysDeptParam param)
         {
-            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_dept", null, null);
+            EnterpriseDirectoryRuntime.ValidateWrite(param.OsClient, "sys_dept", null, null, creating: true);
             #region Check
             if (param.OsClient.DosIsNullOrWhiteSpace())
             {

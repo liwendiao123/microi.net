@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-27T04:29:09.058Z",
+  "generatedAt": "2026-12-01T11:20:35.433Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -319,11 +319,11 @@
       ]
     },
     "microi-form-layout": {
-      "originalSha256": "2a402ea3d2db1d8d23ee4a5705e5be962955e52d0c54bab3f4487303fbf0e8bf",
-      "originalLines": 412,
-      "prefixSha256": "61191c1175ae3f5c511212d820378df72838a58ff5e23f4167fd03b32da93c58",
-      "prefixBytes": 4503,
-      "entryLines": 206,
+      "originalSha256": "850e8dc3784c52b21767acaa2a2d299a82cb70beda5baabb7ec4071ae4fe8343",
+      "originalLines": 420,
+      "prefixSha256": "9c78429c54779058d28b614df22e24f658ab4b80ccb9b7cb06a4982908f7335e",
+      "prefixBytes": 6384,
+      "entryLines": 214,
       "chunks": [
         {
           "id": "microi-form-layout-000",
@@ -766,11 +766,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "79e0315487c3a2b85700c352e7a1318a013ecabf8a11728c612f87e969c50a04",
-      "originalLines": 739,
-      "prefixSha256": "a2d40ac32c75e3c3a734619736d23a1cf002b468e2edc8f72843d4ef47856305",
-      "prefixBytes": 10025,
-      "entryLines": 136,
+      "originalSha256": "a46ec8bfb35a7ade6addec129ce6625dc9685dbcb326e999fb7a3332576c5698",
+      "originalLines": 751,
+      "prefixSha256": "1b635426802684ac02b0e204aec140770e557fe242a5ecb8ea860bb902e6b64a",
+      "prefixBytes": 10340,
+      "entryLines": 138,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -824,8 +824,8 @@
           "id": "microi-system-delivery-006",
           "ordinal": 4,
           "destination": "microi-system-delivery/references/progressive-02-自动化测试必须覆盖的坑.md",
-          "sha256": "30d24447c0ee767e09df1fb2ecb91b146da5afc0a100dcb2c5ba310b27bd9f7d",
-          "lines": 153,
+          "sha256": "82d2e2b812928047e458f5e8e781434b95a4a20914d2e080b74a88d0e4a47aa6",
+          "lines": 163,
           "heading": "自动化测试必须覆盖的坑"
         },
         {
@@ -1391,11 +1391,11 @@
       ]
     },
     "playwright-e2e": {
-      "originalSha256": "bef4b6a9ec0e2483b40b1ed27cf79dba9eea5bc9c172666c96dd4772b72eeea0",
-      "originalLines": 820,
-      "prefixSha256": "74e6f0b54b3fb4a3550c7762c89773f14db8987a139d6d0a21e2413fb43addd3",
-      "prefixBytes": 5151,
-      "entryLines": 219,
+      "originalSha256": "e24c37e37135d648717e19011a9d79ec1a6b355bf6fa2779a89d673dc50890b8",
+      "originalLines": 794,
+      "prefixSha256": "b9cdace301100564a8df65f368f8d8c0868eecd7cb2f5a94a907aea891475f79",
+      "prefixBytes": 4854,
+      "entryLines": 204,
       "chunks": [
         {
           "id": "playwright-e2e-000",
@@ -1417,16 +1417,16 @@
           "id": "playwright-e2e-002",
           "ordinal": 2,
           "destination": "playwright-e2e/SKILL.md",
-          "sha256": "5874137c92e16fd5cc729fd9c23d051caa3e64438fc7bee1d717ae9c5a0f2a90",
-          "lines": 20,
+          "sha256": "8e6c382652db9f507d66106d324a0aa54cdb71f188f634e494a4396a154f7885",
+          "lines": 7,
           "heading": "临时文件与产物放置规则（必须遵守）"
         },
         {
           "id": "playwright-e2e-003",
           "ordinal": 3,
           "destination": "playwright-e2e/SKILL.md",
-          "sha256": "247ddb9017c174f0daa88d1f6e4220c5530b79c5ac976e61e128ed8bd0aa1fea",
-          "lines": 20,
+          "sha256": "62453ed287e948976018ca3bb1b0a38d0c97b58eaed6af5ed2c4dac1f61e8c05",
+          "lines": 18,
           "heading": "标准目录"
         },
         {
@@ -1481,7 +1481,7 @@
           "id": "playwright-e2e-010",
           "ordinal": 10,
           "destination": "playwright-e2e/references/progressive-01-全自动登录-免验证码-但不免密码-必读.md",
-          "sha256": "484eff47612bc41ec9abf825d776e49bd71335f5815b0d1ce8749d9c86ba07bf",
+          "sha256": "e1087ba477bccada608a992d76b23e9ef3e420839f0ce85a2e790c50643c72b7",
           "lines": 12,
           "heading": "移动端视觉与资源验收"
         },
@@ -1505,7 +1505,7 @@
           "id": "playwright-e2e-013",
           "ordinal": 13,
           "destination": "playwright-e2e/references/progressive-02-文字对比度与可读性自动化检查-必做.md",
-          "sha256": "ca9bd62faa3dbc125592e1185577e24f58d4bdc391afdc9c4537d261651442ec",
+          "sha256": "d2448e6b9c1a8c4bb527d1432f3fce3b506209a93c0b03ca2d6af60482ad7b93",
           "lines": 69,
           "heading": "文字对比度与可读性自动化检查（必做）"
         },
@@ -1513,16 +1513,16 @@
           "id": "playwright-e2e-014",
           "ordinal": 14,
           "destination": "playwright-e2e/references/progressive-02-文字对比度与可读性自动化检查-必做.md",
-          "sha256": "fa0a033169b6c3e53a2e8124c762d1d98b2e7c91f1cde56b4fdcecab58c43f65",
-          "lines": 49,
+          "sha256": "4b427142968431d1f42e31a71d7199d9e842e0b527dd535244eb4d8264d85635",
+          "lines": 36,
           "heading": "安装"
         },
         {
           "id": "playwright-e2e-015",
           "ordinal": 15,
           "destination": "playwright-e2e/references/progressive-02-文字对比度与可读性自动化检查-必做.md",
-          "sha256": "0ceff2869cb591370ba1cf1766ae673e7ed99f97f42bb757aadeae832f0f8803",
-          "lines": 58,
+          "sha256": "96a02d21935f4b0f0f19a8b672326facfc8744f40e8006e511c43dc67f6c1b94",
+          "lines": 60,
           "heading": "playwright.config.js 模板"
         },
         {
@@ -1545,7 +1545,7 @@
           "id": "playwright-e2e-018",
           "ordinal": 18,
           "destination": "playwright-e2e/references/progressive-03-microi-helper-模板.md",
-          "sha256": "90e55b07d1e2a71dbd9f8e82a07e361fd5ec5269753c7d193e55216eddbbc834",
+          "sha256": "a0cc75b84b0da490bfa5760277916c5c7809d62137e4d8988be79df309697aaa",
           "lines": 17,
           "heading": "Microi 专属测试策略"
         },
@@ -1577,7 +1577,7 @@
           "id": "playwright-e2e-022",
           "ordinal": 22,
           "destination": "playwright-e2e/references/progressive-03-microi-helper-模板.md",
-          "sha256": "20ffa70428d90ae28b3961f6a1384066429c647d4fcb06915c08196096d30902",
+          "sha256": "ce34aba60ee4d9bc30346ba8184503dd92b186d298093b997ddb57b2193792b4",
           "lines": 25,
           "heading": "与 VS Code 插件的配合"
         },
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "0e4df7c0207044ff0971c7ac59d5327a6b1f366efb802b3f18b671fe09e276b3",
-      "originalLines": 784,
-      "prefixSha256": "35046c2acbdc8f3ba6a45fa87c7cc3ec53fbd11d20a9d6fccde4661480a4b915",
-      "prefixBytes": 27006,
-      "entryLines": 220,
+      "originalSha256": "b46914f8c6bb537685dee48e1424fb72a39d9efbc1349724496227f8ae66c89b",
+      "originalLines": 790,
+      "prefixSha256": "c35c7725a22e2cf2f07a3e0a32bfd9ae6722fca07bc94d0dfe88dac584d3a3a0",
+      "prefixBytes": 28981,
+      "entryLines": 229,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3309,8 +3309,8 @@
           "id": "workspace-conventions-004",
           "ordinal": 4,
           "destination": "workspace-conventions/references/progressive-04-工作区与平台专项保障.md",
-          "sha256": "443f093b8ae93e4f62df416006bc34969a6d8cde4741745acc5fdec829d957da",
-          "lines": 29,
+          "sha256": "599d7fa82195224f5043b8f40f6ab9739542fa76d4e8c340f6a384b6d16e3827",
+          "lines": 26,
           "heading": "临时文件与 AI 产物放置规则（强制）"
         },
         {

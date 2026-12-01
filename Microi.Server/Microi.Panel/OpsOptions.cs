@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Net;
 
@@ -88,6 +89,11 @@ public sealed class DeploymentSpec
     public string WatchtowerName { get; set; } = "";
     public List<ServiceSpec> Services { get; set; } = [];
     public string[] AllowedImageRepositories { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ReleaseObservationGroup>? ReleaseObservationGroups { get; set; }
+    [JsonIgnore]
+    public bool ReleaseObservationOnly => ReleaseObservationGroups != null;
+
     public void Validate()
     {
         if (!Regex.IsMatch(Id, "^[a-zA-Z0-9_-]{1,64}$")) throw new OpsException("部署 Id 无效。");
@@ -105,7 +111,116 @@ public sealed class DeploymentSpec
             if (!service.RequireDockerHealth && (service.ReadyUrl.Length == 0 || service.ReadyContains.Length == 0))
                 throw new OpsException("每个受管服务必须配置 Docker 健康检查或有效的就绪探测。");
         }
+        _ = ObservedReleaseTargets();
     }
+
+    private Dictionary<string, (string Previous, string Target)>? ObservedReleaseTargets()
+    {
+        // 主机清单提供观察对象，不授予下载或切换权限；缺少该字段的旧安装保持原逻辑。
+        if (ReleaseObservationGroups == null) return null;
+        var targets = new Dictionary<string, (string Previous, string Target)>(StringComparer.Ordinal);
+        var groupIds = new HashSet<string>(StringComparer.Ordinal);
+        var enrolled = Services.ToDictionary(service => service.Name, StringComparer.Ordinal);
+        foreach (var group in ReleaseObservationGroups)
+        {
+            if (group == null || string.IsNullOrEmpty(group.Id) || !Regex.IsMatch(group.Id, "^[a-zA-Z0-9_-]{1,64}$")
+                || !groupIds.Add(group.Id) || string.IsNullOrEmpty(group.ReleaseId)
+                || !Regex.IsMatch(group.ReleaseId, "^[a-zA-Z0-9_.-]{1,120}$")
+                || group.Services is null || group.Services.Length < 2
+                || group.Digests is null || group.Digests.Count != group.Services.Length
+                || group.PreviousDigests is null || group.PreviousDigests.Count != group.Services.Length)
+                throw new OpsException("发行观察组必须包含组标识、发行回执及完整的成员摘要。");
+            foreach (var name in group.Services)
+            {
+                if (string.IsNullOrEmpty(name) || !enrolled.TryGetValue(name, out var service)
+                    || !group.Digests.TryGetValue(name, out var digest) || !IsDigest(digest)
+                    || !group.PreviousDigests.TryGetValue(name, out var previous) || !IsDigest(previous)
+                    || !targets.TryAdd(name, (service.Repository + "@" + previous, service.Repository + "@" + digest)))
+                    throw new OpsException("发行观察组成员重复、未受管或缺少有效的固定摘要。");
+            }
+        }
+        return targets;
+    }
+
+    private static bool IsDigest(string? value) => value != null && Regex.IsMatch(value, "^sha256:[a-f0-9]{64}\\z");
+
+    internal string ObservationCurrentReference(string name, string declaration, IEnumerable<string> repoDigests)
+    {
+        var approved = ObservedReleaseTargets();
+        if (approved == null) return declaration;
+        if (!approved.TryGetValue(name, out var expected))
+            throw new OpsException("容器不在本次发行观察组中。", 409);
+        var repository = expected.Target[..expected.Target.LastIndexOf('@')];
+        var matches = repoDigests.Where(value => value == expected.Previous || value == expected.Target)
+            .Distinct(StringComparer.Ordinal).ToArray();
+        if (matches.Length != 1)
+            throw new OpsException("无法从正在运行的镜像确认唯一批准的同仓摘要。", 409);
+        // 手工部署可能保留同仓标签。按容器实际 Image 对应的 RepoDigests 识别，
+        // 绝不查询可变标签当前指向，也不允许不相符的固定摘要或其它仓库声明。
+        if (declaration != matches[0] && !Regex.IsMatch(declaration,
+            "^" + Regex.Escape(repository) + ":[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}\\z"))
+            throw new OpsException("实际容器镜像声明与已批准摘要或仓库不符。", 409);
+        return matches[0];
+    }
+
+    internal PlanRequest? ObservationRequest()
+    {
+        var approved = ObservedReleaseTargets();
+        if (approved == null) return null;
+        if (approved.Count == 0) throw new OpsException("尚无可检查的成对发行回执。", 409);
+        return new(approved.Keys.ToArray(), approved.ToDictionary(entry => entry.Key, entry => entry.Value.Target));
+    }
+
+    internal PlanRequest ScheduledRequest(string mode)
+    {
+        RequireAllowedPolicy(mode);
+        if (ObservationRequest() is { } observation) return observation;
+        var names = Services.Where(service => mode != "Automatic" || service.AllowAutomatic && service.ImageRollbackCompatible)
+            .Select(service => service.Name).ToArray();
+        return new(names, new());
+    }
+
+    internal void CheckObservationPlan(UpdatePlan plan)
+    {
+        var approved = ObservedReleaseTargets();
+        if (approved == null) return;
+        // 通知包含全部组员，缺失、漂移或已停机的成员不能作为一组正常发行来报告。
+        if (approved.Count == 0 || plan.Services.Count != approved.Count
+            || !plan.Services.Select(service => service.Name).ToHashSet(StringComparer.Ordinal).SetEquals(approved.Keys))
+            throw new OpsException("检查计划须包含批准回执中的全部组员。", 409);
+        foreach (var service in plan.Services)
+        {
+            var expected = approved[service.Name];
+            if (!service.WasRunning || service.LocalOnly
+                || service.TargetImage != expected.Target
+                || !expected.Target.EndsWith("@" + service.TargetDigest, StringComparison.Ordinal)
+                || (service.OldImageReference != expected.Previous && service.OldImageReference != expected.Target)
+                || (!service.Changed && service.OldImageReference != expected.Target))
+                throw new OpsException("发行观察组的运行基线、目标摘要或成员状态与批准回执不一致。", 409);
+        }
+    }
+
+    internal void RequireAllowedPolicy(string mode)
+    {
+        if (ReleaseObservationOnly && mode is not ("Notify" or "Manual"))
+            throw new OpsException("发行组只允许检查通知或手动检查。下载和切换需另行验收业务停写及备份恢复。", 409);
+    }
+
+    internal void RequireUpdateMutation()
+    {
+        // 当前只有摘要核对。排空与一致恢复未形成可维持的门禁时，禁止任何平台更新写入。
+        if (ReleaseObservationOnly)
+            throw new OpsException("当前只观察成对发行，禁止下载、切换、恢复或启动其它更新器。", 409);
+    }
+}
+
+public sealed class ReleaseObservationGroup
+{
+    public string Id { get; set; } = "";
+    public string ReleaseId { get; set; } = "";
+    public string[] Services { get; set; } = [];
+    public Dictionary<string, string> PreviousDigests { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, string> Digests { get; set; } = new(StringComparer.Ordinal);
 }
 
 public sealed class ServiceSpec

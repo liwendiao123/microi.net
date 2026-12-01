@@ -6,6 +6,8 @@
  * 同时桥接 Element Plus、ve-plus、MCI 和历史 --color-* 变量。
  */
 
+import { notifyFrameworkAppearanceCommit } from "./framework-appearance-commit.js";
+
 const DEFAULT_THEME_COLOR = "#409EFF";
 
 export const MCI_THEME_PALETTES = Object.freeze([
@@ -816,6 +818,7 @@ export function setThemeColor(primaryColor, options = {}) {
     const menuTextColor = ({light:'Light',dark:'Dark',auto:'Auto'})[String(menuPreference || '').toLowerCase()] || 'Auto';
     root.setAttribute('data-mci-menu-text-color', menuTextColor);
     applySurfaceVars(paletteProfile, mode, profile, menuTextColor);
+    notifyFrameworkAppearanceCommit();
     return selectedProfile.value;
 }
 

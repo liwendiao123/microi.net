@@ -2217,6 +2217,8 @@ location / {
 
 在线初次安装为 **检查并通知**，离线初次安装为 **仅手动**；策略保存在持久卷中，重启后不重新开启自动更新。页面还支持自动下载和维护窗口自动更新。默认每小时检查、Asia/Shanghai 02:00–05:00，支持跨午夜。引导仅给 Web 开启自动更新与兼容回退资格，API 的数据库兼容性需要管理员审查后在部署清单明确声明。
 
+对于必须一起验收的镜像，支持分组观察的面板可在宿主机 `deployment.json` 中配置 `releaseObservationGroups`。每组登记同一发布回执、完整服务清单、当前及目标镜像摘要。容器配置仍用同仓 `latest` 等标签时，面板按运行镜像 ID 的同仓 `RepoDigest` 核对实际版本。成员缺失、停止、摘要漂移或同仓摘要不唯一时整组拒绝。升级面板并确认 `/ops-api/snapshot` 返回 `releaseObservationOnly: true` 后再使用此配置。观察模式只检查和通知，即使以前保存过自动策略，也会拒绝下载、切换、回退和启动旧更新器。生产切换前仍需完成在途任务排空及数据恢复演练。
+
 每次更新先生成固定镜像摘要的计划，拉取全部镜像后才停止旧服务；任务显示当前阶段、下载字节和可计算的预计时间。API 启动后还要通过 `platform-ops-readiness` 验证租户数据库、Redis 与 V8。单副本切换会短暂中断，未知阶段不显示假倒计时。Ops 重启会恢复同一任务，成功的相同镜像不会再升级。原来停止的容器仍保持停止，匿名卷和挂载数据保留。
 
 成功切换会在真实 API/Web Compose 目录写入 `docker-compose.ops.yml`。新版一键安装/修复自动加载它；宝塔或手工 Compose 也必须同时加载原文件和覆盖文件，避免后续重建退回旧镜像：
@@ -2751,7 +2753,7 @@ Ollama/Qdrant 仅供旧场景兼容，不属于核心必装环境；其独立网
 
 ### 本地打包并上传 Docker 镜像：后端
 
-当前 API 使用 .NET 11，运行镜像包含 ASP.NET Core 11。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`。
+当前 API 使用 .NET 11，运行镜像包含 ASP.NET Core 11。先使用 Release 的 `dotnet publish` 生成可运行产物，再使用 `Microi.Server/Microi.net.Api/Dockerfile.runtime`。当前最小构建目录为 `Microi.net.Api/bin/Release/`，其中放置 `Dockerfile` 与 `publish/`。 旧版 .NET 8 的 `COPY net8.0/` 不适用于当前项目。构建目录使用 `dotnet publish` 的可运行输出。
 
 下面是当前运行时 Dockerfile。构建机需已有依赖访问权限；Node 运行时也是现有后端运行依赖，不能只留下 .NET 基础镜像。
 

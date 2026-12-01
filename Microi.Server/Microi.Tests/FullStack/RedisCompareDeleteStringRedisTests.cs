@@ -1,12 +1,13 @@
 using System.Reflection;
 using Microi.Cache;
+using Microi.Tests.Common;
 using Newtonsoft.Json.Linq;
 using StackExchange.Redis;
 
 namespace Microi.Tests.FullStack;
 
 /// <summary>
-/// 只复用 .microi-local 已选择的 Redis，使用随机短 TTL canary；不创建服务器或读取业务锁。
+/// 优先复用已登记的隔离 Redis，使用随机短 TTL canary；不创建服务器或读取业务锁。
 /// 两个独立连接执行实际固定脚本，验证旧持有者不能删除替代者及并发至多一次删除。
 /// </summary>
 [Trait("Category", "FullStack")]
@@ -17,22 +18,33 @@ public sealed class RedisCompareDeleteStringRedisTests
     public async Task ActualRedisPreservesReplacementOwnersAndNonStringsAcrossTwoConnections()
     {
         Assert.Equal("YES", Environment.GetEnvironmentVariable("MICROI_TEST_CACHE_COMPARE_WRITES"));
-        var root = FindRoot();
-        var project = Path.Combine(root, "Microi.Server", "Microi.net.Api");
-        var environment = File.ReadAllText(Path.Combine(project, ".microi-local")).Trim();
-        Assert.Matches("^[A-Za-z0-9_-]+$", environment);
-        var config = JObject.Parse(File.ReadAllText(Path.Combine(project, "appsettings." + environment + ".json")))["AppSettings"]!;
-        var tenant = config["OsClient"]!.ToString();
-        Assert.Matches("^[A-Za-z0-9_-]+$", tenant);
+        var fixture = Environment.GetEnvironmentVariable("MICROI_TEST_SCHEDULE_REDIS");
         var options = new ConfigurationOptions {
             AbortOnConnectFail = true, ConnectTimeout = 10000, SyncTimeout = 10000, AsyncTimeout = 10000,
-            Password = config["OsClientRedisPwd"]?.ToString(), DefaultDatabase = config["OsClientRedisDataBase"]!.Value<int>(),
             ClientName = "Microi-CompareDelete-Regression",
         };
-        options.EndPoints.Add(config["OsClientRedisHost"]!.ToString(), config["OsClientRedisPort"]!.Value<int>());
+        var tenant = "fixture";
+        if (string.IsNullOrWhiteSpace(fixture))
+        {
+            var project = Path.Combine(FindRoot(), "Microi.Server", "Microi.net.Api");
+            var environment = File.ReadAllText(Path.Combine(project, ".microi-local")).Trim();
+            Assert.Matches("^[A-Za-z0-9_-]+$", environment);
+            var settings = JObject.Parse(File.ReadAllText(Path.Combine(project, "appsettings." + environment + ".json")))["AppSettings"]!;
+            tenant = settings["OsClient"]!.ToString();
+            Assert.Matches("^[A-Za-z0-9_-]+$", tenant);
+            options.Password = settings["OsClientRedisPwd"]?.ToString();
+            options.DefaultDatabase = settings["OsClientRedisDataBase"]!.Value<int>();
+            options.EndPoints.Add(settings["OsClientRedisHost"]!.ToString(), settings["OsClientRedisPort"]!.Value<int>());
+        }
+        else
+        {
+            options.EndPoints.Add("127.0.0.1", ScheduleFixtureGuard.ValidateRedisEndpoint(fixture));
+        }
         using var firstConnection = await ConnectionMultiplexer.ConnectAsync(options);
         using var secondConnection = await ConnectionMultiplexer.ConnectAsync(options);
         var first = firstConnection.GetDatabase(); var second = secondConnection.GetDatabase();
+        if (!string.IsNullOrWhiteSpace(fixture))
+            await ScheduleFixtureGuard.VerifyRedisOwnerAsync(fixture, first);
         var prefix = $"Microi:{tenant}:Regression:RedisCompareDelete:{Guid.NewGuid():N}:";
         var key = prefix + "lease"; var protectedKey = prefix + "protected";
         var owned = new RedisKey[] { key, protectedKey };

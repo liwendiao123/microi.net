@@ -132,14 +132,9 @@
             <div class="app-meta"><span>{{ categoryLabel(app.Category) }}</span><span>{{ app.AppAuthor || app.OwnerName || '未知作者' }}</span><span>{{ Number(app.InstallCount || 0) }} 次安装</span></div>
           </div>
           <footer>
-            <button class="detail" @click="openDetail(app)">详情</button>
-            <details v-if="canPreviewApp(app) || canDevelopApp(app)" class="card-more">
-              <summary aria-label="更多应用操作">•••</summary>
-              <div>
-                <button v-if="canPreviewApp(app)" class="preview-action" @click="openAppPreview(app)">预览</button>
-                <button v-if="canDevelopApp(app)" class="develop-action" @click="openAppDevelopment(app)">开发</button>
-              </div>
-            </details>
+            <button type="button" class="detail" @click="openDetail(app)">详情</button>
+            <button v-if="canPreviewApp(app)" type="button" class="preview-action" @click="openAppPreview(app)">预览</button>
+            <button v-if="canDevelopApp(app)" type="button" class="develop-action" @click="openAppDevelopment(app)">开发</button>
             <button v-if="viewMode === 'published'" class="install" @click="openStoreForm('Edit', app)">编辑 / 制作</button>
             <button v-else-if="canInstallApp(app)" class="install" :disabled="installingIds.includes(appCardKey(app)) || app.StoreInstallStatus === 'Abnormal'" @click="prepareInstall(app)">{{ installingIds.includes(appCardKey(app)) ? '提交中…' : installText(app) }}</button>
             <span v-else-if="isOfficialSourceReadOnly(effectiveSource) && !canPreviewApp(app) && !canDevelopApp(app)" class="official-inline">当前平台官方源</span>

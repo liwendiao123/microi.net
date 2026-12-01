@@ -78,6 +78,9 @@ namespace Microi.Tests.Common
             interceptor.WriteLine("【✅成功】【2026-11-24 00:00:00】Microi全部启动成功！");
 
             Assert.StartsWith(brand + "：【✅成功】【2026-11-24 00:00:00】", original.ToString());
+            Assert.Contains(brand + "全部启动成功", original.ToString());
+            var summary = ConsoleLogInterceptor.NormalizeLine("Microi：【阶段：批次汇总】Microi：Microi所有初始化成功！ Microi.AI=9.3.1", powerBy);
+            Assert.Contains("】" + brand + "：" + brand + "所有初始化成功！ Microi.AI=9.3.1", summary);
             Assert.Equal(licenseServer, DeploymentBrand.LicenseServerUrl(powerBy));
         }
 

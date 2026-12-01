@@ -23,7 +23,7 @@ public sealed class EnterpriseDirectoryRuntimeTests
                     fixture.Run("ALTER TABLE sys_user ADD COLUMN " + column);
             Master.Run("UPDATE sys_user SET State=1,Level=1,Jobs='[]',RoleIds='[]',EnterpriseDirectoryOnly=1");
             Child.Run("UPDATE sys_user SET State=1,Level=1,Jobs='[]',RoleIds='[\"role-child\"]',EnterpriseDirectoryOnly=0");
-            foreach (var kind in new[] { "tenant", "membership", "job_grant" })
+            foreach (var kind in new[] { "tenant", "membership", "job_grant", "link", "change" })
                 Master.Run("CREATE TABLE mci_enterprise_directory_" + kind + "(Id TEXT PRIMARY KEY,Revision INTEGER,IsDeleted INTEGER,"
                     + "CreateTime TEXT,UpdateTime TEXT,UserId TEXT,UserName TEXT,"
                     + string.Join(",", EnterpriseDirectoryStore.Columns[kind].Concat(new[] { "RuntimeType", "RuntimeNetwork" })
@@ -222,9 +222,8 @@ public sealed class EnterpriseDirectoryRuntimeTests
     public void Original_department_ID_mapping_is_required_before_a_new_session_can_use_transferred_permissions()
     {
         using var scope = new DirectoryScope();
-        scope.Master.Run("CREATE TABLE mci_enterprise_directory_link(Kind TEXT,SourceId TEXT,TargetId TEXT,"
-            + "TargetOsClient TEXT,RuntimeType TEXT,RuntimeNetwork TEXT,State TEXT,IsDeleted INTEGER)");
-        scope.Master.Run("INSERT INTO mci_enterprise_directory_link VALUES('Department','source-department','original-local-id',"
+        scope.Master.Run("INSERT INTO mci_enterprise_directory_link (Id,Kind,SourceId,TargetId,"
+            + "TargetOsClient,RuntimeType,RuntimeNetwork,State,IsDeleted) VALUES('department-link','Department','source-department','original-local-id',"
             + "@target,@type,@network,'Active',0)", new()
             {
                 ["target"] = scope.Child.Tenant, ["type"] = OsClientDefault.OsClientType, ["network"] = OsClientDefault.OsClientNetwork
@@ -246,5 +245,117 @@ public sealed class EnterpriseDirectoryRuntimeTests
         Assert.Throws<InvalidOperationException>(() => EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant,
             "sys_user", "user", new JObject { ["Pwd"] = "anything" }));
         EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant, "sys_user", "user", new JObject { ["UiDensityScale"] = 95 });
+    }
+
+    [Fact]
+    public void Local_account_and_roles_remain_editable_after_adoption_while_linked_accounts_are_protected()
+    {
+        using var scope = new DirectoryScope();
+        var local = scope.Local();
+        local["Id"] = "unmapped";
+        Assert.True(EnterpriseDirectoryRuntime.AllowsSession(scope.Child.Tenant, "unmapped", local));
+        EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant, "sys_role", "role-child", new JObject { ["Name"] = "Updated" });
+        EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant, "sys_rolelimit", "limit-child", null);
+        EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant, "sys_user", "unmapped", new JObject { ["Pwd"] = "LocalOnly" });
+        Assert.Throws<InvalidOperationException>(() => EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant,
+            "sys_user", "user", new JObject { ["pwD"] = "Invalid" }));
+        Assert.Throws<InvalidOperationException>(() => EnterpriseDirectoryRuntime.ValidateWrite(scope.Child.Tenant,
+            "sys_user", null, new JObject { ["State"] = 2 }));
+        local["Id"] = "user";
+        local["Level"] = 9999;
+        Assert.False(EnterpriseDirectoryRuntime.AllowsSession(scope.Child.Tenant, "user", local));
+    }
+
+    [Fact]
+    public void Editing_a_child_projection_returns_source_identity_and_authoritative_version()
+    {
+        using var scope = new DirectoryScope();
+        scope.Master.Run("UPDATE sys_user SET Id='source-user',Name='Source person'");
+        scope.Child.Run("UPDATE sys_user SET Name='Child projection'");
+        scope.Master.Run("UPDATE mci_enterprise_directory_membership SET SourceUserId='source-user'");
+        scope.Master.Run("INSERT INTO mci_enterprise_directory_link (Id,Revision,IsDeleted,TargetOsClient,RuntimeType,RuntimeNetwork,"
+            + "Kind,SourceId,TargetId,State) VALUES('person-link',1,0,@target,@type,@network,'User','source-user','user','Active')",
+            new() { ["target"] = scope.Child.Tenant, ["type"] = OsClientDefault.OsClientType, ["network"] = OsClientDefault.OsClientNetwork });
+        var request = new JObject { ["Kind"] = "User", ["Id"] = "user" };
+        var edit = V8Method.ReadEnterpriseDirectoryEdit(scope.Master.Tenant, scope.Child.Tenant, request);
+        Assert.Equal("Source", edit.Value<string>("Scope"));
+        Assert.Equal(scope.Master.Tenant, edit.Value<string>("Target"));
+        Assert.Equal("source-user", edit["Row"]!.Value<string>("Id"));
+        Assert.Equal("Source person", edit["Row"]!.Value<string>("Name"));
+        Assert.Equal(EnterpriseDirectoryPolicy.Hash(edit["Row"]), edit.Value<string>("Hash"));
+        Assert.Null(edit["Row"]!["Pwd"]);
+        scope.Master.Run("UPDATE sys_user SET Name='Changed after editor opened'");
+        Assert.NotEqual(edit.Value<string>("Hash"),
+            V8Method.ReadEnterpriseDirectoryEdit(scope.Master.Tenant, scope.Child.Tenant, request).Value<string>("Hash"));
+    }
+
+    [Fact]
+    public void Master_reset_uses_current_password_on_child_without_copying_it_to_the_child_profile()
+    {
+        using var scope = new DirectoryScope();
+        var claims = scope.Claims();
+        var newHash = PasswordHashSecurity.HashPassword("MasterAccountReset87");
+        using (var transaction = EnterpriseDirectoryStore.Master.BeginTransaction())
+        {
+            transaction.FromSql("UPDATE sys_user SET Pwd=@pwd WHERE Id='user'")
+                .AddInParameter("pwd", newHash).ExecuteNonQuery();
+            PasswordCredentialMutation.Record(transaction, scope.Master.Tenant, "user", newHash, PasswordMutationKind.AdministratorReset);
+            transaction.Commit();
+        }
+        Assert.True(EnterpriseDirectoryRuntime.VerifyManagedPassword(scope.Child.Tenant, scope.Local(),
+            "MasterAccountReset87", null, scope.Child.Value("Pwd")).IsPass);
+        Assert.False(EnterpriseDirectoryRuntime.VerifyManagedPassword(scope.Child.Tenant, scope.Local(),
+            "SharedPassword78", null, scope.Child.Value("Pwd")).IsPass);
+        Assert.False(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", claims));
+        Assert.True(PasswordHashSecurity.VerifyPassword("OldLocal78", scope.Child.Value("Pwd")));
+    }
+
+    [Fact]
+    public void Removing_member_preserves_target_record_invalidates_credentials_and_fences_pending_sync()
+    {
+        using var scope = new DirectoryScope();
+        var claims = scope.Claims();
+        var scopeValues = new Dictionary<string, object?> { ["target"] = scope.Child.Tenant,
+            ["type"] = OsClientDefault.OsClientType, ["network"] = OsClientDefault.OsClientNetwork };
+        scope.Master.Run("INSERT INTO mci_enterprise_directory_change (Id,Revision,IsDeleted,TargetOsClient,RuntimeType,RuntimeNetwork,"
+            + "Kind,TargetId,Status) VALUES('change',1,0,@target,@type,@network,'User','user','Pending')", scopeValues);
+        var request = new JObject { ["PolicyId"] = "policy", ["MemberId"] = "member", ["ExpectedRevision"] = 1 };
+        Assert.True(V8Method.RemoveEnterpriseMember(scope.Child.Tenant, request).Value<bool>("Removed"));
+        Assert.Equal("2", scope.Child.Value("State"));
+        Assert.Equal("6", scope.Child.Value("PwdRevision"));
+        Assert.False(PasswordHashSecurity.VerifyPassword("OldLocal78", scope.Child.Value("Pwd")));
+        Assert.False(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", claims));
+        Assert.True(EnterpriseDirectoryRuntime.IsLocallyOwned(scope.Child.Tenant, "User", "user"));
+        Assert.Equal("Superseded", EnterpriseDirectoryStore.Read("change", "change").Value<string>("Status"));
+        Assert.True(V8Method.RemoveEnterpriseMember(scope.Child.Tenant, request).Value<bool>("AlreadyRemoved"));
+        Assert.Equal("6", scope.Child.Value("PwdRevision"));
+    }
+
+    [Theory]
+    [InlineData(false, false, "ExitPrepared", "1")]
+    [InlineData(true, false, "ExitReset", "2")]
+    [InlineData(false, true, "ExitInactive", "2")]
+    public void System_exit_automatically_hands_off_usable_credentials_or_disables_account(bool legacy, bool elevated, string outcome, string state)
+    {
+        using var scope = new DirectoryScope();
+        var claims = scope.Claims();
+        if (legacy) scope.Master.Run("UPDATE sys_user SET Pwd='legacy-unavailable'");
+        if (elevated) scope.Child.Run("UPDATE sys_user SET Level=9999");
+        EnterpriseDirectoryStore.Cas("tenant", "policy", 1,
+            new JObject { ["Mode"] = "Detaching", ["PolicyEpoch"] = 2, ["ExitPlanHash"] = "frozen" });
+        var request = new JObject { ["PolicyId"] = "policy", ["ExpectedHash"] = "frozen" };
+        Assert.Throws<InvalidOperationException>(() => V8Method.ProcessEnterpriseExitBatch(scope.Child.Tenant,
+            new JObject { ["PolicyId"] = "policy", ["ExpectedHash"] = "stale" }));
+        var result = V8Method.ProcessEnterpriseExitBatch(scope.Child.Tenant, request);
+        Assert.True(result.Value<bool>("Completed"));
+        Assert.Equal(1, result["Summary"]!.Value<int>(outcome));
+        Assert.Equal(state, scope.Child.Value("State"));
+        Assert.Equal("Independent", EnterpriseDirectoryRuntime.Policy(scope.Child.Tenant).Value<string>("Mode"));
+        Assert.Equal(EnterpriseDirectoryRuntime.ReleasedMember, EnterpriseDirectoryStore.Read("membership", "member").Value<string>("AuthorizationSource"));
+        Assert.Equal(!legacy && !elevated, PasswordHashSecurity.VerifyPassword("SharedPassword78", scope.Child.Value("Pwd")));
+        Assert.False(PasswordHashSecurity.VerifyPassword("OldLocal78", scope.Child.Value("Pwd")));
+        Assert.False(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", claims));
+        Assert.True(V8Method.ProcessEnterpriseExitBatch(scope.Child.Tenant, request).Value<bool>("Completed"));
+        Assert.Equal("6", scope.Child.Value("PwdRevision"));
     }
 }

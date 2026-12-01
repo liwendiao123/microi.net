@@ -831,6 +831,7 @@ namespace Microi.net
         /// true：已删除
         /// false、null：未删除（默认）
         /// </summary>
+        [JsonConverter(typeof(IsDeletedJsonConverter))]
         public int? IsDeleted { get; set; }
         /// <summary>
         /// 若传入true，无视IsDeleted参数，返回已删除+未删除的数据

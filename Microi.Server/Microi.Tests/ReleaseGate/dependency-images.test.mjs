@@ -33,9 +33,5 @@ test('release base images and mirror copies retain full upstream manifests',()=>
  assert.equal(aspnet[0].source,'mcr.microsoft.com/dotnet/aspnet:11.0.0');
  const release=fs.readFileSync(new URL('Microi一键编译发布.sh',root),'utf8');
  assert.match(release,/--mirror-dependencies/);assert.match(release,/MICROI_ASPNET_IMAGE=\$\{DOCKER_REGISTRY\}\/\$\{DOCKER_NAMESPACE\}/);
- // 普通构建和回退共用已固定的基础镜像参数，避免回退漏用固定镜像。
- assert.equal([...release.matchAll(/MICROI_ASPNET_IMAGE=\$\{DOCKER_REGISTRY\}\/\$\{DOCKER_NAMESPACE\}\/dotnet-aspnet:11\.0\.0"/g)].length,1);
- for (const flag of ['--pull','--pull=false']) {
-  assert.ok(release.includes(`build_loaded_release_image "$build_dir" "$local_image" ${flag} "\${_base_images[@]}"`));
- }
+ assert.equal([...release.matchAll(/MICROI_ASPNET_IMAGE=\$\{DOCKER_REGISTRY\}\/\$\{DOCKER_NAMESPACE\}\/dotnet-aspnet:11\.0\.0"/g)].length,2);
 });

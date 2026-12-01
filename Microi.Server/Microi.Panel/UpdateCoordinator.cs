@@ -47,6 +47,7 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
         await planning.WaitAsync(ct);
         try
         {
+            request = options.Deployment.ObservationRequest() ?? request;
             var plan = new UpdatePlan { EngineId = await CheckEngine(ct), DeploymentFingerprint = DeploymentHash };
             var names = request.Services.Distinct().ToArray();
             if (names.Length is < 1 or > 32) throw new OpsException("请选择受管 API/Web 服务。");
@@ -61,17 +62,22 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
                 var oldImage = await docker.Image(Text(current, "Image"), ct) ?? throw new OpsException("原镜像不存在，无法生成恢复计划。", 409);
                 var local = request.LocalOnly ? await docker.Image(target, ct) ?? throw new OpsException("本地镜像尚未导入。", 404) : null;
                 var digest = request.LocalOnly ? Text(local, "Id") : await docker.RemoteDigest(target, ct);
+                var oldDigests = (oldImage["RepoDigests"]?.AsArray() ?? []).Select(item => item?.ToString() ?? "");
+                var oldReference = options.Deployment.ObservationCurrentReference(name, Text(current["Config"], "Image"), oldDigests);
                 var changed = request.LocalOnly ? Text(current, "Image") != digest
-                    : !((oldImage["RepoDigests"]?.AsArray() ?? []).Any(x => x?.ToString().EndsWith("@" + digest, StringComparison.Ordinal) == true));
+                    : options.Deployment.ReleaseObservationOnly ? oldReference != spec.Repository + "@" + digest
+                    : !oldDigests.Any(reference => reference.EndsWith("@" + digest, StringComparison.Ordinal));
                 if (!Running(current) && !request.IncludeStopped) changed = false;
                 plan.Services.Add(new()
                 {
                     Name = name, Role = spec.Role, OldId = Text(current, "Id"), OldImage = Text(current, "Image"),
+                    OldImageReference = oldReference,
                     TargetImage = request.LocalOnly ? target : spec.Repository + "@" + digest, TargetDigest = digest,
                     SnapshotCipher = protector.Protect(current.ToJsonString()), ConfigHash = ConfigHash(current),
                     WasRunning = Running(current), Changed = changed, RollbackAllowed = spec.ImageRollbackCompatible, LocalOnly = request.LocalOnly
                 });
             }
+            options.Deployment.CheckObservationPlan(plan);
             plan.Fingerprint = Hash(JsonSerializer.Serialize(plan.Public(), JsonDefaults.Options) + plan.DeploymentFingerprint);
             store.AddPlan(plan); return plan;
         }
@@ -85,6 +91,7 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
     }
     private OpsTask EnqueueCore(SubmitPlan request, string actor)
     {
+        options.Deployment.RequireUpdateMutation();
         var existing = store.FindTask(request.RequestId, true);
         if (existing != null)
         {
@@ -131,19 +138,20 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
         expected = JsonSerializer.Deserialize<UpdatePolicy>(JsonSerializer.Serialize(policy, JsonDefaults.Options), JsonDefaults.Options)!;
         try
         {
-            var services = options.Deployment.Services.Where(x => policy.Mode != "Automatic" || x.AllowAutomatic && x.ImageRollbackCompatible).ToArray();
-            if (services.Length == 0) { policy.LastError = "没有满足自动更新兼容要求的服务，请检查部署清单。"; store.CompareExchange("policy", expected, policy); return; }
-            var plan = await CreatePlan(new(services.Select(x => x.Name).ToArray(), new(), false, false), ct);
+            var request = options.Deployment.ScheduledRequest(policy.Mode);
+            if (request.Services.Length == 0) { policy.LastError = "没有满足自动更新兼容要求的服务，请检查部署清单。"; store.CompareExchange("policy", expected, policy); return; }
+            var plan = await CreatePlan(request, ct);
             store.Set("last-check-plan", plan.Id);
             policy.LastError = ""; store.CompareExchange("policy", expected, policy);
             if (plan.Services.All(x => !x.Changed)) return;
             var signature = Hash(string.Join("|", plan.Services.Select(x => x.Name + ":" + x.TargetDigest)));
             if (store.Get<string>("last-notified-digests") != signature)
             { audit.Write("UpdateAvailable", "system", "发现受管服务的新镜像。"); store.Set("last-notified-digests", signature); }
+            if (options.Deployment.ReleaseObservationOnly) return;
             // 在执行前重新读取开关，避免检查期间关闭策略后仍发起更新。
             var latest = store.Get<UpdatePolicy>("policy") ?? new();
-            if (latest.Mode == "Download" || latest.Mode == "Automatic" && latest.InWindow(DateTimeOffset.UtcNow)
-                && plan.Services.All(x => Spec(x.Name).AllowAutomatic && x.RollbackAllowed))
+            if (latest.Mode == policy.Mode && (latest.Mode == "Download" || latest.Mode == "Automatic" && latest.InWindow(DateTimeOffset.UtcNow)
+                && plan.Services.All(x => Spec(x.Name).AllowAutomatic && x.RollbackAllowed)))
                 Enqueue(new(plan.Id, plan.Fingerprint, Guid.NewGuid().ToString(), true, latest.Mode == "Download"), "scheduler");
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -161,6 +169,7 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
         var plan = store.Plan(task.PlanId);
         try
         {
+            options.Deployment.RequireUpdateMutation();
             if (plan.EngineId != await CheckEngine(ct) || plan.DeploymentFingerprint != DeploymentHash) throw new OpsException("引擎或部署清单变化，已停止执行。", 409);
             task.State = "Running"; Progress(task, "核对计划与运行状态", 1);
             var changed = plan.Services.Where(x => x.Changed).ToArray();
@@ -268,7 +277,8 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
         {
             task.Error = error is OpsException ? Redaction.Clean(error.Message) : "更新中断，请查看 Docker 状态与运维记录。";
             var switched = plan.Services.Where(x => task.Steps.ContainsKey(x.Name)).ToArray();
-            task.State = switched.Length == 0 ? "Failed" : switched.All(x => x.RollbackAllowed) ? "Recovering" : "NeedsAttention";
+            task.State = switched.Length == 0 ? "Failed"
+                : !options.Deployment.ReleaseObservationOnly && switched.All(x => x.RollbackAllowed) ? "Recovering" : "NeedsAttention";
             task.Phase = task.State == "Recovering" ? "更新失败，准备恢复原容器" : "更新失败，需要处理";
             task.EstimatedSeconds = null; store.SaveTask(task); audit.Write("UpdateFailed", task.Actor, task.Error, false, task.Id);
         }
@@ -383,6 +393,7 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
     }
     public async Task RequestRestore(string id, string actor, bool confirmCompatibility, CancellationToken ct)
     {
+        options.Deployment.RequireUpdateMutation();
         var task = store.FindTask(id) ?? throw new OpsException("任务不存在。", 404);
         if (task.State is not ("Succeeded" or "NeedsAttention" or "Failed")) throw new OpsException("该任务当前不能恢复。", 409);
         if (store.Tasks(true).Any(x => x.Id != id)) throw new OpsException("另一个更新任务正在执行。", 409);
@@ -395,6 +406,7 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
     {
         try
         {
+            options.Deployment.RequireUpdateMutation();
             await CheckEngine(ct);
             foreach (var service in store.Plan(task.PlanId).Services.Where(x => task.Steps.ContainsKey(x.Name)).Reverse())
             {
@@ -464,6 +476,7 @@ public sealed class UpdateCoordinator(OpsOptions options, OpsStore store, Docker
     }
     private async Task WatchtowerCore(bool enabled, string actor, CancellationToken ct)
     {
+        options.Deployment.RequireUpdateMutation();
         using var hostOperation = await docker.HostOperations.Enter(ct);
         if (store.Tasks(true).Count > 0) throw new OpsException("更新任务执行期间不能切换 Watchtower。", 409);
         var name = options.Deployment.WatchtowerName;

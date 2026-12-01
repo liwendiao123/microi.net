@@ -159,6 +159,7 @@ public sealed class PlanService
     public string Role { get; set; } = "";
     public string OldId { get; set; } = "";
     public string OldImage { get; set; } = "";
+    public string OldImageReference { get; set; } = "";
     public string TargetImage { get; set; } = "";
     public string TargetDigest { get; set; } = "";
     public string SnapshotCipher { get; set; } = "";

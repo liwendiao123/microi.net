@@ -42,7 +42,7 @@ namespace Microi.net
                 {
                     var encoded = tx.FromSql("UPDATE sys_user SET PwdEncode=@Encoding WHERE Id=@Id AND Pwd=@ExpectedPwd")
                         .AddInParameter("Encoding", PasswordHashSecurity.EncodingName).AddInParameter("Id", id)
-                        .AddInParameter("ExpectedPwd", expectedPassword).ExecuteNonQuery();
+                        .AddSensitiveInParameter("ExpectedPwd", expectedPassword).ExecuteNonQuery();
                     if (encoded != 1) throw new InvalidOperationException("PasswordStateConcurrentChange");
                 }
                 return; // Tenant has not installed the new state columns; preserve legacy non-forced behaviour.
@@ -55,7 +55,7 @@ AND (PwdRevision=@Previous OR (PwdRevision IS NULL AND @Previous=0))
 AND (PwdChangeRequired=@OldRequired OR (PwdChangeRequired IS NULL AND @OldRequired=0))")
                 .AddInParameter("Required", required ? 1 : 0).AddInParameter("Next", next)
                 .AddInParameter("Encoding", PasswordHashSecurity.EncodingName).AddInParameter("Id", id)
-                .AddInParameter("ExpectedPwd", expectedPassword).AddInParameter("Previous", state.Revision)
+                .AddSensitiveInParameter("ExpectedPwd", expectedPassword).AddInParameter("Previous", state.Revision)
                 .AddInParameter("OldRequired", state.ChangeRequired ? 1 : 0).ExecuteNonQuery();
             if (affected != 1) throw new InvalidOperationException("PasswordStateConcurrentChange");
         }

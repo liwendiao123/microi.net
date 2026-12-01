@@ -73,29 +73,71 @@
         </section>
 
         <template v-else>
-        <aside class="app-panel develop-chat-panel">
-            <div class="app-develop-head">
+        <header class="workbench-header">
+            <div class="workbench-identity">
                 <el-button class="back-gallery" text :icon="Back" @click="backToGallery">应用商城</el-button>
-                <div>
-                    <strong>{{ currentApp?.Name || "应用开发" }}</strong>
-                    <span>{{ appTypeLabel(currentApp?.AppType || "") }} · {{ currentApp?.AppKey || currentApp?.Id || "-" }}</span>
+                <span class="app-identity-icon" aria-hidden="true"><el-icon><Grid /></el-icon></span>
+                <div class="stage-title">
+                    <h3 :title="currentApp?.Description">{{ currentApp?.Name || currentApp?.AppName || "应用开发" }}</h3>
+                    <div v-if="currentApp?.AppKey" class="stage-identity-meta">
+                        <span>{{ appTypeLabel(currentApp.AppType) }}</span>
+                        <code :title="currentApp.AppKey">{{ currentApp.AppKey }}</code>
+                    </div>
                 </div>
             </div>
+            <div class="stage-actions">
+                <el-select
+                    v-if="sortedVersions.length"
+                    v-model="selectedVersionKey"
+                    class="version-select"
+                    aria-label="运行版本"
+                    placeholder="选择版本"
+                    @change="selectVersionByKey"
+                >
+                    <template #prefix><el-icon><Clock /></el-icon></template>
+                    <el-option
+                        v-for="item in sortedVersions"
+                        :key="versionKey(item)"
+                        :label="versionLabel(item)"
+                        :value="versionKey(item)"
+                    />
+                </el-select>
+                <el-button :icon="DocumentChecked" :disabled="!currentEditorFile" :loading="fileSaving" @click="saveCurrentFile">
+                    {{ fileTreeMode === 'build' ? '保存编译文件' : '保存源码' }}
+                </el-button>
+                <el-dropdown :disabled="!currentApp" trigger="click" @command="downloadZip">
+                    <el-button :icon="Download" :disabled="!currentApp">
+                        下载<el-icon class="dropdown-arrow"><ArrowDown /></el-icon>
+                    </el-button>
+                    <template #dropdown>
+                        <el-dropdown-menu>
+                            <el-dropdown-item command="source">下载源码 ZIP</el-dropdown-item>
+                            <el-dropdown-item command="build">下载编译 ZIP</el-dropdown-item>
+                        </el-dropdown-menu>
+                    </template>
+                </el-dropdown>
+                <el-button :icon="Box" :disabled="!currentApp" :loading="packaging" @click="makeOfflinePackage">制作离线包</el-button>
+                <el-button :icon="VideoPlay" :disabled="!currentApp" :loading="building" type="primary" @click="buildApp">运行/发布</el-button>
+            </div>
+        </header>
+
+        <nav class="compact-workbench-nav" aria-label="开发工作区">
+            <button type="button" :aria-pressed="compactPanel === 'stage'" @click="compactPanel = 'stage'">
+                <el-icon aria-hidden="true"><Monitor /></el-icon>工作区
+            </button>
+            <button type="button" :aria-pressed="compactPanel === 'files'" @click="compactPanel = 'files'">
+                <el-icon aria-hidden="true"><Folder /></el-icon>文件
+            </button>
+            <button type="button" :aria-pressed="compactPanel === 'chat'" @click="compactPanel = 'chat'">
+                <el-icon aria-hidden="true"><ChatDotRound /></el-icon>AI 对话
+            </button>
+        </nav>
+
+        <aside class="app-panel develop-chat-panel workbench-pane" :class="{ 'is-compact-active': compactPanel === 'chat' }" aria-label="应用 AI 对话">
             <div v-if="currentApp" class="app-chat app-chat-in-panel">
                 <div class="app-chat-header">
-                    <div>
-                        <strong>应用AI对话</strong>
-                        <small>{{ currentApp.Name }}</small>
-                    </div>
-                    <el-button
-                        v-if="appChatSending"
-                        size="small"
-                        text
-                        :icon="CircleClose"
-                        @click="cancelAppChat"
-                    >
-                        停止
-                    </el-button>
+                    <el-icon aria-hidden="true"><ChatDotRound /></el-icon>
+                    <strong>应用 AI 对话</strong>
                 </div>
                 <div ref="appChatWrapRef" class="app-chat-messages">
                     <div
@@ -133,7 +175,8 @@
                         </div>
                     </div>
                     <div v-if="!appChatMessages.length" class="app-chat-empty">
-                        选中应用后，可以让 AI 继续修改页面、补接口、解释源码。
+                        <el-icon aria-hidden="true"><ChatDotRound /></el-icon>
+                        <span>向 AI 描述修改需求，或询问当前源码。</span>
                     </div>
                 </div>
                 <div class="app-chat-composer">
@@ -151,6 +194,7 @@
                         resize="none"
                         :autosize="{ minRows: 2, maxRows: 5 }"
                         placeholder="例如：把预约页面改成先选技师再选服务"
+                        aria-label="应用 AI 修改需求"
                         :disabled="appChatSending"
                         @keydown.enter.exact="handleAppChatEnter"
                     />
@@ -162,14 +206,14 @@
                         >
                             <el-icon><Paperclip /></el-icon>
                             {{ file.name }}
-                            <button type="button" @click="removeAppAttachment(index)">
+                            <button type="button" :aria-label="`移除附件 ${file.name}`" @click="removeAppAttachment(index)">
                                 <el-icon><CircleClose /></el-icon>
                             </button>
                         </span>
                     </div>
                     <div class="app-composer-footer">
                         <el-tooltip content="上传文件或图片" placement="top">
-                            <el-button class="icon-action" text :icon="Paperclip" @click="triggerAppAttachmentPicker" />
+                            <el-button class="icon-action" text :icon="Paperclip" aria-label="上传文件或图片" @click="triggerAppAttachmentPicker" />
                         </el-tooltip>
                         <el-select
                             v-model="currentAiModel"
@@ -177,6 +221,7 @@
                             filterable
                             :loading="effectiveModelLoading"
                             placeholder="选择模型"
+                            aria-label="AI 模型"
                             class="app-model-select"
                         >
                             <el-option
@@ -199,6 +244,7 @@
                             class="app-send-btn"
                             type="primary"
                             :icon="Top"
+                            aria-label="发送 AI 消息"
                             :disabled="!canSendAppChat"
                             @click="sendAppChat"
                         />
@@ -207,21 +253,23 @@
             </div>
         </aside>
 
-        <section class="file-panel">
+        <section class="file-panel workbench-pane" :class="{ 'is-compact-active': compactPanel === 'files' }" aria-label="应用文件">
             <header>
                 <div class="file-tree-title">
-                    <strong>{{ fileTreeMode === 'build' ? '编译代码树' : '源码树' }}</strong>
-                    <el-tag v-if="currentApp" size="small">{{ appTypeLabel(currentApp.AppType) }}</el-tag>
+                    <el-icon aria-hidden="true"><Folder /></el-icon>
+                    <strong>应用文件</strong>
                 </div>
                 <el-segmented
                     v-if="currentApp"
                     v-model="fileTreeMode"
                     :options="fileTreeModeOptions"
                     size="small"
+                    aria-label="文件类型"
                     @change="switchFileTreeMode"
                 />
             </header>
-            <div v-if="!currentApp" class="empty-area">
+            <el-skeleton v-if="appDetailLoading && !files.length" class="file-list source-tree-wrap" :rows="7" animated />
+            <div v-else-if="!currentApp" class="empty-area">
                 <span>请选择或创建一个AI应用</span>
             </div>
             <div v-else class="file-list source-tree-wrap">
@@ -233,14 +281,13 @@
                     node-key="key"
                     :props="{ children: 'children', label: 'label' }"
                     :expand-on-click-node="true"
-                    :highlight-current="true"
                     @node-click="handleFileNodeClick"
                 >
                     <template #default="{ data }">
-                        <div class="source-tree-node" :class="{ active: currentTreeFile?.FilePath === data.file?.FilePath }">
+                        <div class="source-tree-node" :class="{ active: data.file && currentTreeFile?.FilePath === data.file.FilePath }">
                             <el-icon v-if="data.isDirectory"><Folder /></el-icon>
                             <el-icon v-else><Document /></el-icon>
-                            <span class="source-tree-name">{{ data.label }}</span>
+                            <span class="source-tree-name" :title="data.file?.FilePath || data.label">{{ data.label }}</span>
                             <small v-if="!data.isDirectory">{{ formatFileSize(getFileSize(data.file)) }}</small>
                         </div>
                     </template>
@@ -255,73 +302,42 @@
             </div>
         </section>
 
-        <main class="app-stage">
-            <header class="stage-toolbar">
-                <div class="stage-title">
-                    <h3>{{ currentApp?.Name || "AI应用工作台" }}</h3>
-                    <span v-if="currentApp">{{ currentApp.Description || "源代码存私有桶，发布文件存公有桶。" }}</span>
-                    <span v-else>一个应用一条主记录，源码、版本、发布记录独立管理。</span>
-                </div>
-                <div class="stage-actions">
-                    <el-select
-                        v-if="sortedVersions.length"
-                        v-model="selectedVersionKey"
-                        size="small"
-                        class="version-select"
-                        placeholder="选择版本"
-                        @change="selectVersionByKey"
-                    >
-                        <el-option
-                            v-for="item in sortedVersions"
-                            :key="versionKey(item)"
-                            :label="versionLabel(item)"
-                            :value="versionKey(item)"
+        <main class="app-stage workbench-pane" :class="{ 'is-compact-active': compactPanel === 'stage' }" :aria-busy="appDetailLoading">
+            <el-skeleton v-if="appDetailLoading" class="workspace-skeleton" :rows="9" animated />
+            <section v-else-if="currentApp" class="viewer-card">
+                <div class="viewer-toolbar">
+                    <nav class="viewer-tabs" aria-label="工作区视图">
+                        <button type="button" :aria-pressed="activeView === 'preview'" @click="activeView = 'preview'">
+                            <el-icon aria-hidden="true"><View /></el-icon>预览视图
+                        </button>
+                        <button type="button" :aria-pressed="isCodeView" @click="showCodeView">
+                            <el-icon aria-hidden="true"><Document /></el-icon>代码视图
+                        </button>
+                        <button type="button" :aria-pressed="activeView === 'versions'" @click="activeView = 'versions'">
+                            <el-icon aria-hidden="true"><Clock /></el-icon>版本记录
+                        </button>
+                    </nav>
+                    <div v-if="activeView === 'preview' && previewUrl" class="preview-actions">
+                        <el-segmented
+                            v-model="previewDeviceMode"
+                            :options="previewDeviceOptions"
+                            size="small"
+                            aria-label="预览设备"
                         />
-                    </el-select>
-                    <el-button :disabled="!currentEditorFile" :loading="fileSaving" @click="saveCurrentFile">
-                        {{ fileTreeMode === 'build' ? '保存编译文件' : '保存源码' }}
-                    </el-button>
-                    <el-button :disabled="!currentApp" @click="downloadZip('source')">下载源码ZIP</el-button>
-                    <el-button :disabled="!currentApp" @click="downloadZip('build')">下载编译ZIP</el-button>
-                    <el-button :disabled="!currentApp" :loading="building" type="primary" @click="buildApp">运行/发布</el-button>
-                    <el-button :disabled="!currentApp" :loading="packaging" @click="makeOfflinePackage">制作离线包</el-button>
-                    <el-button v-if="previewUrl" @click="copyPreviewUrl">复制预览地址</el-button>
-                    <el-button v-if="previewUrl" tag="a" :href="previewUrl" target="_blank">打开预览</el-button>
-                </div>
-            </header>
-            <div v-if="currentEditorFile" class="active-file-meta">
-                <span class="path">{{ currentEditorFile.FilePath }}</span>
-                <span>{{ formatFileSize(currentEditorFileSize) }}</span>
-                <span v-if="fileTreeMode !== 'build'">创建：{{ formatMetaTime(currentEditorFile.CreateTime || currentEditorFile.CreateDate) }}</span>
-                <span v-if="fileTreeMode !== 'build'">修改：{{ formatMetaTime(currentEditorFile.UpdateTime || currentEditorFile.ModifyTime) }}</span>
-            </div>
-            <div v-if="currentApp" class="publish-meta">
-                <span>应用Key：{{ currentApp.AppKey || "未生成" }}</span>
-                <span v-if="previewUrl" class="url">{{ previewUrl }}</span>
-            </div>
-
-            <section v-if="currentApp" class="app-content">
-                <div class="viewer-card">
-                    <div class="viewer-tabs">
-                        <button type="button" :class="{ active: activeView === 'preview' }" @click="activeView = 'preview'">
-                            预览视图
-                        </button>
-                        <button type="button" :class="{ active: activeView === 'source' || activeView === 'build' }" @click="showCodeView">
-                            代码视图
-                        </button>
-                        <button type="button" :class="{ active: activeView === 'versions' }" @click="activeView = 'versions'">
-                            版本记录
-                        </button>
+                        <el-button text :icon="Link" @click="copyPreviewUrl">复制地址</el-button>
+                        <el-button text tag="a" :icon="TopRight" :href="previewUrl" :title="previewUrl" target="_blank" rel="noopener noreferrer">打开预览</el-button>
                     </div>
-
+                </div>
+                <div v-if="isCodeView && currentEditorFile" class="active-file-meta">
+                    <el-icon aria-hidden="true"><Document /></el-icon>
+                    <code class="path" :title="currentEditorFile.FilePath">{{ currentEditorFile.FilePath }}</code>
+                    <span>{{ formatFileSize(currentEditorFileSize) }}</span>
+                    <div v-if="fileTreeMode !== 'build'" class="file-date-meta">
+                        <span>创建 {{ formatMetaTime(currentEditorFile.CreateTime || currentEditorFile.CreateDate) }}</span>
+                        <span>修改 {{ formatMetaTime(currentEditorFile.UpdateTime || currentEditorFile.ModifyTime) }}</span>
+                    </div>
+                </div>
                     <div v-show="activeView === 'preview'" v-mci-loading:page="previewLoading" class="preview-pane">
-                        <div v-if="previewUrl" class="preview-toolbar">
-                            <span>预览设备</span>
-                            <el-radio-group v-model="previewDeviceMode" size="small">
-                                <el-radio-button value="desktop">PC端</el-radio-button>
-                                <el-radio-button value="mobile">移动端</el-radio-button>
-                            </el-radio-group>
-                        </div>
                         <div v-if="previewUrl" class="preview-canvas" :class="`is-${previewDeviceMode}`">
                             <micro-app
                                 v-if="isMicroServicePreview"
@@ -334,7 +350,7 @@
                                 router-mode="pure"
                                 iframe
                             />
-                            <iframe v-else :src="previewUrl" class="preview-frame"></iframe>
+                            <iframe v-else :src="previewUrl" :title="`${currentApp.Name || '应用'}预览`" class="preview-frame"></iframe>
                         </div>
                         <div v-else class="empty-area">
                             <p v-if="currentApp.AppType === 'UniApp'">
@@ -352,7 +368,7 @@
                             v-if="activeFile"
                             v-model="activeContent"
                             :field="editorField"
-                            :height="editorHeight"
+                            height="100%"
                             FormMode="Edit"
                             v8CodeType="client"
                         />
@@ -361,12 +377,12 @@
                         </div>
                     </div>
 
-                    <div v-show="activeView === 'build'" class="source-pane build-pane">
+                    <div v-show="activeView === 'build'" class="source-pane">
                         <DiyCodeEditor
                             v-if="activeBuildFile"
                             v-model="activeBuildContent"
                             :field="editorField"
-                            :height="editorHeight"
+                            height="100%"
                             FormMode="Edit"
                             v8CodeType="client"
                         />
@@ -376,24 +392,24 @@
                     </div>
 
                     <div v-show="activeView === 'versions'" class="version-pane">
-                        <el-table :data="sortedVersions" size="small" height="100%" border @row-click="selectVersion">
+                        <el-table :data="sortedVersions" height="100%" highlight-current-row empty-text="暂无版本记录" @row-click="selectVersion">
                             <el-table-column label="版本" width="100">
                                 <template #default="scope">{{ formatVersionDisplay(getAppCurrentVersion(scope.row)) }}</template>
                             </el-table-column>
-                            <el-table-column prop="Status" label="状态" width="120" />
+                            <el-table-column label="状态" width="112">
+                                <template #default="scope">{{ versionStatusLabel(scope.row) }}</template>
+                            </el-table-column>
                             <el-table-column prop="PreviewUrl" label="预览地址" min-width="220" show-overflow-tooltip />
                             <el-table-column prop="CreateTime" label="创建时间" width="170" />
                             <el-table-column prop="ChangeSummary" label="说明" min-width="220" show-overflow-tooltip />
                         </el-table>
                     </div>
-                </div>
-
             </section>
 
             <div v-else class="empty-stage">
                 <h3>开始创建第一个 AI 应用</h3>
                 <p>支持 Web、UniApp 和微服务三类在线应用；微服务源码还可与 VS Code 双向衔接，并作为页面或弹窗运行。</p>
-                <el-button type="primary" @click="openCreate('UniApp')">创建美容美发预约UniApp应用</el-button>
+                <el-button type="primary" @click="openCreate('UniApp')">创建 AI 应用</el-button>
             </div>
         </main>
         </template>
@@ -449,7 +465,7 @@ import { resolvePublicApplicationPreview } from "@/utils/application-preview-ent
 import { computed, defineAsyncComponent, getCurrentInstance, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDiyStore } from "@/pinia";
-import { Back, CircleClose, Cpu, Document, EditPen, Folder, Grid, Paperclip, Top, View } from "@element-plus/icons-vue";
+import { ArrowDown, Back, Box, ChatDotRound, CircleClose, Clock, Cpu, Document, DocumentChecked, Download, EditPen, Folder, Grid, Link, Monitor, Paperclip, Top, TopRight, VideoPlay, View } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 
 const DiyCodeEditor = defineAsyncComponent(() => import("@/views/form-engine/diy-field-component/diy-code-editor.vue"));
@@ -494,6 +510,7 @@ const router = useRouter();
 const keyword = ref("");
 const appViewMode = ref(props.mode === "detail" || route.params.appId || route.query.appId ? "develop" : "gallery");
 const appLoading = ref(false);
+const appDetailLoading = ref(appViewMode.value === "develop");
 const previewingAppId = ref("");
 const apps = ref([]);
 const appPageIndex = ref(1);
@@ -512,7 +529,9 @@ const fileTreeModeOptions = [
     { label: "源码", value: "source" },
     { label: "编译", value: "build" }
 ];
+const compactPanel = ref("stage");
 const activeView = ref("source");
+const isCodeView = computed(() => activeView.value === "source" || activeView.value === "build");
 const selectedVersionKey = ref("");
 const fileSaving = ref(false);
 const building = ref(false);
@@ -520,6 +539,10 @@ const packaging = ref(false);
 const previewUrl = ref("");
 const previewLoading = ref(false);
 const previewDeviceMode = ref("desktop");
+const previewDeviceOptions = [
+    { label: "桌面", value: "desktop" },
+    { label: "手机", value: "mobile" }
+];
 const selectedPreviewRoute = ref("");
 const createVisible = ref(false);
 const creating = ref(false);
@@ -571,7 +594,6 @@ const effectiveAiModels = computed(() => props.aiModels.length ? props.aiModels 
 const effectiveModelLoading = computed(() => props.modelLoading || localModelLoading.value);
 const currentUser = computed(() => diyStore.GetCurrentUser || {});
 const currentUserId = computed(() => String(currentUser.value?.Id || "").trim());
-const editorHeight = computed(() => "calc(100vh - 250px)");
 const editorField = computed(() => ({
     Id: currentEditorFile.value?.Id || currentEditorFile.value?.FilePath || "ai-app-file",
     Name: "SourceCode",
@@ -923,6 +945,7 @@ function findPreviewRouteForSourceFile(filePath) {
 
 function handleFileNodeClick(data) {
     if (!data || data.isDirectory || !data.file) return;
+    compactPanel.value = "stage";
     if (fileTreeMode.value === "build") {
         openBuildFile(data.file.FilePath);
     } else {
@@ -1192,8 +1215,20 @@ function versionKey(item) {
 }
 
 function versionLabel(item) {
-    const status = item?.Status || item?.BuildStatus || "Success";
-    return `${formatVersionDisplay(getAppCurrentVersion(item))} · ${status}`;
+    return `${formatVersionDisplay(getAppCurrentVersion(item))} · ${versionStatusLabel(item)}`;
+}
+
+function versionStatusLabel(item) {
+    const status = item?.Status || item?.BuildStatus;
+    return {
+        completed: "已完成",
+        success: "成功",
+        published: "已发布",
+        pending: "待处理",
+        running: "运行中",
+        failed: "失败",
+        canceled: "已取消"
+    }[String(status || "").toLowerCase()] || status || "—";
 }
 
 function getVersionPreviewUrl(item, authority = currentApp.value?.PreviewIdentity) {
@@ -1225,6 +1260,7 @@ function selectVersionByKey(key) {
 }
 
 async function selectApp(app) {
+    appDetailLoading.value = true;
     currentApp.value = app;
     previewDeviceMode.value = (app?.ApplicationType || app?.AppType) === "UniApp" ? "mobile" : "desktop";
     previewUrl.value = normalizePreviewUrl(app.PreviewUrl || "");
@@ -1280,6 +1316,8 @@ async function selectApp(app) {
         await loadAppChatHistory(selected.Id);
     } catch (error) {
         ElMessage.error(error.message || "加载应用详情失败");
+    } finally {
+        appDetailLoading.value = false;
     }
 }
 
@@ -2042,15 +2080,6 @@ function scrollAppChat() {
 </script>
 
 <style scoped>
-.ai-app-workbench {
-    height: calc(100vh - 150px);
-    min-height: 560px;
-    display: grid;
-    grid-template-columns: minmax(320px, 380px) minmax(220px, 270px) minmax(0, 1fr);
-    gap: 10px;
-    background: #f7f9fc;
-}
-
 .ai-app-workbench.is-gallery {
     display: block;
     overflow: auto;
@@ -2202,400 +2231,372 @@ function scrollAppChat() {
     overflow: hidden;
 }
 
-.app-panel,
-.file-panel,
-.app-stage {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.ai-app-workbench.is-develop .develop-chat-panel {
+.ai-app-workbench.is-develop {
+    --app-control-height: max(32px, var(--mci-ui-control-height, 32px));
+    --app-control-radius: var(--mci-shape-button, 6px);
+    --app-panel-radius: var(--mci-shape-panel, 8px);
+    --app-link: var(--mci-text-link, var(--el-color-primary-dark-2, var(--app-primary)));
+    --app-selected: color-mix(in srgb, var(--app-primary) 12%, var(--app-panel));
+    width: 100%;
     height: 100%;
     min-height: 0;
-    min-width: 0;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: clamp(216px, 20%, 292px) clamp(184px, 17%, 228px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-panel-radius);
+    background: var(--app-panel);
+    color: var(--app-text);
+    font-size: var(--mci-ui-font-size, 13px);
 }
 
-.app-develop-head {
-    flex: 0 0 auto;
+.workbench-header {
+    grid-column: 1 / -1;
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px;
-    border-bottom: 1px solid #edf1f7;
-    background: #fffaf7;
-}
-
-.app-develop-head > div {
-    min-width: 0;
-}
-
-.app-develop-head strong,
-.app-develop-head span {
-    display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.app-develop-head span {
-    margin-top: 3px;
-    color: #8a93a3;
-    font-size: 12px;
-}
-
-.back-gallery {
-    flex: 0 0 auto;
-}
-
-.app-toolbar,
-.app-create,
-.file-panel header,
-.stage-toolbar,
-.app-chat-header,
-.app-chat-composer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px;
-    border-bottom: 1px solid #edf1f7;
-}
-
-.app-create {
     flex-wrap: wrap;
-}
-
-.app-list,
-.file-list {
-    min-height: 0;
-    overflow: auto;
-    padding: 8px;
-}
-
-.app-list {
-    flex: 0 1 230px;
-}
-
-.app-item,
-.file-item {
-    width: 100%;
-    border: 0;
-    background: transparent;
-    border-radius: 6px;
-    text-align: left;
-    cursor: pointer;
-}
-
-.app-item {
-    padding: 11px 10px;
-}
-
-.app-item strong,
-.app-item span {
-    display: block;
-}
-
-.app-item span {
-    margin-top: 4px;
-    color: #8a93a3;
-    font-size: 12px;
-}
-
-.app-item.active,
-.app-item:hover,
-.file-item.active,
-.file-item:hover {
-    background: #fff2ed;
-    color: #ff5f2e;
-}
-
-.file-item {
-    display: flex;
-    gap: 6px;
     align-items: center;
-    min-height: 30px;
-    padding: 6px 8px;
-}
-
-.file-item em {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-style: normal;
-}
-
-.source-tree-wrap {
-    flex: 1;
-}
-
-.file-panel header {
     justify-content: space-between;
-    flex-wrap: nowrap;
-    gap: 8px;
+    gap: 10px 20px;
+    min-width: 0;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--app-border);
 }
 
-.file-tree-title {
+.workbench-identity,
+.stage-actions,
+.preview-actions {
     display: flex;
     align-items: center;
     gap: 7px;
     min-width: 0;
 }
 
-.file-tree-title strong,
-.file-tree-title :deep(.el-tag) {
-    white-space: nowrap;
-}
+.workbench-identity { flex: 1 1 230px; gap: 10px; }
+.stage-actions,
+.preview-actions { flex-wrap: wrap; }
+.stage-actions { margin-inline-start: auto; }
+.back-gallery { flex: none; }
 
-.file-panel header :deep(.el-segmented) {
-    flex: 0 0 auto;
-    padding: 3px;
-    border: 1px solid #e5eaf2;
-    border-radius: 9px;
-    background: #f4f6fa;
-    box-shadow: inset 0 1px 2px rgba(15, 23, 42, .04);
-}
-
-.file-panel header :deep(.el-segmented__item) {
-    min-width: 42px;
-    border-radius: 7px;
-}
-
-.file-panel header :deep(.el-segmented__item.is-selected) {
-    color: #ff5f2e;
-    background: #fff;
-}
-
-.source-tree {
-    --el-tree-node-hover-bg-color: #fff2ed;
-    background: transparent;
-    color: #344054;
-}
-
-.source-tree :deep(.el-tree-node__content) {
-    min-height: 32px;
-    border-radius: 6px;
-    padding-right: 6px;
-}
-
-.source-tree-node {
+.app-identity-icon {
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    min-width: 0;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border: 1px solid color-mix(in srgb, var(--app-primary) 18%, var(--app-border));
+    border-radius: var(--app-panel-radius);
+    background: var(--app-selected);
+    color: var(--app-link);
+    font-size: 17px;
 }
 
-.source-tree-node.active {
-    color: #ff5f2e;
-}
+.stage-title { min-width: 0; }
 
-.source-tree-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.source-tree-node small {
-    color: #98a2b3;
-    font-size: 11px;
-}
-
-.stage-toolbar {
-    min-height: 62px;
-    justify-content: space-between;
-}
-
-.active-file-meta {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 34px;
-    padding: 0 10px;
-    border-bottom: 1px solid #edf1f7;
-    color: #7a8599;
-    font-size: 12px;
-    white-space: nowrap;
-    overflow: hidden;
-}
-
+.stage-title h3,
+.stage-identity-meta code,
+.source-tree-name,
 .active-file-meta .path {
-    min-width: 0;
-    max-width: 46%;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: #344054;
-    font-weight: 600;
-}
-
-.publish-meta {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 34px;
-    padding: 0 10px;
-    border-bottom: 1px solid #edf1f7;
-    background: #fffaf7;
-    color: #7a8599;
-    font-size: 12px;
     white-space: nowrap;
-}
-
-.publish-meta .url {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: #ff5f2e;
-}
-
-.stage-title {
-    min-width: 0;
 }
 
 .stage-title h3 {
     margin: 0;
+    color: var(--app-text);
     font-size: 16px;
+    font-weight: 700;
+    line-height: 1.3;
 }
 
-.stage-title span {
-    display: block;
-    margin-top: 4px;
-    color: #8a93a3;
+.stage-identity-meta {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 2px;
+    color: var(--app-text-secondary);
     font-size: 12px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+}
+
+.stage-identity-meta span { flex: none; }
+.stage-identity-meta code {
+    padding-inline-start: 7px;
+    border-inline-start: 1px solid var(--app-border);
+    font-size: inherit;
+}
+
+.stage-actions :deep(.el-button),
+.workbench-identity :deep(.el-button),
+.preview-actions :deep(.el-button),
+.app-composer-footer :deep(.el-button) {
+    min-height: var(--app-control-height);
+    margin: 0;
+    border-radius: var(--app-control-radius);
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 550;
+}
+
+.stage-actions :deep(.el-button--primary),
+.app-composer-footer :deep(.el-button--primary) {
+    --el-button-text-color: var(--app-on-primary);
+    --el-button-bg-color: var(--app-primary);
+    --el-button-border-color: var(--app-primary);
+}
+
+.workbench-identity :deep(.el-button.is-text),
+.preview-actions :deep(.el-button.is-text),
+.app-composer-footer :deep(.el-button.is-text) {
+    --el-button-text-color: var(--app-text-secondary);
+    --el-button-hover-text-color: var(--app-link);
+    --el-fill-color-light: var(--app-selected);
+}
+
+.version-select { width: 158px; max-width: 100%; }
+.dropdown-arrow { margin-inline-start: 5px; font-size: 10px; }
+
+.version-select :deep(.el-select__wrapper),
+.app-model-select :deep(.el-select__wrapper) {
+    min-height: var(--app-control-height);
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-control-radius);
+    background: var(--app-panel);
+    box-shadow: none;
+}
+
+.version-select :deep(.el-select__wrapper.is-focused),
+.app-model-select :deep(.el-select__wrapper.is-focused) {
+    border-color: var(--app-primary);
+    box-shadow: 0 0 0 2px var(--app-selected);
+}
+
+.workbench-pane,
+.viewer-card,
+.app-chat,
+.preview-pane,
+.source-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
+.develop-chat-panel,
+.file-panel { border-inline-end: 1px solid var(--app-border); }
+.file-panel { background: var(--app-surface); }
+
+.file-panel header,
+.app-chat-header,
+.viewer-toolbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: 43px;
+    box-sizing: border-box;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--app-border);
+}
+
+.file-panel header,
+.viewer-toolbar { justify-content: space-between; }
+.viewer-toolbar { flex-wrap: wrap; }
+
+.file-tree-title,
+.app-chat-header {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--app-text);
     white-space: nowrap;
 }
 
-.stage-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
+.file-tree-title .el-icon,
+.app-chat-header .el-icon { color: var(--app-text-secondary); font-size: 15px; }
+
+.file-panel :deep(.el-segmented),
+.preview-actions :deep(.el-segmented) {
+    --el-segmented-bg-color: var(--app-surface);
+    --el-segmented-color: var(--app-text-secondary);
+    --el-segmented-selected-bg-color: var(--app-panel);
+    --el-segmented-selected-color: var(--app-link);
+    --el-segmented-item-hover-bg-color: var(--app-selected);
+    --el-segmented-item-hover-color: var(--app-link);
+    --el-border-radius-base: var(--app-control-radius);
+    flex: none;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-control-radius);
 }
 
-.app-content {
+.source-tree-wrap {
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 12px;
+    overflow: auto;
+    padding: 6px;
 }
+
+.source-tree {
+    --el-tree-node-hover-bg-color: var(--app-selected);
+    --el-tree-text-color: var(--app-text);
+    background: transparent;
+    font-size: 12px;
+}
+
+.source-tree :deep(.el-tree-node__content) {
+    min-height: 28px;
+    padding-inline-end: 7px;
+    border-radius: var(--app-control-radius);
+}
+
+.source-tree :deep(.el-tree-node__content:has(.source-tree-node.active)) {
+    background: var(--app-selected);
+}
+
+.source-tree-node {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    color: var(--app-text);
+}
+
+.source-tree-node.active { color: var(--app-link); font-weight: 650; }
+.source-tree-node small { color: var(--app-text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.compact-workbench-nav { display: none; }
+.viewer-tabs { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+
+.viewer-tabs button,
+.compact-workbench-nav button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--app-control-height);
+    border: 1px solid transparent;
+    border-radius: var(--app-control-radius);
+    background: transparent;
+    color: var(--app-text-secondary);
+    cursor: pointer;
+    padding: 0 9px;
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.viewer-tabs button:hover,
+.compact-workbench-nav button:hover { background: var(--app-surface); color: var(--app-text); }
+.viewer-tabs button[aria-pressed="true"],
+.compact-workbench-nav button[aria-pressed="true"] { background: var(--app-selected); color: var(--app-link); }
+.viewer-tabs button:focus-visible,
+.compact-workbench-nav button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 1px; }
+
+.active-file-meta {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: 30px;
+    padding: 3px 12px;
+    border-bottom: 1px solid var(--app-border);
+    background: var(--app-surface);
+    color: var(--app-text-secondary);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.active-file-meta .path { min-width: 0; color: var(--app-text); font-weight: 600; }
+.file-date-meta { display: flex; gap: 12px; margin-inline-start: auto; }
 
 .viewer-card,
-.app-chat {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.viewer-tabs {
-    display: flex;
-    gap: 8px;
-    padding: 10px;
-    border-bottom: 1px solid #edf1f7;
-}
-
-.viewer-tabs button {
-    height: 30px;
-    border: 1px solid #e5eaf2;
-    border-radius: 6px;
-    background: #fff;
-    color: #596273;
-    cursor: pointer;
-    padding: 0 10px;
-}
-
-.viewer-tabs button.active {
-    border-color: rgba(255, 95, 46, .28);
-    background: #fff2ed;
-    color: #ff5f2e;
-}
-
 .preview-pane,
 .source-pane,
 .version-pane {
-    flex: 1;
+    flex: 1 1 0;
     min-height: 0;
-    height: 100%;
-    background: #f8fafc;
-}
-
-.build-pane { display: flex; flex-direction: column; }
-
-.preview-pane {
-    display: flex;
-    flex-direction: column;
-}
-
-.preview-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 10px;
-    min-height: 48px;
-    padding: 7px 12px;
-    border-bottom: 1px solid #edf1f7;
-    background: #fff;
-    color: #667085;
-    font-size: 12px;
+    min-width: 0;
 }
 
 .preview-canvas {
     flex: 1;
     min-height: 0;
     display: flex;
-    align-items: stretch;
     justify-content: center;
     overflow: auto;
-    background: #eef2f7;
-}
-
-.preview-canvas.is-desktop .preview-frame {
-    width: 100%;
-    height: 100%;
-}
-
-.preview-canvas.is-mobile {
-    align-items: flex-start;
-    padding: 20px;
-}
-
-.preview-canvas.is-mobile .preview-frame {
-    flex: 0 0 430px;
-    width: 430px;
-    max-width: 100%;
-    height: min(780px, calc(100vh - 310px));
-    min-height: 620px;
-    border: 8px solid #202734;
-    border-radius: 28px;
-    box-shadow: 0 18px 50px rgba(15, 23, 42, .22);
+    background: var(--app-surface);
 }
 
 .preview-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
     border: 0;
-    border-radius: 0;
-    background: #eef4f8;
+    background: var(--app-panel);
 }
 
-.preview-micro-app {
-    display: block;
-    overflow: auto;
+.preview-micro-app { overflow: auto; }
+.preview-canvas.is-mobile { padding: 12px; box-sizing: border-box; }
+.preview-canvas.is-mobile .preview-frame {
+    flex: 0 1 390px;
+    max-width: 100%;
+    max-height: 844px;
+    box-sizing: border-box;
+    border: 4px solid color-mix(in srgb, var(--app-text) 70%, var(--app-surface));
+    border-radius: 16px;
 }
+
+.source-pane :deep(.monaco-container > .resize-handle) { display: none; }
+.source-pane :deep(.monaco-toolbar) {
+    padding: 5px 8px;
+    background: #202128;
+    border-bottom-color: #363840;
+}
+
+.source-pane :deep(.monaco-toolbar .toolbar-left) { gap: 4px; }
+.source-pane :deep(.monaco-toolbar .toolbar-btn) {
+    height: 28px;
+    min-height: 28px;
+    padding: 0 7px;
+    border-color: transparent;
+    border-radius: var(--app-control-radius);
+    background: transparent;
+    color: #d4d8e2;
+    box-shadow: none;
+    font-size: 12px;
+}
+
+.source-pane :deep(.monaco-toolbar .toolbar-btn:hover) {
+    border-color: #555d6e;
+    background: #30343f;
+    color: #f8f9fc;
+}
+
+.source-pane :deep(.monaco-toolbar .toolbar-btn.ai-btn) {
+    border-color: #53567f;
+    background: #32334f;
+    color: #e1e4ff;
+    box-shadow: none;
+}
+
+.source-pane :deep(.monaco-toolbar .toolbar-btn.ai-btn:is(:hover, .active)) { background: #494c71; }
+.version-pane { overflow: hidden; }
+.version-pane :deep(.el-table__row) { cursor: pointer; }
+.workspace-skeleton { box-sizing: border-box; padding: 14px; }
 
 .empty-area,
 .empty-stage {
     display: grid;
-    place-items: center;
-    min-height: 260px;
-    color: #98a2b3;
+    flex: 1;
+    place-content: center;
+    justify-items: center;
+    color: var(--app-text-secondary);
     text-align: center;
-    padding: 24px;
+    padding: 16px;
 }
 
 .empty-stage {
@@ -2609,70 +2610,61 @@ function scrollAppChat() {
     margin: 0;
 }
 
-.app-chat-header {
-    align-items: flex-start;
-    justify-content: space-between;
-    border-bottom: 1px solid #edf1f7;
-}
-
-.app-chat-header small {
-    display: block;
-    margin-top: 3px;
-    color: #98a2b3;
-    max-width: 210px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .app-chat-messages {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 12px;
+    padding: 10px;
 }
 
-.app-chat-message {
-    margin-bottom: 12px;
-}
+.app-chat-message + .app-chat-message { margin-top: 12px; }
 
 .app-message-meta {
     display: flex;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 4px 6px;
     min-width: 0;
 }
 
 .app-message-meta strong {
-    color: #333946;
+    color: var(--app-text);
     font-size: 13px;
 }
 
-.app-message-meta small {
-    color: #98a2b3;
+.app-message-meta small { color: var(--app-text-secondary); }
+.app-message-meta :deep(.el-tag) {
+    --el-tag-bg-color: var(--app-surface);
+    --el-tag-border-color: var(--app-border);
+    --el-tag-text-color: var(--app-text-secondary);
+    max-width: 100%;
+}
+
+.app-message-meta :deep(.el-tag__content) {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .app-chat-message pre {
     margin: 5px 0 0;
-    border-radius: 8px;
-    background: #f4f6fa;
-    color: #303642;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-panel-radius);
+    background: var(--app-surface);
+    color: var(--app-text);
     font-family: inherit;
     white-space: pre-wrap;
-    word-break: break-word;
-    padding: 9px 10px;
+    overflow-wrap: anywhere;
+    padding: 8px 9px;
 }
 
-.app-chat-message.is-assistant pre {
-    background: #fff6f2;
-}
+.app-chat-message.is-assistant > pre { background: var(--app-panel); }
 
 .app-thinking {
     margin-top: 6px;
-    border: 1px solid #edf1f7;
-    border-radius: 8px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-panel-radius);
     overflow: hidden;
-    background: #fafcff;
+    background: var(--app-surface);
 }
 
 .app-thinking button {
@@ -2683,7 +2675,7 @@ function scrollAppChat() {
     gap: 6px;
     border: 0;
     background: transparent;
-    color: #667085;
+    color: var(--app-text-secondary);
     cursor: pointer;
     padding: 0 9px;
     text-align: left;
@@ -2697,9 +2689,9 @@ function scrollAppChat() {
     margin: 0;
     max-height: 140px;
     overflow: auto;
-    border-top: 1px solid #edf1f7;
-    background: #f8fafc;
-    color: #667085;
+    border: 0;
+    border-top: 1px solid var(--app-border);
+    border-radius: 0;
 }
 
 .app-thinking-placeholder {
@@ -2707,14 +2699,14 @@ function scrollAppChat() {
     align-items: center;
     gap: 5px;
     margin-top: 8px;
-    color: #98a2b3;
+    color: var(--app-text-secondary);
 }
 
 .app-thinking-placeholder span {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: #ff7a45;
+    background: var(--app-primary);
     animation: app-thinking-bounce 1s infinite ease-in-out;
 }
 
@@ -2755,12 +2747,13 @@ function scrollAppChat() {
     gap: 5px;
     max-width: 100%;
     min-height: 24px;
-    border: 1px solid #edf1f7;
-    border-radius: 999px;
-    background: #fff;
-    color: #667085;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-control-radius);
+    background: var(--app-surface);
+    color: var(--app-text-secondary);
     font-size: 12px;
     padding: 0 8px;
+    overflow-wrap: anywhere;
 }
 
 .attachment-chip button {
@@ -2771,84 +2764,68 @@ function scrollAppChat() {
     height: 18px;
     border: 0;
     background: transparent;
-    color: #98a2b3;
+    color: var(--app-text-secondary);
     cursor: pointer;
     padding: 0;
 }
 
-.attachment-chip.readonly {
-    border-radius: 6px;
+.app-chat-empty {
+    display: grid;
+    justify-items: center;
+    gap: 9px;
+    padding: 24px 8px;
+    color: var(--app-text-secondary);
+    line-height: 1.6;
+    text-align: center;
 }
 
-.app-chat-empty {
-    color: #9aa2af;
-    line-height: 1.7;
-}
+.app-chat-empty .el-icon { color: var(--app-link); font-size: 20px; }
 
 .app-chat-composer {
-    align-items: flex-end;
-    flex: 0 0 auto;
-    border-top: 1px solid #edf1f7;
-    border-bottom: 0;
-    background: #fff;
+    display: grid;
+    flex: none;
+    gap: 7px;
+    padding: 8px;
+    border-top: 1px solid var(--app-border);
+    background: var(--app-panel);
 }
 
-.app-chat-composer .el-button {
-    flex: 0 0 auto;
-}
-
-.app-chat-in-panel {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
+.app-chat-composer :deep(.el-textarea__inner) {
+    padding: 7px 8px;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-control-radius);
+    background: var(--app-surface);
+    color: var(--app-text);
     box-shadow: none;
 }
 
-.app-chat-in-panel .app-chat-composer {
-    align-items: stretch;
-    flex-direction: column;
-    padding: 10px;
+.app-chat-composer :deep(.el-textarea__inner:focus) {
+    border-color: var(--app-primary);
+    box-shadow: 0 0 0 2px var(--app-selected);
 }
 
-.app-chat-in-panel .app-chat-messages {
-    flex: 1 1 auto;
-    min-height: 0;
-}
+.app-chat-in-panel { flex: 1; }
 
 .app-composer-footer {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-columns: var(--app-control-height) minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
 }
 
 .attachment-input {
     display: none;
 }
 
-.icon-action {
-    width: 32px;
-    height: 32px;
-}
-
 .app-model-select {
     width: 100%;
+    min-width: 0;
 }
 
-.app-send-btn {
-    width: 34px;
-    height: 34px;
-    min-width: 34px;
-    border-radius: 50%;
+.app-composer-footer .icon-action,
+.app-composer-footer .app-send-btn {
+    width: var(--app-control-height);
     padding: 0;
-}
-
-.stop-btn {
-    height: 34px;
 }
 
 .ai-app-workbench {
@@ -2888,17 +2865,7 @@ body.dark .ai-app-workbench,
 }
 
 .app-gallery-hero,
-.app-card,
-.app-panel,
-.file-panel,
-.app-stage,
-.viewer-card,
-.app-chat,
-.app-chat-message pre,
-.app-chat-composer,
-.app-chat-in-panel,
-.preview-pane,
-.source-pane {
+.app-card {
     border-color: var(--app-border);
     background: var(--app-card);
     color: var(--app-text);
@@ -2911,9 +2878,7 @@ body.dark .ai-app-workbench,
 }
 
 .gallery-title .el-icon,
-.app-send-btn,
-.app-card-actions :deep(.el-button--primary),
-.stage-actions :deep(.el-button--primary) {
+.app-card-actions :deep(.el-button--primary) {
     border-color: transparent;
     background: linear-gradient(135deg, var(--app-primary), var(--app-primary-dark));
     color: var(--app-on-primary);
@@ -2922,128 +2887,78 @@ body.dark .ai-app-workbench,
 
 .gallery-title strong,
 .app-card h4,
-.app-card-meta strong,
-.app-develop-head strong,
-.active-file-meta .path,
-.app-chat-header strong,
-.app-message-meta strong,
-.source-tree-node.active {
+.app-card-meta strong {
     color: var(--app-text);
 }
 
 .gallery-title span,
 .app-card p,
 .app-card-top span,
-.app-card-meta span,
-.app-develop-head span,
-.app-item span,
-.active-file-meta,
-.publish-meta,
-.app-chat-empty,
-.app-message-meta span,
-.source-tree-node small {
+.app-card-meta span {
     color: var(--app-text-secondary);
 }
 
 .app-card:hover,
-.app-card.active,
-.app-item.active,
-.app-item:hover,
-.file-item.active,
-.file-item:hover,
-.source-tree :deep(.el-tree-node__content:hover) {
+.app-card.active {
     border-color: color-mix(in srgb, var(--app-primary) 40%, var(--app-border));
     background: color-mix(in srgb, var(--app-primary) 10%, var(--app-card));
     color: var(--app-primary);
 }
 
-.app-develop-head,
-.app-toolbar,
-.app-create,
-.file-panel header,
-.stage-toolbar,
-.app-chat-header,
-.active-file-meta,
-.publish-meta {
-    border-color: var(--app-border);
-    background: color-mix(in srgb, var(--app-primary) 5%, var(--app-panel));
-}
-
-.source-tree {
-    --el-tree-node-hover-bg-color: color-mix(in srgb, var(--app-primary) 10%, var(--app-card));
-    background: transparent;
-    color: var(--app-text);
-}
-
-.source-tree :deep(.el-tree-node__content) {
-    color: var(--app-text);
-}
-
-.viewer-tabs button,
-.attachment-chip {
-    border-color: var(--app-border);
-    background: var(--app-surface);
-    color: var(--app-text-secondary);
-}
-
-.viewer-tabs button.active,
-.viewer-tabs button:hover {
-    border-color: color-mix(in srgb, var(--app-primary) 36%, var(--app-border));
-    background: color-mix(in srgb, var(--app-primary) 12%, var(--app-card));
-    color: var(--app-primary);
-}
-
-.app-chat-composer :deep(.el-textarea__inner),
-.app-model-select :deep(.el-input__wrapper),
 .gallery-tools :deep(.el-input__wrapper) {
     background: var(--app-surface);
     color: var(--app-text);
     box-shadow: none;
 }
 
-.preview-frame {
-    background: #fff;
-}
-
-@media (max-width: 1400px) {
-    .ai-app-workbench {
-        grid-template-columns: minmax(300px, 340px) minmax(210px, 240px) minmax(0, 1fr);
-        gap: 8px;
+@container ai-app-detail (max-width: 960px) {
+    .ai-app-workbench.is-develop {
+        height: auto;
+        min-height: 100%;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(460px, 1fr);
     }
 
     .stage-actions {
-        gap: 6px;
+        margin-inline-start: 0;
+    }
+
+    .compact-workbench-nav {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px;
+        padding: 4px 8px;
+        border-bottom: 1px solid var(--app-border);
+    }
+
+    .workbench-pane:not(.is-compact-active) { display: none; }
+    .develop-chat-panel,
+    .file-panel { border-inline-end: 0; }
+}
+
+@container ai-app-detail (max-width: 620px) {
+    .workbench-header,
+    .viewer-toolbar {
+        padding-inline: 8px;
+    }
+
+    .active-file-meta { flex-wrap: wrap; gap: 4px 7px; }
+    .active-file-meta .path { max-width: calc(100% - 90px); }
+    .file-date-meta {
+        width: 100%;
+        flex-wrap: wrap;
+        gap: 4px 8px;
     }
 }
 
-@media (max-width: 1160px) {
-    .ai-app-workbench {
-        grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
-    }
-
-    .file-panel {
-        display: none;
-    }
+@media (pointer: coarse) {
+    .ai-app-workbench.is-develop { --app-control-height: 44px; }
+    .source-tree :deep(.el-tree-node__content) { min-height: 44px; }
+    .source-pane :deep(.monaco-toolbar .toolbar-btn) { min-height: 44px; }
+    .ai-app-workbench :deep(.el-segmented__item) { min-height: 44px; }
 }
 
-@media (max-width: 920px) {
-    .ai-app-workbench {
-        height: auto;
-        grid-template-columns: 1fr;
-    }
-
-    .app-content {
-        grid-template-columns: 1fr;
-    }
-
-    .app-panel,
-    .app-stage {
-        min-height: 420px;
-    }
-
-    .stage-toolbar {
-        align-items: flex-start;
-        flex-direction: column;
-    }
+@media (prefers-reduced-motion: reduce) {
+    .app-thinking-placeholder span { animation: none; }
 }
 </style>

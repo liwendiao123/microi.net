@@ -1,1 +1,1 @@
-{"version":3,"file":"mcp-did.d.ts","sourceRoot":"","sources":["../src/mcp-did.ts"],"names":[],"mappings":"AAKA;;;GAGG;AACH,wBAAgB,aAAa,CAAC,aAAa,CAAC,EAAE,MAAM,EAAE,QAAQ,SAAY,GAAG,MAAM,CAsBlF"}
+{"version":3,"file":"mcp-did.d.ts","sourceRoot":"","sources":["../src/mcp-did.ts"],"names":[],"mappings":"AAKA;;;GAGG;AACH,wBAAgB,aAAa,CAAC,aAAa,CAAC,EAAE,MAAM,EAAE,QAAQ,SAAY,GAAG,MAAM,CAsBlF;AAED,wBAAgB,iBAAiB,CAAC,KAAK,EAAE,MAAM,EAAE,QAAQ,EAAE,MAAM,GAAG,MAAM,CAQzE"}

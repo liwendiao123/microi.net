@@ -112,6 +112,12 @@ ApiRoutes: /api/SysMenu/GetSysMenuModel;/api/SysMenu/GetSysMenuStep
 
 历史 `/api/SysUser/*` 地址固定绑定对应会话动作，不能用请求体 `Action` 改成其它操作，并支持 `--OsClient--{OsClient}--` 租户后缀。路径与 Query 同时指定租户时必须一致。兼容 Controller 随后端程序交付，商城 SaaS 应用交付接口源码与多路由；两者需要分别更新。此 Controller 仅用于兼容，未来可能整体删除，新业务继续使用接口引擎。
 
+### 通过 gRPC 调用接口引擎
+
+`Microi.net.Api` 提供 `ApiEngine.Invoke` 调用一元 JSON 接口引擎。调用方在 `route` 传入 `ApiEngineKey` 或已有业务路径，在 `method` 指定原请求方法，在 `json` 和 `query` 传入原参数。`osclient` 使用 gRPC 元数据。接口继续使用启用状态、`StopHttp`、匿名、DiyToken 和 ApiRole 策略。客户端检查 `FormReply.json` 中的 `DosResult.Code`。
+
+`ApiEngine.Login`、`RefreshToken` 和 `Logout` 使用 `platform-sys-user-session` 对应的会话动作。会话 RPC 传稳定的 `did` 和 `osclient`。登录提交原有密码登录 JSON，续签和退出使用当前会话。`Controller.Invoke` 按原路由选择同址接口引擎或 Controller。部署和客户端示例见 [微服务指南](/doc/system-engine/micro-app.html#从后端微服务调用吾码主-api)。
+
 旧地址 `/api/Os/GetDateTimeNow` 和 `/api/SysLog/AddSysLog` 也纳入同一兼容入口，并分别由 SaaS 引擎应用中的 `platform-os-legacy-compatibility`、`platform-client-log` 唯一交付。路径及 OS 动作大小写不敏感，支持 `getDateTimeNow` 和租户路径后缀。时间接口允许匿名 GET/POST，保持 `{ Code:1, Data:'yyyy/MM/dd HH:mm:ss' }`；日志接口支持已登录用户 GET/POST，租户和用户由 DiyToken 确定，不能通过 `UserId/UserName/Category/Action` 伪造平台审计。日志返回成功表示进入现有异步持久化流程，查到日志记录后才代表持久化验收通过。
 
 旧部门树地址 `/api/SysDept/GetSysDeptStep` 由 SaaS 引擎应用的 `platform-sys-dept` 通过 `ApiRoutes` 交付，支持已登录用户 GET/POST、大小写和租户路径后缀。旧 JSON 请求 `{ "FormEngineKey":"Sys_Dept" }` 不必补 `Action`，返回原有 `{ Code, Data }` 及递归 `_Child` 结构，排序和组织范围仍使用既有部门逻辑。该历史地址固定为读树，即使传入 `Action:"DelSysDept"` 也不会删除；用户与租户来自 DiyToken，不信任请求的 `_CurrentUser`。新客户端使用 `/apiengine/platform-sys-dept` 并传 `{ "Action":"GetSysDeptStep" }`。
@@ -630,6 +636,15 @@ var result = V8.Notification.Send({
 ## 表单引擎 V8.FormEngine
 
 见平台文档：[FormEngine 用法](https://microi.net/doc/v8-engine/form-engine.html)。
+
+### 授权数据库聚合
+
+支持聚合的 API 运行时提供 `V8.FormEngine.GetTableDataAggregate(table, operation, field, conditions)`。
+操作支持 `count`、`sum` 和 `status`。计数时字段名传空字符串，条件使用 `_Where` 格式。
+聚合按当前登录者的表单、字段及行权限执行，并对授权关联引起的重复主记录去重。
+
+结果放在 `DataAppend`。`Total` 与 `Sum` 使用字符串保留精度，`Groups` 返回状态值和各组计数。
+查询后 V8 数据事件、无效字段、超过分组限制和查询失败会返回明确错误。
 
 后端接口引擎和后端表单 V8 事件在活跃 V8 上下文中调用 FormEngine 时，由服务端写入不可被外部 JSON 构造的可信标记，因此不要求 `_SysMenuId`。租户边界、平台保护表和脚本自身的业务校验仍然生效。浏览器或其它外部 HTTP 请求不能通过伪造 `_InvokeType: 'Server'` 获得该信任；`_InvokeType` 只控制是否触发表单事件，不是身份或授权标记。
 
@@ -3517,10 +3532,6 @@ Start 保留原 RequestId、Revision、Items 和预演 SHA；未知响应只用�
 取消只停止未发出的原单，Submitted/Unknown 按原 PromptId 核查；完整样本复读和独立 CAS 审批后仍保持生产关闭。
 各字段和确认串见 [AI 引擎容量测量](../system-engine/ai-engine.md#首次容量测量与独立批准配套候选)。
 内部 `PrepareMeasurementApproval` 只供可信控制面传递候选，不是公开 V8 动作。
-
-停用档位的首次测量仍由管理员从上述受管入口发起。业务派发回执可声明 `MeasurementOnly` 来禁止普通 `QueueLocalMedia` 投递。原生测量计划绑定已提交业务号及停用档位的原始哈希。
-
-`V8.AI.InspectPrivateVideoAsset(request)` 检查当前本人私有文件的实际视频规格。该检查只接受配置允许的业务入口和有效的本人文件引用，按原任务回读结果。需要前景或背景选点的受管档位使用检查结果及原文件摘要绑定驱动视频。对实际字段与限制，以受管档位和接口返回为准。
 
 准入接口处理 `Load/Claim/Complete/Fail/Unknown` 前先检查
 `V8.Method.RequireLocalMediaDispatchContext(V8.Param).Code === 1`；可信宿主把来源绑定到

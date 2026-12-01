@@ -351,6 +351,49 @@ function runDefaultSync({ sourceDefault = 'CURRENT_TIMESTAMP', targetDefault = n
   return { calls, result: fixture.result, debugLog: fixture.debugLog, target };
 }
 
+test('official directory imports retain compatible physical constraints on existing protected columns', () => {
+  const columns = [
+    { COLUMN_NAME: 'IsDeleted', COLUMN_TYPE: 'int(1)', COLUMN_DEFAULT: '0' },
+    { COLUMN_NAME: 'Sort', COLUMN_TYPE: 'int(11)', COLUMN_DEFAULT: null },
+    { COLUMN_NAME: 'State', COLUMN_TYPE: 'int(11)', COLUMN_DEFAULT: '1' }
+  ];
+  const actual = {
+    isdeleted: { COLUMN_TYPE: 'int(11)', IS_NULLABLE: 'NO', COLUMN_DEFAULT: '0' },
+    sort: { COLUMN_TYPE: 'bigint', IS_NULLABLE: 'NO', COLUMN_DEFAULT: '1' },
+    state: { COLUMN_TYPE: 'int(11)', IS_NULLABLE: 'NO', COLUMN_DEFAULT: '0' }
+  };
+  const calls = [];
+  const fixture = {
+    Package: { DiyTables: [{ Name: 'sys_dept' }] },
+    runtimeDatabaseType: 'mysql', runtimeIsSqlServer: false, trustedOfficialPlatformPackage: true,
+    isSafeIdentifier: () => true, debugLog: {},
+    groupPackagePhysicalColumns: () => ({ sys_dept: { TableName: 'sys_dept', Columns: columns } }),
+    getTargetPhysicalColumns: () => actual,
+    getPhysicalValue: (row, keys) => keys.map(key => row[key]).find(value => value != null),
+    V8: { Db: { FromSql: sql => ({ ExecuteNonQuery: () => { calls.push(sql); throw Error('protected directory'); } }) } }
+  };
+  vm.runInNewContext(['normalizeSqlType', 'getTextTypeCapacity', 'getIntegerTypeRank', 'chooseCompatibleColumnType',
+    'mapToMySQLType', 'packageOwnsPhysicalTable', 'syncPhysicalColumnsFromPackage']
+    .map(name => extractAssignedFunction(source, name)).join('\n'), fixture);
+  assert.deepEqual({ ...fixture.syncPhysicalColumnsFromPackage(null) }, { Added: 0, Modified: 0, Skipped: 3, Errors: 0 });
+  assert.equal(calls.length, 0);
+  assert.equal(fixture.preserveExistingDirectoryColumn('sys_dept', 'Name', { COLUMN_TYPE: 'varchar(50)' }, { COLUMN_TYPE: 'int', IS_NULLABLE: 'NO' }), false);
+  assert.equal(fixture.preserveExistingDirectoryColumn('sys_dept', 'State', columns[2], null), false);
+  assert.equal(fixture.preserveExistingDirectoryColumn('sys_user', 'PwdChangeRequired', columns[2], actual.state), false);
+  assert.equal(fixture.preserveExistingDirectoryColumn('custom_directory', 'State', columns[2], actual.state), false);
+  for (const table of ['sys_user', 'sys_dept', 'sys_role', 'sys_rolelimit', 'diy_job']) {
+    for (const type of ['bit(1)', 'tinyint(1)', 'tinyint(1) unsigned']) {
+      const legacy = { COLUMN_TYPE: type, IS_NULLABLE: 'NO' };
+      assert.equal(fixture.preserveExistingDirectoryColumn(table, 'IsDeleted', columns[0], legacy), true);
+      assert.equal(fixture.preserveExistingDirectoryColumn(table, 'Sort', columns[1], legacy), false);
+    }
+  }
+  assert.equal(fixture.preserveExistingDirectoryColumn('diy_job', 'IsDeleted', columns[0],
+    { COLUMN_TYPE: 'varchar(50)', IS_NULLABLE: 'NO' }), false);
+  fixture.trustedOfficialPlatformPackage = false;
+  assert.equal(fixture.preserveExistingDirectoryColumn('sys_dept', 'State', columns[2], actual.state), false);
+});
+
 test('failed package DDL stops before assets, but a concurrent completed object is accepted', () => {
   let tableExists = false;
   let indexExists = false;

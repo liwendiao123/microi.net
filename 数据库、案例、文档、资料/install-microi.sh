@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-11-20 17:50:50
+# 版本：v2026-11-24 18:59:51
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -30,6 +30,11 @@
 # ============================================================
 
 set -e
+
+case "${PowerBy:-}" in
+  cswork) DEPLOYMENT_POWER_BY=cswork ;;
+  *) DEPLOYMENT_POWER_BY='' ;;
+esac
 
 # 离线入口在完整包校验后提供本地依赖；在线用户不加载第二份业务安装流程。
 if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
@@ -1831,7 +1836,7 @@ repair_validate_api_environment() {
   done
   while IFS= read -r actual_key; do
     case "${actual_key}" in
-      OsClient|OsClientType|OsClientNetwork|OsClientDbType|OsClientDbConn|OsClientRedisHost|OsClientRedisPort|OsClientRedisPwd|OsClientRedisDataBase|OsClientDbMongoConn|ASPNETCORE_ENVIRONMENT|ASPNETCORE_URLS|DOTNET_ENVIRONMENT|DOTNET_RUNNING_IN_CONTAINER)
+      OsClient|OsClientType|OsClientNetwork|OsClientDbType|OsClientDbConn|OsClientRedisHost|OsClientRedisPort|OsClientRedisPwd|OsClientRedisDataBase|OsClientDbMongoConn|PowerBy|ASPNETCORE_ENVIRONMENT|ASPNETCORE_URLS|DOTNET_ENVIRONMENT|DOTNET_RUNNING_IN_CONTAINER)
         ;;
       *)
         echo "Microi：错误：应用编排包含不在后端启动白名单中的环境变量 ${actual_key}。"
@@ -8176,6 +8181,7 @@ ${APP_API_EXTRA_HOSTS}
       - OsClientRedisPwd=${REDIS_PASSWORD}
       - OsClientRedisDataBase=5
       - OsClientDbMongoConn=mongodb://root:${MONGO_ROOT_PASSWORD}@microi-install-mongodb:27017/?authSource=admin
+      - PowerBy=${DEPLOYMENT_POWER_BY}
     volumes:
       - /etc/localtime:/etc/localtime
       - /usr/share/fonts:/usr/share/fonts
@@ -8201,6 +8207,7 @@ ${COMPOSE_SERVICE_NETWORK}
     environment:
       - OsClient=
       - ApiBase=http://${ACCESS_IP}:${API_PORT}
+      - PowerBy=${DEPLOYMENT_POWER_BY}
     volumes:
       - /etc/localtime:/etc/localtime
       - /usr/share/fonts:/usr/share/fonts
@@ -8567,6 +8574,7 @@ ${APP_API_EXTRA_HOSTS}
       - OsClientRedisPwd=${REDIS_PASSWORD}
       - OsClientRedisDataBase=5
       - OsClientDbMongoConn=mongodb://root:${MONGO_ROOT_PASSWORD}@microi-install-mongodb:27017/?authSource=admin
+      - PowerBy=${DEPLOYMENT_POWER_BY}
     volumes:
       - /etc/localtime:/etc/localtime
       - /usr/share/fonts:/usr/share/fonts
@@ -8587,6 +8595,7 @@ ${COMPOSE_SERVICE_NETWORK}
     environment:
       - OsClient=${DEV_OS_CLIENT}
       - ApiBase=http://${ACCESS_IP}:${DEV_API_PORT}
+      - PowerBy=${DEPLOYMENT_POWER_BY}
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "10"}

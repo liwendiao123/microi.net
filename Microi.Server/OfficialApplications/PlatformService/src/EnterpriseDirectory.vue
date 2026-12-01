@@ -62,7 +62,7 @@
                         <el-skeleton v-if="sectionLoading && section !== 'adoption'" :rows="7" animated class="mci-directory-skeleton" />
                         <template v-else-if="section === 'directory'">
                             <div class="enterprise-directory-footer">
-                                <span>{{ !target ? '请选择已经纳管的系统。主租户角色继续在原角色菜单维护。' : target === owner ? '统一维护企业资料，按系统成员关系分发。' : '正在管理所选系统的目录与权限。' }}</span>
+                                <span>{{ !target ? '请选择已纳管系统。' : selectedKind === 'Role' ? '角色和权限归各系统，可在子系统的角色管理中直接维护。' : target === owner ? '维护企业资料，按成员关系同步至各系统。' : '受管资料修改后同步到关联的系统，本地资料仅在所选系统生效。' }}</span>
                                 <el-button v-if="target === owner || selectedKind === 'Role'" type="primary" :disabled="!target" @click="createSource">新增{{ objectTitles[selectedKind] }}</el-button>
                             </div>
                             <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="当前范围暂无目录记录">
@@ -98,7 +98,7 @@
                         </template>
                         <template v-else-if="section === 'adoption'">
                             <el-alert type="info" :closable="false" show-icon
-                                title="纳管时默认按原方式保留存量账号、组织、岗位和角色。需要建立已有记录的对应关系时，可先核对存量。" />
+                                title="纳管默认保留存量帐号、组织、岗位和角色。需要建立对应关系时，可先核对存量。" />
                             <div class="mci-directory-adoption-filters">
                                 <el-input v-model="adoptionSearch" clearable placeholder="搜索系统" aria-label="搜索系统" />
                                 <el-checkbox v-model="managedOnly">只看已纳管</el-checkbox>
@@ -141,8 +141,12 @@
                                     <template #default="{ row }"><el-tag :type="Number(row.Enabled) === 1 ? 'success' : 'info'">{{ Number(row.Enabled) === 1 ? '允许' : '停用' }}</el-tag></template>
                                 </el-table-column>
                                 <el-table-column prop="AuthorizationSource" label="授权来源" min-width="150" />
-                                <el-table-column label="操作" width="250">
-                                    <template #default="{ row }"><el-button link type="primary" @click="editMember(row)">角色与有效期</el-button><el-button link type="primary" @click="prepareIndependentCredential(row)">准备独立登录</el-button></template>
+                                <el-table-column label="操作" width="275">
+                                    <template #default="{ row }">
+                                        <el-button link type="primary" :disabled="busy" @click="editMember(row)">角色与有效期</el-button>
+                                        <el-button v-if="supportsLifecycle" link type="danger" :disabled="busy" @click="removeMember(row)">移出系统</el-button>
+                                        <el-button v-else link :disabled="busy" @click="prepareIndependentCredential(row)">准备独立登录</el-button>
+                                    </template>
                                 </el-table-column>
                             </el-table>
                         </template>
@@ -214,6 +218,9 @@
             <el-form label-position="top" :model="form" size="small" class="mci-directory-editor-form"
                 :disabled="busy || (editType === 'new-member' && assignmentFinished)">
                 <template v-if="editType === 'source'">
+                    <el-alert v-if="editContext" type="info" :closable="false"
+                        :title="editContext.Scope === 'Source' ? '保存到企业统一目录，受管资料会同步到成员系统。' : `仅保存到 ${systemLabel(editContext.Target)}`"
+                        :description="editContext.Scope === 'Local' ? '在子系统原菜单可继续调整帐号状态、组织和权限。' : ''" />
                     <el-form-item label="名称"><el-input v-model="form.Name" /></el-form-item>
                     <el-form-item v-if="selectedKind === 'User' && !editing?.Id" label="企业账号"><el-input v-model="form.Account" autocomplete="off" /></el-form-item>
                     <el-tabs v-if="selectedKind === 'Role' && target !== owner" v-model="roleTab">
@@ -258,11 +265,13 @@
                     <template v-if="selectedKind === 'User'">
                         <el-form-item label="联系电话"><el-input v-model="form.Phone" /></el-form-item>
                         <el-form-item label="邮箱"><el-input v-model="form.Email" /></el-form-item>
-                        <el-form-item label="组织"><el-select v-model="form.DeptId" clearable filterable><el-option v-for="item in roots.Department" :key="item.Id" :value="item.Id" :label="item.Name" /></el-select></el-form-item>
-                        <el-form-item label="岗位"><el-select v-model="form.JobIds" multiple clearable filterable><el-option v-for="item in roots.Job" :key="item.Id" :value="item.Id" :label="item.JobName" /></el-select></el-form-item>
-                        <el-form-item label="启用"><el-switch v-model="form.Enabled" /></el-form-item>
+                        <template v-if="editContext?.Scope !== 'Local'">
+                            <el-form-item label="组织"><el-select v-model="form.DeptId" clearable filterable><el-option v-for="item in roots.Department" :key="item.Id" :value="item.Id" :label="item.Name" /></el-select></el-form-item>
+                            <el-form-item label="岗位"><el-select v-model="form.JobIds" multiple clearable filterable><el-option v-for="item in roots.Job" :key="item.Id" :value="item.Id" :label="item.JobName" /></el-select></el-form-item>
+                            <el-form-item label="启用"><el-switch v-model="form.Enabled" /></el-form-item>
+                        </template>
                     </template>
-                    <el-form-item v-if="selectedKind === 'Department'" label="上级组织"><el-select v-model="form.ParentId" clearable filterable><el-option v-for="item in roots.Department.filter(value => value.Id !== editing?.Id)" :key="item.Id" :value="item.Id" :label="item.Name" /></el-select></el-form-item>
+                    <el-form-item v-if="selectedKind === 'Department' && editContext?.Scope !== 'Local'" label="上级组织"><el-select v-model="form.ParentId" clearable filterable><el-option v-for="item in roots.Department.filter(value => value.Id !== editing?.Id)" :key="item.Id" :value="item.Id" :label="item.Name" /></el-select></el-form-item>
                 </template>
                 <template v-else-if="editType === 'password' || editType === 'independent'">
                     <el-alert type="info" :closable="false" title="使用现有系统帐号的可信改密接口。密码仅本次提交，不写入同步任务或日志。" />
@@ -376,6 +385,7 @@ export default {
             assignmentPeople: [], assignmentError: '', assignmentResults: [], assignmentRequestIds: new Map(),
             currentPlan: null, resolutionRows: [], reviewVisible: false, editVisible: false, editTitle: '',
             editType: '', editing: null, form: {}, password: '', generation: 0, formRequestId: '',
+            editContext: null,
             roleTab: 'menu', roleTree: [], roleParents: {}, roleTables: [], rolePermissionHash: '',
             roleMcp: { Enabled: false, Scope: 'Role', CanWrite: false, CanDelete: false },
             permissionLabels: { Read: '查看', Add: '新增', Edit: '修改', Del: '删除', Export: '导出', Import: '导入' },
@@ -395,6 +405,7 @@ export default {
     computed: {
         kind() { return directoryKind(this.tableName); },
         owner() { return this.bootstrap?.Actor?.Owner || ''; },
+        supportsLifecycle() { return Number(this.bootstrap?.LifecycleVersion) >= 2; },
         systems() { return this.bootstrap?.Tenants || []; },
         managedSystems() { return this.systems.filter(system => this.policy(system.OsClient)?.Mode === 'Managed'); },
         filteredSystems() {
@@ -735,9 +746,10 @@ export default {
             });
         },
         async retireRole(record) {
-            if (!await this.confirm(`退役“${record.Name}”后，将回收此系统的直接和岗位授权，并保留原角色 Id 与历史记录。`, '退役应用角色')) return;
             await this.guarded(async () => {
-                await this.call('RetireRole', { Target: this.target, Id: record.Id, ExpectedHash: await directoryHash(record) });
+                const snapshot = this.supportsLifecycle ? await this.call('ReadForEdit', { Target: this.target, Kind: 'Role', Id: record.Id }) : null;
+                if (!await this.confirm(`退役“${snapshot?.Row.Name || record.Name}”后，将回收此系统的直接和岗位授权，并保留历史记录。`, '退役应用角色')) return;
+                await this.call('RetireRole', { Target: this.target, Id: record.Id, ExpectedHash: snapshot?.Hash || await directoryHash(record) });
                 await this.loadSection();
                 this.notify('角色已退役，授权回收已进入同步队列。');
             });
@@ -746,6 +758,24 @@ export default {
             await this.guarded(async () => { await this.call('ResumeWorker'); this.notify('自动同步任务已确认。'); });
         },
         async edit(record) {
+            await this.guarded(async () => {
+                const kind = this.selectedKind;
+                const target = this.target;
+                if (record.Id && target !== this.owner && kind !== 'Role' && !this.supportsLifecycle)
+                    throw new Error('请更新吾码 API，或切换到企业统一目录后修改共享资料。');
+                const snapshot = record.Id && this.supportsLifecycle
+                    ? await this.call('ReadForEdit', { Target: target, Kind: kind, Id: record.Id }) : null;
+                const row = snapshot?.Row || record;
+                if (row.Id && this.protectedRecord(row)) throw new Error('系统保护帐号或角色请在其原菜单维护。');
+                if (snapshot?.RoleCatalog) this.roleCatalog = snapshot.RoleCatalog;
+                if (snapshot?.Scope !== 'Local' && (kind === 'User' || kind === 'Department'))
+                    await this.loadRoots(kind === 'User' ? ['Department', 'Job'] : ['Department']);
+                this.editContext = snapshot;
+                this.formRequestId = '';
+                await this.openRowEditor(row);
+            });
+        },
+        async openRowEditor(record) {
             this.editType = 'source';
             this.editing = JSON.parse(JSON.stringify(record));
             this.form = { ...record, Name: record.Name || record.JobName || '', Enabled: Number(record.State) === 1,
@@ -759,17 +789,13 @@ export default {
                 this.roleTree = tree.roots;
                 this.roleParents = tree.parentById;
                 const limits = this.roleCatalog.Limits.filter(limit => limit.RoleId === record.Id);
-                this.rolePermissionHash = await directoryHash(limits);
+                this.rolePermissionHash = this.editContext?.PermissionHash || await directoryHash(limits);
                 const mcp = limits.find(limit => limit.Type === 'McpDevelopment');
                 this.roleMcp = mcp ? JSON.parse(mcp.Permission) : { Enabled: false, Scope: 'Role', CanWrite: false, CanDelete: false };
                 this.roleTables = limits.filter(limit => limit.Type === 'Table').map(limit => ({ Id: limit.FkId, Permissions: directoryIds(limit.Permission) }));
                 this.roleTab = 'menu';
             }
             this.editVisible = true;
-            if (this.selectedKind === 'User' || this.selectedKind === 'Department') {
-                const kinds = this.selectedKind === 'User' ? ['Department', 'Job'] : ['Department'];
-                this.loadRoots(kinds).catch(error => this.notify(error.message, false));
-            }
         },
         async createSource() {
             await this.edit({ Name: '', JobName: '', Account: '', State: 1, Jobs: '[]', DeptId: '', ParentId: '', Id: '' });
@@ -798,6 +824,16 @@ export default {
                 this.editType = 'member'; this.editing = record; this.editTitle = `系统授权 · ${this.personName(record.SourceUserId)}`;
                 this.form = { RoleIds: directoryIds(record.RoleIdsJson), Enabled: Number(record.Enabled) === 1, ExpiresTime: record.ExpiresTime || '' };
                 this.editVisible = true;
+            });
+        },
+        async removeMember(member) {
+            if (this.busy) return;
+            const target = this.target;
+            if (!await this.confirm(`移出“${this.personName(member.SourceUserId)}”后，将停止此帐号访问 ${this.systemLabel(target)}。保留帐号和业务记录。如需重新独立登录，由子系统管理员设置新密码并启用。`, '移出系统成员')) return;
+            await this.guarded(async () => {
+                await this.call('RemoveMember', { Target: target, Id: member.Id, ExpectedRevision: member.Revision });
+                await this.loadSection();
+                this.notify('成员已移出，帐号与业务记录已保留。');
             });
         },
         async addMember(selectedRows = [], useCurrentTarget = true) {
@@ -892,11 +928,17 @@ export default {
                 this.formRequestId ||= directoryRequestId();
                 if (this.editType === 'password') {
                     if (!this.password) throw new Error('请输入新密码。');
-                    const response = await configureV8().ApiEngine.Run('platform-sys-user-admin', {
-                        Action: 'UptSysUser', Id: this.editing.Id, Pwd: this.password
-                    });
-                    this.password = '';
-                    if (response?.Code !== 1) throw new Error(response?.Msg || '密码未更新。');
+                    const subject = { Target: this.owner, Kind: 'User', Id: this.editing.Id };
+                    try {
+                        const previous = await this.call('ReadOne', subject);
+                        const response = await configureV8().ApiEngine.Run('platform-sys-user-admin', {
+                            Action: 'UptSysUser', Id: this.editing.Id, Pwd: this.password
+                        });
+                        if (response?.Code !== 1) throw new Error(response?.Msg || '密码未更新。');
+                        const updated = await this.call('ReadOne', subject);
+                        if (!updated || !(Number(updated.PwdRevision) > Number(previous?.PwdRevision || 0)))
+                            throw new Error('未确认统一密码版本已更新。请核对主库系统帐号和 API 版本。');
+                    } finally { this.password = ''; }
                 } else if (this.editType === 'independent') {
                     try {
                         await this.call('StageIndependentCredential', { Target: this.target, Id: this.editing.Id,
@@ -913,26 +955,31 @@ export default {
                 } else {
                     if (!String(this.form.Name || '').trim()) throw new Error('请填写名称。');
                     let patch;
+                    const local = this.editContext?.Scope === 'Local';
                     if (this.selectedKind === 'User') {
-                        const department = this.roots.Department.find(item => item.Id === this.form.DeptId);
-                        patch = { Name: this.form.Name, Email: this.form.Email || '', Phone: this.form.Phone || '',
-                            DeptId: this.form.DeptId || '', DeptName: department?.Name || '',
-                            Jobs: JSON.stringify(this.form.JobIds), State: this.form.Enabled ? 1 : 2 };
+                        patch = { Name: this.form.Name, Email: this.form.Email || '', Phone: this.form.Phone || '' };
+                        if (!local) {
+                            const department = this.roots.Department.find(item => item.Id === this.form.DeptId);
+                            Object.assign(patch, { DeptId: this.form.DeptId || '', DeptName: department?.Name || '',
+                                Jobs: JSON.stringify(this.form.JobIds), State: this.form.Enabled ? 1 : 2 });
+                        }
                         if (!this.editing.Id) {
                             if (!this.form.Account) throw new Error('请填写企业账号。');
                             patch.Account = this.form.Account;
                         }
                     } else if (this.selectedKind === 'Job') patch = { JobName: this.form.Name };
-                    else if (this.selectedKind === 'Department') patch = { Name: this.form.Name, ParentId: this.form.ParentId || '' };
+                    else if (this.selectedKind === 'Department') patch = local ? { Name: this.form.Name }
+                        : { Name: this.form.Name, ParentId: this.form.ParentId || '' };
                     else patch = { Name: this.form.Name, Remark: this.form.Remark || '',
                         BaseLimit: JSON.stringify(this.form.BaseLimits || []), DeptIds: JSON.stringify(this.form.DepartmentIds || []) };
                     const roleDetails = this.selectedKind === 'Role' && this.target !== this.owner
                         ? { Menu: directoryMenuGrants(this.roleTree), Mcp: this.roleMcp,
                             Table: this.roleTables.map(grant => ({ Id: grant.Id, Permission: JSON.stringify(grant.Permissions) })) } : null;
-                    const saved = await this.call(roleDetails ? 'SaveRole' : 'SaveSource', {
+                    const action = roleDetails ? 'SaveRole' : this.editContext?.Scope === 'Local' ? 'SaveLocal' : 'SaveSource';
+                    const saved = await this.call(action, {
                         RequestId: this.formRequestId,
-                        Target: this.target, Kind: this.selectedKind, Id: this.editing.Id, Patch: patch,
-                        ExpectedHash: this.editing.Id ? await directoryHash(this.editing) : '', RoleDetails: roleDetails,
+                        Target: this.editContext?.Target || this.target, Kind: this.selectedKind, Id: this.editing.Id, Patch: patch,
+                        ExpectedHash: this.editContext?.Hash || (this.editing.Id ? await directoryHash(this.editing) : ''), RoleDetails: roleDetails,
                         ExpectedPermissionHash: this.rolePermissionHash
                     });
                     this.invalidateRoot(this.selectedKind);
@@ -949,7 +996,8 @@ export default {
                 }
                 this.editVisible = false;
                 this.formRequestId = '';
-                this.notify('已保存，相关同步结果可在“同步与恢复”中查看。');
+                this.notify(this.editType === 'password' ? '统一密码已更新，关联子系统登录使用新密码。'
+                    : this.editContext?.Scope === 'Local' ? '本地资料已保存。' : '已保存。');
                 await this.loadSection();
             });
         },
@@ -964,6 +1012,26 @@ export default {
         async detach(target) {
             await this.guarded(async () => {
                 const preview = await this.call('DetachPlan', { Target: target });
+                if (preview.LifecycleVersion >= 2) {
+                    if (!await this.confirm(`退出 ${this.systemLabel(target)} 的统一纳管将处理 ${preview.TotalMembers} 名成员。保留帐号、角色与业务记录。可安全移交的帐号沿用当前密码，其余帐号停用，由子系统管理员按需重置。`, '退出统一管理')) return;
+                    const request = { Target: target, ExpectedRevision: preview.Revision, ExpectedHash: preview.ExitHash,
+                        RequestId: preview.ExitRequestId || directoryRequestId(), AutoPrepare: true };
+                    let remaining = Infinity;
+                    try {
+                        for (;;) {
+                            const result = await this.call('Detach', request);
+                            if (result.Completed) {
+                                const summary = result.Summary || {};
+                                this.notify(`已退出纳管。${summary.ExitPrepared || 0} 个帐号可独立登录，${summary.ExitReset || 0} 个需本地重置，${summary.ExitInactive || 0} 个保持停用或已不存在。`);
+                                break;
+                            }
+                            if (!(result.Remaining >= 1 && result.Remaining < remaining))
+                                throw new Error('还有帐号待处理，请从“继续退出”恢复。');
+                            remaining = result.Remaining;
+                        }
+                    } finally { this.bootstrap = await this.call('Bootstrap'); }
+                    return;
+                }
                 if (!preview.Readiness?.Ready) throw new Error(`还有 ${preview.Readiness?.Pending?.length || 0} 名成员未准备独立登录，请先在“系统成员”中处理。`);
                 if (!await this.confirm(`退出 ${target} 前必须已经验证其独立登录方式。退出保留原记录与业务关联，并阻止旧同步任务继续写入。`, '退出统一管理')) return;
                 await this.call('Detach', { Target: target, ExpectedRevision: preview.Revision,
@@ -973,6 +1041,8 @@ export default {
         },
         async abortDetach(target) {
             await this.guarded(async () => {
+                if (this.supportsLifecycle && !(await this.call('DetachPlan', { Target: target })).CanAbort)
+                    throw new Error('已有帐号完成独立登录交接，请点击“继续退出”。');
                 const policy = this.policy(target);
                 if (!await this.confirm('恢复统一纳管后，将重新核对并同步目录，旧退出任务与旧同步版本均失效。', '恢复统一纳管')) return;
                 await this.call('AbortDetach', { Target: target, ExpectedRevision: policy.Revision });

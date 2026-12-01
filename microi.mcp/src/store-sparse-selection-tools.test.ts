@@ -21,3 +21,46 @@ test('standard engine MCP keeps bounded sparse selectors and both CAS proofs wit
   assert.notEqual(response.isError,true);assert.deepEqual(calls,[{key:'ai_app_publish_store',params}]);
  } finally {await client.close();await server.close();}
 });
+
+test('MCP exposes selected business rows in marketplace packages and forwards both selection modes', async () => {
+  const calls: Array<{ key: string; params: unknown }> = [];
+  const fake = {
+    executeEngine: async (key: string, params: unknown) => {
+      calls.push({ key, params });
+      return { Code: 1 };
+    },
+    writeAuditLog: async () => ({ Code: 1 }),
+  } as unknown as MicroiClient;
+  const server = createMcpServer(fake, { osClient: 'fixture', apiBaseUrl: 'https://fixture.example', label: 'fixture', codexMode: true });
+  const client = new Client({ name: 'store-data-selection-test', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const description = await client.callTool({
+      name: 'microi_codex',
+      arguments: { action: 'describe_tool', params: { name: 'microi_run_engine' } },
+    });
+    const text = JSON.stringify(description);
+    assert.match(text, /业务数据.{0,30}DataSelections/);
+    for (const term of ['RowIds', 'Where', 'DataSets.Rows', 'InsertIfMissing', 'UpsertById', 'ConflictFields', 'sys_rolelimit', 'sys_osclients', '附件本体', '5000']) {
+      assert.ok(text.includes(term), `Missing marketplace data guidance: ${term}`);
+    }
+
+    const engineKey = 'export-microi-store-package';
+    const params = {
+      DataSelections: [
+        { TableId: 'warehouse-table', SelectionMode: 'Ids', RowIds: ['warehouse-record'] },
+        { TableId: 'product-table', SelectionMode: 'Where', Where: [['Enabled', '=', 1]], ConflictPolicy: 'InsertIfMissing', ConflictFields: ['Code'] },
+      ],
+    };
+    const response = await client.callTool({
+      name: 'microi_codex',
+      arguments: { action: 'microi_run_engine', params: { apiEngineKey: engineKey, params, confirmExecution: engineKey } },
+    });
+    assert.notEqual(response.isError, true);
+    assert.deepEqual(calls, [{ key: engineKey, params }]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});

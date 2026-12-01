@@ -368,7 +368,7 @@ public class SaaSRuntimeConfigurationTests
             relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (relativePath.EndsWith("/install-microi-offline.sh", StringComparison.Ordinal))
         {
-            // 离线包先完整校验，再委托同目录安装器；十项启动变量仍检查同一份真实编排。
+            // 离线包先完整校验，再委托同目录安装器；两种入口检查同一份真实编排。
             const string verifyPackage = "python3 -I \"$ROOT/offline/verify.py\" \"$ROOT\"";
             const string delegateInstaller = "bash \"$ROOT/install-microi.sh\"";
             Assert.Contains(verifyPackage, source, StringComparison.Ordinal);
@@ -405,11 +405,12 @@ public class SaaSRuntimeConfigurationTests
         {
             "OsClient", "OsClientType", "OsClientNetwork", "OsClientDbType",
             "OsClientDbConn", "OsClientRedisHost", "OsClientRedisPort",
-            "OsClientRedisPwd", "OsClientRedisDataBase", "OsClientDbMongoConn"
+            "OsClientRedisPwd", "OsClientRedisDataBase", "OsClientDbMongoConn", "PowerBy"
         };
 
         Assert.True(expected.SetEquals(keys),
-            $"API 环境变量不符合十项启动清单。实际：{string.Join(",", keys.OrderBy(x => x))}");
+            $"API 环境变量不符合启动清单。实际：{string.Join(",", keys.OrderBy(x => x))}");
+        Assert.Equal(4, Regex.Matches(source, @"(?m)^\s*-\s*PowerBy=\$\{DEPLOYMENT_POWER_BY\}\r?$").Count);
     }
 
     [Fact]

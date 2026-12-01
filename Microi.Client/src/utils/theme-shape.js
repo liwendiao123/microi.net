@@ -1,3 +1,5 @@
+import { notifyFrameworkAppearanceCommit } from "./framework-appearance-commit.js";
+
 // 旧租户没有新增账号字段时仍可在当前浏览器立即切换。
 const STORAGE_KEY = "mci:corner-style";
 
@@ -21,6 +23,7 @@ export function setCornerStyle(value, options = {}) {
     } catch {
         // 私密模式禁用存储时仍保留本次页面的切换效果。
     }
+    notifyFrameworkAppearanceCommit();
     return style;
 }
 

@@ -122,6 +122,69 @@ public class StartupDependencySqlServerIntegrationTests
         }
     }
 
+    [Fact(Skip = "Requires an isolated SQL Server fixture", SkipUnless = nameof(HasSqlServerTestConnection))]
+    public async Task MarketplaceBootstrap_RestoresRuntimeFieldMetadataForExistingSqlServerColumns()
+    {
+        var connection = new SqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("MICROI_UPGRADE_SQLSERVER_TEST_CONN")!);
+        SqlServerFixtureGuard.Verify(connection);
+        var databaseName = "microi_upgrade_fixture_" + Guid.NewGuid().ToString("N");
+        connection.InitialCatalog = "master";
+        var master = MicroiORMExtensions.CreateDbSession(connection.ConnectionString, DatabaseType.SqlServer);
+        master.FromSql($"CREATE DATABASE [{databaseName}]").ExecuteNonQuery();
+        connection.InitialCatalog = databaseName;
+        var database = MicroiORMExtensions.CreateDbSession(connection.ConnectionString, DatabaseType.SqlServer);
+        var providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = providerField.GetValue(null);
+        var services = new ServiceCollection();
+        services.AddMicroiORM();
+        var cache = new CacheTenant();
+        services.AddSingleton<IMicroiCacheTenant>(cache);
+        using var provider = services.BuildServiceProvider();
+        MicroiEngine.Init(provider);
+        try
+        {
+            database.FromSql(@"CREATE TABLE dbo.diy_table (Id nvarchar(36) PRIMARY KEY, Name nvarchar(100),
+                Description nvarchar(255), IsDeleted bit, DataBaseId nvarchar(36), DataBaseName nvarchar(100));
+                CREATE TABLE dbo.diy_field (Id nvarchar(36) PRIMARY KEY, TableId nvarchar(36), TableName nvarchar(100),
+                Name nvarchar(100), Label nvarchar(255), Type nvarchar(100), Component nvarchar(100), IsDeleted bit);
+                CREATE TABLE dbo.sys_microiservice (Id nvarchar(36) PRIMARY KEY, MsKey nvarchar(100), Runtime nvarchar(50),
+                StorageMode nvarchar(50), MsUrl nvarchar(255), EntryPath nvarchar(255), BuildVersion nvarchar(50), AssetsJson nvarchar(max));
+                CREATE TABLE dbo.sys_microiservice_page (Id nvarchar(36) PRIMARY KEY, MicroServiceId nvarchar(36),
+                MicroServiceKey nvarchar(100), RoutePath nvarchar(255), EntryPath nvarchar(255), IsEnable bit);
+                INSERT INTO dbo.diy_table (Id, Name, Description, IsDeleted) VALUES ('legacy-service', 'sys_microiservice', N'自定义描述', 0);
+                INSERT INTO dbo.diy_field (Id, TableId, Name, Label, IsDeleted) VALUES ('legacy-key', 'legacy-service', 'MsKey', N'自定义标识', 0);")
+                .ExecuteNonQuery();
+            var client = new OsClientSecret { OsClient = "startup_sqlserver_fixture", Db = database, DbRead = database };
+
+            async Task AssertMetadata()
+            {
+                await UpgradeAppStore.EnsureMarketplaceMetadataBootstrapUnderLeaseAsync(client);
+                var serviceFields = database.FromSql(@"SELECT Name FROM dbo.diy_field
+                    WHERE TableId='legacy-service' AND IsDeleted=0 ORDER BY Name").ToList<string>();
+                Assert.Equal(new[] { "AssetsJson", "BuildVersion", "EntryPath", "MsKey", "MsUrl", "Runtime", "StorageMode" }, serviceFields);
+                Assert.Equal("自定义标识", database.FromSql("SELECT Label FROM dbo.diy_field WHERE Id='legacy-key'").ToScalar<string>());
+                Assert.Equal("自定义描述", database.FromSql("SELECT Description FROM dbo.diy_table WHERE Id='legacy-service'").ToScalar<string>());
+                var pageFields = database.FromSql(@"SELECT f.Name FROM dbo.diy_field f
+                    INNER JOIN dbo.diy_table t ON t.Id=f.TableId WHERE t.Name='sys_microiservice_page' AND f.IsDeleted=0 ORDER BY f.Name")
+                    .ToList<string>();
+                Assert.Equal(new[] { "EntryPath", "IsEnable", "MicroServiceId", "MicroServiceKey", "RoutePath" }, pageFields);
+            }
+
+            await AssertMetadata();
+            var total = database.FromSql("SELECT COUNT(*) FROM dbo.diy_field").ToScalar<int>();
+            var clears = cache.Cleared.Count;
+            await AssertMetadata();
+            Assert.Equal(total, database.FromSql("SELECT COUNT(*) FROM dbo.diy_field").ToScalar<int>());
+            Assert.Equal(clears, cache.Cleared.Count);
+        }
+        finally
+        {
+            providerField.SetValue(null, previous);
+            master.FromSql($"ALTER DATABASE [{databaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{databaseName}]").ExecuteNonQuery();
+        }
+    }
+
     private sealed class CacheTenant : IMicroiCacheTenant
     {
         public List<string> Cleared { get; } = new();

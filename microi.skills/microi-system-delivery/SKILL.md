@@ -3,7 +3,7 @@ name: microi-system-delivery
 description: 已初始化吾码工作区的默认 AI 开发总控入口，用户只描述需求也必须读取，无需指定 Skill 名称。用于通过 MCP、VS Code 插件、V8、低代码、UniApp/H5、PC 后台和 Playwright E2E 开发、修改、分析或交付 Microi 系统，按用户范围路由相关专项 Skills。
 ---
 
-> 修改已有 MicroService 前，必须按 `../workspace-conventions/SKILL.md` 首部的“每次修改微服务前重新拉取”规则执行完整远端拉取、本地逐文件校验和三方合并；完成后才编辑，保存修改前源码哈希并用于同步 CAS。此项不能延后到发布时才做。
+> 每次修改已有前端微应用或后端微服务前，按 `../workspace-conventions/SKILL.md` 的协作入口运行 `microi_prepare_microservice_edit`。收到当前工程的 `readyToEdit=true` 回执后才开始编辑，并将 `editId` 和对应版本基线用于同步或部署。发现并行编辑时建议一方暂停，重叠改动保留双方并解决差异。
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
 
@@ -11,7 +11,7 @@ description: 已初始化吾码工作区的默认 AI 开发总控入口，用户
 
 浏览器交互验收先执行 `workspace-conventions/SKILL.md` 首部的浏览器选择规则：用户未指定时默认使用当前 Codex/WorkBuddy/DSH 宿主的内置浏览器，包括新开发 PC 后台、UniApp/H5 与本地预览；仅在没有内置浏览器、必要能力不支持或有界诊断确认不可用时降级到本地浏览器。具体测试、独立 CI 与会话隔离按 `playwright-e2e` 执行。
 
-所有范围的收尾都必须执行 [测试临时文件随任务清理](../workspace-conventions/SKILL.md#测试临时文件必须随任务清理强制)：每轮测试结束清理本任务 `.tmp`、宿主临时目录、隔离源码/运行副本和已结束工作树，交付必需证据先最小归档，失败/中断也要回收；独立回读删除结果，并逐项说明确需暂留的文件、体积、原因与清理时机。脚本需有实际 teardown，不能把文字规范当作自动清理功能。
+从主源码目录运行项目现有测试，优先查看终端或浏览器里的结果。确需写入 `.tmp` 的文件按 [测试临时文件随任务清理](../workspace-conventions/SKILL.md#测试临时文件必须随任务清理强制) 登记。每轮验收结束先回读必需证据的归档，再立即删除该轮可清理产物及空的独占临时目录，验证路径已不存在。失败或中断时执行同一收尾，确需暂留的证据记录路径、体积、原因与清理时机。脚本生成的一次性文件由实际 teardown 回收。
 
 本 Skill 来自一次完整业务系统交付复盘。目标是让下一套 OA、ERP、MES、CRM、商城、预约、互联网项目等 Microi 系统少走返工路：先固定事实源，再用 MCP 正确建模，最后用可视化和业务闭环测试证明可交付。
 

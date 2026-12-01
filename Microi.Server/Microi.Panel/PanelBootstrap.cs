@@ -10,7 +10,7 @@ public sealed record PanelBootstrapPlan(string Root,string PublicUrl,int Port,st
 public sealed record PanelBootstrapFiles(string Environment,string Compose,byte[] Certificate,string CertificatePassword,string Fingerprint);
 public static class PanelBootstrap
 {
-    public const string DefaultImage="registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.4";
+    public const string DefaultImage="registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.3";
     public static PanelBootstrapFiles Build(PanelBootstrapPlan plan)
     {
         if(!plan.Root.StartsWith('/')||plan.Root=="/"||plan.Root.Split('/').Any(x=>x is "." or "..")||plan.Root.Any(x=>char.IsControl(x)||x is ':' or '\\'))throw new OpsException("面板目录必须为独立的 Linux 绝对目录，不能包含上级路径、冒号或控制字符。");

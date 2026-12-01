@@ -999,6 +999,39 @@ public class FormEngineTenantBoundaryTests
         Assert.False(clientBatch[0]._TrustedServerInvocation);
     }
 
+    [Theory]
+    [InlineData("false", 0)]
+    [InlineData("true", 1)]
+    [InlineData("0", 0)]
+    [InlineData("1", 1)]
+    public async Task DesignerSaveArguments_KeepTableAndRowIdentityWhenIsDeletedIsBooleanOrInteger(
+        string value, int expected)
+    {
+        var request = JObject.Parse($$"""
+            {
+              "FormEngineKey": "Diy_Table",
+              "Id": "table-id",
+              "OsClient": "tenant-a",
+              "_InvokeType": "Client",
+              "_CurrentUser": {"Id": "user-id"},
+              "IsDeleted": {{value}}
+            }
+            """);
+        var engine = new FormEngine();
+        var param = await engine.DynamicToDiyTableRowParam(request);
+        var batch = await engine.DynamicToDiyTableRowParamList(new JArray(request));
+
+        foreach (var item in new[] { param, Assert.Single(batch) })
+        {
+            Assert.Equal("Diy_Table", item.FormEngineKey);
+            Assert.Equal("table-id", item.Id);
+            Assert.Equal("tenant-a", item.OsClient);
+            Assert.Equal(expected, item.IsDeleted);
+            Assert.True(JToken.DeepEquals(request["IsDeleted"], item._RowModel["IsDeleted"]));
+            Assert.False(item._TrustedServerInvocation);
+        }
+    }
+
     [Fact]
     public async Task TypedNativeMetadataContextSurvivesAdapterWithoutAuthorizationElevation()
     {

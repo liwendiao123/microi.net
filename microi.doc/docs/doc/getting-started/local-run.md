@@ -151,10 +151,6 @@ SQL Server 验收还应覆盖 Unicode 文本、带单引号的创建人姓名和
 
 API 发行冒烟临时使用所选本地配置的十个基础设施 `AppSettings` 字段，不复制 `DevLoginBypass`，也不修改源配置。退出时先恢复公共配置原始字节，再回收临时文件；恢复失败会停止发布并保留证据。产物复用、Docker 构建及上传前还会检查公共模板的字节与哈希，拒绝环境配置或冒烟备份进入发行包；镜像配置只按不可变 imageId 静态读取，不启动测试容器。
 
-一键发行通过独立标签加载 API、PC 和官网镜像，并核对本次构建的镜像 ID。
-PC 推送前还会逐文件校验镜像内的网页资源和 Nginx 配置。
-镜像文件与已测试的构建产物不一致时，脚本会停止推送。
-
 Windows 清理采用普通 PowerShell 删除，先检查真实路径、祖先链接、Git 标记、受保护属性和文件占用，不默认使用 `-Force`。清理失败保留归属清单及错误，不升级为强删；发布原失败码保留，原成功但清理失败则返回非零。`blocked by policy` 若发生在 shell 启动前，脚本内检查与收尾均未执行，应先定位当前执行器和拒绝阶段；不要改 ACL、清除属性或换工具绕过。硬杀或掉电后需按归属清单重新核验并补清，不能整体清空共享 `.tmp`。
 
 后端测试统一位于 `/Microi.Server/Microi.Tests`。它合并了历史
@@ -294,8 +290,6 @@ System.Drawing.Common 的 .NET 10 支持程序集还引用 System.Formats.Nrbf�
 
 共享源码持续变化时，可将完整候选源码及依赖保存到独立发布目录，在那里运行同一 PlatformRelease 和一键发布脚本。专用测试服务使用独立端口，并通过发布脚本变量 `MICROI_RELEASE_BACKEND_PORT`、`MICROI_RELEASE_FRONTEND_PORT` 指定收尾端口，默认仍为 61501、61500。进程管理器继续检查 PID、命令行和工作区归属；原工作区服务不受影响。这两个变量仅用于发布脚本，不是生产 API 配置。
 
-
-Windows Git Bash 的 MSYS PID 与 Windows 原生 PID 不同。一键发布先用真实 `ps` 的 `WINPID` 映射登记 API、PC、官网或 Agent 发布锁，退出时用同一个原生 PID 和令牌释放。映射缺失、重复或进程已退出均停止发布；不借用其它存活进程。旧 API 热修复归属检查以 UTF-8 读取中文入口，并核对实际工作区路径，不仅依赖锁中的标签。
 独立目录只用于解决实际的并发冲突或冻结构建输入。修复验收后，必须把源码、测试和必要文档安全合回开工时的原分支，并核对主工作区包含相同成果；不能以临时目录中的测试或镜像发布代替源码交付。
 
 源码任务使用 `Microi.Server/tools/release-coordination.mjs` 保存和核验收尾证据：
@@ -309,6 +303,8 @@ Windows Git Bash 的 MSYS PID 与 Windows 原生 PID 不同。一键发布先用
 调用格式为 `node Microi.Server/tools/release-coordination.mjs "<主工作区绝对路径>" <入口>`；任务记录位于主工作区 `.tmp/microi-release-coordination/`，独立仓的文件分别登记所属仓库。工具只做核验和记录，不代替归属确认，也不会自动删除目录。
 
 `validated-local`、`published` 和 `closed` 分别表示本地验收、渠道发布与任务收尾。硬中断可能跳过清理，接续时先核对自有资产再补清；唯一源码、共享服务和其他任务文件必须保留。关闭后的证据允许后续正常开发，但原临时路径重新出现时必须重新处理。
+
+Windows Git Bash 的 MSYS PID 与 Windows 原生 PID 不同。一键发布先用真实 `ps` 的 `WINPID` 映射登记 API、PC、官网或 Agent 发布锁，退出时用同一个原生 PID 和令牌释放。映射缺失、重复或进程已退出均停止发布；不借用其它存活进程。旧 API 热修复归属检查以 UTF-8 读取中文入口，并核对实际工作区路径，不仅依赖锁中的标签。
 
 进程管理器在 PowerShell 5 和 7 中显式设置 UTF-8 控制台与管道输出，避免 Git Bash
 继承 Windows 旧代码页后出现中文诊断乱码。编码不影响锁校验和停止范围；修复后仍须
@@ -333,6 +329,29 @@ V8、第三方接口、生产数据和基础设施绝对无误；正式发布还
 响应前重启和滚动升级。
 
 ---
+
+### 源码编译与商城启动恢复排错
+
+`Microi.MongoDB.Driver` 的上游源码提取任务使用 `RoslynCodeTaskFactory` 自带的
+`netstandard` 编译引用。Visual Studio 的 MSBuild 与 `dotnet msbuild` 都应使用此方式，
+不要再手工添加 `System.IO.Compression`、`System.IO.Compression.FileSystem` 短名引用，
+也不要混入 .NET Framework 压缩程序集。否则可能出现 `MSB3755`、`MSB4036` 或重复类型错误。
+
+可以先单独验证提取任务，再构建公开解决方案：
+
+```powershell
+dotnet msbuild Microi.Server/Microi.MongoDB.Driver/Microi.MongoDB.Driver.csproj -t:PrepareVerifiedMongoDriverSource
+dotnet build Microi.Server/Microi.net.sln -c Release
+```
+
+如果启动恢复停在“应用商城平台微服务运行配置不完整”，需要同时核对
+`sys_microiservice`、`sys_microiservice_page` 的物理列与表单字段元数据。
+只有物理列、缺少字段元数据时，安装器通过 FormEngine 保存的 `Runtime`、
+`StorageMode`、`EntryPath` 或 `BuildVersion` 等属性可能被忽略。
+
+修复后的启动自举在现有升级租约中，从内置恢复包补齐这两张运行表缺失且确有物理列的
+元数据，再进行安装和强回读；保留原有字段定义、业务数据和配置。失败不推进
+`ServerVersion`，修复后重新启动重试。不要手工把升级版本号改成成功值来跳过检查。
 
 ### 🐳 本地编译发布到 Docker 镜像
 

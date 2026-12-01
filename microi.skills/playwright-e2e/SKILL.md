@@ -11,11 +11,11 @@ description: 按 Microi 系统真实业务逻辑进行 Playwright 全自动化�
 
 桌面人工补充或新建浏览器验收默认只选一个常规 CSS 视口：优先复现用户实际浏览器尺寸，未知时用 1920×1080。截图文件像素还受设备缩放影响，不能据此强制 4K；仅用户明确要求或问题涉及超宽屏时追加 4K，移动端或响应式改动按需补充相关窄屏。沿用已有有效验收，不为截图分辨率重复整套用例；正式脚本既有 Full 不在运行中删减。核心发布已冻结后，新增规范文案独立交付，不因此重启合格候选的构建、测试或上传。
 
-每轮测试成功、失败、取消或中断退出时，在 `finally` / teardown 中关闭本任务 browser/context 和临时写入进程，再按 [测试临时文件随任务清理](../workspace-conventions/SKILL.md#测试临时文件必须随任务清理强制) 删除本任务 `.tmp` 下的一次性脚本、夹具及无用途的截图、trace、video、日志和编译副本。交付必需证据先最小归档并回读，失败排查只暂留有明确归属和清理时机的最小集合；报告和截图路径规则不构成永久保留许可，结束后必须单独验收清理结果。
+直接复用项目已有测试入口。交互巡检优先查看宿主浏览器里的结果，需要持久证据时只保存与验收相关的截图、日志和断言结果。每轮结束在 `finally` / teardown 中关闭本轮创建的 browser/context 和临时写入进程，按[测试临时文件清理规则](../workspace-conventions/SKILL.md#测试临时文件必须随任务清理强制)归档必要证据、删除本轮临时文件并回读清理结果。
 
-> **2026-05 更新（重要）**：Microi.Agent 插件生成的E2E 配置、用例和帮助器保留在 `<projectRoot>/.microi-e2e/`；运行产物统一输出到 `<gitRoot>/.tmp/microi-e2e/<项目相对路径>/`，**不再**写入 `tests/e2e/`、根目录 `playwright.config.js` 或 `.env.e2e.example`。
+> **Microi.Agent 生成的 E2E 工程**位于 `<projectRoot>/.microi-e2e/`。实际生成位置以插件配置为准。
 > - `playwright.config.js` 位于 `.microi-e2e/playwright.config.js`，`testDir` 为 `./` （即 `.microi-e2e/specs/`）
-> - 报告、截图、trace、video 和 test-results 放在对应 `.tmp/microi-e2e/` 项目子目录
+> - 必需的运行产物由插件输出到 `<gitRoot>/.tmp/microi-e2e/<项目相对路径>/`，按本轮实际归属回收
 > - 上下文 `.microi-e2e/.microi-playwright-context.json`
 > - 本文档下方仍有大量 `tests/e2e/...` 写法，均为历史风格示意，**实际生成路径以 `.microi-e2e/` 为准**。手写测试（如 `tests/blueprint-e2e.spec.mjs`）不受影响。
 
@@ -48,28 +48,15 @@ description: 按 Microi 系统真实业务逻辑进行 Playwright 全自动化�
 不适合把 Playwright 用来替代 V8 单函数调试。单个接口引擎的入参输出优先用 VS Code 插件远程执行、MCP `microi_run_engine` 或后端单元测试。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-002 sha256=5874137c92e16fd5cc729fd9c23d051caa3e64438fc7bee1d717ae9c5a0f2a90 -->
+<!-- microi-progressive:chunk id=playwright-e2e-002 sha256=8e6c382652db9f507d66106d324a0aa54cdb71f188f634e494a4396a154f7885 -->
 ## 临时文件与产物放置规则（必须遵守）
 
-AI 在工作区内生成的**一次性临时脚本、诊断文件、截图、测试报告**等，**绝对不能放在工作区根目录**，必须放在以下指定位置：
-
-| 类型 | 放置位置 |
-|------|---------|
-| 一次性 Python/JS/PS1 脚本 | `<workspace-root>/.tmp/` |
-| 诊断截图、调试输出 | `<workspace-root>/.tmp/screenshots/` 或子目录 |
-| E2E 配置、用例、帮助器 | `<projectRoot>/.microi-e2e/` |
-| E2E 截图、报告、trace、video、test-results | `<gitRoot>/.tmp/microi-e2e/<项目相对路径>/` |
-| AI 一次性 Playwright 脚本、截图、日志、报告 | `<workspace-root>/.tmp/`、`<workspace-root>/.tmp/screenshots/`、`<workspace-root>/.tmp/reports/` |
-| 性能测试报告 | `<workspace-root>/.microi-performance/`（仅限此目录） |
-
-**禁止在根目录创建的文件类型**：`*.mjs`、`*.py`、`*.ps1`、`*.sh`（一次性脚本）、`*.png`、`screenshots/`、`node_modules/`（无 package.json 时）、`obj/`（非 .NET 项目文件）、`dark-mode-*/`、`test-*/` 等临时目录。
-
-`.tmp/` 目录已在 `.gitignore` 中排除，AI 可以在此创建临时文件。收尾清理只允许针对已确认归属的本任务子目录；删除前核对解析后的绝对路径、所有权和保留价值，不得整体删除共享 `.tmp/` 或其它任务的产物。临时文件保留不等于允许保留测试进程或容器。
-
-**2026-06 强制补充**：AI 手写的一次性 Playwright 验证脚本、运行日志、截图和报告只能写到工作区根目录 `.tmp/`。不要写到 `Microi.Client/`、`Microi.Server/`、`microi.doc/` 或其它子项目目录，即使这些目录已有 `tests/` 目录也不例外。只有 Microi.Agent 插件正式初始化的可复用 E2E 工程，才使用 `.microi-e2e/`。
+- 可复用的测试代码和夹具留在项目约定位置。一次性检查优先在当前终端或宿主浏览器中运行。
+- 使用独立 Playwright Test 进程时，优先使用终端 reporter。HTML 报告、trace、录像按验收或诊断需要启用。正式测试要求的取证仍需执行。
+- 工具确需写盘时，按[工作区产物放置规则](../workspace-conventions/references/progressive-04-工作区与平台专项保障.md#临时文件与-ai-产物放置规则强制)使用本轮独占目录。使用插件固定输出位置前核对并发占用，按本轮实际文件范围收尾。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-003 sha256=247ddb9017c174f0daa88d1f6e4220c5530b79c5ac976e61e128ed8bd0aa1fea -->
+<!-- microi-progressive:chunk id=playwright-e2e-003 sha256=62453ed287e948976018ca3bb1b0a38d0c97b58eaed6af5ed2c4dac1f61e8c05 -->
 ## 标准目录
 
 前端项目中推荐使用 `tests/e2e`，而不是根目录 `e2e`，这样能和单元测试、组件测试并列。
@@ -85,8 +72,6 @@ AI 在工作区内生成的**一次性临时脚本、诊断文件、截图、测
         auth.spec.js
         smoke.spec.js
         <business-flow>.spec.js
-      screenshots/
-      report/
 ```
 
 <!-- /microi-progressive:chunk -->

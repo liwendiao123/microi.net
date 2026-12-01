@@ -313,6 +313,7 @@ namespace Microi.net
 		/// 
 		/// </summary>
 		[Field("IsDeleted")]
+		[Newtonsoft.Json.JsonConverter(typeof(IsDeletedJsonConverter))]
 		public int IsDeleted
 		{
 			get{ return _IsDeleted; }

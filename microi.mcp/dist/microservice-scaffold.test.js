@@ -63,6 +63,10 @@ test('Vue MicroService scaffold preflight declares exactly one page file per rou
         assert.match(appVue, /data-testid="standalone-login"/u);
         assert.match(appVue, /auth\.captchaEnabled/u);
         assert.match(appVue, /useMicroiAuthentication/u);
+        assert.match(appVue, /data-mci-ui-root="mcp-ai-vue-test"/u);
+        assert.match(appVue, /:data-theme="themeMode".+:style="themeStyle"/u);
+        assert.match(appVue, /nextHostRoute !== hostRoute/u);
+        assert.doesNotMatch(appVue, /document\.documentElement|document\.body/u);
         for (const route of plan.routes) {
             assert.match(plan.fileContents.get(route.sourceFile) || '', /<script setup lang="ts">/u);
         }
@@ -82,6 +86,9 @@ test('Vue MicroService scaffold preflight declares exactly one page file per rou
         assert.match(bridge, /split\('\?'\)\[0\] \|\| ''/u);
         assert.match(bridge, /moduleEngineKey/u);
         assert.match(bridge, /permissionContext/u);
+        assert.match(bridge, /themeMode: stringValue\(data\.themeMode\)/u);
+        assert.match(bridge, /themeColor: stringValue\(data\.themeColor\)/u);
+        assert.match(bridge, /uiDensity: data\.uiDensity/u);
         const auth = plan.fileContents.get('src/auth.ts') || '';
         assert.match(auth, /GetSysConfig/u);
         assert.match(auth, /EnableCaptcha/u);
@@ -103,6 +110,9 @@ test('Vue MicroService scaffold preflight declares exactly one page file per rou
         assert.match(styles, /min-height:\s*var\(--micro-app-available-height,\s*100vh\)/u);
         assert.doesNotMatch(styles, /min-height:\s*100vh/u);
         assert.match(styles, /\.mci-auth-card/u);
+        assert.match(styles, /\[data-mci-ui-root="mcp-ai-vue-test"\]\[data-theme="dark"\]/u);
+        assert.match(styles, /html\[data-mci-standalone="mcp-ai-vue-test"\] body/u);
+        assert.doesNotMatch(styles, /(?:^|\n)\s*(?::root|html|body|button|\*)\s*[{,]/u);
         assert.match(plan.fileContents.get('.gitignore') || '', /\.sync-seg-\*/u);
         assert.equal(fs.existsSync(plan.targetDirectory), false);
     }

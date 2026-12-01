@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import { validateEnterpriseDirectoryContract } from './enterprise-directory-package-contract.mjs';
+import { configureEnterpriseDirectoryPackage } from './configure-enterprise-directory-resource.mjs';
 import { configurePackageModel, packageDefinitions } from './configure-v8-first-platform-packages.mjs';
 import { advanceOfficialPackageVersion, validateOfficialPackageChangeLog, validateOfficialPackageInstallContracts, validateOfficialResourceEngineCandidate, validateReadableOfficialResource, getMessageNotificationContractKeys } from './resource-sync-core.mjs';
 import { validatePaymentMetadataContract } from './configure-payment-channel-metadata-resource.mjs';
@@ -45,4 +46,20 @@ test('legacy v8.7.18 does not acquire the 8.7.19 engines or bypass its original 
 test('local and official embedded contract bodies remain exactly the reviewed source',()=>{
  const normalize=source=>source.split(/\r?\n/).map(line=>line.trimStart()).join('\n');
  const body=normalize(validateEnterpriseDirectoryContract.toString());assert.ok(normalize(refresh).includes(body));assert.ok(normalize(control).includes(body));
+});
+
+test('the lifecycle engine is reproducible from the published account package and requires a new version',()=>{
+ const sources=Object.fromEntries(keys.map(key=>[key,read(`${key}.js`)]));
+ const mother={DiyTables:original.DiyTables.filter(table=>table.Name.startsWith('mci_enterprise_directory_')),
+  DiyFields:[],PhysicalColumns:[],DDLStatements:[],SysMenus:[],DataSets:[]};
+ const releaseTime='2026-11-30 17:00:00';
+ const model=configureEnterpriseDirectoryPackage(original,mother,sources,releaseTime,'v8.7.25');
+ assert.equal(model.SysApiEngines.find(engine=>engine.ApiEngineKey===keys[0]).Version,'v1.0.8');
+ assert.ok(model.PackageInfo.RequiredPlatformCapabilities.includes('EnterpriseDirectory/Lifecycle2'));
+ assert.deepEqual(configureEnterpriseDirectoryPackage(model,mother,sources,releaseTime,'v8.7.25'),model);
+ assert.doesNotThrow(()=>validateEnterpriseDirectoryContract(name,model,digest));
+ assert.doesNotThrow(()=>local(name,JSON.stringify(model)));
+ assert.doesNotThrow(()=>live(name,JSON.stringify(model)));
+ const stale=structuredClone(model); stale.PackageInfo.Version='v8.7.24';
+ assert.throws(()=>validateEnterpriseDirectoryContract(name,stale,digest),/lifecycle/);
 });

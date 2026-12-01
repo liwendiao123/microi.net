@@ -12,6 +12,8 @@ export interface MicroiConfig {
     token?: string;
     /** Token 文件路径（VS Code 扩展写入；MCP 自身刷新时也会回写以保持同步） */
     tokenFilePath?: string;
+    /** stdio 项目连接跟随该连接精确槽位内的新导入会话。 */
+    followSharedSession?: boolean;
     /** MCP 仅写入无密恢复请求；VS Code 扩展使用 SecretStorage 中的凭据完成重登。 */
     authRecoveryRequestDir?: string;
     /** Windows DPAPI(CurrentUser) 工作区凭据保险库；只传路径和键名，不传明文。 */
@@ -263,6 +265,7 @@ export interface ApplicationAssetStreamFinalizeRequest {
     RequestFingerprint?: string;
     DeliveryBatchId: string;
     SourceManifestHash?: string;
+    ExpectedPrivateSourceManifestHash?: string | null;
     RuntimeManifestHash: string;
     RouteSnapshotJson?: string;
     RouteSnapshotHash?: string;
@@ -541,6 +544,7 @@ export declare class MicroiClient {
     private config;
     private readonly tenantTuple;
     private token;
+    private sharedSessionEntry?;
     private refreshTimer?;
     private rsaPublicKey;
     private readonly did;
@@ -578,6 +582,8 @@ export declare class MicroiClient {
     refreshTokenNow(): Promise<boolean>;
     /** 从 token 文件重新读取（VS Code 扩展可能刚刚写入了新 token）。返回是否更新了 this.token。 */
     reloadTokenFromFile(): boolean;
+    private followExactSession;
+    private acceptResponseSession;
     /** 把当前 token 回写到 token 文件（保持与 VS Code 扩展同步） */
     private writeTokenToFile;
     private requestVsCodeCredentialRecovery;
@@ -626,6 +632,13 @@ export declare class MicroiClient {
         query?: Record<string, unknown>;
         body?: Record<string, unknown>;
     }): Promise<ApiResponse>;
+    trackMicroserviceEdit(input: {
+        appId: string;
+        kind: 'frontend' | 'backend';
+        editId: string;
+        action: 'Begin' | 'End';
+    }): Promise<boolean | null>;
+    downloadBackendWorkloadSource(appKey: string, generation: number, sha256: string, destination: string, editId: string): Promise<void>;
     deployBackendImage(input: {
         appKey: string;
         version: string;
@@ -637,6 +650,7 @@ export declare class MicroiClient {
         expectedGeneration: number;
         localArchivePath?: string;
         archiveSha256?: string;
+        editId?: string;
     }): Promise<ApiResponse>;
     publishJavaWorkload(input: {
         appKey: string;
@@ -648,6 +662,7 @@ export declare class MicroiClient {
         requestId: string;
         expectedGeneration: number;
         localJarPath: string;
+        editId?: string;
     }): Promise<ApiResponse>;
     private checkApplicationPublishGate;
     getAdministrativeCapabilities(): Promise<ApiResponse>;

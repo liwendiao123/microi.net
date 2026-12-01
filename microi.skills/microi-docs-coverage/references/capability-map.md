@@ -58,7 +58,7 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `system-engine/cache.md` | v8-cache-pattern, v8-saas-multi-tenant | L1/L2 架构、租户 Redis、Pub/Sub 失效、V8 安全代理与 Redis 管理器 |
 | `system-engine/file-manage.md` | v8-file-upload, microi-client-frontend | 文件柜、公私桶管理、在线预览、回收站、跨平台与 MinIO 同步 |
 | `system-engine/job.md` | job-engine | 调度、后台任务和分布式恢复 |
-| `system-engine/micro-app.md` | microi-microservice, microi-ai-application, microi-deployment | 前端微应用入口、后端多语言与 gRPC、按应用登记的私有镜像发布、公网 IP HTTPS 与验收 |
+| `system-engine/micro-app.md` | microi-microservice, microi-ai-application, microi-deployment | 前端微应用入口、后端多语言与 gRPC、私有镜像发布、双端私有源码拉取回执、三方合并和版本校验 |
 | `system-engine/multi-end-client.md` | microi-client-frontend, microi-mobile-app-quality, microi-uniapp-frontend | PC/WebOS/UniApp/App 边界；统一快捷登录、租户长效会话、地图服务、单列安全区、持续动效与公开交付 |
 | `system-engine/microi-ui.md` | microi-ui | Microi.UI 组件和主题 |
 | `system-engine/message-notification.md` | message-notification | 统一消息通知微服务、原 mic_msgset 多通道配置、MCP/Skills、租户/产品版本与帐号范围、后端重启领取、居中弹窗与 SignalR/轮询恢复 |
@@ -69,7 +69,7 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `system-engine/print-engine.md` | print-engine, v8-frontend-events | 服务端模板打印与蓝牙直连边界 |
 | `system-engine/bluetooth-printer.md` | v8-frontend-events, print-engine, microi-client-frontend, microi-microservice | GP-M322 与 CC4 双型号、TSPL/CPCL/ESC-POS、BLE/SPP、微服务平台普通打印桥、旧 V8 兼容及实机验收 |
 | `system-engine/report-engine.md` | report-engine | 虚拟报表和导出 |
-| `system-engine/saas-engine.md` | v8-saas-multi-tenant, microi-deployment | 企业统一目录、选择性纳管、原Id/应用权限、MCP回读与十库验收边界；租户识别、SaaS配置、ZIP开库进度与租约、主/备用入口及版本/迁移游标；官网付费账号License自助签发、本人下载与客户上传验签 |
+| `system-engine/saas-engine.md` | v8-saas-multi-tenant, microi-deployment | 企业统一目录、选择性纳管、子系统角色、统一改密、移出成员与退出纳管、HTTP(S) 免登录切换、MCP 回读；租户识别、开库租约与版本；官网授权签发与客户上传验签 |
 | `system-engine/search-engine.md` | search-engine | Elasticsearch 索引和查询 |
 | `system-engine/email-engine.md` | email-engine | 邮箱系统、源码商城安装、账号维护、收发同步和邮箱 MCP |
 | `system-engine/spider-engine.md` | spider-engine | 浏览器采集和 Worker |

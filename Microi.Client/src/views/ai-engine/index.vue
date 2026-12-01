@@ -994,8 +994,8 @@ const semanticModeOptions = computed(() => [
     },
     {
         label: secureAssistantAvailable.value
-            ? "安全业务数据"
-            : (secureAssistantFailure.value?.optionLabel || "安全业务数据（未配置）"),
+            ? "业务数据分析"
+            : (secureAssistantFailure.value?.optionLabel || "业务数据分析（未配置）"),
         value: "secure-data",
         disabled: !secureAssistantAvailable.value
     },
@@ -2476,6 +2476,9 @@ async function resolveSemanticMode(text, attachments = []) {
     if (manualMode && manualMode !== "auto") {
         return manualMode;
     }
+    if (secureAssistantAvailable.value && !attachments.length && /(?:查|统计|汇总|看一下|告诉我).{0,24}(?:多少|数量|总额|金额|记录|明细|状态分布)|(?:本周|上周|本月|上月|近\s*\d+\s*天).{0,32}(?:多少|总数|金额|状态分布)/.test(text)) {
+        return "secure-data";
+    }
     try {
         const result = await DiyCommon.PostAsync("/apiengine/platform-ai-runtime", {
             Action: "RecognizeIntent",
@@ -2924,6 +2927,7 @@ async function sendSecureDataQuestion(text, assistantMessage) {
     const existing = conversations.value.find((item) => isCurrentConversation(item));
     const data = await sendMobileAiQuestion(DiyCommon, {
         Question: text,
+        Mode: "data",
         AiModelId: authorizedModel.Id,
         RelayModel: relayModel,
         ReasoningEffort: effectiveReasoningEffort.value,

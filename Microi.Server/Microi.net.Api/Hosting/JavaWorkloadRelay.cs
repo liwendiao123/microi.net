@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Dos.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -30,7 +31,7 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
 
     public async Task<DosResult<object>> Publish(HttpRequest request, string appKey, string version,
         string sourceSession, string sourceBindingHash, string sourceSha256, string artifactSha256, string requestId,
-        long expectedGeneration, string? imageId = null, bool streamArchive = false)
+        long expectedGeneration, string? imageId = null, bool streamArchive = false, string? editId = null)
     {
         var imageReference = imageId == null ? null : Encoding.ASCII.GetBytes(imageId);
         if (!Key.IsMatch(appKey ?? "") || !Version.IsMatch(version ?? "") || !Digest.IsMatch(sourceSha256 ?? "")
@@ -52,6 +53,9 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
 
         var tenant = Convert.ToString(auth.Token.OsClient);
         var cancellation = request.HttpContext.RequestAborted;
+        if (expectedGeneration > 0 && !await V8McpLogic.CheckBackendWorkloadSourcePull(
+            tenant, appKey, expectedGeneration, editId, auth.Token, recordPull: false))
+            return Fail("SOURCE_EDIT_RECEIPT_REQUIRED：请先通过 MCP 完整拉取当前世代私有源码，再发布新的后端版本。");
         var source = await V8McpLogic.PrivateFileUpload(tenant, "Status", new JObject
         {
             ["OsClient"] = tenant, ["Target"] = "Primary", ["SessionId"] = sourceSession, ["StorageBindingHash"] = sourceBindingHash
@@ -60,9 +64,9 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
             || snapshot.Value<string>("VerifiedSha256") != sourceSha256)
             return Fail("当前用户的私有源码快照尚未校验，或校验摘要已改变。");
         var sourceObject = snapshot.Value<string>("FilePathName");
-        if (string.IsNullOrWhiteSpace(sourceObject) || sourceObject.Length > 512
+        if (!V8McpLogic.IsActiveBackendWorkloadSourceObject(tenant, sourceObject) || sourceObject.Length > 512
             || sourceObject.Any(character => character < 32 || character > 126 || character is '?' or '#' or '\\'))
-            return Fail("私有源码对象路径无效。");
+            return Fail("发布必须提供已完成上传的当前租户私有源码 ZIP。");
 
         return await Send(tenant, appKey, HttpMethod.Post, $"publish/{version}", msg =>
         {
@@ -106,10 +110,48 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
             "DeployImage" when generation >= 0 => await Publish(context.Request, appKey, input.Value<string>("Version"),
                 input.Value<string>("SourceSession"), input.Value<string>("SourceBindingHash"),
                 input.Value<string>("SourceSha256"), input.Value<string>("ArtifactSha256"),
-                input.Value<string>("RequestId"), generation.Value, imageId: input.Value<string>("ImageId") ?? ""),
+                input.Value<string>("RequestId"), generation.Value, imageId: input.Value<string>("ImageId") ?? "",
+                editId: input.Value<string>("EditId")),
             "Invoke" => await Invoke(tenant, appKey, input, context.RequestAborted),
             _ => Fail("未知的后端服务管理动作或未提供目标环境基线。")
         };
+    }
+
+    public async Task<IActionResult> DownloadSource(HttpContext context, string appKey, long expectedGeneration,
+        string expectedSourceSha256, string editId)
+    {
+        var auth = await McpRoleRequestAuthorization.GetCurrentAsync();
+        if (auth?.IsAdministrator != true || UserAccessKeySecurity.IsSession(auth.Token.CurrentUser))
+            return new StatusCodeResult(StatusCodes.Status403Forbidden);
+        if (!Key.IsMatch(appKey ?? "") || expectedGeneration < 1 || !Digest.IsMatch(expectedSourceSha256 ?? "")
+            || !Guid.TryParseExact(editId, "D", out var downloadId) || downloadId == Guid.Empty)
+            return new StatusCodeResult(StatusCodes.Status400BadRequest);
+        var tenant = Convert.ToString(auth.Token.OsClient);
+        var status = await Send(tenant, appKey, HttpMethod.Get, "status", null, context.RequestAborted);
+        if (status.Code != 1 || status.Data is not JObject state)
+            return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+        var active = (state["active"] ?? state["Active"]) as JObject;
+        var sourceSha256 = active?.GetValue("sourceSha256", StringComparison.OrdinalIgnoreCase)?.Value<string>();
+        var objectPath = active?.GetValue("sourceObject", StringComparison.OrdinalIgnoreCase)?.Value<string>();
+        if (state.GetValue("generation", StringComparison.OrdinalIgnoreCase)?.Value<long>() != expectedGeneration
+            || sourceSha256 != expectedSourceSha256 || string.IsNullOrWhiteSpace(objectPath))
+            return new StatusCodeResult(StatusCodes.Status409Conflict);
+        context.Response.ContentType = "application/zip";
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        using var digest = SHA256.Create();
+        await using var download = new CryptoStream(context.Response.Body, digest, CryptoStreamMode.Write, leaveOpen: true);
+        var copied = await V8McpLogic.CopyActiveBackendWorkloadSource(tenant, objectPath, download, context.RequestAborted);
+        await download.FlushFinalBlockAsync(context.RequestAborted);
+        if (copied && Convert.ToHexStringLower(digest.Hash!) == expectedSourceSha256
+            && await V8McpLogic.CheckBackendWorkloadSourcePull(tenant, appKey, expectedGeneration, editId, auth.Token, recordPull: true))
+            return new EmptyResult();
+        if (context.Response.HasStarted)
+        {
+            context.Abort();
+            return new EmptyResult();
+        }
+        return new StatusCodeResult(StatusCodes.Status404NotFound);
     }
 
     private static Task<DosResult<object>> Invoke(string tenant, string appKey, JObject input, CancellationToken ct)
@@ -154,8 +196,7 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
                 || !Uri.TryCreate(binding.Value<string>("PanelOrigin"), UriKind.Absolute, out var origin)
                 || origin.Scheme != Uri.UriSchemeHttps || origin.UserInfo.Length != 0 || origin.AbsolutePath != "/"
                 || origin.Query.Length != 0 || origin.Fragment.Length != 0
-                || !IPAddress.TryParse(origin.IdnHost, out var address)
-                || !(IsPublicV4(address) || (binding.Value<bool?>("InternalNetwork") == true && origin.Port == 61890 && IsPrivateV4(address))))
+                || !IPAddress.TryParse(origin.IdnHost, out var address) || !IsPublicV4(address))
                 return Fail("运维面板登记范围或 HTTPS 证书指纹无效。");
 
             var expectedCertificate = Convert.FromHexString(certificateSha);
@@ -215,15 +256,6 @@ internal sealed class JavaWorkloadRelay : IJavaWorkloadRelay
             && !(bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
             && !(bytes[0] == 192 && bytes[1] is 0 or 168)
             && !(bytes[0] == 198 && bytes[1] is 18 or 19);
-    }
-
-    // 内网仅允许绑定到固定面板 HTTPS 端口的 RFC1918 地址；回环和云元数据地址仍拒绝。
-    private static bool IsPrivateV4(IPAddress address)
-    {
-        if (address.AddressFamily != AddressFamily.InterNetwork) return false;
-        var bytes = address.GetAddressBytes();
-        return bytes[0] == 10 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31
-            || bytes[0] == 192 && bytes[1] == 168;
     }
 
     private static DosResult<object> Fail(string message) => new(0, null, message);

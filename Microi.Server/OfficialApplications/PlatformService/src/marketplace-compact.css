@@ -446,15 +446,39 @@
 .app-heading h2 { font-size: 15px; }
 .app-description { min-height: 33px; margin: 8px 0; font-size: 11px; line-height: 1.5; }
 .app-meta { margin-top: 7px; }
-.app-card > footer { position: relative; gap: 6px; padding: 0 12px 11px; }
+.app-card > footer { flex-wrap: wrap; gap: 6px; padding: 0 12px 11px; }
 .app-card > footer button,
 .official-inline { min-height: 33px; height: 33px; border-radius: 8px; font-size: 11px; }
-.app-card > footer .detail { max-width: 58px; flex: 0 0 58px; }
-.card-more { position: relative; flex: 0 0 auto; }
-.card-more > summary { display: grid; width: 34px; height: 33px; place-items: center; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: var(--panel); cursor: pointer; list-style: none; }
-.card-more > summary::-webkit-details-marker { display: none; }
-.card-more > div { position: absolute; z-index: 20; right: 0; bottom: 39px; display: grid; width: 112px; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 12px 30px color-mix(in srgb, var(--ink) 16%, transparent); }
-.card-more > div button { width: 100%; border: 0; background: var(--soft); }
+.app-card > footer :is(.detail, .preview-action, .develop-action) {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  padding-inline: 8px;
+  border: 1px solid var(--line);
+  background-color: var(--panel);
+  color: var(--ink);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.app-card > footer .develop-action {
+  border-color: color-mix(in srgb, var(--accent-brand) 28%, var(--line));
+  background-color: color-mix(in srgb, var(--accent-brand) 8%, var(--panel));
+  color: var(--accent);
+}
+.app-card > footer :is(.detail, .preview-action, .develop-action):is(:hover, :active) {
+  border-color: color-mix(in srgb, var(--accent-brand) 40%, var(--line));
+  background-color: color-mix(in srgb, var(--accent-brand) 12%, var(--panel));
+  color: var(--accent);
+}
+.app-card > footer :is(.detail, .preview-action, .develop-action):focus-visible {
+  outline: 2px solid var(--accent-brand);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .app-card > footer button { min-height: 44px; }
+}
 .loading-grid i { height: 190px; aspect-ratio: auto; }
 
 .confirm-dialog {

@@ -93,14 +93,28 @@ public sealed class BootstrapUpgradeBoundaryTests
             .GetManifestResourceStream("Microi.Upgrade.Resource.app.microi.bootstrap.json")!;
         using var reader = new StreamReader(stream);
         var package = JObject.Parse(reader.ReadToEnd());
-        Assert.True(UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
+        UpgradeAppStore.ExpandBootstrapRuntimeAssets(package);
         var assets = (JArray)package["ApplicationBundles"]![0]!["BuildAssets"]!;
+        Assert.NotEmpty(assets);
         Assert.All(assets, asset =>
         {
             var bytes = Convert.FromBase64String(asset.Value<string>("FileByteBase64")!);
             Assert.Equal(asset.Value<int>("Size"), bytes.Length);
             Assert.Equal(asset.Value<string>("Sha256"), Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
         });
+        Assert.False(UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
+
+        var assetToCompress = Assert.IsType<JObject>(assets[0]);
+        var originalBytes = Convert.FromBase64String(assetToCompress.Value<string>("FileByteBase64")!);
+        using var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            gzip.Write(originalBytes);
+        assetToCompress.Remove("FileByteBase64");
+        assetToCompress["GzipFileByteBase64"] = Convert.ToBase64String(compressed.ToArray());
+
+        Assert.True(UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
+        Assert.Equal(originalBytes, Convert.FromBase64String(assetToCompress.Value<string>("FileByteBase64")!));
+        Assert.Null(assetToCompress["GzipFileByteBase64"]);
         Assert.False(UpgradeAppStore.ExpandBootstrapRuntimeAssets(package));
     }
 

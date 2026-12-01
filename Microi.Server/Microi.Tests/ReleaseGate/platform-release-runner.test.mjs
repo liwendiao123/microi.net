@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const server = fileURLToPath(new URL('../../', import.meta.url));
+const matrixTool = fileURLToPath(new URL('./release-test-matrix.mjs', import.meta.url));
 const powershell = [process.env.MICROI_TEST_POWERSHELL, 'pwsh', 'powershell'].filter(Boolean).find(binary =>
   spawnSync(binary, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.ToString()'], {windowsHide:true}).status === 0);
 
@@ -52,6 +53,10 @@ function node {
   $global:LASTEXITCODE=0
   if (($args[0] -replace '\\\\','/') -like '*fixtures/admission/runtime.mjs') { $global:LASTEXITCODE=17; return }
   if ($args[1] -eq 'freeze-platform') { '{}' | Set-Content -LiteralPath $args[3]; return }
+  if ($args[1] -eq 'verify-platform-dotnet') {
+    & $env:PLATFORM_FIXTURE_NODE $env:PLATFORM_FIXTURE_MATRIX_TOOL $args[1] $args[2] $args[3]
+    return
+  }
   if ($args[1] -eq 'verify-platform') { '{"scope":"PlatformRelease","status":"Passed"}' | Set-Content -LiteralPath $args[4]; return }
   if ($args[1] -eq 'freeze') { '{"fullFilter":"Category=FullStack","requiredEnvironment":[]}' ; return }
   if ($args[0] -like '*platform-all-tests.mjs') {
@@ -72,12 +77,25 @@ function dotnet {
   if ($args[0] -eq 'build' -and $env:PLATFORM_FIXTURE_KIND -eq 'cleanup-fail') {
     New-Item -ItemType Directory -Path (Join-Path $env:ArtifactsPath '.git') | Out-Null
   }
+  if ($args[0] -eq 'msbuild') {
+    $assembly = Join-Path $env:ArtifactsPath 'Microi.Tests.dll'
+    [IO.File]::WriteAllText($assembly, '')
+    $assembly
+    return
+  }
+  if ($args[0] -eq 'vstest') {
+    $methodFile = ($args | Where-Object { $_ -like '/ListTestsTargetPath:*' }) -replace '^/ListTestsTargetPath:',''
+    $methods = @('Platform.Component')
+    if ($env:PLATFORM_FIXTURE_KIND -eq 'omitted-method') { $methods += 'Platform.NewFeature' }
+    [IO.File]::WriteAllLines($methodFile, [string[]]$methods)
+    return
+  }
   if ($args[0] -eq 'test') {
     $resultIndex=[Array]::IndexOf($args,'--results-directory');$loggerIndex=[Array]::IndexOf($args,'--logger')
     $file=Join-Path $args[$resultIndex+1] ($args[$loggerIndex+1] -replace '^trx;LogFileName=','')
     $outcome=if($env:PLATFORM_FIXTURE_KIND -eq 'trx-skip'){'NotExecuted'}else{'Passed'}
     $pass=if($outcome -eq 'Passed'){1}else{0};$skip=1-$pass
-    '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testName="Platform.Component" outcome="'+$outcome+'" /></Results><ResultSummary outcome="Completed"><Counters total="1" passed="'+$pass+'" failed="0" notExecuted="'+$skip+'" /></ResultSummary></TestRun>' | Set-Content -LiteralPath $file
+    '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testId="fixture-case" testName="Platform.Component" outcome="'+$outcome+'" /></Results><TestDefinitions><UnitTest id="fixture-case"><TestMethod className="Platform" name="Component" /></UnitTest></TestDefinitions><ResultSummary outcome="Completed"><Counters total="1" executed="'+$pass+'" passed="'+$pass+'" failed="0" notExecuted="'+$skip+'" /></ResultSummary></TestRun>' | Set-Content -LiteralPath $file
     if($env:PLATFORM_FIXTURE_KIND -eq 'test-fail'){$global:LASTEXITCODE=42}
   }
 }
@@ -86,6 +104,7 @@ function dotnet {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('MICROI_TEST_') && key !== 'MICROI_DESKTOP_NODE_HOME'));
     const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-File', driver], {cwd:root, env:{...env,
       MICROI_RELEASE_CANDIDATE:path.join(root, 'candidate.json'), PLATFORM_FIXTURE_ROOT:root,
+      PLATFORM_FIXTURE_NODE:process.execPath, PLATFORM_FIXTURE_MATRIX_TOOL:matrixTool,
       PLATFORM_FIXTURE_COMMANDS:commands, PLATFORM_FIXTURE_KIND:kind, PLATFORM_FIXTURE_MODE:mode,PLATFORM_FIXTURE_ALL:allPlatformTests?'1':'0',PLATFORM_FIXTURE_FRONTEND:platformFrontendTests?'1':'0',...inheritedEnvironment},
       encoding:'utf8', windowsHide:true, timeout:30000});
     assert.ifError(result.error);
@@ -101,7 +120,10 @@ function dotnet {
 test('PlatformRelease executes platform regressions and returns scoped evidence after real cleanup without Code/Agent or admission', () => {
   const {result,calls,receipt,matrix,cleanup,artifactExists} = runFixture('success');
   assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
-  assert.deepEqual(calls.filter(row=>row.name==='dotnet').map(row=>row.args[0]),['restore','build','test']);
+  assert.deepEqual(calls.filter(row=>row.name==='dotnet').map(row=>row.args[0]),['restore','build','msbuild','vstest','test']);
+  const discovery = calls.find(row=>row.name==='dotnet' && row.args[0]==='vstest');
+  assert.ok(discovery.args.includes('/ListFullyQualifiedTests'));
+  assert.ok(discovery.args.includes('/TestCaseFilter:Category!=FullStack'));
   const component = calls.find(row=>row.name==='dotnet' && row.args[0]==='test');
   assert.equal(component.args[component.args.indexOf('--filter')+1],'Category!=FullStack');
   assert.equal(component.args[component.args.indexOf('--logger')+1],'trx;LogFileName=microi-platform.trx');
@@ -111,6 +133,7 @@ test('PlatformRelease executes platform regressions and returns scoped evidence 
   assert.ok(calls.some(row=>String(row.args[1]).endsWith('file-cabinet-office.spec.mjs')));
   assert.equal(receipt.scope,'PlatformRelease');assert.equal(receipt.status,'Passed');
   assert.equal(receipt.dotnet.tests,1);assert.equal(receipt.dotnet.passed,1);assert.equal(receipt.node.tests,1);
+  assert.equal(receipt.dotnet.discovery.methods,1);assert.ok(receipt.excludedScopes.includes('SqlServerSpecialAcceptance'));
   assert.match(receipt.dotnet.trxSha256,/^[a-f0-9]{64}$/);assert.match(receipt.node.reportSha256,/^[a-f0-9]{64}$/);
   assert.equal(matrix.scope,'PlatformRelease');assert.equal(cleanup.cleaned,true);assert.equal(artifactExists,false);
   assert.deepEqual(calls.filter(row=>row.args[1]==='freeze-platform'||row.args[1]==='verify-platform').map(row=>row.args[1]),['freeze-platform','verify-platform']);
@@ -145,11 +168,15 @@ test('显式全平台范围仍拒绝缺少标准业务应用契约', () => {
   assert.equal(calls.some(row=>row.name==='dotnet'),false);
 });
 
-for (const kind of ['test-fail','trx-skip','node-skip','cleanup-fail']) test(`PlatformRelease rejects ${kind} without accepted scope evidence`, () => {
+for (const kind of ['test-fail','trx-skip','omitted-method','node-skip','cleanup-fail']) test(`PlatformRelease rejects ${kind} without accepted scope evidence`, () => {
   const {result,calls,receipt,matrix} = runFixture(kind);
   assert.notEqual(result.status,0,result.stdout+'\n'+result.stderr);
   assert.equal(receipt,null);assert.equal(matrix,null);
   assert.equal(calls.some(row=>row.args[1]==='verify-platform'),false);
+  if (kind==='omitted-method') {
+    assert.match(result.stderr,/missing .*Platform\.NewFeature/);
+    assert.equal(calls.some(row=>String(row.args[0]).endsWith('run-node-regressions.mjs')),false);
+  }
 });
 
 test('PlatformRelease refuses stale results before launching any regression', () => {
@@ -203,6 +230,7 @@ test('all-platform release executes unfiltered C# and every browser responsibili
  assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
  const dotnet=calls.find(row=>row.name==='dotnet'&&row.args[0]==='test');
  assert.equal(dotnet.args.includes('--filter'),false);
+ assert.equal(calls.find(row=>row.name==='dotnet'&&row.args[0]==='vstest').args.some(arg=>arg.startsWith('/TestCaseFilter:')),false);
  assert.ok(calls.some(row=>String(row.args[0]).endsWith('platform-all-tests.mjs')&&row.args[1]==='browser'));
  assert.ok(calls.some(row=>row.args.includes('--all-platform-tests')));
  assert.ok(calls.some(row=>row.args[1]==='freeze'&&row.args.includes('--platform-only')));

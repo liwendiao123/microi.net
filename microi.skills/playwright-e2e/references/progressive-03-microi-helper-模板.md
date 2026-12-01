@@ -103,7 +103,7 @@ test('公开接口引擎返回标准 DosResult', async ({ request }) => {
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-018 sha256=90e55b07d1e2a71dbd9f8e82a07e361fd5ec5269753c7d193e55216eddbbc834 -->
+<!-- microi-progressive:chunk id=playwright-e2e-018 sha256=a0cc75b84b0da490bfa5760277916c5c7809d62137e4d8988be79df309697aaa -->
 ## Microi 专属测试策略
 
 1. 先用 MCP `microi_get_playwright_context` 获取当前租户的菜单路由、接口引擎、匿名状态。
@@ -113,7 +113,7 @@ test('公开接口引擎返回标准 DosResult', async ({ request }) => {
 5. 接口引擎断言必须检查 `HTTP ok`、`Code`、`Msg` 和关键 `Data` 字段。
 6. 涉及写库的用例必须使用专用测试账号和可重复数据，避免污染生产数据。
 7. 截图只用于关键节点和失败场景；不要让截图成为唯一断言。
-8. **每条业务主线 spec 必须有"图片回归检查"步骤**：在涉及商品列表、商品详情、提货卡、海报、头像、Banner 的页面，必须 `await page.screenshot({ path: 'tests/e2e/screenshots/<spec>.png', fullPage: true })`，并在测试报告生成后用 `view_image` 工具肉眼复核截图，确认：
+8. **每条业务主线 spec 必须有图片回归检查步骤。** 在涉及商品列表、商品详情、提货卡、海报、头像或 Banner 的页面，复核关键画面。确需写盘的截图使用本轮测试产物目录，例如 `testInfo.outputPath('product.png')`。确认以下内容。
    - 没有出现纯渐变/首字母占位/空白图位（这通常意味着 `sanitizeAssetUrl` 等前缀工具被遗漏，或图片字段拿到了相对路径）
    - 商品/卡片图都真实显示
    - 价格、卖家、卡号等文案不出错位
@@ -193,7 +193,7 @@ tests/e2e/
 - `microi_set_engine_anonymous`：登录、注册、公开首页接口需要匿名访问时使用；设置后仍要验证 HTTP `/apiengine/{key}` + `osclient` Header 返回标准 DosResult。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=playwright-e2e-022 sha256=20ffa70428d90ae28b3961f6a1384066429c647d4fcb06915c08196096d30902 -->
+<!-- microi-progressive:chunk id=playwright-e2e-022 sha256=ce34aba60ee4d9bc30346ba8184503dd92b186d298093b997ddb57b2193792b4 -->
 ## 与 VS Code 插件的配合
 
 ### Microi VS Code 插件
@@ -215,7 +215,7 @@ Microi VS Code 插件应提供三类能力：
 3. 本地 H5 先执行 `npm run build:h5:local`；插件再运行 `tests/e2e/*.spec.js` 时会服务 `dist/build/h5`。
 4. 仅独立 VS Code/Playwright Test 进程且已选择外部浏览器模式时，可显式设置 `PW_BROWSER_CHANNEL=msedge` 复用本机 Edge；不在通用配置中固定默认 `channel: 'msedge'`。AI 在 Codex/WorkBuddy/DSH 中进行页面交互验收时仍先使用宿主内置浏览器。
 5. 需要自定义 `PW_API_BASE/PW_API_ENV/PW_PORT/PW_OS_CLIENT` 时，优先写入 `playwright.config.js` 的默认值或 VS Code 插件环境变量设置；CI 和一次性运行再用终端环境变量覆盖。
-6. 插件适合单个用例调试、断点、Trace 查看；最终交付仍要跑 CLI 全量命令并查看 `tests/e2e/report`。
+6. 插件适合单个用例调试、断点和 trace 查看。最终交付运行范围内要求的 CLI 测试并读取结果，只有确需 HTML 报告时才将其写入本轮测试产物目录。
 7. 插件截图/trace 与 CLI 使用同一目录；视觉回归仍必须 `view_image` 人眼复核关键 fullPage 截图。
 
 <!-- /microi-progressive:chunk -->

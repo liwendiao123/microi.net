@@ -112,6 +112,7 @@ export function configureEnterpriseDirectoryPackage(baseline, mother, sources, r
     model.ResourcePolicies ||= {};
     model.ResourcePolicies.ApiEngines ||= {};
     const domainSwitch = /\bVersion:\s*v1\.0\.4\b/.test(sources['platform-enterprise-session'] || '');
+    const lifecycle = /\bVersion:\s*v1\.0\.8\b/.test(sources['platform-enterprise-directory'] || '');
     for (const [key, id] of Object.entries(enterpriseEngineIds)) {
         const source = sources[key];
         const engineVersion = source?.match(/\bVersion:\s*(v\d+\.\d+\.\d+)\b/)?.[1];
@@ -134,7 +135,8 @@ export function configureEnterpriseDirectoryPackage(baseline, mother, sources, r
     info.ClientMinVersion = domainSwitch ? '9.1.18' : '9.1.10';
     info.RequiredPlatformCapabilities = [...new Set([...(info.RequiredPlatformCapabilities || []),
         'EnterpriseDirectory/1', 'V8.Method.EnterpriseDirectoryAtom', 'V8.Method.EnterpriseDirectorySessionAtom',
-        ...(domainSwitch ? ['EnterpriseDirectory/DomainSwitch'] : [])])];
+        ...(domainSwitch ? ['EnterpriseDirectory/DomainSwitch'] : []),
+        ...(lifecycle ? ['EnterpriseDirectory/Lifecycle2'] : [])])];
     if (domainSwitch && (model.SysMenus || []).some(menu => menu.Url === '/mic-sys-user')) {
         configureEnterpriseDirectoryButtons(model, ['/mic-sys-user', '/mic-job']);
     }
@@ -147,8 +149,12 @@ export function configureEnterpriseDirectoryPackage(baseline, mother, sources, r
     info.PhysicalColumnCount = model.PhysicalColumns.length;
     info.ApiEngineCount = model.SysApiEngines.length;
     info.ChangeLog = {
-        Version: version, Title: domainSwitch ? '企业目录搜索与跨域单点登录' : '企业统一目录与存量系统选择性纳管', ChangeType: 'Feature',
-        Content: domainSwitch
+        Version: version, Title: lifecycle ? '企业统一目录维护与成员退出'
+            : domainSwitch ? '企业目录搜索与跨域单点登录' : '企业统一目录与存量系统选择性纳管',
+        ChangeType: lifecycle ? 'Fix' : 'Feature',
+        Content: lifecycle
+            ? '角色在子系统维护，目录编辑按实际归属保存。系统成员支持移出，整套系统退出时自动交接可用凭据。新操作随支持统一目录生命周期版本 2 的 API 和内置微服务启用。'
+            : domainSwitch
             ? '企业统一管理由模块页面 V8 按钮打开。系统帐号支持批量授权，目录支持搜索。切换使用 SaaS 登记域名和一次性授权码，在目标系统完成单点登录。'
             : '复用账号、组织、岗位、角色和SaaS入口，提供存量身份核对、原Id映射、成员与岗位授权、可靠同步、角色退役、统一密码和已授权系统切换、离职撤权及安全退出。七张协议表仅交付空结构，不携带人员、纳管实例、密码、连接或任务；独立系统保持独立。需配套9.1.10及以上后端和前端。',
         ReleaseTime: releaseTime

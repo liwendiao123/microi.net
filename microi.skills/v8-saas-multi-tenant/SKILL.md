@@ -14,17 +14,25 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 - 人员、组织、岗位在主租户原菜单维护，选择性同步到子系统本地副本；保留旧用户、
   组织、岗位和角色 Id。角色及菜单/按钮/组织/表/MCP权限仍属于目标系统。
 - 企业统一管理由 `microi-platform-service` 的 `/enterprise-directory` 路由承载。用模块 `PageBtns` 和账号 `BatchSelectMoreBtns` 调用 `V8.OpenAppDialog`，通过 `Data.TableName` 和批量 `Data.SelectedRows` 传入上下文。应用页面更新走官方 MCP 与平台内置微服务应用发布。
-- HTTP 或 IP 部署出现 `crypto.randomUUID is not a function` 时，更新 SaaS 引擎 `v8.8.46` 或更高版本并回读微服务版本至少为 `v2.0.51`。在非安全上下文验收目录加载、请求编号和角色保存哈希。跨域单点登录仍需登记 HTTPS 域名。
+- HTTP 或 IP 部署出现 `crypto.randomUUID is not a function` 时，更新 SaaS 引擎 `v8.8.46` 或更高版本并回读微服务版本至少为 `v2.0.51`。在非安全上下文验收目录加载、请求编号和角色保存哈希。
 - 使用系统账号应用的 `platform-enterprise-directory`。常规纳管调用 `Adopt`，显式传入已选目标及稳定的 `RequestId`。
   已准备的接入根据当前纳管策略绑定的计划继续，尚未映射的存量保持本地。
   需要绑定或导入具体旧记录时才走 `Plan → Prepare → Activate`，同名与同账号仅供人工核实。
-  未知结果先用 `Bootstrap` 和 `Plans` 回读，接入条件未满足时检查 `PendingCredentials`。
+  系统账号应用 `v8.7.23` 起，准备态的历史未选绑定和缺少统一密码的存量绑定自动保留本地。
+  原账号、权限和登录凭据继续由原系统维护，平台只归档尚未启用的绑定关系。
+  目标结构、身份核对和其它登录条件仍需满足。未知结果先用 `Bootstrap` 和 `Plans` 回读，
+  接入条件未满足时检查 `PendingCredentials`。
 - 复用原账号、组织、岗位、角色、SaaS入口；不新增重复管理菜单。目录专用人员的
   `sys_user.EnterpriseDirectoryOnly=1` 不授予主租户后台会话。受管共享字段由主租户维护；
-  子系统业务扩展字段和明确本地例外按原权限维护。
+  子系统角色权限、未绑定帐号和本地组织岗位按原权限维护。`ReadForEdit` 回读实际编辑租户、
+  行和服务端版本，主目录保存使用 `SaveSource`，子系统本地基础资料使用 `SaveLocal`。
+  角色使用 `SaveRole` 和目标系统菜单树，账号启停、关系和权限沿原入口。
+- 受管人员密码在当前主库校验，主库授权管理员重置、本人的正式改密入口都更新统一凭据。
+  普通登录即时读取企业源，签发前复核身份及密码版本。子系统未绑定的本地帐号走独立密码。
 - PC 表格从模块【页面更多按钮】配置的【企业统一管理】进入，系统帐号勾选多行后使用批量 V8 按钮
   【添加到系统】。成员弹窗可多选人员和目标，也可全选当前分区内已纳管的系统；
-  角色逐系统选择。启用的具名主租户管理员可加入，须为每个目标显式指定普通应用角色；内置 `admin` 保持本地。
+  角色逐系统选择。启用的具名主租户管理员可加入，须为每个目标显式指定应用角色。
+  每套系统的内置 `admin` 是该租户的应急管理账号。跨系统日常管理使用具名账号和目标系统明确授予的权限。
   复用 `AddMember` 逐条审计，按系统有限并发，同一系统串行写入。
   已有成员保留原授权，未知结果先用 `Members` 回读。首屏只读取当前页和纳管摘要，
   组织、岗位及成员选项按实际操作延迟加载。
@@ -35,10 +43,20 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
   `V8.Method.EnterpriseDirectorySessionAtom` 是固定Key专用原子，普通V8不得调用。
 - 验收包括原Id与引用、七选十边界、源停用/删除、成员到期、岗位撤权、角色退役、
   首次改密/本人改密、旧Token拒绝、组织副本未同步时禁止旧权限登录、冲突/租约/恢复、
-  退出前新的独立口令及旧任务拒绝。只通过离线用例不能声称真实客户已纳管。
-- 同部署切换由 `platform-enterprise-session` 使用 SaaS 登记 HTTPS 地址。目标浏览器生成 PKCE S256，
-  源站复核本人会话与授权，目标站一次性兑换短期码、再次复核成员资格并签发目标 DiyToken。
-  不同部署的协议联邦按 `microi-sso` 配置。DiyToken 通过接口响应传输。
+  移出成员、自动交接独立登录、退出后旧任务拒绝。只通过离线用例不能声称真实客户已纳管。
+- 【系统成员 → 移出系统】调用 `RemoveMember`，当前子系统帐号停用，撤销会话并归档关系，
+  原账号 ID 和业务记录保留。【系统纳管 → 退出纳管】先 `DetachPlan` 再 `Detach`，
+  `Bootstrap.LifecycleVersion=2` 时使用 `AutoPrepare:true`，保持原 `ExpectedHash` 和
+  `RequestId` 直到 `Completed=true`。已准备的独立密码优先，能安全移交的帐号保留现用
+  统一密码。停用或无法移交的帐号需本地管理员按需重置。失效的旧同步任务不能恢复成员授权。
+- 同部署切换由 `platform-enterprise-session` 使用 `sys_osclients.DomainName` 登记的 PC 地址。
+  HTTP、HTTPS 和同 IP 不同端口均可使用。明确登记的协议、端口和子路径随跳转保留，
+  裸 IP 默认 HTTP，裸域名默认 HTTPS。源、目标站需使用相互独立且与登记匹配的访问来源。
+- 目标浏览器使用 `crypto.getRandomValues` 和 PKCE S256，普通 HTTP 缺少 `crypto.subtle` 时由已有 SHA-256 库计算摘要。
+  源站复核本人会话与授权，目标站一次性兑换 60 秒有效的授权码、再次复核成员资格并签发目标 DiyToken。
+  DiyToken 通过接口响应传输。公网环境建议使用 HTTPS 加密会话和业务流量，
+  不同部署的协议联邦按 `microi-sso` 配置。
+  HTTP 兼容随着 API 和 PC 发布，原 `platform-enterprise-session` 接口可直接复用。
   PC入口在右上角用户名下拉菜单、【个人中心】下方，不额外占用顶栏。
 - 系统账号应用交付七张协议空表，基础SaaS快照同步空结构；三个Managed接口只由系统账号
   应用唯一交付。不打包真实映射、成员、计划、任务或审计。
@@ -56,6 +74,8 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 | `platform-enterprise-directory` | `{Action:"Bootstrap"}` | Actor、可发现Tenants、Policies |
 | 同上 | `{Action:"Read",Kind:"User",Target:"已核实系统",Page:1}` | 真实记录；Kind也可为Department/Job/Role，按页回读 |
 | 同上 | `{Action:"Plans/Links/Members/Changes/JobGrants",Target:"已核实系统"}` | 每次Action只选一个，分别核对计划、映射、成员、同步和岗位授权 |
+| 同上 | `{Action:"ReadForEdit",Target:"已核实系统",Kind:"User",Id:"原记录ID"}` | 回读实际保存租户、目录归属及服务端记录版本 |
+| 同上 | `{Action:"DetachPlan",Target:"已核实系统"}` | 回读退出预览及恢复时使用的原请求标识 |
 | `platform-enterprise-session` | `{Action:"Systems"}` | 本人已授权系统，空数组不是接口失败 |
 
 这些动作为只读；Adopt、Plan、Prepare、Activate、ResumeWorker、授权和退出属于写动作，

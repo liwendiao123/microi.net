@@ -4,6 +4,7 @@ import { setThemeColor, setThemeMode } from './theme-color.js';
 import { setCornerStyle } from './theme-shape.js';
 import { getLoginAppearanceUser } from './login-appearance.js';
 import { applyThemeMaterial, applyMaterialMenuColors, resolveThemeMaterial } from './theme-material.js';
+import { notifyFrameworkAppearanceCommit } from './framework-appearance-commit.js';
 
 export const APPEARANCE_SWITCHES = Object.freeze(['DisableGradient', 'DisableShadow', 'DisableButtonIcon']);
 export { FRAMEWORK_FUNCTIONS, normalizeHiddenFrameworkFunctions } from './framework-functions.mjs';
@@ -126,4 +127,5 @@ export function applyFrameworkAppearance(store, local) {
         root.setAttribute(`data-mci-${attribute}`, String(resolveAppearanceSwitch(user, system, field, local)));
     }
     syncButtonIconMarkers(resolveAppearanceSwitch(user, system, 'DisableButtonIcon', local));
+    notifyFrameworkAppearanceCommit();
 }

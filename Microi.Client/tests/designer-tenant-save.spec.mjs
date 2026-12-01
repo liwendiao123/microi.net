@@ -10,6 +10,57 @@ const code = parseSfc(fs.readFileSync(filename, 'utf8')).descriptor.script.conte
 const ast = parse(code, { sourceType: 'module' });
 const component = ast.program.body.find(node => node.type === 'ExportDefaultDeclaration').declaration;
 const methods = component.properties.find(node => node.key.name === 'methods').value.properties;
+const designerMethods = vm.runInNewContext(
+    `({${['UptDiyTable', 'SaveAllDiyField', 'DiyTableJsonToStr', 'DiyFieldJsonToStr'].map(name => {
+        const method = methods.find(node => node.key.name === name);
+        return code.slice(method.start, method.end);
+    }).join(',')}})`,
+    {
+        lodash: { cloneDeep: structuredClone },
+        persistFieldValueChangeV8() {},
+        isDiyFieldUniqueEnabled: () => false
+    }
+);
+
+for (const [value, expected] of [[false, 0], [true, 1], [0, 0], [1, 1], [2, 2], [null, null], [undefined, undefined]]) {
+    test(`设计器保存兼容 IsDeleted=${value}`, () => {
+        const sent = [];
+        const table = { Id: 'table-id', Name: 'projects' };
+        const field = { Id: 'field-id', Name: 'Name' };
+        if (value !== undefined) {
+            table.IsDeleted = value;
+            field.IsDeleted = value;
+        }
+        const ctx = {
+            ...designerMethods,
+            CurrentDiyTableModel: table,
+            DiyFieldList: [field],
+            $refs: {},
+            $route: { params: { Id: table.Id } },
+            DiyApi: { FormEngine: { UptFormData: '/table' }, UptDiyFieldList: '/fields' },
+            DiyCommon: {
+                IsNull: input => input == null,
+                GetOsClient: () => 'current-tenant',
+                Base64EncodeDiyTable() {},
+                Base64EncodeDiyField() {},
+                Post(url, data) { sent.push({ url, data }); }
+            },
+            NormalizeLegacyFieldTabs() {}
+        };
+
+        ctx.UptDiyTable();
+        ctx.SaveAllDiyField();
+
+        assert.equal(sent.length, 3);
+        for (const row of [sent[0].data, sent[1].data, sent[2].data.FieldList[0]]) {
+            assert.equal(row.IsDeleted, expected);
+            assert.equal(Object.hasOwn(row, 'IsDeleted'), value !== undefined);
+        }
+        assert.equal(table.IsDeleted, value);
+        assert.equal(field.IsDeleted, value);
+    });
+}
+
 for (const name of ['UptDiyTable', 'SaveAllDiyField']) {
     test(`${name} 不使用迁移表定义中的旧租户作为会话路由`, () => {
         const node = methods.find(node => node.key.name === name);

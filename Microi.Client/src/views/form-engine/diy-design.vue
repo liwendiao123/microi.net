@@ -2030,6 +2030,9 @@ export default {
         },
         DiyTableJsonToStr(data) {
             var self = this;
+            if (typeof data.IsDeleted === "boolean") {
+                data.IsDeleted = Number(data.IsDeleted);
+            }
             if (self.DiyCommon.IsNull(data.RowAction)) {
                 data.RowAction = "[]";
             } else if(typeof data.RowAction === "object") {
@@ -2074,6 +2077,9 @@ export default {
         DiyFieldJsonToStr(data) {
             var self = this;
             persistFieldValueChangeV8(data);
+            if (typeof data.IsDeleted === "boolean") {
+                data.IsDeleted = Number(data.IsDeleted);
+            }
             var needBool2Int = ["NameConfirm", "NotEmpty", "Visible", "AppVisible", "Readonly", "Unique", "InTableEdit", "IsLockField", "Encrypt"];
             needBool2Int.forEach((item) => {
                 data[item] = data[item] ? 1 : 0;

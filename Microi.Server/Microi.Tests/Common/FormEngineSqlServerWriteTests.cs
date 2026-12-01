@@ -14,6 +14,36 @@ public sealed class FormEngineSqlServerWriteTests
     public static bool HasSqlServerTestConnection => !string.IsNullOrWhiteSpace(
         Environment.GetEnvironmentVariable("MICROI_UPGRADE_SQLSERVER_TEST_CONN"));
 
+    [Theory(Skip = "Requires an isolated SQL Server fixture", SkipUnless = nameof(HasSqlServerTestConnection))]
+    [Trait("Category", "FullStack")]
+    [Trait("DatabaseProvider", "SqlServer")]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public void IsDeleted_RoundTripsThroughBitAndInt(bool value, int expected)
+    {
+        var settings = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("MICROI_UPGRADE_SQLSERVER_TEST_CONN")!);
+        SqlServerFixtureGuard.Verify(settings);
+        using var connection = new SqlConnection(settings.ConnectionString);
+        connection.Open();
+        using var command = new SqlCommand("""
+            DECLARE @flags TABLE (BitFlag bit, IntFlag int);
+            INSERT INTO @flags (BitFlag, IntFlag) VALUES (0, 0);
+            UPDATE @flags SET BitFlag = @value, IntFlag = @value;
+            SELECT BitFlag, IntFlag FROM @flags;
+            """, connection);
+        var request = new JObject { ["IsDeleted"] = value }.ToObject<DiyTableRowParam>()!;
+        command.Parameters.Add("@value", SqlDbType.Int).Value = request.IsDeleted!.Value;
+
+        using var reader = command.ExecuteReader();
+        Assert.True(reader.Read());
+        var bitRow = new JObject { ["IsDeleted"] = JToken.FromObject(reader.GetValue(0)) };
+        var intRow = new JObject { ["IsDeleted"] = JToken.FromObject(reader.GetValue(1)) };
+        Assert.Equal(JTokenType.Boolean, bitRow["IsDeleted"]!.Type);
+        Assert.Equal(JTokenType.Integer, intRow["IsDeleted"]!.Type);
+        Assert.Equal(expected, bitRow.ToObject<DiyField>()!.IsDeleted);
+        Assert.Equal(expected, intRow.ToObject<DiyTable>()!.IsDeleted);
+    }
+
     [Theory]
     [InlineData("datetime", "", true)]
     [InlineData("datetime2", "  ", true)]

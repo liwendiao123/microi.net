@@ -5,12 +5,14 @@ export function validateEnterpriseDirectoryContract(name, model, digest) {
   function version(value) { var s = String(value || '').replace(/^v/i, '').split('.'); return Number(s[0] || 0)*1000000+Number(s[1] || 0)*1000+Number(s[2] || 0); }
   var domainSwitch = capabilities.indexOf('EnterpriseDirectory/DomainSwitch') >= 0;
   var packageVersion = version(info.Version);
+  var lifecycle = capabilities.indexOf('EnterpriseDirectory/Lifecycle2') >= 0;
   var localCredentialFallback = packageVersion >= 8007023;
   var directAdoption = packageVersion >= 8007022;
   var definitions = [
     {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',
-      version:localCredentialFallback?'v1.0.7':directAdoption?'v1.0.6':domainSwitch?'v1.0.5':'v1.0.4',
-      sha:localCredentialFallback?'4133b68aeaf5433e7a74a93099c65e877848a1b288436ce9730fda2987a6612d'
+      version:lifecycle?'v1.0.8':localCredentialFallback?'v1.0.7':directAdoption?'v1.0.6':domainSwitch?'v1.0.5':'v1.0.4',
+      sha:lifecycle?'dba933718ac6d78885323a419784cead76afee51ae171aeb60e1706fde8c313a'
+        :localCredentialFallback?'4133b68aeaf5433e7a74a93099c65e877848a1b288436ce9730fda2987a6612d'
         :directAdoption?'d806dc433585b4a148de3c596f0528408c6e7a4730f8b51e9783c0edfc59e2af'
         :domainSwitch?'74119fe9f60b08e2b42077d7511ad0fb05dbf7ed46b8f2042e2f7764bdbc887f'
         :'a576b5a148580c801c73c4781b832a9b93fe883c12f697276ac13207e9c9c324',name:'企业统一目录管理',stop:0},
@@ -24,6 +26,8 @@ export function validateEnterpriseDirectoryContract(name, model, digest) {
     throw new Error('EnterpriseDirectoryPackageContract: premature owner, incomplete closure, or minimum version mismatch');
   if (domainSwitch && (version(info.Version)<8007020 || version(info.ServerMinVersion)<9001018 || version(info.ClientMinVersion)<9001018))
     throw new Error('EnterpriseDirectoryPackageContract: domain switch requires the matching platform version');
+  if (lifecycle && (packageVersion <= 8007024 || !domainSwitch))
+    throw new Error('EnterpriseDirectoryPackageContract: lifecycle requires a new system account package');
   ['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].forEach(function(c) {
     if (capabilities.filter(function(x){return x===c;}).length!==1) throw new Error('EnterpriseDirectoryPackageContract: capability missing or duplicate');
   });

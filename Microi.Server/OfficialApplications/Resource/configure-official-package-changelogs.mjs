@@ -73,13 +73,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.24",
+  "version": "v8.7.25",
   "serverMinVersion": "9.1.18",
   "clientMinVersion": "9.1.18",
-  "title": "修复账号按钮触发的受管子租户安装错误",
+  "title": "企业统一目录维护与成员退出",
   "changeType": "Fix",
-  "content": "将显示密码按钮按表单控件发布，旧租户升级不再为按钮建列。继续使用既有的管理员、当前租户和密码查看权限校验。",
-  "releaseTime": "2026-11-28 12:24:18"
+  "content": "角色在子系统维护，目录编辑按实际归属保存。系统成员支持移出，整套系统退出时自动交接可用凭据。新操作随支持统一目录生命周期版本 2 的 API 和内置微服务启用。",
+  "releaseTime": "2026-11-30 17:46:14"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",

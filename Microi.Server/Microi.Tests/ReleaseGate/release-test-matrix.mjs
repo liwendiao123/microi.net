@@ -79,6 +79,12 @@ export function validateMatrixResults(plan,outcomes,storage){
  check(geometry?.stats?.expected>=widths.length&&['unexpected','skipped','flaky'].every(key=>geometry.stats[key]===0)&&Array.isArray(geometry.caseTitles)&&widths.every(width=>geometry.caseTitles.some(title=>new RegExp('(?:^|[^0-9])'+width+'px(?:$|[^0-9])').test(title))),'搜索标签真实浏览器门禁缺少所选桌面用例或存在失败/跳过');
  const sqlCases=full.filter(name=>/SqlServer/.test(name));
  check(plan.matrix.dependencies.sqlServer?sqlCases.length>0:sqlCases.length===0,plan.matrix.dependencies.sqlServer?'所选 SQL Server 零用例':'未选择 SQL Server 却执行了其用例');
+ if(plan.matrix.dependencies.sqlServer){
+  check(sqlCases.filter(name=>name==='Microi.Tests.Common.SelectedDependencyVersionTests.SqlServerMatchesItsExplicitlySelectedVersion').length===1,'所选 SQL Server 缺少实际版本核对');
+  for(const method of ['FormEngineSqlServerWriteTests.IsDeleted_RoundTripsThroughBitAndInt','StartupDependencySqlServerIntegrationTests.ManagedStartupClosure_RepairsLegacyVersionStorageAndReplaysWithoutWrites']){
+   check(sqlCases.some(name=>name.startsWith(`Microi.Tests.Common.${method}(`)),'所选 SQL Server 缺少兼容性行为：'+method);
+  }
+ }
  for(const [name,count] of [['FieldOptionTreePageIntegrationTests.LargeSourcePagesInDatabaseAndKeepsLookupInsideSourceFilter',1],['RoleLimitActiveSnapshotTests.RealRoleLoader_ExcludesDeletedGrantsAndRetainsLegacyNulls',1],['TenantJwtPersistenceIntegrationTests.NewlyAddedTenant_PersistsWeakKeyAndConvergesCompetingRefreshes',4]])check(full.filter(value=>value.includes(name)&&value.includes('"MySql"')).length===count,'MySQL 混合提供商用例缺失或被连带排除：'+name);
  const mongoCases=full.filter(name=>name.includes('MongoLegacyCompatibilityTests.RealServers_'));
  check(mongoCases.length===(plan.matrix.dependencies.mongoLegacy?2:1)&&mongoCases.some(name=>name.includes('MICROI_TEST_MONGO_CURRENT')),'所选 MongoDB 真实版本用例缺失');
@@ -107,15 +113,16 @@ export function validateStagedStorageProof(build,plan,storage,outcomesFile){
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..');
 const head=()=>execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim();
 const write=(file,value)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');};
-export function readAuthoritativeTrx(trxFile){
+export function readAuthoritativeTrx(trxFile,{includeMethods=false}={}){
  const reader=path.join(path.dirname(fileURLToPath(import.meta.url)),'read-release-matrix-trx.ps1');
+ const args=['-NoProfile','-File',reader,'-TrxFile',trxFile,...(includeMethods?['-IncludeMethods']:[])];
  let text;
  // A regular platform TRX can contain thousands of cases. The authoritative
  // reader returns every outcome, so keep a bounded buffer large enough for the
  // complete JSON projection instead of Node's 1 MiB default.
  const options={encoding:'utf8',windowsHide:true,timeout:20000,maxBuffer:32*1024*1024};
- try{text=execFileSync('pwsh',['-NoProfile','-File',reader,'-TrxFile',trxFile],options);}
- catch(error){if(error.code!=='ENOENT'||process.platform!=='win32')throw error;text=execFileSync('powershell.exe',['-NoProfile','-File',reader,'-TrxFile',trxFile],options);}
+ try{text=execFileSync('pwsh',args,options);}
+ catch(error){if(error.code!=='ENOENT'||process.platform!=='win32')throw error;text=execFileSync('powershell.exe',args,options);}
  return JSON.parse(text.replace(/^\uFEFF/,''));
 }
 function authoritativeTrx(suite,expectedFile){
@@ -129,6 +136,7 @@ function authoritativeTrx(suite,expectedFile){
 export const platformReleaseFilter='Category!=FullStack';
 export const allPlatformTestsFilter='AllPlatformTests';
 const platformExcluded=['FullStack','NewTenantAdmission','ChatInstallation','CodeDesktop','AgentVsix'];
+const platformDotnetMethodsFile='microi-platform-dotnet-methods.txt';
 export function validatePlatformReleaseSummary(receipt,dotnet,groups){
  const all=receipt?.allPlatformTests===true;
  const frontend=receipt?.platformFrontendTests===true;
@@ -142,7 +150,30 @@ export function validatePlatformReleaseSummary(receipt,dotnet,groups){
  check(groups.every((row,index)=>row.root===nodeRoots[index]&&Number.isSafeInteger(row.tests)&&row.tests>0&&row.tests===row.pass&&['fail','cancelled','skipped','todo'].every(key=>row[key]===0)),'PlatformRelease Node 存在缺失、失败或跳过');
  check(receipt.dotnet?.tests===names.length&&receipt.dotnet.passed===names.length&&receipt.dotnet.failed===0&&receipt.dotnet.skipped===0,'PlatformRelease .NET 回执计数与 TRX 不一致');
  check(receipt.node?.groups===groups.length&&receipt.node.tests===total&&receipt.node.passed===total&&receipt.node.failed===0&&receipt.node.skipped===0,'PlatformRelease Node 回执计数不一致');
- return {scope:'PlatformRelease',filter:receipt.filter,allPlatformTests:all,platformFrontendTests:frontend,...(receipt.nodeRuntimeScope?{nodeRuntimeScope:receipt.nodeRuntimeScope}:{}),dotnetPassed:names.length,nodePassed:total,nodeGroups:groups.length,notExecuted:all?['CodeDesktop','AgentVsix']:frontend?[...platformExcluded,'RealPaidAI','CustomerSpecificAcceptance','SqlServerSpecialAcceptance']:[...platformExcluded]};
+ const notExecuted=all?['CodeDesktop','AgentVsix']:[...platformExcluded,
+  ...(frontend?['RealPaidAI','CustomerSpecificAcceptance']:[]),
+  ...(frontend||receipt.dotnet.discovery?['SqlServerSpecialAcceptance']:[])];
+ return {scope:'PlatformRelease',filter:receipt.filter,allPlatformTests:all,platformFrontendTests:frontend,...(receipt.nodeRuntimeScope?{nodeRuntimeScope:receipt.nodeRuntimeScope}:{}),dotnetPassed:names.length,nodePassed:total,nodeGroups:groups.length,notExecuted};
+}
+function readPlatformDotnetResults(trxFile,methodFile){
+ const trxSha256=hash(readFile(trxFile));
+ const dotnet=readAuthoritativeTrx(trxFile,{includeMethods:true});
+ check(dotnet.trxSha256===trxSha256,'PlatformRelease raw TRX changed during read');
+ const names=verifySuite(dotnet,'PlatformRelease');
+ const bytes=readFile(methodFile);
+ const discovered=new Set(bytes.toString('utf8').split(/\r?\n/).map(name=>name.trim()).filter(Boolean));
+ const executed=new Set(dotnet.methods);
+ check(discovered.size>0,'PlatformRelease C# method discovery found zero methods');
+ const missing=[...discovered].filter(name=>!executed.has(name));
+ const unexpected=[...executed].filter(name=>!discovered.has(name));
+ check(missing.length===0&&unexpected.length===0,`PlatformRelease C# method inventory mismatch (missing ${missing.length}: ${missing.slice(0,5).join(', ')}; unexpected ${unexpected.length}: ${unexpected.slice(0,5).join(', ')})`);
+ return {dotnet,counts:{trxFile,trxSha256,tests:names.length,passed:names.length,failed:0,skipped:0,
+  discovery:{file:methodFile,sha256:hash(bytes),methods:discovered.size}}};
+}
+function validatePlatformDotnetDiscovery(directory,proof){
+ const file=path.join(directory,platformDotnetMethodsFile);
+ check(path.resolve(proof?.file||'')===file&&hash(readFile(file))===proof.sha256,'PlatformRelease C# method discovery fingerprint or path is invalid');
+ return file;
 }
 async function verifyPlatformPlan(plan){
  check(!(plan.allPlatformTests&&plan.platformFrontendTests),'PlatformRelease regular and full browser scopes cannot be combined');
@@ -158,8 +189,10 @@ export async function readPlatformReleaseTests(receiptFile){
  const receiptBytes=readFile(receiptFile),receipt=JSON.parse(receiptBytes.toString('utf8').replace(/^\uFEFF/,'')),directory=path.dirname(receiptFile);
  const trxFile=path.join(directory,'microi-platform.trx');
  check(path.resolve(receipt.dotnet?.trxFile||'')===trxFile&&hash(readFile(trxFile))===receipt.dotnet.trxSha256,'PlatformRelease 原始 TRX 位置或哈希无效');
- // 复用禁用 DTD/外部实体的原始 TRX 读取器，JSON 汇总不能替代真实测试结果。
- const dotnet=readAuthoritativeTrx(trxFile);
+ const methodFile=validatePlatformDotnetDiscovery(directory,receipt.dotnet.discovery);
+ const {dotnet,counts}=readPlatformDotnetResults(trxFile,methodFile);
+ check(counts.trxSha256===receipt.dotnet.trxSha256,'PlatformRelease 原始 TRX 哈希漂移');
+ check(counts.discovery.sha256===receipt.dotnet.discovery.sha256&&counts.discovery.methods===receipt.dotnet.discovery.methods,'PlatformRelease C# method discovery count or fingerprint changed');
  const reportFile=path.join(directory,'node-regressions.json'),reportBytes=readFile(reportFile);
  check(path.resolve(receipt.node?.reportFile||'')===reportFile&&hash(reportBytes)===receipt.node.reportSha256,'PlatformRelease 原始 Node 报告位置或哈希无效');
  const groups=JSON.parse(reportBytes),tapReceipts=[];
@@ -194,7 +227,7 @@ export async function readPlatformReleaseTests(receiptFile){
   browser={...counts,file:reportFile,sha256:hash(bytes),...(frontend?{scope:'PlatformFrontendTests',excluded:selection.excluded,list}:{} )};
  }
  return {...validatePlatformReleaseSummary(receipt,dotnet,groups),...(browser?{browser}:{}),testReceipt:{file:receiptFile,sha256:hash(receiptBytes)},
-  dotnet:{file:trxFile,sha256:hash(readFile(trxFile))},node:{file:reportFile,sha256:hash(reportBytes),tapReceipts}};
+  dotnet:{file:trxFile,sha256:counts.trxSha256,discovery:counts.discovery},node:{file:reportFile,sha256:hash(reportBytes),tapReceipts}};
 }
 async function platformEvidence(plan,receiptFile){
  await verifyPlatformPlan(plan);
@@ -239,7 +272,7 @@ export function inspectArchivedPlatformReleaseEvidence(resultFile,candidateFile,
  check(result.schemaVersion===1&&result.scope==='PlatformRelease'&&result.accepted===true,'Archived PlatformRelease result is invalid');
  check(path.resolve(result.candidateManifest?.file||'')===path.resolve(candidateFile)
   &&hash(candidateBytes)===result.candidateManifest.sha256,'Archived PlatformRelease candidate mismatch');
- const plan=JSON.parse(reference(result.planReceipt)),receipt=JSON.parse(reference(result.testReceipt));
+ const plan=JSON.parse(reference(result.planReceipt)),receipt=JSON.parse(reference(result.testReceipt).toString('utf8').replace(/^\uFEFF/,''));
  check(plan.schemaVersion===1&&plan.scope==='PlatformRelease'&&plan.sourceHead===result.sourceHead
   &&candidate.scope==='PlatformRelease'&&candidate.sourceHead===plan.sourceHead
   &&path.resolve(plan.candidateManifest?.file||'')===path.resolve(candidateFile)
@@ -248,10 +281,23 @@ export function inspectArchivedPlatformReleaseEvidence(resultFile,candidateFile,
  check(path.resolve(result.dotnet?.file||'')===trxFile&&path.resolve(receipt.dotnet?.trxFile||'')===trxFile
   &&receipt.dotnet.trxSha256===result.dotnet.sha256,'Archived TRX identity mismatch');
  reference(result.dotnet);
+ const legacyArchive=!receipt.dotnet.discovery&&!result.dotnet.discovery;
+ let dotnet;
+ if(legacyArchive)dotnet=readAuthoritativeTrx(trxFile);
+ else{
+  const methodFile=validatePlatformDotnetDiscovery(directory,receipt.dotnet.discovery);
+  check(JSON.stringify(receipt.dotnet.discovery)===JSON.stringify(result.dotnet.discovery),'Archived C# method discovery identity mismatch');
+  reference(result.dotnet.discovery);
+  const verified=readPlatformDotnetResults(trxFile,methodFile);
+  check(verified.counts.trxSha256===result.dotnet.sha256
+   &&verified.counts.discovery.sha256===result.dotnet.discovery.sha256
+   &&verified.counts.discovery.methods===result.dotnet.discovery.methods,'Archived C# method discovery or TRX changed');
+  dotnet=verified.dotnet;
+ }
  const reportFile=path.join(directory,'node-regressions.json');
  check(path.resolve(result.node?.file||'')===reportFile&&path.resolve(receipt.node?.reportFile||'')===reportFile
   &&receipt.node.reportSha256===result.node.sha256,'Archived Node report identity mismatch');
- const groups=JSON.parse(reference(result.node)),summary=validatePlatformReleaseSummary(receipt,readAuthoritativeTrx(trxFile),groups);
+ const groups=JSON.parse(reference(result.node)),summary=validatePlatformReleaseSummary(receipt,dotnet,groups);
  for(const [key,value]of Object.entries(summary))check(JSON.stringify(result[key])===JSON.stringify(value),'Archived test summary changed: '+key);
  check(result.filter===plan.filter&&result.allPlatformTests===Boolean(plan.allPlatformTests)
   &&result.platformFrontendTests===Boolean(plan.platformFrontendTests)
@@ -283,6 +329,8 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   const nodeRuntimeScope=captureNodeRuntimeScope(process.env,!all&&!frontend);
   const bytes=readFile(file),plan={schemaVersion:1,scope:'PlatformRelease',allPlatformTests:all,platformFrontendTests:frontend,...(nodeRuntimeScope?{nodeRuntimeScope}:{}),filter:all?allPlatformTestsFilter:platformReleaseFilter,sourceHead:head(),candidateManifest:{file,sha256:hash(bytes)},frozenAt:new Date().toISOString()};
   await verifyPlatformPlan(plan);write(receipt,plan);console.log(all?'All Microi.Tests and frontend browser inputs selected; desktop products remain separate.':'PlatformRelease component candidate frozen; FullStack and desktop applications are not selected.');
+ }else if(mode==='verify-platform-dotnet'){
+  console.log(JSON.stringify(readPlatformDotnetResults(file,receipt).counts));
  }else if(mode==='verify-platform'){
   const planBytes=readFile(file),result=await platformEvidence(JSON.parse(planBytes),receipt);
   write(extra[0],{...result,planReceipt:{file,sha256:hash(planBytes)},verifiedAt:new Date().toISOString()});console.log('PlatformRelease raw TRX and platform Node evidence verified.');
@@ -308,5 +356,5 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   if(process.env.MICROI_TEST_RUNTIME_BUILD_FILE)validateStagedStorageProof(JSON.parse(readFile(process.env.MICROI_TEST_RUNTIME_BUILD_FILE)),plan,storage,receipt);
   const result=validateMatrixResults(plan,outcomes,storage);
   write(extra[0],{...result,storageReceipt:{file:storageFile,sha256:hash(storageBytes)},verifiedAt:new Date().toISOString()});console.log('Selected Full dependency matrix passed; unselected providers are NotApplicable.');
- }else throw Error('Usage: release-test-matrix.mjs freeze <matrix> <receipt> | verify <receipt> <outcomes> <result> | freeze-platform <candidate> <plan> | verify-platform <plan> <tests> <result>');
+ }else throw Error('Usage: release-test-matrix.mjs freeze <matrix> <receipt> | verify <receipt> <outcomes> <result> | freeze-platform <candidate> <plan> | verify-platform-dotnet <trx> <method-list> | verify-platform <plan> <tests> <result>');
 }

@@ -1034,6 +1034,11 @@ namespace Microi.net
             var status = failed ? "【❌失败】" : "【✅成功】";
             var eventTime = timestamp ?? DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             var brand = DeploymentBrand.Normalize(powerBy) == "cswork" ? "CSWork" : "Microi";
+            if (brand == "CSWork") {
+                content = content.Replace("Microi所有初始化成功", "CSWork所有初始化成功")
+                    .Replace("Microi全部启动成功", "CSWork全部启动成功")
+                    .Replace("】Microi：", "】CSWork：");
+            }
             return $"{brand}：{status}【{eventTime}】{content.Trim()}";
         }
 

@@ -29,7 +29,7 @@
 </template>
 
 <script>
-import { getMicroAppAppearance } from "@/utils/micro-app-appearance.js";
+import { subscribeMicroAppTheme } from "@/utils/micro-app-appearance.js";
 import { DiyCommon } from "@/utils/diy.common";
 import { useDiyStore } from "@/pinia";
 import { buildMicroAppEntryUrl, shouldUseMicroAppResolveFallback } from "@/utils/microAppEntryUrl.js";
@@ -74,10 +74,8 @@ export default {
             hostViewport: { width: 0, height: 0, safeAreaBottom: 0 },
             resizeObserver: null,
             visualViewportHandler: null,
-            themeObserver: null,
-            runtimeThemeMode: document.documentElement.classList.contains("dark") ? "dark" : "light",
-            runtimeThemeColor: "",
-            runtimeThemeTokens: {},
+            stopThemeSubscription: null,
+            themePayload: {},
             instanceId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         };
     },
@@ -112,14 +110,7 @@ export default {
                 permissionContext,
                 appKey: this.appKey,
                 version: this.appVersion,
-                themeColor: this.runtimeThemeColor || this.diyStore.themeColor || this.diyStore.SysConfig?.ThemeColor || "#409eff",
-                themeMode: this.runtimeThemeMode,
-                themePalette: this.runtimeThemeTokens.palette || "custom",
-                themeOnPrimary: this.runtimeThemeTokens.onPrimary || "#ffffff",
-                themePrimaryText: this.runtimeThemeTokens.primaryText || this.runtimeThemeColor || "#409eff",
-                themeColorStrong: this.runtimeThemeTokens.primaryStrong || this.runtimeThemeColor || "#337ecc",
-                themeTokens: { ...this.runtimeThemeTokens },
-                uiDensity: this.runtimeThemeTokens.uiDensity,
+                ...this.themePayload,
                 systemStyle: this.diyStore.SystemStyle || "Classic",
                 systemTitle: this.diyStore.SysConfig?.SysTitle || this.diyStore.SysConfig?.SysShortTitle || DiyCommon.GetOsClient(),
                 systemShortTitle: this.diyStore.SysConfig?.SysShortTitle || "",
@@ -336,55 +327,17 @@ export default {
                 window.microApp.forceSetData(this.microAppName, payload);
             }
         },
-        resolveRuntimeThemeColor() {
-            const styles = getComputedStyle(document.documentElement);
-            return String(
-                this.diyStore.themeColor
-                || this.diyStore.SysConfig?.ThemeColor
-                || styles.getPropertyValue("--mci-brand-primary")
-                || styles.getPropertyValue("--el-color-primary")
-                || "#409eff"
-            ).trim();
-        },
-        syncRuntimeTheme(push = true) {
-            const root = document.documentElement;
-            const styles = getComputedStyle(root);
-            const nextMode = root.classList.contains("dark") ? "dark" : "light";
-            const nextColor = this.resolveRuntimeThemeColor();
-            const nextTokens = {
-                ...getMicroAppAppearance(root),
-                palette: root.getAttribute("data-mci-palette") || "custom",
-                onPrimary: styles.getPropertyValue("--mci-text-on-primary").trim() || "#ffffff",
-                primaryText: styles.getPropertyValue("--mci-color-primary-on-surface").trim()
-                    || styles.getPropertyValue("--mci-color-primary-readable").trim()
-                    || styles.getPropertyValue("--el-color-primary").trim()
-                    || nextColor,
-                primaryStrong: styles.getPropertyValue("--mci-color-primary-strong").trim()
-                    || styles.getPropertyValue("--el-color-primary-dark-2").trim()
-                    || nextColor,
-                surface: styles.getPropertyValue("--mci-bg-card").trim() || styles.getPropertyValue("--el-bg-color").trim() || "#ffffff",
-                surfaceSoft: styles.getPropertyValue("--mci-bg-soft").trim() || styles.getPropertyValue("--el-fill-color-light").trim() || "#f1f5f9",
-                textPrimary: styles.getPropertyValue("--mci-text-primary").trim() || styles.getPropertyValue("--el-text-color-primary").trim() || "#0f172a",
-                textSecondary: styles.getPropertyValue("--mci-text-secondary").trim() || styles.getPropertyValue("--el-text-color-regular").trim() || "#334155",
-                border: styles.getPropertyValue("--mci-border-color").trim() || styles.getPropertyValue("--el-border-color").trim() || "#e2e8f0"
-            };
-            const changed = nextMode !== this.runtimeThemeMode
-                || nextColor !== this.runtimeThemeColor
-                || JSON.stringify(nextTokens) !== JSON.stringify(this.runtimeThemeTokens);
-            this.runtimeThemeMode = nextMode;
-            this.runtimeThemeColor = nextColor;
-            this.runtimeThemeTokens = nextTokens;
-            if (push && changed) this.$nextTick(() => this.pushRuntimeContext("host:theme"));
-        },
         startThemeContract() {
-            this.syncRuntimeTheme(false);
-            if (typeof MutationObserver === "undefined") return;
-            this.themeObserver = new MutationObserver(() => this.syncRuntimeTheme(true));
-            this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mci-palette", "data-mci-ui-density", "data-mci-corner-style", "data-mci-disable-gradient", "data-mci-disable-shadow", "data-mci-disable-button-icon", "data-mci-material"] });
+            this.stopThemeSubscription = subscribeMicroAppTheme((theme, changed) => {
+                this.themePayload = theme;
+                if (changed) this.$nextTick(() => {
+                    if (this.stopThemeSubscription) this.pushRuntimeContext("host:theme");
+                });
+            });
         },
         stopThemeContract() {
-            this.themeObserver?.disconnect?.();
-            this.themeObserver = null;
+            this.stopThemeSubscription?.();
+            this.stopThemeSubscription = null;
         },
         pushRuntimeContext(type = "host:context") {
             const data = { ...this.microAppData, type };

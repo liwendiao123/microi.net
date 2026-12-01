@@ -237,6 +237,20 @@ export const constantRoutes = [
             }
         ]
     },
+    // License 授权管理
+    {
+        path: "/license",
+        component: Layout,
+        hidden: true,
+        children: [
+            {
+                path: "/license",
+                name: "system_license",
+                component: () => import("@/views/system/license.vue"),
+                meta: { title: "授权管理" }
+            }
+        ]
+    },
     // 404 必须在路由器创建时就存在。租户菜单是登录后异步注入的，如果把
     // catch-all 也延迟到权限路由阶段，浏览器直接打开 /mci-full-test 等菜单
     // 地址时，Vue Router 会先产生一次 "No match found"。精确的动态菜单路由
@@ -459,20 +473,6 @@ export const asyncRoutes = [
         path: "/mic/cad-preview",
         name: "mic_cad_preview",
         component: () => import("@/views/cad-preview/index.vue")
-    },
-    // License 授权管理
-    {
-        path: "/license",
-        component: Layout,
-        hidden: true,
-        children: [
-            {
-                path: "/license",
-                name: "system_license",
-                component: () => import("@/views/system/license.vue"),
-                meta: { title: "授权管理" }
-            }
-        ]
     },
     // OpenClaw 管理系统（使用主框架 Layout，菜单由后端或侧边栏统一管理）
     {

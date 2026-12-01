@@ -79,6 +79,11 @@ import {
   resolveMicroiSdkSource,
   scaffoldVueMicroService,
 } from './microservice-scaffold.js';
+import {
+  finishSourceEdit, prepareSourceEdit, requirePreparedSourceEdit, SOURCE_EDIT_CONCURRENT_MESSAGE,
+  SOURCE_EDIT_DIRECTORY, type SourceEditKind, type SourceEditSnapshot,
+} from './microservice-edit.js';
+import { frontendSourceSnapshot, makeSourceEditOptions, verifyBackendReleaseSource } from './microservice-edit-remote.js';
 
 /** MCP Server 上下文（用于区分不同租户） */
 export interface McpServerContext {
@@ -244,7 +249,7 @@ export interface ApplicationStreamGateTransitionConfirmation {
   confirmationSha256: string;
 }
 
-const FORBIDDEN_APPLICATION_ASSET_DIRECTORIES = new Set(['.git', '.svn', '.hg', 'node_modules']);
+const FORBIDDEN_APPLICATION_ASSET_DIRECTORIES = new Set(['.git', '.svn', '.hg', 'node_modules', SOURCE_EDIT_DIRECTORY]);
 const FORBIDDEN_APPLICATION_ASSET_FILES = [
   /^\.env(?:\.|$)/iu,
   /^(?:id_rsa|id_dsa|id_ecdsa|id_ed25519)(?:\.|$)/iu,
@@ -260,8 +265,9 @@ const LEGACY_MICRO_SERVICE_SOURCE_MAX_BASE64_CHARACTERS = 4
   * Math.ceil(LEGACY_MICRO_SERVICE_SOURCE_MAX_BYTES / 3);
 const MICRO_SERVICE_SOURCE_EXCLUDED_DIRECTORIES = new Set([
   '.git', '.hg', '.svn', '.cache', '.codex-temp', '.next', '.nuxt', '.output', '.tmp', '.turbo', '.vite',
-  'coverage', 'dist', 'build', 'node_modules',
+  'coverage', 'dist', 'build', 'node_modules', SOURCE_EDIT_DIRECTORY,
 ]);
+const BACKEND_SOURCE_OUTPUT_DIRECTORIES = new Set(['.venv', '__pycache__', 'target', 'obj']);
 const MICRO_SERVICE_SOURCE_EXCLUDED_FILES = new Set([
   '.ds_store', 'thumbs.db', '.microi-micro-app-sync.json', '.microi-build-evidence.json',
 ]);
@@ -1060,6 +1066,9 @@ export async function buildLocalApplicationAssetManifest(
   options: { includeSourceMaps?: boolean; maxFiles?: number; maxTotalBytes?: number } = {},
 ): Promise<LocalApplicationAssetManifest> {
   const root = path.resolve(rootDirectory);
+  if (root.split(path.sep).some(segment => segment.toLowerCase() === SOURCE_EDIT_DIRECTORY)) {
+    throw new Error('私有编辑基线不能作为可发布的运行产物。');
+  }
   const rootStat = fs.lstatSync(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) {
     throw new Error(`发布根目录必须是真实目录且不能是符号链接：${root}`);
@@ -1152,7 +1161,7 @@ export async function buildLocalApplicationAssetManifest(
  */
 export async function buildLocalMicroServiceSourceManifest(
   rootDirectory: string,
-  options: { maxFiles?: number; maxTotalBytes?: number } = {},
+  options: { maxFiles?: number; maxTotalBytes?: number; allowEmpty?: boolean; backend?: boolean } = {},
 ): Promise<LocalMicroServiceSourceManifest> {
   const root = path.resolve(String(rootDirectory || '').trim());
   if (!path.isAbsolute(String(rootDirectory || '').trim())) {
@@ -1180,7 +1189,9 @@ export async function buildLocalMicroServiceSourceManifest(
 
   while (pending.length > 0) {
     const current = pending.pop()!;
-    for (const item of fs.readdirSync(current, { withFileTypes: true })) {
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    const dotnetProject = options.backend && entries.some(item => item.isFile() && /\.(?:cs|fs|vb)proj$/iu.test(item.name));
+    for (const item of entries) {
       const absolutePath = path.join(current, item.name);
       const itemStat = fs.lstatSync(absolutePath);
       const relativePath = normalizeLocalApplicationRelativePath(path.relative(rootRealPath, absolutePath));
@@ -1198,6 +1209,8 @@ export async function buildLocalMicroServiceSourceManifest(
       if (itemStat.isDirectory()) {
         const normalizedDirectory = relativePath.toLowerCase();
         const excluded = MICRO_SERVICE_SOURCE_EXCLUDED_DIRECTORIES.has(item.name.toLowerCase())
+          || (options.backend && BACKEND_SOURCE_OUTPUT_DIRECTORIES.has(item.name.toLowerCase()))
+          || (dotnetProject && item.name.toLowerCase() === 'bin')
           || normalizedDirectory === 'unpackage/dist'
           || normalizedDirectory.startsWith('unpackage/dist/')
           || descriptorExcludePrefixes.some(prefix => (
@@ -1246,7 +1259,7 @@ export async function buildLocalMicroServiceSourceManifest(
   sourceFiles.sort((left, right) => (
     left.relativePath < right.relativePath ? -1 : left.relativePath > right.relativePath ? 1 : 0
   ));
-  if (sourceFiles.length === 0) throw new Error(`源码目录没有可同步文件：${rootRealPath}`);
+  if (sourceFiles.length === 0 && !options.allowEmpty) throw new Error(`源码目录没有可同步文件：${rootRealPath}`);
 
   const files: LocalMicroServiceSourceFile[] = [];
   for (const file of sourceFiles) {
@@ -1470,6 +1483,7 @@ function buildLegacyInlineSourceFiles(
 export async function runMicroServiceSourceSync(
   client: MicroServiceSourceSyncClient,
   input: MicroServiceSourceSyncInput,
+  verifyEdit?: (result: ApiResponse) => Promise<void>,
 ): Promise<CallToolResult> {
   try {
     const explicitFiles = input.sourceFiles || [];
@@ -1546,6 +1560,7 @@ export async function runMicroServiceSourceSync(
       && input.expectedSourceManifestHash !== observedSourceHash) {
       throw new Error('SOURCE_EDIT_BASELINE_CHANGED：远端源码已改变；请重新拉取并三方合并后再修改。禁止仅用刚读取的新哈希重试旧代码。');
     }
+    await verifyEdit?.(initialContextResult);
     const rawCapabilities = asJsonRecord(rawContext.Capabilities);
     const sourceStreamFlag = rawCapabilities.SourceStreamPublish;
     const sourceStreamProtocolVersion = Number(rawCapabilities.SourceStreamProtocolVersion);
@@ -2282,6 +2297,7 @@ export async function tryLegacyMicroServiceStreamPublishFallback(
 export async function runApplicationDirectoryStreamPublish(
   client: MicroiClient,
   input: ApplicationDirectoryStreamPublishInput,
+  verifySource?: () => Promise<SourceEditSnapshot | undefined>,
 ): Promise<CallToolResult> {
   const publishMode = input.publishMode || 'stage-and-finalize';
   try {
@@ -2349,7 +2365,7 @@ export async function runApplicationDirectoryStreamPublish(
     const assetRequestManifestHash = deterministicApplicationPublishId(assetRequests.flatMap(item => [item.Path, item.RequestId]));
 
     const tryOptInCompatibilityFallback = async (streamFailure: string): Promise<CallToolResult | null> => {
-      if (input.allowLegacyFallback !== true || v3 || publishMode !== 'stage-and-finalize') return null;
+      if (input.allowLegacyFallback !== true || v3 || verifySource || publishMode !== 'stage-and-finalize') return null;
       const fallback = await tryLegacyMicroServiceStreamPublishFallback(client, manifest, {
         appIdOrKey: input.appIdOrKey,
         versionNo: input.versionNo,
@@ -2466,6 +2482,7 @@ export async function runApplicationDirectoryStreamPublish(
     if (input.verificationOnly && (!v3 || publishMode !== 'stage')) {
       throw new Error('verificationOnly 仅用于协议 v3 stage 的冻结清单校验/回读。');
     }
+    const sourceBaseline = await verifySource?.();
     if (publishMode !== 'finalize' && !input.verificationOnly) {
       const requestIdByPath = new Map(assetRequests.map(item => [item.Path, item.RequestId]));
       const uploadOrder = [...manifest.assets].sort((left, right) => Number(left.isEntry) - Number(right.isEntry));
@@ -2608,6 +2625,10 @@ export async function runApplicationDirectoryStreamPublish(
     }
 
     let finalizeResult: ApiResponse;
+    const sourceBeforeFinalize = await verifySource?.();
+    if (sourceBaseline && sourceBeforeFinalize?.sha256 !== sourceBaseline.sha256) {
+      throw new Error(`SOURCE_EDIT_BASELINE_CHANGED：运行产物暂存期间源码已更新。${SOURCE_EDIT_CONCURRENT_MESSAGE}`);
+    }
     try {
       finalizeResult = await client.finalizeApplicationStreamPublish({
         AppIdOrKey: input.appIdOrKey,
@@ -2618,6 +2639,7 @@ export async function runApplicationDirectoryStreamPublish(
         ChangeSummary: input.changeSummary || 'MCP 二进制流式发布',
         DeliveryBatchId: effectiveDeliveryBatchId,
         SourceManifestHash: input.sourceManifestHash || '',
+        ...(sourceBaseline ? { ExpectedPrivateSourceManifestHash: sourceBaseline.sha256 } : {}),
         RuntimeManifestHash: manifest.manifestHash,
         RequestId: finalizeRequestId,
         ...(v3 ? {
@@ -3685,6 +3707,7 @@ function buildInstructions(ctx: McpServerContext): string {
 ## 工具与知识按需发现
 microi_codex action=list_tools 支持 keyword、pageSize、cursor、maxChars；按领域发现工具，对不熟悉工具调用 describe_tool 查看完整参数。工具返回 Paging.hasMore=true 时，用相同筛选及 nextCursor 继续；连接/快照变化游标失败后重读。工具结果中的完整性和错误字段必须保留，详细回执可按证据引用读取。
 应用开发先 microi_list_applications 摘要发现，再对目标调用 microi_get_application_context 选择文件；microi_get_application_file 支持行范围与纯文本搜索。二进制默认引用，需要正文时显式 detail=full。部分源码不能覆盖保存成完整源码。
+修改已有前端微应用或后端微服务前，调用 microi_prepare_microservice_edit，取得 readyToEdit=true 及实际完整下载回执后开始。同步或部署沿用 editId 和回执中的原始基线。并行编辑或远端变化时提示可能有两位开发者在改同一服务，建议一方暂停，保留双方改动并处理冲突。
 OSS/CDN 费用、高下载模型/JS/图片/视频与 FileServerBak：读取 v8-file-upload 及 references/hotspot-offload-operations.md、system-observability。复用 microi_run_engine 的 mci-file-resource-runtime / mci-cdn-manager；系统设置阈值按完整北京时间自然日，可信达标后持续 NAS 偏好。MinIO 凭据只经 microi_manage_saas_minio 的 Inspect→Revision CAS Save→Probe；复制、消费者选址、请求下降和完整日节省分别验收。
 企业统一用户、组织、岗位及目标系统角色：读取 v8-saas-multi-tenant。固定主租户三参数，用 microi_run_engine 的 platform-enterprise-directory 查询 Bootstrap/Read/Plans/Links/Members/Changes/JobGrants；platform-enterprise-session 的 Systems 查询本人已授权系统。接入与授权使用稳定RequestId和明确映射，未知结果先回读；离线七选十和模拟Worker竞争不能冒充真实十库、双节点验收。
 业务模型/字段→business-blueprint、microi-db-schema、microi-form-engine、microi-form-layout；菜单/按钮→module-engine、v8-menu-buttons；接口/事件/SQL→v8-crud-api、v8-table-event、v8-sql-query；统计/页面→page-engine、report-engine、datasource-engine；独立前端→microi-ai-application 及对应前端 Skill；验收→playwright-e2e；平台资源升级→app-store。
@@ -3709,6 +3732,27 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     return { content: [{ type: 'text' as const, text }], ...(response.Code !== 1 ? { isError: true } : {}) };
   };
   const { osClient } = context;
+  const sourceEditOptions = (kind: SourceEditKind, appIdOrKey: string, directory: string) =>
+    makeSourceEditOptions(client, {
+      apiBase: context.apiBaseUrl.replace(/\/+$/u, ''), osClient,
+      osClientType: context.osClientType ?? '', osClientNetwork: context.osClientNetwork ?? '', kind,
+    }, appIdOrKey, directory, async root =>
+      (await buildLocalMicroServiceSourceManifest(root, { allowEmpty: true, backend: kind === 'backend' })).files
+        .map(({ relativePath, size, sha256 }) => ({ relativePath, size, sha256 })));
+  const sourceEditResponse = (data: unknown, isError = false): CallToolResult => ({
+    content: [{ type: 'text', text: JSON.stringify(data) }], ...(isError ? { isError: true } : {}),
+  });
+  const verifyBackendEdit = async (input: {
+    appKey: string; sourceDirectory?: string; sourceArchivePath?: string; sourceSha256: string; editId?: string; expectedGeneration: number;
+  }) => {
+    const options = sourceEditOptions('backend', input.appKey, input.sourceDirectory ?? '');
+    const remote = await requirePreparedSourceEdit(options, input.editId);
+    if (remote.generation !== input.expectedGeneration) {
+      throw new Error(`SOURCE_EDIT_BASELINE_CHANGED：后端发布世代与拉取回执不一致。${SOURCE_EDIT_CONCURRENT_MESSAGE}`);
+    }
+    await verifyBackendReleaseSource(options, input);
+    await requirePreparedSourceEdit(options, input.editId);
+  };
 
   // 协议层名称保持 ASCII；中文业务名只放在 UTF-8 instructions 中用于显示。
   const serverName = buildRuntimeServerName(context);
@@ -3719,6 +3763,31 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   );
   const toolMetrics = new ToolPayloadMetrics();
   const toolRegistry = bufferToolRegistrationsByPriority(server, toolMetrics);
+  server.tool(
+    'microi_prepare_microservice_edit',
+    'Before editing an existing frontend MicroService or any backend workload, use this tool on the local project directory. It downloads and verifies the complete private source, rechecks the server version, and three-way merges without discarding local work. Start editing only when readyToEdit=true. A conflict reports path and Base/Local/Remote checksums plus local snapshot directories. After resolving the actual files, resubmit preparationId and exact resolved file SHA-256 (null for a reviewed deletion). Keep editId for sync/publish. Use action=end when finished or pausing.',
+    {
+      kind: z.enum(['frontend', 'backend']),
+      appIdOrKey: z.string().min(1).max(100),
+      directory: z.string().min(1).describe('Absolute local project directory whose parent already exists.'),
+      action: z.enum(['prepare', 'end']).default('prepare'),
+      editId: z.string().uuid().optional().describe('The existing edit receipt for action=end.'),
+      resolution: z.object({
+        preparationId: z.string().uuid(),
+        files: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/u).nullable()),
+      }).optional(),
+    },
+    async ({ kind, appIdOrKey, directory, action, editId, resolution }) => {
+      try {
+        const options = sourceEditOptions(kind, appIdOrKey, directory);
+        if (action === 'end') return sourceEditResponse(await finishSourceEdit(options, editId ?? ''));
+        const prepared = await prepareSourceEdit(options, resolution);
+        return sourceEditResponse(prepared, !prepared.readyToEdit);
+      } catch (error) {
+        return sourceEditResponse({ readyToEdit: false, error: error instanceof Error ? error.message : String(error) }, true);
+      }
+    },
+  );
   server.tool('microi_get_context_metrics',
     'Read current-session tool payload bytes, calls and errors without content or secrets. These metrics are not provider tokens, billing or model-history measurements.',
     {}, async () => ({ content: [{ type: 'text' as const, text: JSON.stringify(toolMetrics.snapshot()) }] }));
@@ -5589,13 +5658,19 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // ========================
   server.tool(
     'microi_run_engine',
-    `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session，读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`,
+    `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。应用商城支持打包菜单、表单、接口引擎及选定业务数据（DataSelections），见参数说明和 app-store Skill。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session，读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`,
     {
       apiEngineKey: z.string().describe('The unique key of the API engine to execute'),
       params: z
         .record(z.string(), z.unknown())
         .optional()
-        .describe('接口引擎参数，原样传入 V8.Param。个人外观复用 platform-user-update-preferences：ThemeMaterial=System/Solid/Glass/Frosted/Liquid，空值继承系统；只保存当前DiyToken用户，不传目标Id/OsClient，不接受CSS或图片URL。先 microi_get_field_list 回读 sys_user/sys_config 的真实字段，旧租户先更新系统账号/系统设置应用。标准商城 export-microi-store-package / ai_app_publish_store 支持 SparseTableSelections:[{TableId,FieldIds}]：仅选既有共享表的权威字段，不接受任意正文覆盖；V3仍要求 CommittedProof + ExpectedResourceSnapshotHash，历史稀疏选集必须显式刷新。安装前先升级商城安装器并具备共享表责任包，RuntimeAssetsOnly 禁止稀疏资源。'),
+        .describe([
+          '接口引擎参数，原样传入 V8.Param。',
+          '商城 export-microi-store-package / ai_app_publish_store 的 DataSelections 支持按 {TableId,SelectionMode:"Ids",RowIds:[...]} 或 {TableId,SelectionMode:"Where",Where:[[字段,操作符,值]]} 显式打包业务记录。制包时将实际记录固化到 DataSets.Rows，每个选集最多 5000 条。默认 UpsertById 可更新同 Id 记录。种子数据需要保留目标已有值时使用 InsertIfMissing 并声明 ConflictFields。',
+          '源租户 sys_role、sys_rolelimit、sys_user、sys_config、sys_osclients 等受保护记录由目标租户单独管理。应用构建资产可随包，业务数据里的附件地址只是字段值，附件本体须单独迁移或保留可访问地址。',
+          '标准商城 export-microi-store-package / ai_app_publish_store 支持 SparseTableSelections:[{TableId,FieldIds}]：仅选既有共享表的权威字段，不接受任意正文覆盖；V3仍要求 CommittedProof + ExpectedResourceSnapshotHash，历史稀疏选集必须显式刷新。安装前先升级商城安装器并具备共享表责任包，RuntimeAssetsOnly 禁止稀疏资源和随包数据。',
+          '个人外观复用 platform-user-update-preferences：ThemeMaterial=System/Solid/Glass/Frosted/Liquid，空值继承系统；只保存当前DiyToken用户，不传目标Id/OsClient，不接受CSS或图片URL。先 microi_get_field_list 回读 sys_user/sys_config 的真实字段，旧租户先更新系统账号/系统设置应用。',
+        ].join(' ')),
       confirmExecution: z.string().optional().describe('Required because engine execution may write data. Use apiEngineKey or EXECUTE.'),
     },
     async ({ apiEngineKey, params, confirmExecution }) => {
@@ -5902,13 +5977,16 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   );
   server.tool(
     'microi_deploy_backend_image',
-    'Publish a Linux container without a registry using a single-platform Docker image archive (256 MiB maximum), or activate an already enrolled image ID. Archive deployments require an application enrolled for archive import on Microi.Panel. Upload the private source snapshot first. Read generation with microi_control_java_workload.',
+    'Publish a Linux container from a single-platform image archive or activate an enrolled image ID. Before editing, use microi_prepare_microservice_edit with kind=backend. Build from the verified working copy and upload its source ZIP privately. Provide that local ZIP, working directory, editId, upload receipt and expectedGeneration from preparation.',
     {
       appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
       version: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/u),
       sourceSession: z.string().regex(/^fup1-[a-f0-9]{40}$/u),
       sourceBindingHash: z.string().regex(/^[a-f0-9]{64}$/u),
       sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      sourceDirectory: z.string().min(1).optional(),
+      sourceArchivePath: z.string().min(1).optional(),
+      editId: z.string().uuid().optional(),
       imageId: z.string().regex(/^sha256:[a-f0-9]{64}$/u),
       localArchivePath: z.string().min(1).optional(),
       archiveSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
@@ -5925,6 +6003,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey, version, imageId, expectedGeneration, confirmExecution: requestId }) }] };
       }
       try {
+        await verifyBackendEdit(input);
         const result = await client.deployBackendImage(input);
         return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
       } catch (error) {
@@ -5934,13 +6013,16 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   );
   server.tool(
     'microi_publish_java_workload',
-    'Publish one locally built Java JAR through this tenant’s Microi API to its pre-enrolled Panel node. First upload a private source snapshot with microi_upload_file_stream (Primary) and supply its verified receipt. Use the same request id after an uncertain result and read active generation before resubmitting.',
+    'Publish a Java JAR built from the verified source directory on a pre-enrolled Panel node. Start with microi_prepare_microservice_edit kind=backend, then build and upload a private source ZIP. Supply the same editId, working directory, source ZIP, upload receipt and expectedGeneration.',
     {
       appKey: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/u),
       version: z.string().regex(/^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$/u),
       sourceSession: z.string().regex(/^fup1-[a-f0-9]{40}$/u),
       sourceBindingHash: z.string().regex(/^[a-f0-9]{64}$/u),
       sourceSha256: z.string().regex(/^[a-f0-9]{64}$/u),
+      sourceDirectory: z.string().min(1).optional(),
+      sourceArchivePath: z.string().min(1).optional(),
+      editId: z.string().uuid().optional(),
       artifactSha256: z.string().regex(/^[a-f0-9]{64}$/u),
       requestId: z.string().uuid(),
       expectedGeneration: z.number().int().safe().nonnegative(),
@@ -5952,6 +6034,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         return { content: [{ type: 'text', text: JSON.stringify({ dryRun: true, appKey: input.appKey, version: input.version, expectedGeneration: input.expectedGeneration, confirmExecution: input.requestId }) }] };
       }
       try {
+        await verifyBackendEdit(input);
         const result = await client.publishJavaWorkload(input);
         return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
       } catch (error) {
@@ -8593,7 +8676,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // ========================
   server.tool(
     'microi_scaffold_vue_microservice',
-    `Create a safe, maintainable MicroService scaffold for OsClient "${osClient}" using the stable Vue 3.5.40 + Vite 7.3.6 + TypeScript 5.9.3 baseline, @vitejs/plugin-vue 6.0.8, vue-tsc 3.3.9, Composition API and <script setup lang="ts">. The minimal template keeps Microi SDK and host/internal-route integration but does not force Pinia or Vue Router; add either only when application complexity needs it. It writes .microi-micro-app.json, microi.routes.json and exactly one Vue component per declared route inside the local tenant AI应用 directory. It only accepts a real absolute directory whose basename is AI应用, never overwrites a different existing project, and performs a dry run until confirmExecution exactly equals appKey. After scaffolding, run npm install and npm run build, then use microi_create_microservice, microi_sync_microservice_source and microi_publish_application_directory_stream (or the legacy publisher for a tiny compatibility payload).`,
+    `Create a safe, maintainable MicroService scaffold for OsClient "${osClient}" using the stable Vue 3.5.40 + Vite 7.3.6 + TypeScript 5.9.3 baseline, @vitejs/plugin-vue 6.0.8, vue-tsc 3.3.9, Composition API and <script setup lang="ts">. It binds host appearance to an AppKey-scoped root and preserves internal navigation on theme updates. Apply theme variables to that root and any app-owned teleported overlay; document.documentElement can point to the host and must never be used for child theme writes. The minimal template keeps Microi SDK and host/internal-route integration but does not force Pinia or Vue Router; add either only when application complexity needs it. It writes .microi-micro-app.json, microi.routes.json and exactly one Vue component per declared route inside the local tenant AI应用 directory. It only accepts a real absolute directory whose basename is AI应用, never overwrites a different existing project, and performs a dry run until confirmExecution exactly equals appKey. After scaffolding, run npm install and npm run build, then use microi_create_microservice, microi_sync_microservice_source and microi_publish_application_directory_stream (or the legacy publisher for a tiny compatibility payload).`,
     {
       appKey: z.string().regex(/^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/u).describe('Stable lowercase application key and local directory name.'),
       name: z.string().min(1).max(120).describe('Human-readable MicroService name.'),
@@ -8711,25 +8794,52 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // ========================
   server.tool(
     'microi_sync_microservice_source',
-    `Sync a local Web, UniApp or MicroService source directory into the online AI Application for OsClient "${osClient}". BEFORE EVERY EDIT, pull the complete remote source, compare local files and merge differences; retain that pre-edit SourceManifestHash as expectedSourceManifestHash. Missing/stale edit baselines block existing-source writes. Do not fetch a new hash merely to retry stale local code. Prefer directory: MCP streams original files then atomically finalizes the complete manifest with CAS. Old servers may only initialize an empty source set through bounded legacy JSON (256 files/8MiB). AI agents must never Base64 or manually split source files.`,
+    `Sync a project to the private source bucket for OsClient "${osClient}". For existing MicroService source, execute microi_prepare_microservice_edit before editing and provide its editId, directory and sourceSha256 as expectedSourceManifestHash. MCP streams the complete file manifest and applies CAS. Metadata/hash lookup alone does not satisfy preparation.`,
     {
       microService: jsonRecordSchema.describe('Microservice metadata. Required: MsKey and MsName/Name. Optional: Description and SourceDirName.'),
       directory: z.string().optional().describe('Preferred. Absolute local project directory; MCP reads it directly and excludes node_modules, dist, build, coverage, caches and VCS data.'),
+      editId: z.string().uuid().optional().describe('Required for existing MicroService source. Use the verified editId returned for this exact directory.'),
       sourceFiles: z.array(jsonRecordSchema).optional().describe('Legacy compatibility only. Do not construct this array from manually split files when a local directory is available.'),
       expectedSourceManifestHash: z.string().regex(/^[a-f0-9]{64}$/u).nullable().optional().describe('Required when remote source exists. Exact SourceManifestHash recorded BEFORE editing, after full remote pull and local comparison. Explicit null is only valid for empty remote source.'),
       replace: z.boolean().optional().describe('Complete directory sync defaults to exact private-source replacement. Explicit false is rejected by the stream protocol; public runtime/build rows are always preserved.'),
       confirmExecution: z.string().optional().describe('Required for real writes. Pass any non-empty confirmation string after reviewing the payload.'),
     },
-    async ({ microService, directory, sourceFiles, expectedSourceManifestHash, replace, confirmExecution }) => (
-      runMicroServiceSourceSync(client, {
+    async ({ microService, directory, sourceFiles, expectedSourceManifestHash, replace, confirmExecution, editId }) => {
+      const appIdOrKey = microServiceSourceIdentity(microService);
+      let isMicroService = false;
+      const options = sourceEditOptions('frontend', appIdOrKey, directory ?? '');
+      const result = await runMicroServiceSourceSync(client, {
         microService,
         directory,
         sourceFiles,
         expectedSourceManifestHash,
         replace,
         confirmExecution,
-      })
-    ),
+      }, async response => {
+        const app = asJsonRecord(asJsonRecord(response.Data).Application);
+        isMicroService = getStringField(app, 'ApplicationType', 'AppType').toLowerCase() === 'microservice';
+        if (!isMicroService) return;
+        const { snapshot } = frontendSourceSnapshot(response);
+        if (snapshot.sha256) await requirePreparedSourceEdit(options, editId, snapshot);
+      });
+      if (result.isError || !confirmExecution || !directory || !isMicroService) return result;
+      try {
+        const reply = result.content.find(item => item.type === 'text');
+        const published = JSON.parse(reply?.text ?? '{}') as { SourceManifestHash?: string };
+        const readRemote = async () => {
+          const current = await options.readRemote();
+          if (!published.SourceManifestHash || current.sha256 !== published.SourceManifestHash) {
+            throw new Error(`源码同步完成后远端继续更新，请重新拉取、合并并构建。${SOURCE_EDIT_CONCURRENT_MESSAGE}`);
+          }
+          return current;
+        };
+        const prepared = await prepareSourceEdit({ ...options, readRemote });
+        return { ...result, structuredContent: { SourceEdit: prepared } };
+      } catch (error) {
+        return { ...result, structuredContent: { SourceEdit: { readyToEdit: false,
+          error: error instanceof Error ? error.message : String(error) } } };
+      }
+    },
   );
 
   server.tool(
@@ -8801,6 +8911,9 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       appIdOrKey: z.string().min(1).describe('Existing sys_microistore Id or AppKey.'),
       versionNo: z.string().regex(/^v?\d+\.\d+\.\d+$/u).describe('Immutable semantic version, e.g. v1.2.3.'),
       directory: z.string().min(1).describe('Local compiled output directory such as dist or unpackage/dist/build/h5.'),
+      sourceDirectory: z.string().optional().describe('For an existing MicroService, the source directory used for this build.'),
+      editId: z.string().uuid().optional().describe('Successful microi_prepare_microservice_edit receipt for sourceDirectory.'),
+      buildOnly: z.literal(true).optional().describe('Explicitly keep private source unchanged. Requires a verified edit receipt and a matching remote sourceManifestHash.'),
       entryPath: z.string().optional().default('index.html').describe('Entry file relative to directory. Default index.html.'),
       routes: z.array(jsonRecordSchema).optional().default([]).describe('Canonical v3 route snapshot input; missing routes are frozen explicitly as [].'),
       routeSnapshotJson: z.string().max(1024 * 1024).optional().describe('Protocol v3 requires the exact recursive-key-sorted, array-order-preserving UTF-8 canonical JSON for routes.'),
@@ -8829,7 +8942,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       allowLegacyFallback: z.boolean().optional().default(false).describe('Deprecated compatibility flag. RequestId-capable two-phase publishing fails closed on old API nodes instead of publishing through the legacy payload.'),
       confirmExecution: z.string().optional().describe('Required for real publishing and must exactly equal appIdOrKey. Omit for a local preflight manifest only.'),
     },
-    async ({ appIdOrKey, versionNo, directory, entryPath, routes, routeSnapshotJson, routeSnapshotHash, changeSummary, sourceManifestHash, runtimeManifestHash, deliveryBatchId, publishMode, verificationOnly, protocolVersion, expectedGateEpoch, requestId, requestFingerprint, expectedCurrentVersion, expectedAppVersion, expectedPublishFence, expectedPublishRowVersion, expectedVersionRowVersion, expectedActivePublishVersionId, expectedCommittedPublishVersionId, includeSourceMaps, maxFiles, maxTotalMegabytes, timeoutMsPerFile, allowLegacyFallback, confirmExecution }) => {
+    async ({ appIdOrKey, versionNo, directory, entryPath, routes, routeSnapshotJson, routeSnapshotHash, changeSummary, sourceManifestHash, runtimeManifestHash, deliveryBatchId, publishMode, verificationOnly, protocolVersion, expectedGateEpoch, requestId, requestFingerprint, expectedCurrentVersion, expectedAppVersion, expectedPublishFence, expectedPublishRowVersion, expectedVersionRowVersion, expectedActivePublishVersionId, expectedCommittedPublishVersionId, includeSourceMaps, maxFiles, maxTotalMegabytes, timeoutMsPerFile, allowLegacyFallback, confirmExecution, sourceDirectory, editId, buildOnly }) => {
       return runApplicationDirectoryStreamPublish(client, {
         appIdOrKey,
         versionNo,
@@ -8861,6 +8974,31 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         timeoutMsPerFile,
         allowLegacyFallback,
         confirmExecution,
+      }, async () => {
+        if (verificationOnly) return undefined;
+        const response = await readRemoteMicroServiceSourceContext(client, appIdOrKey);
+        if (response.Code !== 1) throw new Error('无法核实运行产物发布的目标应用和私有源码清单。');
+        const app = asJsonRecord(asJsonRecord(response.Data).Application);
+        if (getStringField(app, 'ApplicationType', 'AppType').toLowerCase() !== 'microservice') return undefined;
+        const { snapshot, hasPublishedRuntime } = frontendSourceSnapshot(response);
+        if (!snapshot.sha256) {
+          if (hasPublishedRuntime) throw new Error('既有微服务缺少私有源码，无法安全更新运行产物。');
+          return snapshot;
+        }
+        if (asJsonRecord(asJsonRecord(response.Data).Capabilities).SourceEditPublishCas !== true) {
+          throw new Error('API 未提供运行版本切换时的私有源码原子校验，请升级 API 后发布。');
+        }
+        const options = sourceEditOptions('frontend', appIdOrKey, sourceDirectory ?? '');
+        await requirePreparedSourceEdit(options, editId, snapshot);
+        if (snapshot.sha256 !== sourceManifestHash || (!buildOnly
+          && (await buildLocalMicroServiceSourceManifest(options.directory)).manifestHash !== snapshot.sha256)) {
+          throw new Error('运行产物必须使用已同步的本机源码及其清单，私有源码变化时请重新构建。');
+        }
+        const relativeBuild = path.relative(await fs.promises.realpath(options.directory), await fs.promises.realpath(directory));
+        if (!relativeBuild || relativeBuild === '..' || relativeBuild.startsWith(`..${path.sep}`) || path.isAbsolute(relativeBuild)) {
+          throw new Error('编译产物目录必须位于已核验的本机源码工程内。');
+        }
+        return snapshot;
       });
     },
   );
@@ -8886,6 +9024,14 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         };
       }
       try {
+        const appIdOrKey = microServiceSourceIdentity(microService);
+        const contextResult = await readRemoteMicroServiceSourceContext(client, appIdOrKey);
+        const contextData = asJsonRecord(contextResult.Data);
+        const application = asJsonRecord(contextData.Application);
+        if (contextResult.Code !== 2 && (contextResult.Code !== 1 || contextData.SourceManifestHash
+          || application.AppVersion || application.ActivePublishVersionId)) {
+          throw new Error('既有应用必须使用带源码回执和原子版本校验的目录流式发布，不能使用旧版整包发布。');
+        }
         const result = await client.publishMicroService({
           microService,
           assets,

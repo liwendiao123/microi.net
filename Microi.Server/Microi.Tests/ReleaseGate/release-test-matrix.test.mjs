@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {createMatrixPlan, validateMatrixResults,validateStagedStorageProof,verifyMatrixDesktopInputs,validatePlatformReleaseSummary,readPlatformReleaseTests,readAuthoritativeTrx} from './release-test-matrix.mjs';
+import {createMatrixPlan, validateMatrixResults,validateStagedStorageProof,verifyMatrixDesktopInputs,validatePlatformReleaseSummary,readPlatformReleaseTests,readAuthoritativeTrx,inspectArchivedPlatformReleaseEvidence} from './release-test-matrix.mjs';
 import {roots as nodeRoots,discoverNodeScope,regularNodeSpecialists,regressionLogFile} from '../run-node-regressions.mjs';
 import {snapshotDesktopInputs} from '../../tools/release-desktop-inputs.mjs';
 import {createHash} from 'node:crypto';
@@ -56,9 +56,10 @@ test('authoritative TRX reader handles full platform receipts above the default 
 
 test('PlatformRelease is a separate zero-skip scope and does not claim FullStack or desktop acceptance',()=>{
  const groups=nodeRoots.map(root=>({root,tests:2,pass:2,fail:0,cancelled:0,skipped:0,todo:0}));
- const receipt={schemaVersion:1,scope:'PlatformRelease',filter:'Category!=FullStack',dotnet:{tests:1,passed:1,failed:0,skipped:0},node:{groups:groups.length,tests:groups.length*2,passed:groups.length*2,failed:0,skipped:0}};
+ const receipt={schemaVersion:1,scope:'PlatformRelease',filter:'Category!=FullStack',dotnet:{tests:1,passed:1,failed:0,skipped:0,discovery:{methods:1}},node:{groups:groups.length,tests:groups.length*2,passed:groups.length*2,failed:0,skipped:0}};
  const result=validatePlatformReleaseSummary(receipt,suite(['component']),groups);
  assert.equal(result.scope,'PlatformRelease');assert.equal(result.dotnetPassed,1);assert.ok(result.notExecuted.includes('FullStack'));assert.ok(result.notExecuted.includes('CodeDesktop'));
+ assert.ok(result.notExecuted.includes('SqlServerSpecialAcceptance'));
  for(const mutate of [r=>{r.scope='Full'},r=>{r.filter='Category=FullStack'},r=>{r.dotnet.passed=0},r=>{r.node.skipped=1},r=>{r.node.groups=0}]){const value=structuredClone(receipt);mutate(value);assert.throws(()=>validatePlatformReleaseSummary(value,suite(['component']),groups));}
  assert.throws(()=>validatePlatformReleaseSummary(receipt,suite([]),groups));
  assert.throws(()=>validatePlatformReleaseSummary(receipt,suite(['component']),groups.slice(1)));
@@ -71,16 +72,39 @@ test('PlatformRelease rereads raw TRX and each Node TAP and rejects hashes, omit
  try{
   // 仅验证解析器的合成夹具；正式回执由实际 dotnet/node 进程生成，测试不发布任何制品。
   const trxFile=path.join(directory,'microi-platform.trx'),reportFile=path.join(directory,'node-regressions.json'),receiptFile=path.join(directory,'platform-release-tests.json');
-  const xml='<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testName="parser fixture" outcome="Passed"/></Results><ResultSummary outcome="Completed"><Counters total="1" passed="1" executed="1" failed="0" notExecuted="0"/></ResultSummary></TestRun>';
+  const xml='<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testId="fixture-case" testName="parser fixture" outcome="Passed"/></Results><TestDefinitions><UnitTest id="fixture-case"><TestMethod className="Platform.FeatureTests" name="Works"/></UnitTest></TestDefinitions><ResultSummary outcome="Completed"><Counters total="1" passed="1" executed="1" failed="0" notExecuted="0"/></ResultSummary></TestRun>';
+  const methodFile=path.join(directory,'microi-platform-dotnet-methods.txt'),methods='Platform.FeatureTests.Works\r\n';
+  fs.writeFileSync(methodFile,methods);
   fs.writeFileSync(trxFile,xml);
   const groups=nodeRoots.map(root=>{const selected=discoverNodeScope(path.join(workspace,root),{regularPlatform:true});return {root,...selected,files:selected.files.map(file=>path.relative(workspace,file)),tests:2,pass:2,fail:0,cancelled:0,skipped:0,todo:0};});
   const tap='# tests 2\n# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n';
   const runtimeTap='# Subtest: '+mysqlRuntimeCase.name+'\nok 1 - '+mysqlRuntimeCase.name+'\n'+tap;
   for(const row of groups)fs.writeFileSync(regressionLogFile(directory,row.root),row.root==='Microi.Server/OfficialApplications/Resource'?runtimeTap:tap);
   fs.writeFileSync(reportFile,JSON.stringify(groups));
-  const receipt={schemaVersion:1,scope:'PlatformRelease',filter:'Category!=FullStack',dotnet:{trxFile,trxSha256:sha(xml),tests:1,passed:1,failed:0,skipped:0},node:{reportFile,reportSha256:sha(fs.readFileSync(reportFile)),groups:groups.length,tests:groups.length*2,passed:groups.length*2,failed:0,skipped:0}};
+  const receipt={schemaVersion:1,scope:'PlatformRelease',filter:'Category!=FullStack',dotnet:{trxFile,trxSha256:sha(xml),tests:1,passed:1,failed:0,skipped:0,discovery:{file:methodFile,sha256:sha(methods),methods:1}},node:{reportFile,reportSha256:sha(fs.readFileSync(reportFile)),groups:groups.length,tests:groups.length*2,passed:groups.length*2,failed:0,skipped:0}};
   const save=()=>fs.writeFileSync(receiptFile,'\uFEFF'+JSON.stringify(receipt));save();
   const actual=await readPlatformReleaseTests(receiptFile);assert.equal(actual.node.tapReceipts.length,nodeRoots.length);
+  const writeArchiveFile=(name,value)=>{
+   const file=path.join(directory,name),bytes=JSON.stringify(value);
+   fs.writeFileSync(file,bytes);
+   return {file,sha256:sha(bytes)};
+  };
+  const sourceHead='a'.repeat(40),archiveLocation={root:directory,gateDir:directory};
+  const candidateManifest=writeArchiveFile('candidate.json',{scope:'PlatformRelease',sourceHead,
+   files:Object.fromEntries(groups.flatMap(row=>row.files.map(file=>[file.replaceAll('\\','/'),true])))});
+  const planReceipt=writeArchiveFile('plan.json',{schemaVersion:1,scope:'PlatformRelease',sourceHead,filter:receipt.filter,candidateManifest});
+  const archived=writeArchiveFile('accepted.json',{schemaVersion:1,accepted:true,sourceHead,candidateManifest,...actual,planReceipt});
+  const closure=inspectArchivedPlatformReleaseEvidence(archived.file,candidateManifest.file,archiveLocation);
+  assert.ok(closure.files.some(file=>file.file===methodFile&&file.sha256===sha(methods)));
+  fs.appendFileSync(methodFile,methods);
+  assert.throws(()=>inspectArchivedPlatformReleaseEvidence(archived.file,candidateManifest.file,archiveLocation),/method discovery fingerprint/);
+  fs.writeFileSync(methodFile,methods);
+  fs.appendFileSync(methodFile,'Platform.FeatureTests.NewBehavior\n');
+  receipt.dotnet.discovery.sha256=sha(fs.readFileSync(methodFile));receipt.dotnet.discovery.methods=2;save();
+  await assert.rejects(readPlatformReleaseTests(receiptFile),/missing .*Platform\.FeatureTests\.NewBehavior/);
+  fs.writeFileSync(methodFile,methods);receipt.dotnet.discovery.sha256=sha(methods);receipt.dotnet.discovery.methods=1;save();
+  fs.appendFileSync(methodFile,methods);await assert.rejects(readPlatformReleaseTests(receiptFile),/method discovery fingerprint/);
+  fs.writeFileSync(methodFile,methods);
   const runtimeTapFile=regressionLogFile(directory,'Microi.Server/OfficialApplications/Resource');
   fs.writeFileSync(runtimeTapFile,tap);await assert.rejects(readPlatformReleaseTests(receiptFile),/runtime case inventory/);fs.writeFileSync(runtimeTapFile,runtimeTap);
   assert.equal(actual.node.tapReceipts.flatMap(row=>row.notApplicable).length,Object.keys(regularNodeSpecialists).length);
@@ -162,6 +186,20 @@ test('常规矩阵只执行当前Mongo和MySQL，SQLServer不适用且不是跳�
 test('专项SQLServer需明确选择，不能从残留连接偷偷加入矩阵',()=>{
  const input=matrix(),env=environment();env.MICROI_UPGRADE_SQLSERVER_TEST_CONN='private connection';assert.throws(()=>createMatrixPlan(input,env),/未选择/u);
  input.dependencies.sqlServer={version:'16.0.4210.1',explicitlyRequested:true};const plan=createMatrixPlan(input,env);assert.equal(plan.fullFilter,'Category=FullStack');assert.throws(()=>validateMatrixResults({...plan,sourceHead:'a'.repeat(40)},outcomes(),storage()),/SQL Server.*零用例/u);
+});
+test('已选 SQL Server 须核对实际版本并执行兼容性行为',()=>{
+ const input=matrix();input.dependencies.sqlServer={version:'16.0.4210.1',explicitlyRequested:true};
+ const plan={...createMatrixPlan(input,{...environment(),MICROI_UPGRADE_SQLSERVER_TEST_CONN:'fixture'}),sourceHead:'a'.repeat(40)};
+ const result=outcomes();
+ const versionCase='Microi.Tests.Common.SelectedDependencyVersionTests.SqlServerMatchesItsExplicitlySelectedVersion';
+ const writeCase='Microi.Tests.Common.FormEngineSqlServerWriteTests.IsDeleted_RoundTripsThroughBitAndInt(value: False, expected: 0)';
+ const startupCase='Microi.Tests.Common.StartupDependencySqlServerIntegrationTests.ManagedStartupClosure_RepairsLegacyVersionStorageAndReplaysWithoutWrites(versionType: "int")';
+ result.full=suite([...fullNames,writeCase,startupCase]);
+ assert.throws(()=>validateMatrixResults(plan,result,storage()),/SQL Server.*实际版本/u);
+ result.full=suite([...fullNames,versionCase]);
+ assert.throws(()=>validateMatrixResults(plan,result,storage()),/SQL Server.*兼容性行为/u);
+ result.full=suite([...fullNames,versionCase,writeCase,startupCase]);
+ assert.deepEqual(validateMatrixResults(plan,result,storage()).dependencies.sqlServer,{version:'16.0.4210.1',explicitlyRequested:true,status:'Passed',cases:3});
 });
 test('缺少真实版本、远端夹具、官方业务租户、串号或重复双节点一律拒绝',()=>{
  for(const mutate of [m=>{delete m.dependencies.mongo.version},m=>{m.fixture.osClient='demo'},m=>{m.fixture.peerApiBase=m.fixture.apiBase},m=>{m.fixture.apiBase='https://api.example.com/'},m=>{m.dependencies.sqlServer={version:'16.0.1'}}]){const m=matrix();mutate(m);assert.throws(()=>createMatrixPlan(m,environment()));}

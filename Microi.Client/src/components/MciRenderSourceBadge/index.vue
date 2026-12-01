@@ -119,6 +119,20 @@
             <template #footer>
                 <div class="mci-render-source-dialog__footer">
                     <el-button @click="detailsVisible = false">{{ $t("Msg.Close") }}</el-button>
+                    <button
+                        v-if="canOpenDevelopment"
+                        class="mci-render-source-dialog__develop"
+                        type="button"
+                        :disabled="openingDevelopment"
+                        :aria-busy="openingDevelopment"
+                        @click="openOnlineDevelopment"
+                    >
+                        <el-icon :class="{ 'is-loading': openingDevelopment }" aria-hidden="true">
+                            <Loading v-if="openingDevelopment" />
+                            <EditPen v-else />
+                        </el-icon>
+                        {{ $t("Msg.OpenOnlineDevelopment") }}
+                    </button>
                     <el-button type="primary" @click="copyAiPrompt">
                         {{ $t("Msg.CopyAiModifyPrompt") }}
                     </el-button>
@@ -129,9 +143,11 @@
 </template>
 
 <script setup>
-import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
+import { computed, getCurrentInstance, ref, watch, nextTick, onMounted, onBeforeUnmount } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
+import { EditPen, Loading } from "@element-plus/icons-vue";
 import { useDiyStore } from "@/pinia";
 import { isExplicitlyEnabled, normalizeRenderSourceType } from "@/utils/framework-presentation.js";
 import { createRenderSourceDrag } from "@/utils/render-source-drag.js";
@@ -150,9 +166,12 @@ const props = defineProps({
 
 const emit = defineEmits(["dismiss"]);
 const { t } = useI18n();
+const router = useRouter();
+const { DiyCommon } = getCurrentInstance().proxy;
 const diyStore = useDiyStore();
 const dismissed = ref(false);
 const detailsVisible = ref(false);
+const openingDevelopment = ref(false);
 const badgeElement = ref(null);
 const dragOffset = ref({ x: 0, y: 0 });
 const dragStyle = computed(() => props.draggable ? { transform: `translate(${dragOffset.value.x}px, ${dragOffset.value.y}px)` } : undefined);
@@ -202,6 +221,7 @@ const canInspectMicroservice = computed(() => {
 });
 const sourceAllowed = computed(() => Boolean(sourceType.value)
     && (sourceType.value !== "microservice" || canInspectMicroservice.value));
+const canOpenDevelopment = computed(() => Boolean(getDevelopmentTarget()));
 const visible = computed(() => sourceAllowed.value && !dismissed.value);
 const label = computed(() => sourceType.value === "microservice" ? t("Msg.MicroService") : t("Msg.CustomComponent"));
 const openDetailsLabel = computed(() => `${t("Msg.OpenRenderSourceDetails")} · ${label.value}`);
@@ -228,6 +248,51 @@ function firstValue(...values) {
         if (normalized) return normalized;
     }
     return "";
+}
+
+function getDevelopmentTarget() {
+    const info = props.sourceInfo;
+    const appKey = cleanValue(info?.appKey);
+    const userId = cleanValue(diyStore.GetCurrentUser?.Id);
+    if (sourceType.value !== "microservice" || !canInspectMicroservice.value || !userId
+        || !/^[a-z0-9][a-z0-9_.-]{0,127}$/i.test(appKey)) return null;
+
+    const osClient = cleanValue(DiyCommon.GetOsClient()).toLowerCase();
+    const apiBase = cleanValue(DiyCommon.GetApiBase()).replace(/\/+$/, "");
+    const sourceTenant = cleanValue(info.osClient).toLowerCase();
+    const sourceApi = cleanValue(info.apiBase).replace(/\/+$/, "");
+    if (!osClient || !apiBase || (sourceTenant && sourceTenant !== osClient)
+        || (sourceApi && sourceApi !== apiBase)) return null;
+    return { appKey, scope: JSON.stringify([apiBase, osClient, userId, props.instanceKey, appKey]) };
+}
+
+async function openOnlineDevelopment() {
+    const target = getDevelopmentTarget();
+    if (!target || !detailsVisible.value || openingDevelopment.value) return;
+    const isCurrentTarget = () => detailsVisible.value && getDevelopmentTarget()?.scope === target.scope;
+    openingDevelopment.value = true;
+    try {
+        // 运行记录和商城记录有不同的 Id，开发路由只使用当前租户回读的商城 Id。
+        const result = await DiyCommon.FormEngine.GetFormData("sys_microistore", {
+            _Where: [["AppKey", "=", target.appKey]],
+            _SelectFields: ["Id", "AppKey", "ApplicationType", "AppType"]
+        });
+        if (!isCurrentTarget()) return;
+        const row = result?.Data;
+        const appId = cleanValue(row?.Id);
+        if (Number(result?.Code) !== 1 || !appId
+            || cleanValue(row?.AppKey).toLowerCase() !== target.appKey.toLowerCase()
+            || cleanValue(row?.ApplicationType || row?.AppType).toLowerCase() !== "microservice") {
+            ElMessage.warning(t("Msg.OnlineDevelopmentUnavailable"));
+            return;
+        }
+        const failure = await router.push({ name: "mic_ai_app_detail", params: { appId } });
+        if (!failure) detailsVisible.value = false;
+    } catch {
+        if (isCurrentTarget()) ElMessage.error(t("Msg.OnlineDevelopmentFailed"));
+    } finally {
+        openingDevelopment.value = false;
+    }
 }
 
 function joinSourcePath() {
@@ -682,7 +747,48 @@ watch(() => [visible.value, props.draggable], () => nextTick(setupDrag));
 .mci-render-source-dialog__footer {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 10px;
+}
+
+.mci-render-source-dialog__footer .el-button + .el-button {
+    margin-inline-start: 0;
+}
+
+.mci-render-source-dialog__develop {
+    --develop-accent: var(--mci-color-success, var(--el-color-success));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--mci-ui-control-height, 32px);
+    padding: 0 14px;
+    border: 1px solid color-mix(in srgb, var(--develop-accent) 34%, var(--el-border-color));
+    border-radius: var(--mci-shape-button, var(--el-border-radius-base, 6px));
+    background-color: color-mix(in srgb, var(--develop-accent) 12%, var(--el-bg-color));
+    color: color-mix(in srgb, var(--develop-accent) 40%, var(--el-text-color-primary));
+    font: inherit;
+    font-weight: 650;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.mci-render-source-dialog__develop:not(:disabled):is(:hover, :focus-visible, :active) {
+    border-color: var(--develop-accent);
+    background-color: color-mix(in srgb, var(--develop-accent) 20%, var(--el-bg-color));
+}
+
+.mci-render-source-dialog__develop:focus-visible {
+    outline: 2px solid var(--develop-accent);
+    outline-offset: 2px;
+}
+
+.mci-render-source-dialog__develop:disabled {
+    cursor: progress;
+}
+
+@media (pointer: coarse) {
+    .mci-render-source-dialog__develop { min-height: 44px; }
 }
 
 @media (max-width: 640px) {

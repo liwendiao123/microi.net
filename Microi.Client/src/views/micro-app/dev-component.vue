@@ -35,7 +35,7 @@ import {
     serializeMicroAppComponentData
 } from "@/utils/microAppDevComponentResolver.js";
 import { loadMicroAppComponentPages, loadMicroAppComponentSourceInfo } from "@/utils/microAppComponentSource.js";
-import { getMicroAppAppearance } from "@/utils/micro-app-appearance.js";
+import { subscribeMicroAppTheme } from "@/utils/micro-app-appearance.js";
 
 function normalizeName(value) {
     let result = String(value || "dev-component").toLowerCase()
@@ -68,7 +68,7 @@ export default {
             entryUrl: "",
             frameHeight: 120,
             themePayload: {},
-            themeObserver: null,
+            stopThemeSubscription: null,
             instanceId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         };
     },
@@ -118,23 +118,12 @@ export default {
         this.resolvePage();
     },
     mounted() {
-        this.syncEmbedTheme();
-        this.themeObserver = new MutationObserver(() => this.syncEmbedTheme());
-        this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-mci-palette', 'data-mci-material'] });
+        this.stopThemeSubscription = subscribeMicroAppTheme(theme => {
+            this.themePayload = theme;
+        });
     },
-    beforeUnmount() { this.themeObserver?.disconnect(); },
+    beforeUnmount() { this.stopThemeSubscription?.(); },
     methods: {
-        syncEmbedTheme() {
-            const styles = getComputedStyle(document.documentElement);
-            const read = key => styles.getPropertyValue(key).trim();
-            this.themePayload = {
-                themeMode: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-                themeColor: read('--el-color-primary') || '#409eff',
-                themeOnPrimary: read('--mci-color-on-primary') || '#ffffff',
-                themePrimaryText: read('--mci-color-primary-readable') || read('--el-color-primary') || '#409eff',
-                themeTokens: getMicroAppAppearance(document.documentElement)
-            };
-        },
         async resolvePage() {
             this.loading = true;
             this.error = "";

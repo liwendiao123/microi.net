@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 const code = readFileSync(new URL('./platform-enterprise-directory.js', import.meta.url), 'utf8');
@@ -12,6 +13,73 @@ const canonical = value => {
     return value;
 };
 const hash = value => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+
+test('directory lifecycle resolves the editable tenant and keeps local patches local', () => {
+    const api = fixture();
+    api.actor.LifecycleVersion = 2;
+    assert.equal(api.request('Adopt', { Target: 'A' }).Code, 1);
+    const local = api.request('ReadForEdit', { Target: 'A', Kind: 'User', Id: 'same-local-user-id' }).Data;
+    assert.equal(local.Scope, 'Local');
+    assert.equal(api.request('SaveLocal', { Target: 'A', Kind: 'User', Id: local.Row.Id,
+        ExpectedHash: local.Hash, Patch: { Name: 'Local name' } }).Code, 1);
+    assert.equal(api.directories.get('A').User[0].Name, 'Local name');
+    assert.notEqual(api.directories.get('main').User[0].Name, 'Local name');
+    const assignment = api.request('AddMember', { Target: 'A', SourceUserId: 'person-main', RoleIds: ['role-A'] });
+    assert.equal(assignment.Code, 1);
+    const member = assignment.Data.Member;
+    const edit = api.request('ReadForEdit', { Target: 'A', Kind: 'User', Id: member.TargetUserId }).Data;
+    assert.equal(edit.Scope, 'Source');
+    assert.equal(edit.Row.Id, 'person-main');
+    assert.equal(edit.Target, 'main');
+    assert.equal(api.request('RemoveMember', { Target: 'A', Id: member.Id, ExpectedRevision: member.Revision }).Code, 1);
+    assert.deepEqual(api.request('Members', { Target: 'A' }).Data, []);
+    assert.equal(api.request('SaveMember', { Target: 'A', Id: member.Id, ExpectedRevision: member.Revision + 1,
+        Enabled: true, RoleIds: ['role-A'] }).Code, 0);
+});
+
+test('automatic system exit resumes the original plan without per-member confirmation', () => {
+    const api = fixture();
+    api.actor.LifecycleVersion = 2;
+    assert.equal(api.request('Adopt', { Target: 'A' }).Code, 1);
+    const plan = api.request('DetachPlan', { Target: 'A' }).Data;
+    const request = { Target: 'A', ExpectedRevision: plan.Revision, ExpectedHash: plan.ExitHash, RequestId: randomUUID(), AutoPrepare: true };
+    assert.equal(api.request('Detach', { ...request, ExpectedHash: 'stale' }).Code, 0);
+    assert.deepEqual(api.request('Detach', request).Data, { Completed: false, Remaining: 1 });
+    const resumed = api.request('DetachPlan', { Target: 'A' }).Data;
+    assert.equal(resumed.ExitHash, plan.ExitHash);
+    assert.equal(resumed.ExitRequestId, request.RequestId);
+    assert.equal(api.request('Detach', request).Data.Completed, true);
+});
+
+function executeMembershipChange(api, sql, parameters) {
+    if (api.failure?.({ Action: 'MembershipArchive', ...parameters })) throw new Error('InjectedFailure');
+    const database = new DatabaseSync(':memory:');
+    const scope = 'Id,Revision,TargetOsClient,RuntimeType,RuntimeNetwork,IsDeleted';
+    const columns = {
+        membership: `${scope},TargetUserId,SourceUserId,AuthorizationSource,UpdateTime`,
+        tenant: `${scope},Mode`,
+        link: `${scope},TargetId,SourceId,Kind,State`
+    };
+    try {
+        for (const [kind, fields] of Object.entries(columns)) {
+            const names = fields.split(',');
+            const table = `mci_enterprise_directory_${kind}`;
+            database.exec(`CREATE TABLE ${table} (${names.join(',')})`);
+            const insert = database.prepare(`INSERT INTO ${table} VALUES (${names.map(() => '?').join(',')})`);
+            for (const row of api.stores.get(kind)?.values() ?? []) {
+                insert.run(...names.map(name => row[name] ?? null));
+            }
+        }
+        const changed = database.prepare(sql).run(parameters).changes;
+        if (changed === 1) {
+            const row = api.stores.get('membership').get(parameters.id);
+            Object.assign(row, { IsDeleted: parameters.deleted, Revision: row.Revision + 1 });
+        }
+        return changed;
+    } finally {
+        database.close();
+    }
+}
 
 function fixture() {
     const stores = new Map();
@@ -33,7 +101,7 @@ function fixture() {
     for (const target of 'ABCDEFGHIJ') directories.set(target, makeDirectory(target));
     const api = {
         stores, directories, changes, actor,
-        failure: null,
+        failure: null, adoptionIssues: [],
         call(parameters) {
             if (api.failure?.(parameters)) throw new Error('InjectedFailure');
             const table = kind => {
@@ -46,25 +114,58 @@ function fixture() {
             else if (action === 'Hash') data = hash(parameters.Value);
             else if (action === 'EnsureWorker') data = { TaskId: 'fixture-worker', Existing: true };
             else if (action === 'ExitReadiness') data = { Ready: true, Pending: [] };
-            else if (action === 'AdoptionReadiness') data = { Ready: true, Pending: [] };
+            else if (action === 'AdoptionReadiness') {
+                const pending = [...api.adoptionIssues];
+                for (const member of table('membership').values()) {
+                    if (member.TargetOsClient !== parameters.Target || member.IsDeleted || member.Enabled !== 1) continue;
+                    const person = main.User.find(user => user.Id === member.SourceUserId);
+                    if (person?.EnterpriseDirectoryOnly === 1 && person.PwdRevision <= 1) {
+                        pending.push({ SourceUserId: member.SourceUserId, TargetUserId: member.TargetUserId, Reason: '请先设置企业统一密码' });
+                    }
+                }
+                data = { Ready: !pending.length, Pending: pending };
+            }
             else if (action === 'RevokeManagedSessions') data = {};
             else if (action === 'Tenants') data = [...directories.keys()].filter(target => target !== 'main').map(OsClient => ({ OsClient }));
             else if (action === 'ReadStore') data = table(parameters.Kind).get(parameters.Id) || null;
             else if (action === 'ListStore') {
-                data = [...table(parameters.Kind).values()].filter(row =>
+                data = [...table(parameters.Kind).values()].filter(row => !row.IsDeleted &&
                     Object.entries(parameters.Filters || {}).every(([key, value]) => row[key] === value));
                 data.sort((left, right) => left.Id.localeCompare(right.Id));
                 data = data.slice(((parameters.Page || 1) - 1) * 100, (parameters.Page || 1) * 100);
             } else if (action === 'CasStore') {
                 const current = table(parameters.Kind).get(parameters.Id);
                 if ((current?.Revision || 0) !== parameters.ExpectedRevision) throw new Error('CAS conflict');
-                data = { ...current, ...clone(parameters.Values), Id: parameters.Id, Revision: parameters.ExpectedRevision + 1 };
+                data = { RuntimeType: actor.RuntimeType, RuntimeNetwork: actor.RuntimeNetwork, IsDeleted: 0,
+                    ...current, ...clone(parameters.Values), Id: parameters.Id, Revision: parameters.ExpectedRevision + 1 };
                 table(parameters.Kind).set(data.Id, data);
             } else if (action === 'ReadRows') {
                 const rows = directories.get(parameters.Target)[parameters.Kind];
                 data = rows.slice((parameters.Page - 1) * parameters.Take, parameters.Page * parameters.Take);
             } else if (action === 'ReadRow') {
                 data = directories.get(parameters.Target)[parameters.Kind].find(row => row.Id === parameters.Id) || null;
+            } else if (action === 'ReadForEdit') {
+                const link = [...table('link').values()].find(link => link.TargetOsClient === parameters.Target
+                    && link.Kind === parameters.Kind && link.TargetId === parameters.Id && link.State === 'Active');
+                const target = link ? 'main' : parameters.Target;
+                const row = directories.get(target)[parameters.Kind].find(row => row.Id === (link?.SourceId || parameters.Id));
+                data = { Target: target, Scope: target === 'main' ? 'Source' : 'Local', Row: row, Hash: hash(row) };
+            } else if (action === 'RemoveMember') {
+                const member = table('membership').get(parameters.MemberId);
+                if (!member || member.TargetOsClient !== parameters.Target || member.Revision !== parameters.ExpectedRevision)
+                    throw new Error('成员授权已变化');
+                Object.assign(member, { AuthorizationSource: 'Released', Enabled: 0, Revision: member.Revision + 1 });
+                data = { Removed: true, AccountRetained: true };
+            } else if (action === 'ProcessExitBatch') {
+                const policy = table('tenant').get(parameters.PolicyId);
+                if (policy.Mode !== 'Detaching' || policy.ExitPlanHash !== parameters.ExpectedHash) throw new Error('退出已变化');
+                if (!api.exitBatchProcessed) {
+                    api.exitBatchProcessed = true;
+                    data = { Completed: false, Remaining: 1 };
+                } else {
+                    Object.assign(policy, { Mode: 'Independent', PolicyEpoch: policy.PolicyEpoch + 1, Revision: policy.Revision + 1 });
+                    data = { Completed: true, Summary: { ExitPrepared: 1, ExitReset: 0, ExitInactive: 0 } };
+                }
             } else if (action === 'RoleCatalog') {
                 data = { Menus: [{ Id: `menu-${parameters.Target}`, Name: '采购', ParentId: '' }],
                     Roles: directories.get(parameters.Target).Role, Limits: [] };
@@ -78,7 +179,7 @@ function fixture() {
                     if (policy.Mode !== 'Managed' || policy.PolicyEpoch !== parameters.PolicyRevision) throw new Error('旧任务失效');
                 }
                 const next = { ...current, ...clone(parameters.Patch), Id: parameters.Id };
-                if (!current && parameters.Kind === 'User') { next.EnterpriseDirectoryOnly = 1; next.PwdRevision = 0; next.Level = 1; next.RoleIds = '[]'; }
+                if (!current && parameters.Kind === 'User') { next.EnterpriseDirectoryOnly = 1; next.PwdRevision = 1; next.Level = 1; next.RoleIds = '[]'; }
                 if (action === 'ApplyMembership') next.RoleIds = JSON.stringify(parameters.RoleIds);
                 if (position < 0) rows.push(next);
                 else rows[position] = next;
@@ -88,7 +189,16 @@ function fixture() {
             return { Code: 1, Data: clone(data) };
         },
         run(input) {
-            return execute({ Param: clone(input), Method: {
+            return execute({ Param: clone(input), Db: {
+                FromSql(sql) {
+                    const parameters = {};
+                    const query = {
+                        AddInParameter(name, value) { parameters[name] = value; return query; },
+                        ExecuteNonQuery() { return executeMembershipChange(api, sql, parameters); }
+                    };
+                    return query;
+                }
+            }, Method: {
                 EnterpriseDirectoryAtom: parameters => api.call(JSON.parse(parameters)),
                 NewGuid: () => randomUUID()
             } });
@@ -107,6 +217,78 @@ function resolutions(api, plan, disposition = 'Bind') {
         SourceId: candidate.CandidateSourceIds[0]?.Id
     }));
 }
+
+function prepareImportedMember(api) {
+    Object.assign(api.directories.get('A').User[0], { DeptId: '', DeptName: '', DeptIds: '[]', Jobs: '[]' });
+    const planned = api.request('Plan', { Target: 'A' });
+    const selected = resolutions(api, planned.Data, 'KeepLocal').map(resolution =>
+        resolution.Kind === 'User' ? { ...resolution, Disposition: 'Import', NewAccount: 'imported-employee' } : resolution);
+    const prepared = api.request('Prepare', { PlanId: planned.Data.Id, Resolutions: selected });
+    assert.equal(prepared.Code, 1, prepared.Msg);
+    return prepared.Data;
+}
+
+test('latest keep-local plan ignores abandoned prepared members and keeps original user access', () => {
+    const api = fixture();
+    prepareImportedMember(api);
+    const plan = api.request('Plan', { Target: 'A' }).Data;
+    const prepared = api.request('Prepare', { PlanId: plan.Id, Resolutions: resolutions(api, plan, 'KeepLocal') });
+    assert.equal(prepared.Code, 1, prepared.Msg);
+    const original = clone(api.directories.get('A'));
+    const adopted = api.request('Adopt', { Target: 'A' });
+    assert.equal(adopted.Code, 1, adopted.Msg);
+    assert.equal(adopted.Data.Ready, true);
+    assert.equal(adopted.Data.Policy.Mode, 'Managed');
+    assert.deepEqual(api.directories.get('A'), original);
+    assert.deepEqual(JSON.parse(adopted.Data.Policy.PolicyJson).LocalObjects.User, ['same-local-user-id']);
+    assert.deepEqual(api.request('Members', { Target: 'A' }).Data, []);
+    const member = [...api.stores.get('membership').values()][0];
+    assert.equal(member.IsDeleted, 1);
+    assert.equal(member.TargetUserId, 'same-local-user-id');
+    assert.equal(api.request('StageIndependentCredential', { Target: 'A', Id: member.Id }).Code, 0);
+    assert.equal(api.request('Adopt', { Target: 'A' }).Data.Existing, true);
+});
+
+test('a pending imported login stays local and the same prepared plan can resume after a failed write', () => {
+    const api = fixture();
+    const plan = prepareImportedMember(api);
+    const original = clone(api.directories.get('A'));
+    api.failure = request => request.Action === 'MembershipArchive';
+    assert.equal(api.request('Activate', { PlanId: plan.Id, LoginVerified: true }).Code, 0);
+    assert.equal(api.request('Bootstrap').Data.Policies[0].Mode, 'Prepared');
+    api.failure = null;
+    const activated = api.request('Activate', { PlanId: plan.Id, LoginVerified: true });
+    assert.equal(activated.Code, 1, activated.Msg);
+    assert.equal(activated.Data.Ready, true);
+    assert.deepEqual(JSON.parse(activated.Data.Policy.MappingJson), []);
+    assert.deepEqual(JSON.parse(activated.Data.Policy.PolicyJson).LocalObjects.User, ['same-local-user-id']);
+    assert.deepEqual(api.directories.get('A'), original);
+    assert.deepEqual(api.request('Members', { Target: 'A' }).Data, []);
+});
+
+test('a missing target session dependency still blocks adoption before archiving any members', () => {
+    const api = fixture();
+    const plan = prepareImportedMember(api);
+    api.adoptionIssues = [{ Reason: '请先在目标系统更新系统账号应用，补齐密码状态与统一会话接口。' }];
+    const result = api.request('Activate', { PlanId: plan.Id, LoginVerified: true });
+    assert.equal(result.Code, 1, result.Msg);
+    assert.equal(result.Data.Ready, false);
+    assert.deepEqual(result.Data.PendingCredentials, api.adoptionIssues);
+    assert.equal(api.request('Members', { Target: 'A' }).Data.length, 1);
+    assert.equal(api.request('Links', { Target: 'A' }).Data[0].State, 'Prepared');
+});
+
+test('an imported person with a usable enterprise credential still becomes a managed member', () => {
+    const api = fixture();
+    const plan = prepareImportedMember(api);
+    api.directories.get('main').User.find(person => person.Account === 'imported-employee').PwdRevision = 2;
+    const result = api.request('Activate', { PlanId: plan.Id, LoginVerified: true });
+    assert.equal(result.Code, 1, result.Msg);
+    assert.equal(result.Data.Ready, true);
+    assert.deepEqual(JSON.parse(result.Data.Policy.PolicyJson).LocalObjects.User, []);
+    assert.equal(api.request('Members', { Target: 'A' }).Data[0].Enabled, 1);
+    assert.equal(api.request('Links', { Target: 'A' }).Data[0].State, 'Active');
+});
 
 function adopt(api, target) {
     const plan = api.request('Plan', { Target: target });

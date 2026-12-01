@@ -13,7 +13,9 @@ const { descriptor } = parse(source);
 const script = descriptor.scriptSetup.content.replace(/^import\s+.*?\s+from\s+["'][^"']+["'];\r?\n/gm, "");
 
 // 执行真实来源组件的 setup 与 Vue 响应式；身份只由宿主 store 提供，不能取应用元数据中的等级。
-function badge(t, user = {}, patch = {}) {
+function badge(t, user = {}, patch = {}, readApp = async () => ({
+    Code: 1, Data: { Id: "application-id", AppKey: "platform-service", ApplicationType: "MicroService" }
+})) {
     const scope = effectScope();
     t.after(() => scope.stop());
     const props = reactive({ type: "microservice", instanceKey: "page-a", dismissible: true, sourceInfo: {}, ...patch });
@@ -22,15 +24,26 @@ function badge(t, user = {}, patch = {}) {
     const context = vm.createContext({
         computed, ref, watch, nextTick, normalizeRenderSourceType, isExplicitlyEnabled,
         canInspectMicroserviceSource, createRenderSourceDrag,
+        getCurrentInstance: () => ({ proxy: { DiyCommon: {
+            GetApiBase: () => "https://api.example.test",
+            GetOsClient: () => "current",
+            FormEngine: { GetFormData: async (table, query) => {
+                events.push(["lookup", table, query]);
+                return readApp();
+            } }
+        } } }),
+        useRouter: () => ({ push: async target => { events.push(["navigate", target]); } }),
         onMounted() {}, onBeforeUnmount() {}, defineExpose() {},
         window: { removeEventListener() {} },
         defineProps: () => props,
         defineEmits: () => event => events.push(event),
         useI18n: () => ({ t: key => key }),
         useDiyStore: () => store,
-        ElMessage: { success() {}, error() {} }
+        ElMessage: { success() {}, error: message => events.push(["error", message]), warning: message => events.push(["warning", message]) }
     });
-    scope.run(() => vm.runInContext(`${script}\nglobalThis.badge = { visible, dismissed, detailsVisible, dismiss };`, context));
+    scope.run(() => vm.runInContext(`${script}\nglobalThis.badge = { visible, dismissed, detailsVisible, dismiss,
+        canOpenDevelopment: typeof canOpenDevelopment === "undefined" ? undefined : canOpenDevelopment,
+        openOnlineDevelopment: typeof openOnlineDevelopment === "undefined" ? undefined : openOnlineDevelopment };`, context));
     return { ...context.badge, props, store, events };
 }
 
@@ -94,4 +107,49 @@ test("来源权限同时包住标签、关闭按钮与详情弹层，组件仍�
     assert.doesNotThrow(() => compileScript(descriptor, { id: "source-badge-permission" }));
     const result = compileTemplate({ source: descriptor.template.content, filename: "MciRenderSourceBadge.vue", id: "source-badge-permission" });
     assert.deepEqual(result.errors, []);
+});
+
+const microservice = { appKey: "platform-service", osClient: "Current", apiBase: "https://api.example.test/" };
+
+test("来源弹窗在复制按钮左侧显示在线开发，按当前租户应用键查商城 ID 后进入工作台", async t => {
+    assert.match(descriptor.template.content, /@click="openOnlineDevelopment"[\s\S]*?Msg\.OpenOnlineDevelopment[\s\S]*?@click="copyAiPrompt"/u);
+    const current = badge(t, { Id: "admin", Level: 9999 }, { sourceInfo: microservice });
+    current.detailsVisible.value = true;
+    assert.equal(current.canOpenDevelopment.value, true);
+    await current.openOnlineDevelopment();
+    const events = JSON.parse(JSON.stringify(current.events));
+    assert.equal(events[0][1], "sys_microistore");
+    assert.deepEqual(events[0][2]._Where, [["AppKey", "=", "platform-service"]]);
+    assert.deepEqual(events[1], ["navigate", { name: "mic_ai_app_detail", params: { appId: "application-id" } }]);
+    assert.equal(current.detailsVisible.value, false);
+});
+
+test("在线开发拒绝不同租户、受限身份、无商城记录及来源已切换的迟到响应", async t => {
+    for (const [user, patch] of [
+        [{ Id: "limited", Level: 9999, _AccessKeySession: true }, { sourceInfo: microservice }],
+        [{ Id: "admin", Level: 9999 }, { type: "custom", sourceInfo: microservice }],
+        [{ Id: "admin", Level: 9999 }, { sourceInfo: { ...microservice, osClient: "other" } }],
+        [{ Id: "admin", Level: 9999 }, { sourceInfo: { ...microservice, apiBase: "https://other.example.test" } }],
+        [{ Id: "admin", Level: 9999 }, { sourceInfo: { ...microservice, appKey: "" } }]
+    ]) {
+        const current = badge(t, user, patch);
+        current.detailsVisible.value = true;
+        assert.equal(current.canOpenDevelopment.value, false);
+        await current.openOnlineDevelopment();
+        assert.deepEqual(current.events, []);
+    }
+    const missing = badge(t, { Id: "admin", Level: 9999 }, { sourceInfo: microservice }, async () => ({ Code: 2 }));
+    missing.detailsVisible.value = true;
+    await missing.openOnlineDevelopment();
+    assert.deepEqual(missing.events.map(event => event[0]), ["lookup", "warning"]);
+    assert.equal(missing.detailsVisible.value, true);
+
+    let resolveLookup;
+    const stale = badge(t, { Id: "admin", Level: 9999 }, { sourceInfo: microservice }, () => new Promise(resolve => { resolveLookup = resolve; }));
+    stale.detailsVisible.value = true;
+    const opening = stale.openOnlineDevelopment();
+    stale.props.instanceKey = "page-b";
+    resolveLookup({ Code: 1, Data: { Id: "application-id", AppKey: "platform-service", ApplicationType: "MicroService" } });
+    await opening;
+    assert.deepEqual(stale.events.map(event => event[0]), ["lookup"]);
 });

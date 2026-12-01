@@ -43,15 +43,14 @@ test("startup screen distinguishes mount, readiness, slow service and recoverabl
 });
 
 test("white palette uses readable semantic accents across splash, login, shell and micro-apps", async function () {
-    const [theme, design, adminTheme, html, login, sidebar, host, dialog] = await Promise.all([
+    const [theme, design, adminTheme, html, login, sidebar, appearance] = await Promise.all([
         source("src/utils/theme-color.js"),
         source("src/styles/mci-design.scss"),
         source("src/styles/mci-admin-theme.scss"),
         source("index.html"),
         source("src/views/login/index.vue"),
         source("src/layout/components/Sidebar/index.vue"),
-        source("src/views/micro-app/host.vue"),
-        source("src/views/micro-app/dialog.vue")
+        source("src/utils/micro-app-appearance.js")
     ]);
 
     assert.match(theme, /function createInteractiveProfile/);
@@ -68,12 +67,9 @@ test("white palette uses readable semantic accents across splash, login, shell a
     assert.match(sidebar, /&\.is-active[\s\S]*?box-shadow:\s*none !important/);
     assert.match(sidebar, /height:\s*42%/);
     assert.match(adminTheme, /data-mci-palette="white"[\s\S]*?\.el-sub-menu__title[\s\S]*?border-bottom:\s*0 !important/);
-    for (const runtimeHost of [host, dialog]) {
-        assert.match(runtimeHost, /themePalette:/);
-        assert.match(runtimeHost, /themePrimaryText:/);
-        assert.match(runtimeHost, /themeTokens:/);
-        assert.match(runtimeHost, /--mci-color-primary-on-surface/);
-    }
+    assert.match(appearance, /themePalette:\s*themeTokens\.palette/);
+    assert.match(appearance, /themePrimaryText:\s*themeTokens\.primaryText/);
+    assert.match(appearance, /primaryText:\s*read\('--mci-color-primary-on-surface'\)/);
 });
 
 test("modern form remains the default while classic mode and all label positions stay supported", async function () {
@@ -221,26 +217,21 @@ test("clean shell styling keeps tabs, search controls and metrics theme-aware", 
 });
 
 test("micro-app hosts and platform pages keep the live theme contract", async function () {
-    const [dialogHost, routeHost, runtime, settings, settingsStyles, marketplace] = await Promise.all([
+    const [dialogHost, routeHost, formHost, runtime, settings, settingsStyles, marketplace] = await Promise.all([
         source("src/views/micro-app/dialog.vue"),
         source("src/views/micro-app/host.vue"),
+        source("src/views/micro-app/dev-component.vue"),
         readPlatformServiceSource("src/microi.js"),
         readPlatformServiceSource("src/SystemSettings.vue"),
         readPlatformServiceSource("src/system-settings.css"),
         readPlatformServiceSource("src/Marketplace.vue")
     ]);
 
-    for (const host of [dialogHost, routeHost]) {
-        assert.match(host, /themeMode:\s*this\.runtimeThemeMode/);
-        assert.match(host, /themeColor:\s*this\.runtimeThemeColor/);
-        assert.match(host, /new MutationObserver\(\(\) => this\.syncRuntimeTheme\(true\)\)/);
-        // 逐项检查必需属性，扩展密度/边角等观察项不能被旧固定数组断言误拒绝。
-        const attributes = host.match(/attributeFilter:\s*\[([^\]]+)\]/)?.[1] || "";
-        for (const attribute of ["class", "style", "data-theme", "data-mci-palette", "data-mci-ui-density", "data-mci-corner-style", "data-mci-disable-gradient", "data-mci-disable-shadow", "data-mci-disable-button-icon"]) {
-            assert.ok(attributes.includes(JSON.stringify(attribute)), attribute);
-        }
-        assert.match(host, /themePrimaryText:/);
-        assert.match(host, /themeTokens:\s*\{ \.\.\.this\.runtimeThemeTokens \}/);
+    for (const host of [dialogHost, routeHost, formHost]) {
+        assert.match(host, /this\.stopThemeSubscription\s*=\s*subscribeMicroAppTheme\(/);
+        assert.match(host, /\.\.\.this\.themePayload/);
+        assert.match(host, /this\.stopThemeSubscription\?\.\(\)/);
+        assert.doesNotMatch(host, /(?:themeObserver|syncRuntimeTheme|syncEmbedTheme)/);
     }
     assert.match(runtime, /export function subscribeContext/);
     assert.match(runtime, /microApp\?\.addDataListener/);

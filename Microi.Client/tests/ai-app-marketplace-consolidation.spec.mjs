@@ -45,6 +45,24 @@ test("应用商城微服务在卡片和详情中承载 AI 应用预览与开发�
     assert.match(marketplaceSource, /async function openAppPreview\(app\)/);
 });
 
+test("商城卡片直接显示详情、预览、开发，继续按各动作的原权限判断", () => {
+    const card = marketplaceSource.match(/<article v-for="app in apps"[\s\S]*?<\/article>/u)?.[0] || "";
+    const actions = card.match(/<footer[^>]*>([\s\S]*?)<\/footer>/u)?.[1] || "";
+    assert.match(actions, /<button[^>]+@click="openDetail\(app\)"[^>]*>详情<\/button>\s*<button v-if="canPreviewApp\(app\)"[^>]+@click="openAppPreview\(app\)"[^>]*>预览<\/button>\s*<button v-if="canDevelopApp\(app\)"[^>]+@click="openAppDevelopment\(app\)"[^>]*>开发<\/button>/u);
+    assert.doesNotMatch(actions, /<details|card-more/u);
+    assert.match(actions, /canInstallApp\(app\)/u);
+});
+
+test("在线开发使用宿主高度，窄屏仍能切换文件树和 AI 对话", async () => {
+    const detailSource = await readFile(new URL("../src/views/ai-engine/ai-app-detail.vue", import.meta.url), "utf8");
+    assert.match(detailSource, /\.mci-ai-app-detail\s*\{[^}]*height:\s*100%/u);
+    assert.match(workbenchSource, /<nav class="compact-workbench-nav"/u);
+    assert.match(workbenchSource, /compactPanel\s*===\s*'files'/u);
+    assert.match(workbenchSource, /compactPanel\s*===\s*'chat'/u);
+    assert.doesNotMatch(workbenchSource, /100(?:d)?vh\s*-/u);
+    assert.equal((workbenchSource.match(/height="100%"\s+FormMode="Edit"/gu) || []).length, 2);
+});
+
 function previewHarness({ result, publicApp = true, url = legacyPreviewUrl, blocked = false, reject = false, changeTenant = false } = {}) {
     const events = [];
     const context = { apiBase: "https://api.itdos.com", osClient: "iTdos", fileServer: "https://file.microi.net", currentUser: { Id: "user-a" } };

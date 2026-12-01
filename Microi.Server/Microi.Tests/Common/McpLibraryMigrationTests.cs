@@ -28,7 +28,9 @@ public sealed class McpLibraryMigrationTests
         var actions = typeof(V8EngineController).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpMethodAttribute>().Any()).ToArray();
         // 文件流、Java 发布、影视及本地媒体配置必须完整转发到 MCP 类库。
-        Assert.Equal(125, actions.Length);
+        Assert.Equal(127, actions.Length);
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.TrackMicroserviceEdit));
+        Assert.Contains(actions, action => action.Name == nameof(V8EngineController.DownloadBackendWorkloadSource));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.ControlJavaWorkload));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.PublishJavaWorkload));
         Assert.Contains(actions, action => action.Name == nameof(V8EngineController.RestoreModule));

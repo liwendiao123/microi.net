@@ -1,3 +1,5 @@
+import { notifyFrameworkAppearanceCommit } from "./framework-appearance-commit.js";
+
 const UI_DENSITY_STORAGE_KEY = "microi_ui_density_scale";
 const UI_DENSITY_EVENT = "microi-ui-density-change";
 const UI_DENSITY_MIN = 90;
@@ -112,6 +114,7 @@ function applyUiDensity(value, options) {
             root.style.setProperty(name, cssValue, "important");
         });
         root.dataset.mciUiDensity = String(currentScale);
+        notifyFrameworkAppearanceCommit();
     }
     if (options.persist !== false) {
         try {

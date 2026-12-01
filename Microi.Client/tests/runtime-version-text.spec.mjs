@@ -29,6 +29,34 @@ test("runtime version text keeps a stable placeholder until a version is availab
     );
 });
 
+test("connection and development prompts use the CLI for the exact deployment brand", async () => {
+    const subject = new URL("../src/utils/ai-connection.js", import.meta.url);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "PowerBy");
+    try {
+        for (const powerBy of ["", "CSWork", "cswork ", "cswork"]) {
+            globalThis.PowerBy = powerBy;
+            const { AI_DEVELOPMENT_PROMPT, buildAiConnectionPrompt } = await import(`${subject}?brand=${encodeURIComponent(powerBy)}`);
+            const connection = buildAiConnectionPrompt({ OsClient: "test", Token: "<fixture>" });
+            if (powerBy === "cswork") {
+                assert.match(connection, /npm install -g @cswork\/cli@latest/);
+                assert.match(connection, /cswork auth import --session-stdin/);
+                assert.match(connection, /cswork ai init/);
+                for (const prompt of [connection, AI_DEVELOPMENT_PROMPT]) {
+                    assert.match(prompt, /npm view @cswork\/cli version/);
+                    assert.match(prompt, /【CSWork当前工作进度】/);
+                    assert.doesNotMatch(prompt, /@microi\.net\/cli/);
+                }
+            } else {
+                assert.match(connection, /npm install -g @microi\.net\/cli@latest/);
+                assert.doesNotMatch(connection + AI_DEVELOPMENT_PROMPT, /CSWork|@cswork\/cli/);
+            }
+        }
+    } finally {
+        if (previous) Object.defineProperty(globalThis, "PowerBy", previous);
+        else delete globalThis.PowerBy;
+    }
+});
+
 test("TagsView subscribes to the shared health state and preserves the shell right-edge alignment", async () => {
     const source = await readFile(
         new URL("../src/layout/components/TagsView/index.vue", import.meta.url),

@@ -280,6 +280,7 @@ public class VideoFlowRuntimeTests
     [Theory]
     [InlineData("{\"secret\":\"never-persist-this-secret\",", "ParsingResponse", "VideoFlowModelResponseJsonInvalid")]
     [InlineData("{}", "ValidatingCompletion", "VideoFlowModelCompletionMissing")]
+    [InlineData("""{"choices":[{"message":{"role":"assistant","tool_calls":[{"index":2,"id":"call_test","type":"function","function":{"name":"inspect","arguments":"{}"}}]}}]}""", "ValidatingCompletion", "VideoFlowModelToolCallIndexInvalid")]
     public async Task Model_invalid_provider_response_records_actual_boundary_and_never_debits(string body, string stage, string reason)
     {
         using var harness = new ModelHarness(() => Json(body));

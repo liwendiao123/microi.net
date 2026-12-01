@@ -15,12 +15,13 @@ import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import { API } from './api-paths.js';
 import { reportOperation, reportDdlEvents } from './operation-progress.js';
 import { createReadIdentityGuard } from './context-reading.js';
-import { resolveMcpDid } from './mcp-did.js';
+import { resolveMcpDid, resolveSessionDid } from './mcp-did.js';
 import {
   normalizeAuthorizationToken,
   selectPreferredAuthorizationTokenFromCandidates,
@@ -53,6 +54,8 @@ export interface MicroiConfig {
   token?: string;
   /** Token 文件路径（VS Code 扩展写入；MCP 自身刷新时也会回写以保持同步） */
   tokenFilePath?: string;
+  /** stdio 项目连接跟随该连接精确槽位内的新导入会话。 */
+  followSharedSession?: boolean;
   /** MCP 仅写入无密恢复请求；VS Code 扩展使用 SecretStorage 中的凭据完成重登。 */
   authRecoveryRequestDir?: string;
   /** Windows DPAPI(CurrentUser) 工作区凭据保险库；只传路径和键名，不传明文。 */
@@ -392,6 +395,7 @@ export interface ApplicationAssetStreamFinalizeRequest {
   RequestFingerprint?: string;
   DeliveryBatchId: string;
   SourceManifestHash?: string;
+  ExpectedPrivateSourceManifestHash?: string | null;
   RuntimeManifestHash: string;
   RouteSnapshotJson?: string;
   RouteSnapshotHash?: string;
@@ -953,6 +957,7 @@ export class MicroiClient {
   private config: MicroiConfig;
   private readonly tenantTuple: Readonly<Record<string, string>>;
   private token = '';
+  private sharedSessionEntry?: string;
   private refreshTimer?: ReturnType<typeof setInterval>;
   private rsaPublicKey: string;
   private readonly did: string;
@@ -988,6 +993,7 @@ export class MicroiClient {
     if (config.token) {
       this.token = normalizeAuthorizationToken(config.token);
     }
+    this.followExactSession(true);
   }
 
   /** Header始终来自冻结连接，所有传输分支和续签共享，不信任请求覆盖。 */
@@ -995,6 +1001,7 @@ export class MicroiClient {
 
   /** 引用只绑定当前真实连接/会话；不保存或回传凭据，续签后旧引用自然失效。 */
   getContextIdentity(): string {
+    this.followExactSession();
     if (!this.token) return '';
     try {
       const payload = JSON.parse(Buffer.from(this.token.split('.')[1] || '', 'base64url').toString('utf8'));
@@ -1106,21 +1113,23 @@ export class MicroiClient {
    *  并发请求会复用同一个 in-flight Promise。
    */
   async refreshTokenNow(): Promise<boolean> {
+    this.followExactSession();
     if (this.inflightRefresh) return this.inflightRefresh;
     if (!this.token) return false;
+    const requestToken = this.token;
     this.inflightRefresh = (async () => {
       try {
         const res = await fetch(`${this.config.apiBaseUrl}${API.REFRESH_TOKEN}`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${this.token}`,
-            did: this.did,
+            Authorization: `Bearer ${requestToken}`,
+            did: resolveSessionDid(requestToken, this.did),
             ...this.tenantHeaders(),
           },
           // 同时把旧 token 放在 body 里（后端 SysUserController.RefreshToken 兼容两种位置）
           body: JSON.stringify({
-            authorization: this.token,
+            authorization: requestToken,
             ...this.tenantHeaders(),
             _ClientType: 'MCP',
           }),
@@ -1130,9 +1139,7 @@ export class MicroiClient {
         let json: ApiResponse | null = null;
         try { json = JSON.parse(text) as ApiResponse; } catch { /* ignore */ }
         if (newToken && json?.Code === 1) {
-          this.token = normalizeAuthorizationToken(newToken);
-          this.writeTokenToFile();
-          console.error('[microi-mcp] Token refreshed');
+          if (this.acceptResponseSession(requestToken, newToken)) console.error('[microi-mcp] Token refreshed');
           return true;
         }
         console.error(`[microi-mcp] Refresh rejected: Code=${json?.Code} Msg=${json?.Msg || ''}`);
@@ -1175,15 +1182,53 @@ export class MicroiClient {
     return false;
   }
 
+  private followExactSession(initial = false): void {
+    const { tokenFilePath, osClient, osClientType, osClientNetwork, apiBaseUrl } = this.config;
+    if (!this.config.followSharedSession || !tokenFilePath || !osClient) return;
+    try {
+      const [key] = buildTokenFileLookupKeys(apiBaseUrl, osClient, osClientType, osClientNetwork);
+      const tokens = JSON.parse(fs.readFileSync(tokenFilePath, 'utf8'));
+      const entry = tokens[key];
+      if (typeof entry !== 'string' || entry === this.sharedSessionEntry) return;
+      const token = normalizeAuthorizationToken(unprotectSessionToken(entry));
+      if (!token) return;
+      this.sharedSessionEntry = entry;
+      if (!initial || !this.token) this.token = token;
+    } catch { /* 短暂读不到共享文件时保留当前会话。 */ }
+  }
+
+  private acceptResponseSession(requestToken: string, responseToken: string | null): boolean {
+    if (!responseToken) return false;
+    this.followExactSession();
+    if (this.token !== requestToken) return false;
+    this.token = normalizeAuthorizationToken(responseToken);
+    this.writeTokenToFile();
+    return true;
+  }
+
   /** 把当前 token 回写到 token 文件（保持与 VS Code 扩展同步） */
   private writeTokenToFile(): void {
     const filePath = this.config.tokenFilePath;
     if (!filePath || !this.token) return;
+    const lockPath = `${filePath}.lock`;
+    const stagingPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    let lock: number | undefined;
+    const candidate = this.token;
     try {
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      lock = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), 'utf8');
+      // CLI 显式导入与 MCP 回写共用文件锁。旧请求的迟到续签不能覆盖新选中的账号。
+      this.followExactSession();
+      if (candidate !== this.token) return;
       let tokens: Record<string, string> = {};
       try {
         tokens = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, string>;
-      } catch { /* file may not exist yet */ }
+        if (!tokens || typeof tokens !== 'object' || Array.isArray(tokens)) return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return;
+      }
       const tokenKeys = buildTokenFileLookupKeys(
         this.config.apiBaseUrl,
         this.config.osClient,
@@ -1194,11 +1239,17 @@ export class MicroiClient {
       if (!tokenKey) return;
       // Linux 的新会话始终留在 Secret Service；环境注入登录也不能落盘明文 Token。
       tokens[tokenKey] = process.platform === 'linux' || tokenKeys.some(key => isProtectedSessionToken(tokens[key])) ? protectSessionToken(this.token) : this.token;
-      const dir = path.dirname(filePath);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(filePath, JSON.stringify(tokens, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      fs.writeFileSync(stagingPath, JSON.stringify(tokens, null, 2), { encoding: 'utf-8', mode: 0o600 });
+      fs.renameSync(stagingPath, filePath);
+      this.sharedSessionEntry = tokens[tokenKey];
     } catch (e) {
-      console.error('[microi-mcp] Write token file failed:', e);
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') console.error('[microi-mcp] Write token file failed:', e);
+    } finally {
+      if (lock !== undefined) {
+        try { if (fs.existsSync(stagingPath)) fs.unlinkSync(stagingPath); } catch { /* best effort */ }
+        try { fs.closeSync(lock); } catch { /* best effort */ }
+        try { fs.unlinkSync(lockPath); } catch { /* best effort */ }
+      }
     }
   }
 
@@ -1366,8 +1417,9 @@ export class MicroiClient {
       if (qs) url += `?${qs}`;
     }
 
+    this.followExactSession();
     const requestToken = this.token;
-    const headers: Record<string, string> = { Authorization: `Bearer ${requestToken}`, did: this.did };
+    const headers: Record<string, string> = { Authorization: `Bearer ${requestToken}`, did: resolveSessionDid(requestToken, this.did) };
     Object.assign(headers, this.tenantHeaders());
     if (method === 'POST') headers['Content-Type'] = 'application/json';
 
@@ -1452,11 +1504,7 @@ export class MicroiClient {
       clearTimeout(timer);
     }
 
-    const newToken = res.headers.get('authorization');
-    if (newToken) {
-      this.token = normalizeAuthorizationToken(newToken);
-      this.writeTokenToFile();
-    }
+    this.acceptResponseSession(requestToken, res.headers.get('authorization'));
 
     // HTTP 401 → 首段允许刷新；后续阶段只允许凭据恢复。
     // Broker 第一次可能只同步 VS Code 已有的不同 Token；若它也被拒绝，
@@ -1530,6 +1578,7 @@ export class MicroiClient {
     contentEncoding?: 'gzip',
     allowGzipFallback = true,
   ): Promise<ApiResponse<T>> {
+    this.followExactSession();
     const requestToken = this.token;
     this.assertTenantRequest(reqPath, fields);
     const scopedFields = { ...fields, ...this.tenantHeaders() };
@@ -1548,7 +1597,7 @@ export class MicroiClient {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${requestToken}`,
-          did: this.did,
+          did: resolveSessionDid(requestToken, this.did),
           ...this.tenantHeaders(),
           'Content-Type': `multipart/form-data; boundary=${boundary}`,
           // The original-byte transport has an exact deterministic size. Some
@@ -1641,11 +1690,7 @@ export class MicroiClient {
       multipart.body.destroy();
     }
 
-    const newToken = res.headers.get('authorization');
-    if (newToken) {
-      this.token = normalizeAuthorizationToken(newToken);
-      this.writeTokenToFile();
-    }
+    this.acceptResponseSession(requestToken, res.headers.get('authorization'));
     if (res.status === 401 && authRecoveryStage !== 'credential-token') {
       const credentialOnly = authRecoveryStage !== 'initial';
       if (credentialOnly) {
@@ -1870,6 +1915,7 @@ export class MicroiClient {
     const endpoint = new URL(`${this.config.apiBaseUrl}${reqPath}`);
     this.assertTenantRequest(reqPath, query);
     for (const [key, value] of Object.entries(query)) endpoint.searchParams.set(key, value);
+    this.followExactSession();
     const requestToken = this.token;
     const effectiveTimeout = resolveStreamUploadTimeoutMs(timeoutMs);
     const requestModule = endpoint.protocol === 'https:' ? https : http;
@@ -1897,7 +1943,7 @@ export class MicroiClient {
         timeout: effectiveTimeout,
         headers: {
           Authorization: `Bearer ${requestToken}`,
-          did: this.did,
+          did: resolveSessionDid(requestToken, this.did),
           ...this.tenantHeaders(),
           'Content-Type': 'application/octet-stream',
           'Content-Length': String(length),
@@ -1955,11 +2001,7 @@ export class MicroiClient {
       );
     });
 
-    const newToken = transport.headers.get('authorization');
-    if (newToken) {
-      this.token = normalizeAuthorizationToken(newToken);
-      this.writeTokenToFile();
-    }
+    this.acceptResponseSession(requestToken, transport.headers.get('authorization'));
     if (transport.status === 401 && authRecoveryStage !== 'credential-token') {
       const credentialOnly = authRecoveryStage !== 'initial';
       if (await this.tryRecoverFromAuthFailure(requestToken, credentialOnly)) {
@@ -2092,10 +2134,52 @@ export class MicroiClient {
     });
   }
 
+  async trackMicroserviceEdit(input: {
+    appId: string; kind: 'frontend' | 'backend'; editId: string; action: 'Begin' | 'End';
+  }): Promise<boolean | null> {
+    try {
+      const result = await this.post<{ ParallelEdit: boolean; Ended: boolean }>('/api/V8Debug/TrackMicroserviceEdit', {
+        OsClient: this.config.osClient, AppId: input.appId, Kind: input.kind, EditId: input.editId, Action: input.action,
+      }, { redirect: 'error', timeoutMs: 5000 });
+      const answer = input.action === 'Begin' ? result.Data?.ParallelEdit : result.Data?.Ended;
+      return result.Code === 1 && typeof answer === 'boolean' ? answer : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async downloadBackendWorkloadSource(appKey: string, generation: number, sha256: string, destination: string, editId: string): Promise<void> {
+    this.followExactSession();
+    const token = this.token;
+    const query = new URLSearchParams({ appKey, expectedGeneration: String(generation), expectedSourceSha256: sha256, editId });
+    const response = await fetch(`${this.config.apiBaseUrl}/api/V8Debug/DownloadBackendWorkloadSource?${query}`, {
+      headers: { ...this.tenantHeaders(), Authorization: `Bearer ${token}`, did: resolveSessionDid(token, this.did) },
+      redirect: 'error', signal: AbortSignal.timeout(300_000),
+    });
+    if (response.status !== 200 || !response.body || response.headers.get('content-type') !== 'application/zip') {
+      await response.body?.cancel();
+      throw new Error(`无法下载活动版本私有源码（HTTP ${response.status}）。请核对 API 版本、租户和运行世代。`);
+    }
+    let size = 0;
+    const hash = crypto.createHash('sha256');
+    await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), new Transform({
+      transform(bytes: Buffer, _encoding, callback) {
+        size += bytes.length;
+        if (size > 2 * 1024 * 1024 * 1024) {
+          callback(new Error('活动私有源码 ZIP 超过 2 GiB。'));
+          return;
+        }
+        hash.update(bytes);
+        callback(null, bytes);
+      },
+    }), fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 }));
+    if (size === 0 || hash.digest('hex') !== sha256) throw new Error('活动私有源码 ZIP 的 SHA-256 与面板登记不一致。');
+  }
+
   async deployBackendImage(input: {
     appKey: string; version: string; sourceSession: string; sourceBindingHash: string;
     sourceSha256: string; imageId: string; requestId: string; expectedGeneration: number;
-    localArchivePath?: string; archiveSha256?: string;
+    localArchivePath?: string; archiveSha256?: string; editId?: string;
   }): Promise<ApiResponse> {
     if (input.localArchivePath) {
       if (!path.isAbsolute(input.localArchivePath) || !input.localArchivePath.endsWith('.tar')
@@ -2116,6 +2200,7 @@ export class MicroiClient {
         imageId: input.imageId,
         requestId: input.requestId,
         expectedGeneration: String(input.expectedGeneration),
+        editId: input.editId ?? '',
       }, input.localArchivePath, 0, archive.size, 'initial', 240000);
     }
     return this.post('/api/V8Debug/ControlJavaWorkload', {
@@ -2130,13 +2215,14 @@ export class MicroiClient {
       ImageId: input.imageId,
       RequestId: input.requestId,
       ExpectedGeneration: input.expectedGeneration,
+      EditId: input.editId,
     }, { timeoutMs: 180000, operationName: 'backend image deployment', allowNativeFallback: false, redirect: 'error' });
   }
 
   async publishJavaWorkload(input: {
     appKey: string; version: string; sourceSession: string; sourceBindingHash: string;
     sourceSha256: string; artifactSha256: string; requestId: string; expectedGeneration: number;
-    localJarPath: string;
+    localJarPath: string; editId?: string;
   }): Promise<ApiResponse> {
     const artifact = await fs.promises.lstat(input.localJarPath);
     if (!path.isAbsolute(input.localJarPath) || !input.localJarPath.endsWith('.jar') || !artifact.isFile()
@@ -2152,6 +2238,7 @@ export class MicroiClient {
       artifactSha256: input.artifactSha256,
       requestId: input.requestId,
       expectedGeneration: String(input.expectedGeneration),
+      editId: input.editId ?? '',
     }, input.localJarPath, 0, artifact.size, 'initial', 240000);
   }
 

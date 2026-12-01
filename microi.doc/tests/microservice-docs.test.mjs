@@ -94,6 +94,18 @@ test('MicroService guide distinguishes browser assets, Java deployment and valid
   assert.match(backend, /PlatformRelease[\s\S]*?单节点 Java 试点[\s\S]*?其他后端语言和多节点高可用/u);
 });
 
+test('微服务菜单文档覆盖主 API 与业务容器的两条 gRPC 调用路径', () => {
+  const mapping = JSON.parse(read('microi.doc/docs/mapping_zh.json'));
+  const guide = read('microi.doc/docs/doc/system-engine/micro-app.md');
+  const proto = read('Microi.gRPC/proto/microi_form_engine.proto');
+  assert.equal(mapping['micro-app.md'], '微服务');
+  for (const [, method] of proto.matchAll(/\brpc\s+(\w+)/gu)) assert.match(guide, new RegExp(`\\b${method}\\b`, 'u'));
+  for (const [, service] of proto.matchAll(/\bservice\s+(\w+)/gu)) assert.ok(guide.includes(`\`${service}\``));
+  for (const token of ['microi.formengine.v1', 'HTTP/2 TLS', 'trailers', 'DiyToken', 'osclient', 'did', 'FormReply.json', 'messageBase64', 'grpc.health.v1.Health/Check', '内存夹具']) {
+    assert.ok(guide.includes(token), `gRPC guide is missing ${token}`);
+  }
+});
+
 test('MicroService platform print bridge is documented for users and future AI delivery', () => {
   const microserviceGuide = read('microi.doc/docs/doc/system-engine/micro-app.md');
   const bluetoothGuide = read('microi.doc/docs/doc/system-engine/bluetooth-printer.md');

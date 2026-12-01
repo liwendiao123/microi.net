@@ -450,8 +450,8 @@
       "Kind": "ApiEngine",
       "SourceRole": "CanonicalReleaseSource",
       "File": "platform-local-media-limits.js",
-      "Version": "v1.2.0",
-      "Sha256": "6cd74c0bc43b9c7de9b153d04401a5908444e9b9ae2e45d070d111aac532dd6a",
+      "Version": "v1.1.0",
+      "Sha256": "1c21adc4de3e62220f60c8db6fd583da1a2c4aa209ed757cb0aa00db4dab771c",
       "Package": "app.microi.ai-engine.json"
     },
     {

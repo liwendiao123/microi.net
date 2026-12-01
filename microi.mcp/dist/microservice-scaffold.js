@@ -190,6 +190,11 @@ function buildMicroiBridge(options) {
         '  version: string',
         '  microRoute: string',
         '  route: MicroiRouteContext',
+        '  themeMode?: string',
+        '  themeColor?: string',
+        '  themePalette?: string',
+        '  themeOnPrimary?: string',
+        '  uiDensity?: { scale?: number; variables?: Record<string, string> }',
         '}',
         '',
         'type MicroiV8Runtime = ReturnType<typeof createMicroiV8> & {',
@@ -223,6 +228,11 @@ function buildMicroiBridge(options) {
         '    version: stringValue(data.version),',
         "    microRoute: stringValue(data.microRoute) || stringValue(route.microRoute) || stringValue(route.microRoutePath) || (window.microApp ? '' : getLocalRoutePath()),",
         '    route,',
+        '    themeMode: stringValue(data.themeMode),',
+        '    themeColor: stringValue(data.themeColor),',
+        '    themePalette: stringValue(data.themePalette),',
+        '    themeOnPrimary: stringValue(data.themeOnPrimary),',
+        "    uiDensity: data.uiDensity && typeof data.uiDensity === 'object' ? data.uiDensity as MicroiContext['uiDensity'] : undefined,",
         '  }',
         '}',
         '',
@@ -386,10 +396,11 @@ function buildRoutesModule(routes) {
         '',
     ].join('\n');
 }
-function buildAppVue(name) {
+function buildAppVue(name, appKey) {
     return [
         '<template>',
-        '  <main class="mci-page" data-testid="microservice-root">',
+        `  <main class="mci-page" data-mci-ui-root="${appKey}" data-testid="microservice-root"`,
+        '    :data-theme="themeMode" :data-mci-palette="context.themePalette" :data-mci-ui-density="context.uiDensity?.scale" :style="themeStyle">',
         '    <section v-if="auth.loading && !auth.authenticated" class="mci-auth-state" aria-live="polite">',
         '      <span class="mci-auth-spinner" aria-hidden="true"></span>',
         '      <div><strong>正在连接吾码平台</strong><p>正在读取租户配置与登录状态…</p></div>',
@@ -438,12 +449,28 @@ function buildAppVue(name) {
         "const localRoute = ref(context.value.microRoute || routes.find(item => item.isHome)?.path || routes[0]!.path)",
         'const activeRoute = computed(() => findRoute(localRoute.value))',
         'const embedded = computed(() => Boolean(window.microApp))',
+        "const themeMode = computed(() => context.value.themeMode === 'dark' || context.value.themeMode === 'light' ? context.value.themeMode : undefined)",
+        'const themeStyle = computed<Record<string, string>>(() => {',
+        '  const appearance = context.value',
+        '  const vars: Record<string, string> = {}',
+        "  if (appearance.themeColor) vars['--mci-primary'] = appearance.themeColor",
+        "  if (appearance.themeOnPrimary) vars['--mci-on-primary'] = appearance.themeOnPrimary",
+        '  for (const [key, value] of Object.entries(appearance.uiDensity?.variables || {})) {',
+        "    if (/^--mci-ui-[a-z0-9-]+$/u.test(key) && typeof value === 'string') vars[key] = value",
+        '  }',
+        '  return vars',
+        '})',
+        'let hostRoute = normalizeRoutePath(localRoute.value)',
         'let removeListener: (() => void) | null = null',
         'let removeHashListener: (() => void) | null = null',
         '',
         'function refreshContext(data?: Record<string, unknown>) {',
         '  context.value = { ...getMicroiContext(), ...(data || {}) } as MicroiContext',
-        '  localRoute.value = normalizeRoutePath(context.value.microRoute || context.value.route?.microRoute || context.value.route?.microRoutePath || localRoute.value)',
+        '  const nextHostRoute = normalizeRoutePath(context.value.microRoute || context.value.route?.microRoute || context.value.route?.microRoutePath || hostRoute)',
+        '  if (nextHostRoute !== hostRoute) {',
+        '    hostRoute = nextHostRoute',
+        '    localRoute.value = nextHostRoute',
+        '  }',
         '  configureMicroiV8(context.value)',
         '  authFlow.acceptHostContext(context.value)',
         '}',
@@ -563,20 +590,26 @@ function buildGenericPage(description, index) {
         '',
     ].join('\n');
 }
-function buildStyles() {
+function buildStyles(appKey) {
+    const root = `[data-mci-ui-root="${appKey}"]`;
+    const darkRules = (selector) => [
+        `${selector} { --mci-primary: #6ea0ff; --mci-on-primary: #111b2a; --mci-primary-soft: #1b315c; --mci-surface: #182232; --mci-surface-muted: #111b2a; --mci-border: #33435a; --mci-text: #e8edf5; --mci-text-muted: #b3bfd0; --mci-page-bg: #0f1724; }`,
+        `${selector} .mci-status.online, ${selector} .mci-checklist .passed { background: #133929; color: #b8f1d4; }`,
+        `${selector} .mci-checklist .pending { background: #3b2d12; color: #ffe1a1; }`,
+        `${selector} .mci-auth-error { background: #442020; color: #ffb4ae; }`,
+    ];
     return [
-        ':root {',
+        `html[data-mci-standalone="${appKey}"] body { margin: 0; min-width: 320px; }`,
+        `${root}, ${root} *, ${root} *::before, ${root} *::after { box-sizing: border-box; }`,
+        `${root} button { font: inherit; }`,
+        `${root} {`,
         '  font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;',
-        '  color: #172033;',
-        '  background: #f3f6fb;',
+        '  font-size: var(--mci-ui-base-font, 14px);',
         '  font-synthesis: none;',
-        '}',
-        '* { box-sizing: border-box; }',
-        'html, body { min-height: 100%; }',
-        'body { margin: 0; min-width: 320px; background: #f3f6fb; }',
-        'button { font: inherit; }',
-        '.mci-page {',
+        '  background: var(--mci-page-bg);',
+        '  --mci-page-bg: #f3f6fb;',
         '  --mci-primary: #2563eb;',
+        '  --mci-on-primary: #ffffff;',
         '  --mci-primary-soft: #e8f0ff;',
         '  --mci-surface: #ffffff;',
         '  --mci-surface-muted: #f7f9fc;',
@@ -600,7 +633,7 @@ function buildStyles() {
         '.mci-tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }',
         '.mci-tabs button, .mci-action-card button { min-height: 44px; border: 1px solid var(--mci-border); border-radius: 10px; padding: 0 16px; background: var(--mci-surface); color: var(--mci-text); cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease; }',
         '.mci-tabs button:hover, .mci-tabs button:focus-visible { border-color: var(--mci-primary); outline: none; }',
-        '.mci-tabs button.active { border-color: var(--mci-primary); background: var(--mci-primary); color: #fff; }',
+        '.mci-tabs button.active { border-color: var(--mci-primary); background: var(--mci-primary); color: var(--mci-on-primary); }',
         '.mci-panel { border: 1px solid var(--mci-border); border-radius: 16px; padding: clamp(18px, 3vw, 28px); background: var(--mci-surface); box-shadow: 0 12px 32px rgba(31, 45, 68, .07); }',
         '.mci-panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }',
         '.mci-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }',
@@ -613,7 +646,7 @@ function buildStyles() {
         '.mci-checklist .pending { background: #fff7e6; color: #805500; }',
         '.mci-action-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }',
         '.mci-action-card strong { font-size: 28px; }',
-        '.mci-action-card button { border-color: var(--mci-primary); background: var(--mci-primary); color: #fff; }',
+        '.mci-action-card button { border-color: var(--mci-primary); background: var(--mci-primary); color: var(--mci-on-primary); }',
         '.mci-details { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px 16px; margin: 20px 0 0; }',
         '.mci-details dt { color: var(--mci-text-muted); }',
         '.mci-details dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }',
@@ -635,16 +668,13 @@ function buildStyles() {
         '.mci-auth-error { margin: -2px 0 0; border-radius: 10px; padding: 10px 12px; background: #fff0f0; color: #b42318; line-height: 1.5; }',
         '.mci-auth-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }',
         '.mci-auth-actions button { min-height: 46px; border: 1px solid var(--mci-border); border-radius: 11px; padding: 0 16px; background: var(--mci-surface); color: var(--mci-text); cursor: pointer; }',
-        '.mci-auth-actions button.primary { border-color: var(--mci-primary); background: var(--mci-primary); color: #fff; font-weight: 700; }',
+        '.mci-auth-actions button.primary { border-color: var(--mci-primary); background: var(--mci-primary); color: var(--mci-on-primary); font-weight: 700; }',
         '.mci-auth-actions button:disabled { cursor: wait; opacity: .65; }',
         '.mci-auth-tip { border-top: 1px solid var(--mci-border); padding-top: 15px; font-size: 12px; }',
         '@keyframes mci-auth-spin { to { transform: rotate(360deg); } }',
+        ...darkRules(`${root}[data-theme="dark"]`),
         '@media (prefers-color-scheme: dark) {',
-        '  :root, body { background: #0f1724; color: #e8edf5; }',
-        '  .mci-page { --mci-primary: #6ea0ff; --mci-primary-soft: #1b315c; --mci-surface: #182232; --mci-surface-muted: #111b2a; --mci-border: #33435a; --mci-text: #e8edf5; --mci-text-muted: #b3bfd0; }',
-        '  .mci-status.online, .mci-checklist .passed { background: #133929; color: #b8f1d4; }',
-        '  .mci-checklist .pending { background: #3b2d12; color: #ffe1a1; }',
-        '  .mci-auth-error { background: #442020; color: #ffb4ae; }',
+        ...darkRules(`${root}:not([data-theme])`).map(rule => `  ${rule}`),
         '}',
         '@media (max-width: 820px) { .mci-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }',
         '@media (max-width: 560px) {',
@@ -757,7 +787,7 @@ function buildFileContents(options, routes, buildVersion) {
         sort: route.sort,
         isHome: route.isHome,
     }));
-    files.set('.gitignore', 'node_modules/\ndist/\n.microi-micro-app-sync.json\n.sync-seg-*\nsync-source-files.json\n');
+    files.set('.gitignore', 'node_modules/\ndist/\n.microi-micro-app-sync.json\n.microi-source-edit/\n.sync-seg-*\nsync-source-files.json\n');
     files.set('.microi-micro-app.json', `${JSON.stringify(projectConfig, null, 2)}\n`);
     files.set('microi.routes.json', `${JSON.stringify(routeManifest, null, 2)}\n`);
     files.set('package.json', `${JSON.stringify({
@@ -780,16 +810,16 @@ function buildFileContents(options, routes, buildVersion) {
             'vue-tsc': VUE_TSC_VERSION,
         },
     }, null, 2)}\n`);
-    files.set('index.html', '<!doctype html>\n<html lang="zh-CN">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>Microi Vue 微服务</title>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script type="module" src="/src/main.ts"></script>\n  </body>\n</html>\n');
+    files.set('index.html', `<!doctype html>\n<html lang="zh-CN" data-mci-standalone="${options.appKey}">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0" />\n    <title>Microi Vue 微服务</title>\n  </head>\n  <body>\n    <div id="app"></div>\n    <script type="module" src="/src/main.ts"></script>\n  </body>\n</html>\n`);
     files.set('vite.config.ts', buildViteConfig());
     files.set('tsconfig.json', buildTsConfig());
     files.set('src/env.d.ts', buildEnvTypes());
     files.set('src/main.ts', buildMainModule());
-    files.set('src/App.vue', buildAppVue(options.name));
+    files.set('src/App.vue', buildAppVue(options.name, options.appKey));
     files.set('src/auth.ts', buildStandaloneAuthModule());
     files.set('src/microi.ts', buildMicroiBridge(options));
     files.set('src/routes.ts', buildRoutesModule(routes));
-    files.set('src/style.css', buildStyles());
+    files.set('src/style.css', buildStyles(options.appKey));
     files.set('src/utils/microi.v8.js', options.sdkSource || fallbackMicroiSdk());
     routes.forEach((route, index) => {
         const page = index === 0

@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {getMicroAppAppearance} from '../src/utils/micro-app-appearance.js';
+import {getMicroAppAppearance, subscribeMicroAppTheme} from '../src/utils/micro-app-appearance.js';
 import {applyUiDensity} from '../src/utils/ui-density.js';
+import {applyFrameworkAppearance} from '../src/utils/framework-appearance.js';
+import {setThemeColor} from '../src/utils/theme-color.js';
+import {setCornerStyle} from '../src/utils/theme-shape.js';
 
 test('微服务Loading接收固定骨架令牌，Solid清空且不传入任意宿主样式',()=>{
  const previous=globalThis.getComputedStyle;globalThis.getComputedStyle=()=>({getPropertyValue:key=>key.startsWith('--mci-skeleton-')?'rgba(255,255,255,.12)':''});
@@ -45,4 +48,95 @@ test('玻璃快照仅传固定语义颜色，Solid清除新令牌且不携带壁
         root.dataset.mciMaterial='solid';const solid=getMicroAppAppearance(root);
         for(const name of ['materialControl','materialRowHover','materialText','materialTextSecondary','materialTextMuted','materialControlBorder','materialFocus','materialPrimaryBg','materialPrimaryHover','materialPrimaryText'])assert.equal(solid[name],'');
     } finally {if(previous===undefined)delete globalThis.getComputedStyle;else globalThis.getComputedStyle=previous;}
+});
+
+test('宿主只转发已提交且有变化的外观，旧子应用回写 HTML 不触发新的主题消息', async () => {
+    const priorDocument = globalThis.document;
+    const priorComputedStyle = globalThis.getComputedStyle;
+    const attributes = new Map();
+    const properties = new Map();
+    const classes = new Set();
+    const root = {
+        dataset: {},
+        classList: {
+            add: value => classes.add(value),
+            remove: value => classes.delete(value),
+            contains: value => classes.has(value),
+        },
+        style: {
+            setProperty: (name, value) => properties.set(name, value),
+            getPropertyValue: name => properties.get(name) || '',
+            removeProperty: name => properties.delete(name),
+        },
+        setAttribute(name, value) {
+            attributes.set(name, value);
+            const key = name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+            this.dataset[key] = value;
+        },
+        getAttribute: name => attributes.get(name) || null,
+    };
+    const preferences = {
+        SysConfig: {
+            ThemeMode: 'Dark', ThemeMaterial: 'Glass', ThemeColor: '#2563EB',
+            CornerStyle: 'square', UiDensityScale: 105, DisableGradient: true, DisableShadow: true,
+        },
+    };
+    globalThis.document = { documentElement: root };
+    globalThis.getComputedStyle = () => root.style;
+    const deliveries = [];
+    const snapshot = [];
+    const sync = () => new Promise(resolve => queueMicrotask(resolve));
+
+    const stop = subscribeMicroAppTheme((value, changed) => {
+        deliveries.push({ value, changed });
+        if (!changed) return;
+        root.setAttribute('data-mci-palette', 'legacy-app-write');
+        root.style.setProperty('--mci-brand-primary', '#de0000');
+        value.uiDensity.variables['--mci-ui-control-height'] = '999px';
+    });
+    try {
+        assert.equal(deliveries[0].changed, false);
+        applyFrameworkAppearance(preferences, {});
+        await sync();
+        await sync();
+        assert.equal(deliveries.length, 2);
+        assert.equal(deliveries[1].value.themeMode, 'dark');
+        assert.equal(deliveries[1].value.themeTokens.material, 'glass');
+        assert.equal(deliveries[1].value.themeTokens.cornerStyle, 'square');
+        assert.equal(deliveries[1].value.themeTokens.disableGradient, true);
+        assert.equal(deliveries[1].value.themeTokens.disableShadow, true);
+        assert.equal(deliveries[1].value.uiDensity.scale, 105);
+
+        const stopSecond = subscribeMicroAppTheme(value => snapshot.push(value));
+        try {
+            assert.equal(snapshot[0].themeColor, '#2563EB');
+            assert.notEqual(snapshot[0].themePalette, 'legacy-app-write');
+            assert.notEqual(snapshot[0].uiDensity.variables['--mci-ui-control-height'], '999px');
+            applyFrameworkAppearance(preferences, {});
+            await sync();
+            assert.equal(snapshot.length, 1);
+
+            setThemeColor('#8F2CD5', { mode: 'light' });
+            setCornerStyle('round', { persist: false });
+            applyUiDensity(110, { persist: false });
+            await sync();
+            assert.equal(snapshot.length, 2);
+            assert.equal(snapshot[1].themeMode, 'light');
+            assert.equal(snapshot[1].themeColor, '#8F2CD5');
+            assert.equal(snapshot[1].themeTokens.cornerStyle, 'round');
+            assert.equal(snapshot[1].uiDensity.scale, 110);
+        } finally {
+            stopSecond();
+        }
+        stop();
+        setCornerStyle('square', { persist: false });
+        await sync();
+        assert.equal(deliveries.length, 3);
+    } finally {
+        stop();
+        if (priorDocument === undefined) delete globalThis.document;
+        else globalThis.document = priorDocument;
+        if (priorComputedStyle === undefined) delete globalThis.getComputedStyle;
+        else globalThis.getComputedStyle = priorComputedStyle;
+    }
 });

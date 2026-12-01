@@ -16,7 +16,9 @@ test('应用商城以语义 Tab、来源单选和常显复选筛选保留全部�
   assert.match(marketplace, /data-testid="marketplace-filter-visibility"/)
   assert.match(marketplace, /type="checkbox"/)
   assert.doesNotMatch(marketplace, /class="(?:hero-menu|filter-menu)"/)
-  assert.match(marketplace, /class="card-more"/)
+  assert.doesNotMatch(marketplace, /class="card-more"/)
+  assert.match(marketplace, /<footer>\s*<button[^>]+class="detail"[^>]*>详情<\/button>\s*<button v-if="canPreviewApp\(app\)"[^>]*>预览<\/button>\s*<button v-if="canDevelopApp\(app\)"[^>]*>开发<\/button>/)
+  assert.match(compactStyles, /\.app-card > footer\s*\{[^}]*flex-wrap:\s*wrap/)
   for (const label of [
     '发布 / 制作离线包',
     '安装离线包',

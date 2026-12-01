@@ -62,34 +62,31 @@ AI 在用户本机启动 Node.js、Vite、Webpack、dotnet build、Java、Docker
 - Vite 热更新未生效时，先检查页面、控制台、文件监听和当前 61500 开发服务归属；确需重启时按共享进程与发布锁规范精确停止本工作区原有 `npm run dev`，再重新执行 `npm run dev`。不得用 `npm run build` 代替开发服务重启，也不得结束所有 `node`、浏览器或其它对话的进程。
 - 本规则只约束 `Microi.Client/` 吾码框架前端源码。独立 MicroService、Web、UniApp 等应用源码仍按其交付 Skill 在发布前执行自身必要的构建；不得因为本规则跳过微服务正式产物生成。
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=workspace-conventions-004 sha256=443f093b8ae93e4f62df416006bc34969a6d8cde4741745acc5fdec829d957da -->
+<!-- microi-progressive:chunk id=workspace-conventions-004 sha256=599d7fa82195224f5043b8f40f6ab9739542fa76d4e8c340f6a384b6d16e3827 -->
 ## 临时文件与 AI 产物放置规则（强制）
 
 - 长期交付资料归对应 `AI-Project/` 项目；不得重新生成公开根仓 `output/`。本工作区既有资料在 `AI-Project/microi/文档/历史交付资料/output/`，第三方推广 Skill 在 `AI-Project/microi/推广/skills/yixiaoer/`，均不随公开源码分发。
 - `Microi.net.Api` 只负责协议、请求上下文、鉴权接入、DI 和宿主生命周期；状态机、Redis、持久化、业务权限与调度归 Core 或插件，其它项目不得反向依赖 API 宿主。业务编排继续优先接口引擎。
 
-AI 在工作区任意任务中生成的**一次性临时脚本、诊断文件、测试截图、临时报告**，**严禁放在工作区根目录（`<workspace-root>/`）**，必须放在指定位置：
+优先在主源码目录通过现有入口运行测试，按[临时文件清理规则](../SKILL.md#测试临时文件必须随任务清理强制)减少写盘。下表只用于工具确需写出文件时选址。
 
 | 类型 | 指定位置 |
 |------|---------|
-| 一次性脚本（.py / .mjs / .ps1 / .sh） | `.tmp/` |
-| 诊断截图、调试图片 | `.tmp/screenshots/` |
 | E2E 配置、用例和帮助器（Microi.Agent 插件生成） | `<projectRoot>/.microi-e2e/` |
-| E2E 截图、报告、trace、video、test-results | `<gitRoot>/.tmp/microi-e2e/<项目相对路径>/` |
-| AI 一次性 E2E 脚本、截图、日志、报告 | `.tmp/`、`.tmp/screenshots/`、`.tmp/reports/` |
-| 性能测试 HTML 报告 | `.microi-performance/` |
-| 项目专属临时文件 | `<对应子项目目录>/` 内，不要写到根目录 |
+| 工具必须读取的一次性脚本、确需落盘的日志、截图和报告 | `.tmp/<任务标识>/` |
+| 插件 E2E 运行产物 | `<gitRoot>/.tmp/microi-e2e/<项目相对路径>/` 下按本轮归属管理 |
+| 项目正常编译输出、可复用测试与夹具 | 项目已有约定位置 |
+| 性能测试 HTML 报告 | 按性能测试入口使用 `.microi-performance/` |
 
-**严禁在根目录创建**：
+**工作区根及各子项目根禁止散放一次性产物。** 以下路径约束也适用于仅用于诊断的产物。
+
 - 任何 `*.mjs`、`*.py`、`*.ps1`、`*.sh` 一次性临时脚本
 - 任何 `.tmp-*.js`、`.tmp-*.json`、`.tmp-*.txt`、`.tmp-*/` 这类伪临时文件或目录
 - 任何 `screenshots/`、`dark-mode-*/`、`test-*/`、`debug-*/` 临时目录
 - 孤立的 `node_modules/`（根目录没有 `package.json`，不应安装 npm 包）
 - 孤立的 `obj/`、`dist/`、`build/`（非对应项目文件）
 
-`.tmp/` 已在 `.gitignore` 中排除，但创建临时文件必须登记归属，并在每轮测试结束后按 [测试临时文件随任务清理](../SKILL.md#测试临时文件必须随任务清理强制) 删除已无用途的自有产物；必要证据先最小归档，确需暂留的文件记录原因与清理时机，不能无限堆积。
-
-**2026-06 强制补充**：AI 不得在任何子项目目录下放置一次性日志、自动化截图、接口回收文件或调试脚本。像 `Microi.Server/Microi.net.Api/.tmp-*.log`、`Microi.Client/*.png` 这类文件一律视为规范失败，必须移到 `<workspace-root>/.tmp/` 或 `<workspace-root>/.tmp/screenshots/`。正式 Playwright 工程由 Microi.Agent 插件生成时可以继续使用 `.microi-e2e/`，但 AI 为某个任务手写的一次性 Playwright 脚本、报告和截图仍然必须放在 `.tmp/`。
+每轮测试后回收本轮不再使用的文件和独占输出目录，并回读清理结果。已存在的 `.tmp/`、报告目录或其它任务的固定输出路径仍按原有归属管理。
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=workspace-conventions-005 sha256=f627ee155b40014af76926b3a432601aa3f6bec5a7eb98ca0540c83fa41f1e5a -->

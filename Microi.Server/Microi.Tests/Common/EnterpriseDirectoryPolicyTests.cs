@@ -8,20 +8,44 @@ public class EnterpriseDirectoryPolicyTests
     [Theory]
     [InlineData("xinghai-oa.microi.net", "https://xinghai-oa.microi.net/")]
     [InlineData("https://xinghai-biz.microi.net:443/", "https://xinghai-biz.microi.net/")]
-    public void Domain_switch_resolves_canonical_https_addresses(string address, string expected)
+    [InlineData("192.0.2.10:61600", "http://192.0.2.10:61600/")]
+    [InlineData("192.0.2.10:61651/office/", "http://192.0.2.10:61651/office/")]
+    [InlineData("http://oa.example:8081/work/", "http://oa.example:8081/work/")]
+    [InlineData("https://192.0.2.10:8443/work/", "https://192.0.2.10:8443/work/")]
+    [InlineData("http://[2001:db8::1]:61651/", "http://[2001:db8::1]:61651/")]
+    public void Domain_switch_resolves_registered_http_and_https_addresses(string address, string expected)
     {
         Assert.Equal(expected, V8Method.ParseEnterpriseSwitchAddress(address).AbsoluteUri);
     }
 
     [Theory]
-    [InlineData("http://xinghai-biz.microi.net/")]
+    [InlineData("")]
+    [InlineData("//host.example/")]
+    [InlineData("ftp://host.example/")]
     [InlineData("https://admin@xinghai-biz.microi.net/")]
     [InlineData("https://xinghai-biz.microi.net/?OsClient=wrong")]
     [InlineData("https://xinghai-biz.microi.net/#/login")]
-    [InlineData("https://127.0.0.1/")]
-    public void Domain_switch_requires_clean_authoritative_https_addresses(string address)
+    [InlineData("http://192.0.2.10:0/")]
+    [InlineData("http://192.0.2.10:65536/")]
+    [InlineData("http://host.example\\@other.example/")]
+    public void Domain_switch_requires_clean_authoritative_http_or_https_addresses(string address)
     {
-        Assert.Throws<InvalidOperationException>(() => V8Method.ParseEnterpriseSwitchAddress(address));
+        Assert.ThrowsAny<InvalidOperationException>(() => V8Method.ParseEnterpriseSwitchAddress(address));
+    }
+
+    [Theory]
+    [InlineData("http://192.0.2.10:61651", true)]
+    [InlineData("http://192.0.2.10:61600", false)]
+    [InlineData("https://192.0.2.10:61651", false)]
+    [InlineData("http://192.0.2.11:61651", false)]
+    [InlineData("http://192.0.2.10:61651/office/", false)]
+    [InlineData("http://192.0.2.10:61651, http://192.0.2.11:61651", false)]
+    [InlineData("null", false)]
+    [InlineData("", false)]
+    public void Domain_switch_binds_browser_origin_to_registered_scheme_host_and_port(string origin, bool expected)
+    {
+        var address = V8Method.ParseEnterpriseSwitchAddress("192.0.2.10:61651/office/");
+        Assert.Equal(expected, V8Method.MatchesEnterpriseSwitchOrigin(address, origin));
     }
 
     [Fact]

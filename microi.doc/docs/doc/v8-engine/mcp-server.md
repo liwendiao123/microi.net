@@ -80,6 +80,11 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 
 新版 CLI 支持 `microi auth import --session-stdin`，从标准输入读取连接 JSON 并向服务器验证，再用系统加密存储保存。Token 不应进入命令参数、项目源码或日志。接着运行 `microi ai init` 和 `microi doctor`，验证 MCP 的初始化、工具清单与当前租户状态。模型服务的登录与计费独立于平台 Token，保留 AI 工具既有模型配置；未配置时由用户通过 AI 工具自身的授权流程完成登录。Windows 导入连接的 Token 和 MCP 共享 Token 均由当前系统用户的 DPAPI 加密保护，使用支持该格式的新版 CLI/MCP 读取，不能复制保险库到另一台机器直接使用。
 
+在 Trae 粘贴管理员连接提示词时，CLI 会用本次提供的会话检查当前身份和目标租户的 MCP 状态。
+导入成功后，在 Trae 开启项目级 MCP，并用该连接调用 `microi_get_status`。加载新版本的 MCP
+会在下一次调用前读取精确连接的新会话。服务器若仍返回 HTTP 403，请核对该租户中当前账号对目标动作的授权。
+导入阶段收到 403 时，CLI 会保留已有连接凭据。
+
 WorkBuddy中使用开发工具6.3.3起的显式宿主流程；通用初始化只生成项目配置，不能证明原生连接器已注册：
 
 简短连接提示词仍保留 WorkBuddy 原生注册提醒，完整流程位于
