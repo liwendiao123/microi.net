@@ -148,9 +148,15 @@ test('release reads the configured live upstream even when the tracking ref has 
     git(root, 'clone', '-q', remote, primary);
     git(primary, 'worktree', 'add', '-q', '--detach', candidate, 'HEAD');
     await verifyReleaseUpstreams(candidate, ['docs']);
+    const tipsTool = fileURLToPath(new URL('../../tools/release-coordination.mjs', import.meta.url));
+    const checkTips = () => spawnSync(process.execPath, [tipsTool, candidate, 'docs', '--upstream-tips'], { encoding: 'utf8', windowsHide: true });
+    assert.equal(checkTips().status, 0);
     commit(remote, 'next official change');
     assert.equal(git(primary, 'rev-parse', 'origin/master'), git(candidate, 'rev-parse', 'HEAD'));
     await assert.rejects(verifyReleaseUpstreams(candidate, ['docs']), /发布候选未合入/);
+    const drift = checkTips();
+    assert.equal(drift.status, 1);
+    assert.match(drift.stderr, /发布候选未合入/);
     git(primary, 'fetch', '-q', 'origin');
     git(candidate, 'merge', '--ff-only', 'origin/master');
     await verifyReleaseUpstreams(candidate, ['docs']);

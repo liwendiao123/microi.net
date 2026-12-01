@@ -1629,6 +1629,11 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_
     fi
 fi
 
+if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+    # 全量回归期间上游可能再次合并。此处只并行读原分支引用，渠道写入前另行验证完整合入证明。
+    node Microi.Server/tools/release-coordination.mjs "$PWD" "${RELEASE_COORDINATION_CHANNELS[@]}" --upstream-tips \
+        || print_fail "全量回归期间原分支出现新提交或远端不可达。请核对上方仓库与提交，在本会话合入后续发。"
+fi
 # 插件发行修复等需要复验 Full，但不能重新生成或覆盖已成功发布的不可变平台制品。
 # 复用上方 PC/API 范围锁、候选冻结、完整用例及漂移检查；不提供跳过或放宽门禁的路径。
 if [ "$MICROI_FULL_ONLY" = true ]; then
@@ -2198,7 +2203,7 @@ if [ "$PUSH_NUGET" = true ]; then
         if [ -s "$_nupkg_pending_file" ]; then
             _nuget_resume_args=()
             if [ -n "$MICROI_RELEASE_SESSION" ]; then _nuget_resume_args=("$MICROI_RELEASE_SESSION" "$_nupkg_pending_file"); fi
-            run_release_command node Microi.Server/tools/release-remote-collision.mjs nuget-preflight Microi.Server "$VERSION" "$_nupkg_list_file" "$CONFIG_FILE" "$_nuget_remote_receipt" "${_nuget_resume_args[@]}" || print_fail "远端 NuGet 同版本包不同或无法确认；禁止上传本轮包。"
+            run_release_command node Microi.Server/tools/release-remote-collision.mjs nuget-preflight Microi.Server "$VERSION" "$_nupkg_list_file" "$CONFIG_FILE" "$_nuget_remote_receipt" "${_nuget_resume_args[@]}" || print_fail "NuGet 上传前检查失败。请按上方具体错误处理原分支合入、仓库连接或同版本包冲突。"
         fi
         _reuse_package_count=0
         while IFS= read -r -d '' _nupkg; do

@@ -544,9 +544,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
             console.log(JSON.stringify(verifyTaskClosure(workspace, taskVerify.slice('--task-verify='.length))));
         } else {
         const session = options.find(option => option.startsWith('--session='));
-        const channels = options.filter(option => option !== '--upstreams' && !option.startsWith('--session='));
-        verifyReleaseCoordination(workspace, channels, session?.slice('--session='.length));
-        if (options.includes('--upstreams')) await verifyReleaseUpstreams(workspace, channels);
+        const tipsOnly = options.includes('--upstream-tips');
+        const channels = options.filter(option => option !== '--upstreams' && option !== '--upstream-tips' && !option.startsWith('--session='));
+        if (!tipsOnly || options.includes('--upstreams')) verifyReleaseCoordination(workspace, channels, session?.slice('--session='.length));
+        if (tipsOnly || options.includes('--upstreams')) await verifyReleaseUpstreams(workspace, channels);
         }
     } catch (error) {
         console.error(error.message);
