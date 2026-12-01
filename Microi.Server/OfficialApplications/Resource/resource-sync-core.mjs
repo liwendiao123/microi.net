@@ -379,7 +379,13 @@ export function validateOfficialPackageInstallContracts(name, content) {
     const buttonInDdl = (packageModel.DDLStatements || []).some(statement => isUserTable(statement.TableName)
       && /\bBtnDisplayPwd\b/i.test(statement.DDL));
     if (buttonHasPhysicalType || buttonHasPhysicalColumn || buttonInDdl) {
-      throw new Error(`${name} 的 sys_user.BtnDisplayPwd 只允许按钮元数据，禁止声明物理列。`);
+      // 共同基线可能来自首次修正前的官方 v8.8.27。只认可该历史正文的完整摘要，
+      // 避免新候选自报旧版本便能把展示密码按钮重新变成物理列。
+      const historicalSaas = name === 'app.microi.saas-engine.json'
+        && packageModel.PackageInfo?.Version === 'v8.8.27'
+        && createHash('sha256').update(JSON.stringify(packageModel, null, 2) + '\n').digest('hex')
+          === '3a98ce104718ba196bf9e52f22dde0b270dd748c302af93f81896caea7f01cfd';
+      if (!historicalSaas) throw new Error(`${name} 的 sys_user.BtnDisplayPwd 只允许按钮元数据，禁止声明物理列。`);
     }
   }
   // 维护原子首次进入 8.6.5；仅列能力名不能让缺少该宿主能力的旧版本安装新入口。

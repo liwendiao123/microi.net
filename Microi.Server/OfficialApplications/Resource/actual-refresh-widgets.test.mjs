@@ -114,6 +114,11 @@ function historicalPackage(name,current,raw=serialized(current)){
 }
 const load=(d,n)=>{const old=d==='actual-immutable-bases-20261113-r1',raw=old?historicalInput(n):fs.readFileSync(path.join(here,n),'utf8'),p=JSON.parse(raw);return old?historicalPackage(n,p,raw):p;},run=(name,p)=>validate(name,JSON.stringify(p)),base=()=>load('complete-packages-r2',owner),engine=p=>p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status'),count=p=>{p.PackageInfo.ApiEngineCount=p.SysApiEngines.length;p.PackageInfo.FieldCount=p.DiyFields.length;p.PackageInfo.PhysicalColumnCount=p.PhysicalColumns.length;};
 for(const[dir,name,title]of[['actual-immutable-bases-20261113-r1',owner,'original8617'],['actual-immutable-bases-20261113-r1',saas,'original8827'],['complete-packages-r2',owner,'current owner'],['complete-packages-r2',saas,'current SaaS']])test('actual refresh accepts '+title,()=>assert.doesNotThrow(()=>run(name,load(dir,name))));
+test('历史按钮兼容只接受已核对的官方正文',()=>{
+ const legacy=load('actual-immutable-bases-20261113-r1',saas);
+ legacy.PackageInfo.Description+=' changed';
+ assert.throws(()=>validateOfficialPackageInstallContracts(saas,JSON.stringify(legacy)),/BtnDisplayPwd.*按钮元数据/);
+});
 test('historical reverse deltas stay bounded and preserve exact old hashes across reviewed status revisions',()=>{
  for(const name of [owner,saas]){
   const text=fs.readFileSync(path.join(here,'fixtures',name.replace('.json','.historical-reverse-delta.json')),'utf8');

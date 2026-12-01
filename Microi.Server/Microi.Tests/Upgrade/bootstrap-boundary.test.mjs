@@ -39,7 +39,12 @@ test('恢复包涵盖普通登录和商城安装更新，不携带可选应用',
 
 test('冷启动接受登录前复用最小商城恢复，不能先开放空菜单', () => {
   const source = fs.readFileSync(path.join(upgrade, 'Upgrade.cs'), 'utf8');
-  const gate = source.slice(source.indexOf('public async Task<DosResult> EnsureStartupDependenciesAsync('), source.indexOf('public Task<DosResultList<MicroiUpgradeResult>> Upgrade('));
+  assert.match(source, /public Task<DosResult> EnsureStartupDependenciesAsync\([\s\S]*?=> EnsureStartupDependenciesAsync\(osClientSecret, true, cancellationToken\)/);
+  assert.match(source, /public Task<DosResult> EnsureApiStartupDependenciesAsync\([\s\S]*?=> EnsureStartupDependenciesAsync\(osClientSecret, false, cancellationToken\)/);
+  const start = source.indexOf('private async Task<DosResult> EnsureStartupDependenciesAsync(');
+  const end = source.indexOf('public Task<DosResultList<MicroiUpgradeResult>> Upgrade(', start);
+  assert.ok(start >= 0 && end > start);
+  const gate = source.slice(start, end);
   assert.match(gate, /enginesReady && metadataReady && marketplaceReason == null/);
   assert.match(gate, /await UpgradeCore\(currentVersion, osClientSecret, forceMarketplaceRecovery: true\)/);
   assert.match(gate, /首次登录前商城入口仍未就绪/);

@@ -58,7 +58,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v8.8.54",
-  "serverMinVersion": "9.1.14",
+  "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
   "title": "平台内置微服务运行时同步",
   "changeType": "Update",
@@ -162,7 +162,18 @@ function ensureCurrentHistory(packageInfo, definition) {
     + (/\r?\n$/.test(String(existing || '')) ? '\n' : '');
 }
 
-export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNames = null } = {}) {
+function writeOrCheck(file, model, checkOnly) {
+  const projected = `${JSON.stringify(model, null, 2)}\n`;
+  if (checkOnly) {
+    if (fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== projected) {
+      throw new Error(`${path.basename(file)} 与日志生成器的版本、最低要求或历史记录不一致`);
+    }
+  } else {
+    fs.writeFileSync(file, projected, 'utf8');
+  }
+}
+
+export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNames = null, checkOnly = false } = {}) {
   const summaries = [];
   const requested = Array.isArray(fileNames) && fileNames.length ? new Set(fileNames) : null;
   for (const [fileName, definition] of Object.entries(officialPackageChangeLogDefinitions)) {
@@ -189,7 +200,7 @@ export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNa
       ReleaseTime: definition.releaseTime,
     };
     ensureCurrentHistory(packageInfo, definition);
-    fs.writeFileSync(filePath, `${JSON.stringify(packageModel, null, 2)}\n`, 'utf8');
+    writeOrCheck(filePath, packageModel, checkOnly);
     // 日志包由母版事实源重新生成；只改生成结果会在下一次 verify 中丢失本轮日志。
     // 正文、共享 Bundle、元数据及种子仍由各自原生生成器维护。
     if (fileName === 'app.microi.sys-log.json') {
@@ -205,7 +216,7 @@ export function configureOfficialPackageChangeLogs(root = resourceRoot, { fileNa
         if (definition.clientMinVersion) sourceInfo.ClientMinVersion = definition.clientMinVersion;
         sourceInfo.ChangeLog = { ...packageInfo.ChangeLog };
         ensureCurrentHistory(sourceInfo, definition);
-        fs.writeFileSync(sourcePath, `${JSON.stringify(sourceModel, null, 2)}\n`, 'utf8');
+        writeOrCheck(sourcePath, sourceModel, checkOnly);
       }
     }
     summaries.push({ fileName, version: definition.version });
@@ -217,7 +228,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const packageIndex = process.argv.indexOf('--package');
   const requestedPackage = packageIndex >= 0 ? String(process.argv[packageIndex + 1] || '').trim() : '';
   if (packageIndex >= 0 && !requestedPackage) throw new Error('--package 必须提供官方包文件名');
+  const checkRuntime = process.argv.includes('--check-runtime-packages');
+  const runtimeTargets = checkRuntime
+    ? JSON.parse(fs.readFileSync(path.join(resourceRoot, 'platform-service-release.json'), 'utf8')).PackageTargets
+        .map(target => path.basename(target))
+    : null;
+  if (runtimeTargets?.some(target => !Object.hasOwn(officialPackageChangeLogDefinitions, target))) {
+    throw new Error('共享运行包缺少官方版本日志定义');
+  }
   process.stdout.write(`${JSON.stringify(configureOfficialPackageChangeLogs(resourceRoot, {
-    fileNames: requestedPackage ? [requestedPackage] : null,
+    fileNames: runtimeTargets ?? (requestedPackage ? [requestedPackage] : null),
+    checkOnly: checkRuntime || process.argv.includes('--check'),
   }), null, 2)}\n`);
 }

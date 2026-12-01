@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import * as Vue from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { buildFormPresentationSections, resolveFormPresentationConfig } from '../src/views/form-engine/form-presentation-runtime.js';
-import { isWorkbenchPropertyTab, setFormNavigationVisibility } from '../src/views/form-engine/form-navigation-settings.js';
+import { isWorkbenchPropertyTab, setFormDescriptionIconVisibility, setFormNavigationVisibility, setFormSectionDescriptionMode } from '../src/views/form-engine/form-navigation-settings.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const navigationTemplate = source.slice(source.indexOf('<aside '), source.indexOf('</aside>') + '</aside>'.length);
 const render = Vue.compile(navigationTemplate);
+// 直接运行表单导航的生产方法，提示模式和计数开关共用与实际组件相同的判定。
+const mixinSource = fs.readFileSync(new URL('../src/views/form-engine/mixins/diy-form-state.mixin.js', import.meta.url), 'utf8');
+const formState = vm.runInNewContext(mixinSource.replace(/^import[\s\S]*?;\r?\n/gm, '').replace('export default', 'globalThis.formState ='));
 
 async function renderNavigation(table) {
     const config = resolveFormPresentationConfig(table, {});
@@ -21,7 +25,7 @@ async function renderNavigation(table) {
         data: () => ({ ShowPresentationSectionNavigation: true, PresentationNavigationTitle: '表单分组',
             PresentationNavigationCountText: '2 项', PresentationSections: sections, FieldActiveTab: 'base',
             PresentationNavigationFooter: { Visible: false }, EffectivePresentationConfig: config }),
-        methods: { ActivatePresentationSection() {} }
+        methods: { ActivatePresentationSection() {}, ShowPresentationNavigationHint: formState.methods.ShowPresentationNavigationHint }
     });
     app.component('fa-icon', { render: () => Vue.h('i') });
     app.directive('safe-html', { getSSRProps: ({ value }) => ({ innerHTML: value }) });
@@ -91,17 +95,22 @@ test('designer renders both switches only inside workbench properties and change
     assert.ok(start > 0, 'the settings must belong to the property form, rather than its outer header');
     const template = designer.slice(start, designer.indexOf('</DiyForm>', slot) + '</DiyForm>'.length);
     const table = { Id: 'table-1', FormPresentation: null };
-    const events = [];
+    const events = new Map();
     const tabs = ['表单信息', '工作台与分组', '事件', '标题、说明与记录切换', '表单 Banner'];
     const app = Vue.createSSRApp({ render: Vue.compile(template), data: () => ({ CurrentDiyTableModel: table, TableId: 'table-1' }),
-        computed: { FormNavigationVisibility() { return resolveFormPresentationConfig(this.CurrentDiyTableModel, {}).Navigation; } },
+        computed: {
+            FormPresentationSettings() { return resolveFormPresentationConfig(this.CurrentDiyTableModel, {}); },
+            FormNavigationVisibility() { return this.FormPresentationSettings.Navigation; }
+        },
         methods: { CallbackForm_Table() {}, CallbackFormValueChange_DiyTable() {}, IsWorkbenchPropertyTab: isWorkbenchPropertyTab,
-            SetFormNavigationVisibility(key, value) { setFormNavigationVisibility(this.CurrentDiyTableModel, key, value); } } });
+            SetFormNavigationVisibility(key, value) { setFormNavigationVisibility(this.CurrentDiyTableModel, key, value); },
+            SetFormSectionDescriptionMode(value) { setFormSectionDescriptionMode(this.CurrentDiyTableModel, value); },
+            SetFormDescriptionIconVisibility(value) { setFormDescriptionIconVisibility(this.CurrentDiyTableModel, value); } } });
     app.component('DiyForm', { render() {
         return Vue.h('div', tabs.map(Name => Vue.h('article', { 'data-tab': Name }, this.$slots['tab-header']?.({ tab: { Name }, fields: [] }))));
     } });
     app.component('el-switch', { props: ['modelValue'], emits: ['update:modelValue'], render() {
-        events.push(() => this.$emit('update:modelValue', !this.modelValue));
+        events.set(this.$attrs['aria-label'], () => this.$emit('update:modelValue', !this.modelValue));
         return Vue.h('button', { role: 'switch', 'aria-checked': String(this.modelValue) });
     } });
     const html = await renderToString(app);
@@ -115,8 +124,8 @@ test('designer renders both switches only inside workbench properties and change
     assert.equal(isWorkbenchPropertyTab({ Id: 'A1B2C3D4-1111-4A11-8111-000000000001', Name: 'Workbench' }), true);
     assert.equal(isWorkbenchPropertyTab({ Id: 'tenant-tab', Name: '重命名的分组' }, [{ Name: 'FormPresentationMode' }]), true);
     assert.equal(isWorkbenchPropertyTab({ Name: '表单信息' }, [{ Name: 'Name' }]), false);
-    assert.equal(events.length, 2);
-    events[0](); events[1]();
+    assert.deepEqual([...events.keys()].sort(), ['隐藏分组数字角标', '隐藏分组项数说明', '默认不显示说明图标'].sort());
+    events.get('隐藏分组项数说明')(); events.get('隐藏分组数字角标')();
     assert.deepEqual(JSON.parse(table.FormPresentation).Navigation, { HideCount: true, HideBadge: true });
 });
 

@@ -95,6 +95,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 正式发布提交有变更的八仓原分支。根仓包含 PC、官网和 Skills，七个独立仓为 `Microi.Server/{Microi.net,Microi.AI,Microi.MCP,Microi.WorkFlow,Microi.Vision}`、`Microi.Agent`、`Microi.Client/src/views/webos`。加密 `Microi.{net,AI,MCP,WorkFlow,Vision}.dll`，以加密后的实物执行冒烟。NuGet 以脚本验证的本版完整包清单为准，9.3.4 对应 `Dos.{Common,ORM}` 和 `Microi.{AI,Cache,Captcha,Core,HDFS,Job,MCP,MongoDB,MQ,MQTT,net,NPOI,NPOI.Core,NPOI.OOXML,NPOI.OpenXml4Net,NPOI.OpenXmlFormats,OCR,Office,SearchEngine,Spider,SSO,Translate,Upgrade,V8Engine,Vision,WeChat,WorkFlow}`。Docker 发布 API、PC 的 web/client 别名及官网的全部配置标签并回读摘要。
 
+合并多对话的表单或官方包改动时，定向回归同时运行原有页面入口、历史包和日志再生成用例。升级共享运行包后，从实际包同步最低后端版本和日志定义，以 `configure-official-package-changelogs.mjs --check-runtime-packages` 在 C# 编译前只读核对。Windows 的 NPOI 编译若已确认为 Roslyn 栈溢出，可在当前发布进程设置 `CscEnvironment=DOTNET_PROCESSOR_COUNT=2;DOTNET_gcServer=0;DOTNET_DefaultStackSize=400000` 后重试，保留分析器。若错误是测试宿主提交内存耗尽，则检查重复映射的程序集引用并复跑原失败用例。
+
 `PlatformRelease` 在同一原入口先执行 C# 编译及组件测试，再执行原有四组 Node 回归；
 编译或组件失败立即停止该候选，所有已选 Node 组、断言与最终证据门禁继续保留。
 

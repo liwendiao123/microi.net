@@ -1529,6 +1529,11 @@ if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && 
 fi
 
 # 选定版本已准备；在官方资源写入、NuGet/Docker 推送之前执行平台自动化回归。
+if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-}" ]; then
+    # 五个共享包在本地三方合并后已确定。先只读核对可重复生成，再启动耗时的 C# 回归。
+    node Microi.Server/OfficialApplications/Resource/configure-official-package-changelogs.mjs --check-runtime-packages \
+        || print_fail "共享运行包的最低版本或更新日志不能原样再生成，请修复责任生成器并复验。"
+fi
 # 常规发行验证基础 Microi.Tests、前端 Node、接口及启动运行；浏览器仅显式追加，不新建租户、不安装聊天应用、不运行独立 Code/Agent 产品测试。
 # 真实付费 AI、JUNCHI/XJY 客户数据、SQL Server 及独立应用源码验收属于独立专项，不进入默认平台发布。
 # 显式 Full 保留真实业务深度验收；两种范围分别冻结和验证，失败均停止发布。

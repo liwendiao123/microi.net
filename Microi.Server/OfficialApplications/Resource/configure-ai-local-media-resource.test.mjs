@@ -19,7 +19,7 @@ function exported(){
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
   // 当前 AI 超时管理需要 9.2.2，历史媒体池和现行 SaaS 各自保持其最低要求。
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.2.2');assert.equal(saas.PackageInfo.ServerMinVersion,'9.1.14');
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.2.2');assert.equal(saas.PackageInfo.ServerMinVersion,'9.3.4');
   for(const name of [...names,'mci_ai_gpu_claim']){
 
     const t=ai.DiyTables.filter(x=>x.Name===name);assert.equal(t.length,1);assert.equal(t[0].ReadPrimary,1);

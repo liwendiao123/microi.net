@@ -5,6 +5,22 @@ import path from 'node:path';
 import test from 'node:test';
 import { configureOfficialPackageChangeLogs, officialPackageChangeLogDefinitions } from './configure-official-package-changelogs.mjs';
 
+test('发行预检在最低版本漂移时保留原包字节', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-package-log-preflight-'));
+  t.after(() => fs.rmSync(root, { recursive: true }));
+  const name = 'app.microi.saas-engine.json';
+  const file = path.join(root, name);
+  fs.copyFileSync(new URL(name, import.meta.url), file);
+  const check = () => configureOfficialPackageChangeLogs(root, { fileNames: [name], checkOnly: true });
+  assert.doesNotThrow(check);
+  const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  pkg.PackageInfo.ServerMinVersion = '1.0.0';
+  const edited = JSON.stringify(pkg, null, 2) + '\n';
+  fs.writeFileSync(file, edited);
+  assert.throws(check, /最低要求/);
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
+});
+
 test('completed presentation and management releases regenerate exact current logs without changing package resources', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-current-release-log-'));
   const names = ['form-engine', 'store', 'saas-engine', 'sys_user', 'sys-config', 'message-notification', 'sys-log']
