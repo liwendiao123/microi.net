@@ -19,6 +19,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Threading;
@@ -36,7 +37,6 @@ namespace Dos.ORM
     public sealed partial class Database : ILogable
     {
         private DbProvider dbProvider;
-        private static int MaxConcurrentConnectionOpens => ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", 64);
         // Waiting for a connection-open slot is request-path work. Keep the bound
         // hard even when an old deployment still carries the historical 600-second
         // value; callers may choose a smaller value but cannot restore the stall.
@@ -48,8 +48,6 @@ namespace Dos.ORM
         private static int MySqlHostCacheRepairCooldownSeconds => ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MySqlHostCacheRepairCooldownSeconds", 300);
         private static string MySqlHostCacheRepairConnectionString => null;
         private static readonly ConcurrentDictionary<string, SemaphoreSlim> ConnectionOpenSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
-        private static readonly ConcurrentDictionary<string, DateTime> ConnectionBackoffUntil = new ConcurrentDictionary<string, DateTime>();
-        private static readonly ConcurrentDictionary<string, string> ConnectionBackoffFailureCodes = new ConcurrentDictionary<string, string>();
         private static readonly ConcurrentDictionary<string, DateTime> MySqlHostCacheRepairCooldownUntil = new ConcurrentDictionary<string, DateTime>();
 
         public static event Action<string, string, string> OnConnectionGuardEvent;
@@ -175,45 +173,8 @@ namespace Dos.ORM
             return ConnectionPoolId;
         }
 
-        private static bool IsConnectionPressureException(Exception ex)
-        {
-            while (ex != null)
-            {
-                var numberProperty = ex.GetType().GetProperty("Number");
-                if (numberProperty != null)
-                {
-                    try
-                    {
-                        var number = Convert.ToInt32(numberProperty.GetValue(ex, null), CultureInfo.InvariantCulture);
-                        if (number == 1040 || number == 1042 || number == 1043 || number == 1129 || number == 1203 || number == 2003)
-                        {
-                            return true;
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-
-                var msg = ex.Message ?? string.Empty;
-                if (msg.IndexOf("blocked because of many connection errors", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("mysqladmin flush-hosts", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("too many connections", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("max_user_connections", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("unable to connect to any of the specified mysql hosts", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("timeout expired", StringComparison.OrdinalIgnoreCase) >= 0
-                    || msg.IndexOf("connection pool", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    return true;
-                }
-
-                ex = ex.InnerException;
-            }
-
-            return false;
-        }
-
-        internal static string ClassifyConnectionFailure(Exception ex)
+        /// <summary>分类驱动和 ORM 自身的连接错误，供依赖方按数据库原因退避或提示。结果不含连接信息。</summary>
+        public static string ClassifyConnectionFailure(Exception ex)
         {
             var hostInvalid = false;
             var credentialsRejected = false;
@@ -238,25 +199,31 @@ namespace Dos.ORM
                 }
 
                 var message = ex.Message ?? string.Empty;
+                if (message.Contains("[ErrorCode=DatabaseMaintenanceDeferred]")) return "DatabaseMaintenanceDeferred";
                 poolExhausted = poolExhausted
+                    || message.Contains("[ErrorCode=DatabasePoolExhausted]")
                     || message.IndexOf("obtaining a connection from the pool", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("all pooled connections were in use", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("pool is exhausted", StringComparison.OrdinalIgnoreCase) >= 0;
                 hostInvalid = hostInvalid
+                    || message.Contains("[ErrorCode=DatabaseHostInvalid]")
                     || message.IndexOf("host name or IP address is invalid", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("name or service not known", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("no such host is known", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("nodename nor servname", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("getaddrinfo", StringComparison.OrdinalIgnoreCase) >= 0;
                 credentialsRejected = credentialsRejected
+                    || message.Contains("[ErrorCode=DatabaseCredentialsRejected]")
                     || number == 1045
                     || message.IndexOf("access denied for user", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("authentication failed", StringComparison.OrdinalIgnoreCase) >= 0;
                 databaseNotFound = databaseNotFound
+                    || message.Contains("[ErrorCode=DatabaseNotFound]")
                     || number == 1049
                     || message.IndexOf("unknown database", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("database does not exist", StringComparison.OrdinalIgnoreCase) >= 0;
                 capacityExceeded = capacityExceeded
+                    || message.Contains("[ErrorCode=DatabaseCapacityExceeded]")
                     || number == 1040
                     || number == 1129
                     || number == 1203
@@ -264,6 +231,7 @@ namespace Dos.ORM
                     || message.IndexOf("max_user_connections", StringComparison.OrdinalIgnoreCase) >= 0
                     || message.IndexOf("blocked because of many connection errors", StringComparison.OrdinalIgnoreCase) >= 0;
                 endpointUnreachable = endpointUnreachable
+                    || message.Contains("[ErrorCode=DatabaseEndpointUnreachable]")
                     || number == 1042
                     || number == 1043
                     || number == 2002
@@ -318,41 +286,7 @@ namespace Dos.ORM
             return false;
         }
 
-        private TimeSpan GetConnectionBackoffRemaining(string guardKey)
-        {
-            if (ConnectionBackoffUntil.TryGetValue(guardKey, out var until))
-            {
-                if (until > DateTime.UtcNow)
-                {
-                    return until - DateTime.UtcNow;
-                }
-
-                ConnectionBackoffUntil.TryRemove(guardKey, out _);
-                ConnectionBackoffFailureCodes.TryRemove(guardKey, out _);
-            }
-
-            return TimeSpan.Zero;
-        }
-
-        private void FailIfConnectionBackoffActive(string guardKey)
-        {
-            var remaining = GetConnectionBackoffRemaining(guardKey);
-            ConnectionBackoffFailureCodes.TryGetValue(guardKey, out var failureCode);
-            ThrowIfConnectionBackoffActive(remaining, failureCode);
-        }
-
-        private Task FailIfConnectionBackoffActiveAsync(
-            string guardKey,
-            CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var remaining = GetConnectionBackoffRemaining(guardKey);
-            ConnectionBackoffFailureCodes.TryGetValue(guardKey, out var failureCode);
-            ThrowIfConnectionBackoffActive(remaining, failureCode);
-            return Task.CompletedTask;
-        }
-
-        internal static void ThrowIfConnectionBackoffActive(TimeSpan remaining, string failureCode = null)
+        internal static void ThrowIfConnectionBackoffActive(TimeSpan remaining, string failureCode = null, string diagnosticId = null)
         {
             if (remaining <= TimeSpan.Zero) return;
 
@@ -368,7 +302,8 @@ namespace Dos.ORM
             throw new TimeoutException(
                 "Database connection is temporarily unavailable. Retry after "
                 + retryAfterSeconds.ToString(CultureInfo.InvariantCulture)
-                + " seconds. [ErrorCode=" + safeFailureCode + "]");
+                + " seconds. [ErrorCode=" + safeFailureCode + "]"
+                + (diagnosticId == null ? "" : " [DiagnosticId=" + diagnosticId + "]"));
         }
 
         internal static int NormalizeConnectionOpenWaitSeconds(int configuredSeconds)
@@ -376,19 +311,34 @@ namespace Dos.ORM
             return Math.Min(15, Math.Max(1, configuredSeconds));
         }
 
-        private void MarkConnectionBackoff(string guardKey, Exception ex)
+        private void RecordOpenFailure(string guardKey, PoolRuntime runtime, DatabaseConnectionCircuit.Attempt attempt,
+            Exception error, TimeSpan elapsed)
         {
-            if (!IsConnectionPressureException(ex))
+            // 调用方取消由异步入口使用其 token 判定。驱动自身的超时取消仍应触发池级退避。
+            if (error is OutOfMemoryException)
             {
+                runtime.Circuit.Cancel(attempt);
                 return;
             }
+            var now = DateTime.UtcNow;
+            var failure = DatabaseConnectionFailureEvidence.FromException(error, now, elapsed);
+            if (failure.IsTransient) Interlocked.Increment(ref runtime.PressureFailures);
+            if (!runtime.Circuit.Fail(attempt, failure, ConnectionPressureBackoffSeconds, out var publish)) return;
+            if (!publish && !IsMySqlHostBlockedException(error)) return;
 
-            ConnectionBackoffUntil[guardKey] = DateTime.UtcNow.AddSeconds(ConnectionPressureBackoffSeconds);
-            ConnectionBackoffFailureCodes[guardKey] = ClassifyConnectionFailure(ex);
-            TryRepairMySqlHostCache(guardKey, ex);
+            // 驱动异常仍由原调用方处理。诊断使用有限字段，避免恢复中的探测覆盖首发证据或泄露异常正文。
+            var diagnostic = failure.ToLogMessage();
+            if (publish) PublishConnectionGuardEvent("DatabaseConnectionOpenFailed", guardKey, diagnostic);
+            TryRepairMySqlHostCache(guardKey, error, diagnostic);
         }
 
-        private void TryRepairMySqlHostCache(string guardKey, Exception triggerException)
+        private static void PublishConnectionGuardEvent(string action, string poolId, string message)
+        {
+            try { OnConnectionGuardEvent?.Invoke(action, poolId, message); }
+            catch (Exception observerError) when (!(observerError is OutOfMemoryException)) { }
+        }
+
+        private void TryRepairMySqlHostCache(string guardKey, Exception triggerException, string diagnostic)
         {
             if (!MySqlHostCacheAutoRepairEnabled || !IsMySqlHostBlockedException(triggerException))
             {
@@ -422,18 +372,27 @@ namespace Dos.ORM
                     }
                 }
 
-                OnConnectionGuardEvent?.Invoke("MySqlHostCacheRepairSucceeded", guardKey, triggerException.Message);
+                PublishConnectionGuardEvent("MySqlHostCacheRepairSucceeded", guardKey, diagnostic);
             }
-            catch (Exception repairException)
+            catch (Exception repairException) when (!(repairException is OutOfMemoryException))
             {
-                OnConnectionGuardEvent?.Invoke("MySqlHostCacheRepairFailed", guardKey, $"{triggerException.Message} | Repair: {repairException.Message}");
+                var repairFailure = DatabaseConnectionFailureEvidence.FromException(repairException, DateTime.UtcNow, TimeSpan.Zero);
+                PublishConnectionGuardEvent("MySqlHostCacheRepairFailed", guardKey,
+                    $"{diagnostic} | RepairReason={repairFailure.Reason}, RepairDriverNumber={repairFailure.DriverNumber}");
             }
         }
 
-        private SemaphoreSlim GetConnectionOpenSemaphore(string guardKey)
+        private SemaphoreSlim GetConnectionOpenSemaphore(string guardKey, PoolRuntime runtime)
         {
-            var limit = MaxConcurrentConnectionOpens;
+            // 未单独配置建连并发时，MySQL 跟随真实池容量；显式 SaaS 限值只约束 Open 阶段。
+            var limit = ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", runtime.Admission?.Limit ?? 64);
             return ConnectionOpenSemaphores.GetOrAdd($"{guardKey}:limit:{limit}", _ => new SemaphoreSlim(limit, limit));
+        }
+
+        private static TimeSpan RemainingOpenWait(Stopwatch stopwatch, TimeSpan wait)
+        {
+            var remaining = wait - stopwatch.Elapsed;
+            return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         }
 
         internal void OpenConnectionWithGuard(DbConnection connection)
@@ -442,35 +401,44 @@ namespace Dos.ORM
             Check.Require(connection, "connection", Check.NotNull);
             if (IsolatedConnections.Value) { connection.Open(); return; }
             var guardKey = GetConnectionGuardKey();
-            var runtime = PoolRuntimes.GetOrAdd(guardKey, _ => new PoolRuntime());
-            var generation = Interlocked.Read(ref runtime.Generation);
-            FailIfConnectionBackoffActive(guardKey);
-            var semaphore = GetConnectionOpenSemaphore(guardKey);
-            var waitSeconds = ConnectionOpenWaitSeconds;
-            if (!semaphore.Wait(TimeSpan.FromSeconds(waitSeconds)))
-            {
-                throw new TimeoutException("Database connection open is throttled because too many requests are opening connections.");
-            }
-
+            var runtime = GetPoolRuntime(guardKey);
+            runtime.Circuit.CheckAvailable(DateTime.UtcNow);
+            var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
+            var stopwatch = Stopwatch.StartNew();
+            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
+            var ownsSlot = false;
+            var opened = false;
             try
             {
+                if (!semaphore.Wait(RemainingOpenWait(stopwatch, wait)))
+                    throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
+                ownsSlot = true;
                 Interlocked.Increment(ref runtime.Opening);
-                // Another opener may have tripped the circuit while this request
-                // was queued. Re-check after entering the slot instead of starting
-                // another doomed network connection.
-                FailIfConnectionBackoffActive(guardKey);
-                connection.Open();
-            }
-            catch (Exception ex)
-            {
-                lock (runtime.Gate)
-                    if (generation == runtime.Generation) MarkConnectionBackoff(guardKey, ex);
-                throw;
+                var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
+                stopwatch.Restart();
+                try
+                {
+                    lease?.Bind(connection);
+                    connection.Open();
+                    opened = true;
+                }
+                catch (Exception error)
+                {
+                    RecordOpenFailure(guardKey, runtime, attempt, error, stopwatch.Elapsed);
+                    throw;
+                }
+                var now = DateTime.UtcNow;
+                runtime.Circuit.Complete(attempt, now);
             }
             finally
             {
-                Interlocked.Decrement(ref runtime.Opening);
-                semaphore.Release();
+                if (!opened) lease?.Release();
+                if (ownsSlot)
+                {
+                    Interlocked.Decrement(ref runtime.Opening);
+                    semaphore.Release();
+                }
             }
         }
 
@@ -478,37 +446,51 @@ namespace Dos.ORM
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
             Check.Require(connection, "connection", Check.NotNull);
+            cancellationToken.ThrowIfCancellationRequested();
             if (IsolatedConnections.Value) { await connection.OpenAsync(cancellationToken).ConfigureAwait(false); return; }
             var guardKey = GetConnectionGuardKey();
-            var runtime = PoolRuntimes.GetOrAdd(guardKey, _ => new PoolRuntime());
-            var generation = Interlocked.Read(ref runtime.Generation);
-            await FailIfConnectionBackoffActiveAsync(guardKey, cancellationToken).ConfigureAwait(false);
-            var semaphore = GetConnectionOpenSemaphore(guardKey);
-            var waitSeconds = ConnectionOpenWaitSeconds;
-            if (!await semaphore.WaitAsync(TimeSpan.FromSeconds(waitSeconds), cancellationToken).ConfigureAwait(false))
-            {
-                throw new TimeoutException("Database connection open is throttled because too many requests are opening connections.");
-            }
-
+            var runtime = GetPoolRuntime(guardKey);
+            runtime.Circuit.CheckAvailable(DateTime.UtcNow);
+            var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
+            var stopwatch = Stopwatch.StartNew();
+            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
+            var ownsSlot = false;
+            var opened = false;
             try
             {
+                if (!await semaphore.WaitAsync(RemainingOpenWait(stopwatch, wait), cancellationToken).ConfigureAwait(false))
+                    throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
+                ownsSlot = true;
                 Interlocked.Increment(ref runtime.Opening);
-                await FailIfConnectionBackoffActiveAsync(
-                    guardKey, cancellationToken).ConfigureAwait(false);
-                await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                lock (runtime.Gate)
-                    if (generation == runtime.Generation) MarkConnectionBackoff(guardKey, ex);
-                throw;
+                var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
+                stopwatch.Restart();
+                try
+                {
+                    lease?.Bind(connection);
+                    await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                    opened = true;
+                }
+                catch (Exception error)
+                {
+                    if (cancellationToken.IsCancellationRequested) runtime.Circuit.Cancel(attempt);
+                    else RecordOpenFailure(guardKey, runtime, attempt, error, stopwatch.Elapsed);
+                    throw;
+                }
+                var now = DateTime.UtcNow;
+                runtime.Circuit.Complete(attempt, now);
             }
             finally
             {
-                Interlocked.Decrement(ref runtime.Opening);
-                semaphore.Release();
+                if (!opened) lease?.Release();
+                if (ownsSlot)
+                {
+                    Interlocked.Decrement(ref runtime.Opening);
+                    semaphore.Release();
+                }
             }
         }
+
         private void DoLoadDataSet(DbCommand command, DataSet dataSet, string[] tableNames)
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
@@ -795,6 +777,8 @@ namespace Dos.ORM
             try
             {
                 newConnection.ConnectionString = EffectiveConnectionString();
+                var observe = ObserveOpenedConnection();
+                if (observe != null) newConnection.StateChange += observe;
                 // Includes adapter-managed opens and asynchronous/bulk paths;
                 // the default provider callback is a no-op. Never bypass the
                 // existing open guard or change any server-global variables.
@@ -846,11 +830,16 @@ namespace Dos.ORM
         /// </summary>
         public async Task<DbConnection> CreateConnectionAsync()
         {
+            return await CreateConnectionAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+
+        public async Task<DbConnection> CreateConnectionAsync(CancellationToken cancellationToken)
+        {
             DbConnection connection = null;
             try
             {
                 connection = CreateConnection();
-                await OpenConnectionWithGuardAsync(connection).ConfigureAwait(false);
+                await OpenConnectionWithGuardAsync(connection, cancellationToken).ConfigureAwait(false);
                 return connection;
             }
             catch
@@ -1026,11 +1015,16 @@ namespace Dos.ORM
         /// </param>
         public void LoadDataSet(DbCommand command, DataSet dataSet, string[] tableNames)
         {
-            using (DbConnection connection = GetConnection())
+            // Fill 自行打开关闭连接会跳过准入。批处理连接由 EndBatch 归还。
+            if (IsBatchConnection)
             {
-                PrepareCommand(command, connection);
+                PrepareCommand(command, GetConnection(true));
                 DoLoadDataSet(command, dataSet, tableNames);
+                return;
             }
+            using var connection = CreateConnection(true);
+            PrepareCommand(command, connection);
+            DoLoadDataSet(command, dataSet, tableNames);
         }
 
         /// <summary>
@@ -1668,6 +1662,7 @@ namespace Dos.ORM
         private DbConnection batchConnection = null;
 
         private BatchCommander batchCommander = null;
+        private bool ownsBatchConnection;
 
         /// <summary>
         /// Gets a value indicating whether this instance is batch connection.
@@ -1709,9 +1704,20 @@ namespace Dos.ORM
         {
             Check.Require(batchSize > 0, "Arguments error - batchSize should > 0.");
             Check.Require(batchConnection == null, "A batch connection is already active.");
-            batchConnection = CreateConnection(true);
-            try { batchCommander = new BatchCommander(this, batchSize, tran); }
-            catch { CloseConnection(batchConnection); batchConnection = null; throw; }
+            // 调用方事务已有连接。批处理只借用它，不额外开池连接，也不关闭外部事务。
+            var connection = tran == null ? CreateConnection(true)
+                : tran.Connection ?? throw new InvalidOperationException("The batch transaction is no longer connected.");
+            try
+            {
+                batchCommander = new BatchCommander(this, batchSize, tran);
+                ownsBatchConnection = tran == null;
+                batchConnection = connection;
+            }
+            catch
+            {
+                if (tran == null) CloseConnection(connection);
+                throw;
+            }
         }
 
         /// <summary>
@@ -1723,9 +1729,11 @@ namespace Dos.ORM
         {
             Check.Require(batchSize > 0, "Arguments error - batchSize should > 0.");
             Check.Require(batchConnection == null, "A batch connection is already active.");
-            batchConnection = CreateConnection(true);
-            try { batchCommander = new BatchCommander(this, batchSize, il); }
-            catch { CloseConnection(batchConnection); batchConnection = null; throw; }
+            // 有隔离级别的批处理由 BatchCommander 拥有事务及连接。复用该连接作为批处理上下文。
+            var commander = new BatchCommander(this, batchSize, il);
+            batchConnection = commander.TransactionConnection;
+            batchCommander = commander;
+            ownsBatchConnection = false;
         }
 
         /// <summary>
@@ -1737,9 +1745,10 @@ namespace Dos.ORM
             finally
             {
                 // 批处理执行/提交失败也结束本次拥有的连接，不能遗留为后续请求的批处理状态。
-                CloseConnection(batchConnection);
+                if (ownsBatchConnection) CloseConnection(batchConnection);
                 batchConnection = null;
                 batchCommander = null;
+                ownsBatchConnection = false;
             }
         }
 

@@ -105,7 +105,7 @@ namespace Microi.net
             UpgradeProgress.Begin("平台运行时接口闭包");
             UpgradeProgress.WriteLine($"Microi：【自动升级状态】【{tenantName}】【平台运行时接口闭包】开始检查。");
             var dependencies = await _upgrade
-                .EnsureStartupDependenciesAsync(mainTenant, cancellationToken)
+                .EnsureApiStartupDependenciesAsync(mainTenant, cancellationToken)
                 .ConfigureAwait(false);
             if (dependencies.Code != 1)
             {

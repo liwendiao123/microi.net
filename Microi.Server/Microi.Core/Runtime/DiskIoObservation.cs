@@ -8,18 +8,21 @@ using Newtonsoft.Json.Linq;
 namespace Microi.net
 {
     /// <summary>按设备记录磁盘计数；物理盘汇总与 RAID/映射设备分开，避免丢失数字结尾设备或重复累计同一次 I/O。</summary>
-    internal static class DiskIoObservation
+    internal sealed class DiskIoObservation
     {
-        private static readonly object Gate = new object();
-        private static Dictionary<string, Reading> _previous = new Dictionary<string, Reading>();
-        private static long _lastAt;
+        private static readonly DiskIoObservation Live = new DiskIoObservation();
+        private readonly object gate = new object();
+        private Dictionary<string, Reading> _previous = new Dictionary<string, Reading>();
+        private long _lastAt;
 
-        internal static JObject Capture()
+        internal static JObject Capture() => Live.CaptureWindow();
+
+        internal JObject CaptureWindow()
         {
             var current = Parse(File.ReadAllText("/proc/diskstats"),
                 name => File.Exists("/sys/class/block/" + name + "/partition"),
                 name => Directory.Exists("/sys/class/block/" + name + "/device"));
-            lock (Gate)
+            lock (gate)
             {
                 var now = Stopwatch.GetTimestamp();
                 var seconds = _lastAt == 0 ? 0 : (now - _lastAt) / (double)Stopwatch.Frequency;

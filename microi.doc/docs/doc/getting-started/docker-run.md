@@ -3100,6 +3100,10 @@ SHOW STATUS LIKE 'Max_used_connections';
 
 升级框架后，未显式设置的 MySQL 业务池默认上限为 100，最小池为驱动默认的 0；
 显式 `Max Pool Size`、`Min Pool Size` 和 `Connection Lifetime` 保持原值。
+MySQL 业务连接从启动起即可使用连接串的完整 `Max Pool Size`。例如配置 500 时，第 65 个借用继续由驱动处理。池随业务按需打开连接，实例采样、拒绝计数和驱动错误不会自动降低配置额度。数据库暂不可达时，每池独立退避并由一次探测恢复；自动升级在同一池内为在线请求预留容量。管理员显式配置的“同时打开连接数”只在建连期间生效。
+
+`MaximumPoolSize` 和 `EffectiveAdmissionLimit` 反映当前 MySQL 池的驱动上限。`OpenedByOrm`／`AdmittedConnections` 是 ORM 观测到的已打开连接。前台不经过 ORM 二次借用队列，`WaitingForAdmission` 为 0；驱动自己的等待不在此计数中。`AdmissionDenials` 统计维护因资源竞争而让出的次数。
+
 读写池、Quartz、多个租户/节点和其它客户端都可能独立占用同一实例：合计配置上限
 应小于服务器 `max_connections`，并留出管理员、备份和滚动发布余量。例如两节点各有
 100 的业务池和 100 的 Quartz 池，合计 400；另有独立读池时必须继续计入。
@@ -3113,6 +3117,18 @@ MySql.Data 会周期回收空闲连接；设置较大的 `Min Pool Size` 会保�
 池预算，备份当前数据库配置，再由数据库管理员调整并回读实际值和后续拒绝增量。
 程序不因拒绝连接自动扩容、杀事务或重放 SQL；池故障可以使用
 [MCP 在线连接池诊断与恢复](../system-engine/system-observability.md#连接池耗尽时通过-mcp-在线恢复)。
+
+API 更新后，主租户的签名、登录元数据、受管接口和必需物理字段先完成校验。宿主开始监听后才逐租户维护商城。同版本基础包只有接口漂移时，定向修复并回读接口、菜单、页面和运行资产；仍有缺项才导入完整恢复包。全新租户开通继续验收商城入口。
+
+业务请求报 `Database connection admission limit reached` 时，同时查看故障节点的 `EffectiveAdmissionLimit`、`AdmittedConnections`、`WaitingForAdmission` 和实例计数。自动升级共享原有驱动池，池有多个名额时为普通请求保留容量。`DatabaseMaintenanceDeferred` 表示本轮维护让出名额，协调器先处理其余租户，再有限次退避重试。MQTT 权限开关读库失败时暂停服务，恢复后自动重读。
+
+```sql
+SELECT @@hostname, @@port, @@GLOBAL.max_connections;
+SHOW GLOBAL STATUS WHERE Variable_name IN
+  ('Uptime','Threads_connected','Threads_running','Max_used_connections','Connection_errors_max_connections');
+```
+
+在故障期间对同一实例采样两次。数据库重启会改变这些计数的观察窗口。MySQL 1042 表示建立连接失败；结合 API 的 `PoolId`、`DiagnosticId`、驱动错误及租户主库/读库地址判断。Redis 续租积压时，留意重试和租约丢失记录。HTTP 网关排查应从 API 容器向 `127.0.0.1:80` 请求同一业务路径，带上原请求的 Host 和租户信息，再与公网响应对照。
 
 
 ## Redis 注意事项 {#redis-注意事项}

@@ -505,6 +505,10 @@ DOCKER_PLANS=(
     "前端镜像-测试|client|microi-web-dev|microi-web-dev:{latest},microi-web-dev:{version},microi-client-dev:{latest},microi-client-dev:{version}"
     "前端镜像-正式和测试|client|microi-web|microi-web:{latest},microi-web:{version},microi-client:{latest},microi-client:{version},microi-web-dev:{latest},microi-web-dev:{version},microi-client-dev:{latest},microi-client-dev:{version}"
 )
+# 同版本正式热修只移动客户使用的 latest 标签，已发布的版本标签继续指向原摘要。
+if [ "$MICROI_DOCKER_ONLY_HOTFIX" = true ]; then
+    DOCKER_PLANS+=("后端镜像-正式 latest（同版本热修复）|api|microi-api|microi-api:{latest}")
+fi
 #
 # 【前端 package.json 文件路径列表】（用于同步更新版本号）
 PACKAGE_JSON_FILES=(
@@ -595,6 +599,9 @@ print_divider() {
 MICROI_RELEASE_SESSION_TOOL="$PWD/Microi.Server/tools/release-session.mjs"
 if [ -n "$MICROI_RELEASE_RESUME" ]; then
     MICROI_RELEASE_SESSION="$MICROI_RELEASE_RESUME"
+    if is_windows_shell; then
+        MICROI_RELEASE_SESSION=$(cygpath -am -- "$MICROI_RELEASE_RESUME") || print_fail "无法规范化原发布会话路径。"
+    fi
     _session_version=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" version) || print_fail "无法读取原发布会话。"
     MICROI_RELEASE_ORIGINAL_VERSION="$_session_version"
     if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
@@ -1329,10 +1336,10 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     _session_plan="$_session_config_hash|$VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
         if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
-            # 原会话零成功阶段才可按用户明确要求顺延；同配置、同渠道、同范围和原累计计时均须通过门禁。
+            # 已封存内部阶段只可在官方 NuGet 确认碰撞且尚未进入上传时归档顺延。
             acquire_workspace_lock
             _previous_session_plan="$_session_config_hash|$MICROI_RELEASE_ORIGINAL_VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
-            node "$MICROI_RELEASE_SESSION_TOOL" retarget-unaccepted-version "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_RETARGET_VERSION" "$_previous_session_plan" "$_session_plan" || print_fail "原会话已有成功阶段、证据漂移或计划变化，不能顺延最终版本。"
+            node "$MICROI_RELEASE_SESSION_TOOL" retarget-unaccepted-version "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_RETARGET_VERSION" "$_previous_session_plan" "$_session_plan" "$CONFIG_FILE" || print_fail "原会话的版本碰撞、证据或发布计划未通过顺延门禁。"
             print_warning "已按明确要求顺延唯一最终发行版本；原失败证据、版本历史及累计起点保留，全部门禁重新执行。"
         fi
         if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ]; then

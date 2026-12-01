@@ -9,12 +9,21 @@ namespace Dos.Common
     public static class RequestLatencyObservation
     {
         private static readonly AsyncLocal<Session> Ambient = new AsyncLocal<Session>();
-        public enum Part { Authorization, Identity, IdentitySanitize, IdentityScope, OnlineTerminal, RedisRead, RedisDecode, RedisWrite, RedisEncode, DatabaseOpen, DatabaseCommand, Action, Response, PressureWait, FormAuthorization, AuthorizationVersion }
+        public enum Part { Authorization, Identity, IdentitySanitize, IdentityScope, OnlineTerminal, RedisRead, RedisDecode, RedisWrite, RedisEncode, DatabaseOpen, DatabaseCommand, Action, Response, PressureWait, FormAuthorization, AuthorizationVersion, ExternalHttp }
+        private const int PartCount = (int)Part.ExternalHttp + 1;
 
         /// <summary>仅 HTTP 入口创建。异步子操作共用计数器，完成后拒绝迟到的后台计量。</summary>
         public static Session Begin()
         {
-            var session = new Session(Ambient.Value);
+            var session = new Session(Ambient.Value, false);
+            Ambient.Value = session;
+            return session;
+        }
+
+        /// <summary>接口引擎单独记录等待，同时将测量计入外层已有的 HTTP 或父引擎视图。</summary>
+        public static Session BeginBreakdown()
+        {
+            var session = new Session(Ambient.Value, true);
             Ambient.Value = session;
             return session;
         }
@@ -37,12 +46,13 @@ namespace Dos.Common
         public sealed class Session : IDisposable
         {
             private readonly Session _previous;
+            private readonly bool _includeInParent;
             private readonly long _start = Stopwatch.GetTimestamp();
-            private readonly long[] _ticks = new long[16];
-            private readonly long[] _counts = new long[16];
+            private readonly long[] _ticks = new long[PartCount];
+            private readonly long[] _counts = new long[PartCount];
             private long _actionStart, _actionEnd, _routingEnd;
             private int _closed;
-            internal Session(Session previous) { _previous = previous; }
+            internal Session(Session previous, bool includeInParent) { _previous = previous; _includeInParent = includeInParent; }
             internal void Add(Part part, long ticks)
             {
                 if (Volatile.Read(ref _closed) != 0) return;
@@ -50,7 +60,9 @@ namespace Dos.Common
                 if (index < 0 || index >= _ticks.Length) return;
                 Interlocked.Add(ref _ticks[index], Math.Max(0, ticks));
                 Interlocked.Increment(ref _counts[index]);
+                if (_includeInParent) _previous?.Add(part, ticks);
             }
+            public double ReadTotalMilliseconds(Part part) => Ms(Interlocked.Read(ref _ticks[(int)part]));
             internal void MarkActionStart() { Interlocked.CompareExchange(ref _actionStart, Stopwatch.GetTimestamp(), 0); }
             internal void MarkActionEnd() { Interlocked.CompareExchange(ref _actionEnd, Stopwatch.GetTimestamp(), 0); }
             internal void MarkRoutingEnd() { Interlocked.CompareExchange(ref _routingEnd, Stopwatch.GetTimestamp(), 0); }

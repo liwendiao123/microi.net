@@ -80,11 +80,12 @@ namespace Microi.net
                     }
                     if (await UpgradeAppStore.NeedRefreshAsync(runtimeClient.OsClient).ConfigureAwait(false))
                     {
+                        UpgradeProgress.Begin(UpgradeAppStore.Version);
                         using var recoveryLease = UpgradeDistributedLease.TryAcquire(runtimeClient.OsClient, out var recoveryLeaseReason);
                         if (recoveryLease == null) throw new InvalidOperationException("商城恢复无法取得共享租约：" + recoveryLeaseReason);
                         using (UpgradeExecutionLeaseContext.Enter(recoveryLease))
                         {
-                            var recoveryErrors = await new UpgradeAppStore().Run(runtimeClient.OsClient).ConfigureAwait(false);
+                            var recoveryErrors = await new UpgradeAppStore().Run(runtimeClient.OsClient, repairCurrentVersion: true).ConfigureAwait(false);
                             recoveryLease.ThrowIfLost();
                             if (recoveryErrors.Count > 0) throw new InvalidOperationException(string.Join("；", recoveryErrors));
                         }
@@ -442,7 +443,13 @@ namespace Microi.net
                 TargetVersion = targetVersion ?? string.Empty,
                 AfterVersion = afterVersion ?? string.Empty,
                 ErrorType = errorType ?? "TenantUpgradeFailed"
-            }, publicMessage);
+            }, publicMessage)
+            {
+                DataAppend = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["Retryable"] = MicroiUpgradeHostedService.IsTransientDependencyFailure(exception ?? new Exception(message))
+                }
+            };
         }
 
         private static string BuildChineseUpgradeDiagnostic(string value)

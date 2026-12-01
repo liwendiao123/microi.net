@@ -4,6 +4,7 @@ using System.IO;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Dos.ORM;
 
 namespace Microi.net
 {
@@ -13,6 +14,8 @@ namespace Microi.net
         public static string Describe(Exception exception, int port, int? fallbackPort = null,
             IEnumerable<string> secrets = null)
         {
+            var dependency = DescribeDatabaseFailure(exception);
+            if (dependency != null) return dependency;
             var cause = exception;
             while (cause?.InnerException != null) cause = cause.InnerException;
             var message = cause?.Message ?? "Broker 未进入运行状态";
@@ -39,12 +42,31 @@ namespace Microi.net
                 + $"；原因：{cause?.GetType().Name ?? "Unknown"}：{message}；解决方案：{remedy}";
         }
 
+        internal static string DescribeRefresh(Exception error) => DescribeDatabaseFailure(error)
+            ?? $"MQTT 运行状态刷新失败（{error.GetType().Name}）。请检查主库 SaaS 租户开关和 Broker 运行状态，宿主将在下一轮重新读取。";
+
+        private static string DescribeDatabaseFailure(Exception error)
+        {
+            var code = Database.ClassifyConnectionFailure(error);
+            var remedy = code switch
+            {
+                "DatabasePoolExhausted" or "DatabaseCapacityExceeded" or "DatabaseMaintenanceDeferred" =>
+                    "请查看数据库连接池的已借出数、等待数和数据库实例的连接上限。",
+                "DatabaseEndpointUnreachable" or "DatabaseHostInvalid" =>
+                    "请核对 API 节点到主库的 DNS、网络和数据库服务状态。",
+                "DatabaseCredentialsRejected" or "DatabaseNotFound" => "请核对主库名称和服务账号授权。",
+                _ => null
+            };
+            return remedy == null ? null : $"MQTT 数据库连接暂不可用 [ErrorCode={code}]。{remedy}宿主会自动重试。";
+        }
+
         internal static void Report(string osClient, string action, string detail)
         {
             // 日志服务异常也不能吞掉本机启动诊断；先输出控制台，再进入既有可靠日志队列。
             // 宿主会把普通 Console 消息改送日志队列；必须使用关键启动失败标识保留控制台出口。
+            var title = action == "HostedRefreshFailed" ? "MQTT 运行状态刷新失败" : "MQTT Broker 启动失败";
             Console.WriteLine("Microi：【❌启动失败】【MQTT】" + detail);
-            MicroiEngine.QueueSystemLog(osClient, "MQTT", action, "MQTT Broker 启动失败", detail, 3, false);
+            MicroiEngine.QueueSystemLog(osClient, "MQTT", action, title, detail, 3, false);
         }
     }
 }

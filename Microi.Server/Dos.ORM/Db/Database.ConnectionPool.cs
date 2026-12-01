@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Data;
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Linq;
@@ -25,6 +26,19 @@ namespace Dos.ORM
         public long? ConnectionTimeoutSeconds { get; set; }
         public bool CanReset { get; set; }
         public int Opening { get; set; }
+        public int? OpenedByOrm { get; set; }
+        public long PressureFailures { get; set; }
+        public DateTime? LastPressureFailureUtc { get; set; }
+        public string LastPressureFailureCode { get; set; }
+        public int? LastPressureFailureNumber { get; set; }
+        public DatabaseConnectionFailureEvidence FirstConnectionFailure { get; set; }
+        public DatabaseConnectionFailureEvidence LastConnectionFailure { get; set; }
+        public DateTime? LastConnectionRecoveryUtc { get; set; }
+        public string CircuitState { get; set; }
+        public int? EffectiveAdmissionLimit { get; set; }
+        public int? AdmittedConnections { get; set; }
+        public int? WaitingForAdmission { get; set; }
+        public long? AdmissionDenials { get; set; }
         public long Generation { get; set; }
         public double BackoffSeconds { get; set; }
         public string FailureCode { get; set; }
@@ -48,32 +62,60 @@ namespace Dos.ORM
         private sealed class PoolRuntime
         {
             internal readonly object Gate = new object();
+            internal readonly DatabaseConnectionCircuit Circuit = new DatabaseConnectionCircuit();
+            internal readonly DatabaseConnectionAdmission Admission;
             internal int Opening;
+            internal int OpenedByOrm;
+            internal long PressureFailures;
             internal long Generation;
+
+            internal PoolRuntime(DatabaseConnectionAdmission admission) { Admission = admission; }
         }
+
         private static readonly ConcurrentDictionary<string, PoolRuntime> PoolRuntimes = new ConcurrentDictionary<string, PoolRuntime>();
         private static readonly AsyncLocal<bool> IsolatedConnections = new AsyncLocal<bool>();
+        internal static readonly AsyncLocal<bool> BackgroundMaintenance = new AsyncLocal<bool>();
+
+        private PoolRuntime GetPoolRuntime(string key) => PoolRuntimes.GetOrAdd(key, _ =>
+        {
+            var mysql = dbProvider.DbProviderFactory is MySqlClientFactory ? new MySqlConnectionStringBuilder(ConnectionString) : null;
+            var admission = mysql?.Pooling == true && mysql.MaximumPoolSize > 0
+                ? new DatabaseConnectionAdmission((int)Math.Min(int.MaxValue, (long)mysql.MaximumPoolSize))
+                : null;
+            return new PoolRuntime(admission);
+        });
+
+        /// <summary>兼容旧版监控调用。实例容量样本用于诊断，连接池始终服从驱动配置。</summary>
+        public void ObserveConnectionServerCapacity(long maximumConnections, long connected, long? rejectedConnections = null)
+        {
+            // 已发行调用者可继续提交样本；实例指标由 FrameworkRuntimeDiagnostics 单独记录。
+        }
 
         /// <summary>
         /// 仅供可信宿主应急鉴权使用。独立连接不参与故障池，调用者必须限制并发并及时释放作用域。
         /// 不降低 DiyToken、主库权限复核或访问密钥范围要求。
         /// </summary>
-        public static IDisposable BeginIsolatedConnections()
-        {
-            var previous = IsolatedConnections.Value;
-            IsolatedConnections.Value = true;
-            return new ConnectionScope(previous);
-        }
+        public static IDisposable BeginIsolatedConnections() => new ConnectionScope(IsolatedConnections);
+
+        /// <summary>自动维护沿用原驱动池和连接串，并为普通请求保留借用额度。作用域可跨 await 和嵌套调用。</summary>
+        public static IDisposable BeginBackgroundMaintenance() => new ConnectionScope(BackgroundMaintenance);
+
         private sealed class ConnectionScope : IDisposable
         {
+            private readonly AsyncLocal<bool> flag;
             private readonly bool previous;
             private bool disposed;
-            internal ConnectionScope(bool previous) { this.previous = previous; }
+            internal ConnectionScope(AsyncLocal<bool> flag)
+            {
+                this.flag = flag;
+                previous = flag.Value;
+                flag.Value = true;
+            }
             public void Dispose()
             {
                 if (disposed) return;
                 disposed = true;
-                IsolatedConnections.Value = previous;
+                flag.Value = previous;
             }
         }
 
@@ -110,11 +152,10 @@ namespace Dos.ORM
         public ConnectionPoolSnapshot GetConnectionPoolSnapshot()
         {
             var key = GetConnectionGuardKey();
-            var runtime = PoolRuntimes.GetOrAdd(key, _ => new PoolRuntime());
-            ConnectionBackoffFailureCodes.TryGetValue(key, out var failure);
+            var runtime = GetPoolRuntime(key);
             var mysql = dbProvider.DbProviderFactory is MySqlClientFactory ? new MySqlConnectionStringBuilder(ConnectionString) : null;
             var sql = dbProvider.DbProviderFactory is SqlClientFactory ? new SqlConnectionStringBuilder(ConnectionString) : null;
-            return new ConnectionPoolSnapshot
+            var snapshot = new ConnectionPoolSnapshot
             {
                 PoolId = key, Provider = dbProvider.DbProviderFactory.GetType().Assembly.GetName().Name,
                 DriverVersion = dbProvider.DbProviderFactory.GetType().Assembly.GetName().Version?.ToString(),
@@ -125,7 +166,31 @@ namespace Dos.ORM
                 ConnectionTimeoutSeconds = mysql != null ? (long?)mysql.ConnectionTimeout : sql?.ConnectTimeout,
                 CanReset = dbProvider.DbProviderFactory is MySqlClientFactory || dbProvider.DbProviderFactory is SqlClientFactory,
                 Opening = Volatile.Read(ref runtime.Opening), Generation = Interlocked.Read(ref runtime.Generation),
-                BackoffSeconds = Math.Ceiling(GetConnectionBackoffRemaining(key).TotalSeconds), FailureCode = failure
+                OpenedByOrm = mysql != null || sql != null ? (int?)Volatile.Read(ref runtime.OpenedByOrm) : null,
+                PressureFailures = Interlocked.Read(ref runtime.PressureFailures),
+                EffectiveAdmissionLimit = runtime.Admission?.Limit,
+                AdmittedConnections = runtime.Admission == null ? (int?)null : Volatile.Read(ref runtime.OpenedByOrm),
+                WaitingForAdmission = runtime.Admission == null ? (int?)null : 0,
+                AdmissionDenials = runtime.Admission?.Denied
+            };
+            runtime.Circuit.Capture(snapshot, DateTime.UtcNow);
+            return snapshot;
+        }
+
+        private StateChangeEventHandler ObserveOpenedConnection()
+        {
+            // 只数 Dos.ORM 借出的逻辑连接。驱动空闲连接、Quartz 与其它客户端由数据库侧观察。
+            if (IsolatedConnections.Value || !(dbProvider.DbProviderFactory is MySqlClientFactory || dbProvider.DbProviderFactory is SqlClientFactory))
+                return null;
+            var runtime = GetPoolRuntime(GetConnectionGuardKey());
+            int opened = 0;
+            return (_, state) =>
+            {
+                if (state.CurrentState == ConnectionState.Open && Interlocked.Exchange(ref opened, 1) == 0)
+                    Interlocked.Increment(ref runtime.OpenedByOrm);
+                else if ((state.CurrentState == ConnectionState.Closed || state.CurrentState == ConnectionState.Broken)
+                    && Interlocked.Exchange(ref opened, 0) != 0)
+                    Interlocked.Decrement(ref runtime.OpenedByOrm);
             };
         }
 
@@ -160,7 +225,7 @@ namespace Dos.ORM
         {
             if (IsolatedConnections.Value) throw new InvalidOperationException("CannotResetFromIsolatedScope");
             var key = GetConnectionGuardKey();
-            var runtime = PoolRuntimes.GetOrAdd(key, _ => new PoolRuntime());
+            var runtime = GetPoolRuntime(key);
             lock (runtime.Gate)
             {
                 using (var connection = dbProvider.DbProviderFactory.CreateConnection())
@@ -172,8 +237,7 @@ namespace Dos.ORM
                 }
                 // 在同一门内推进代数，恢复前已在途的 Open 失败不得重新熔断新池。
                 Interlocked.Increment(ref runtime.Generation);
-                ConnectionBackoffUntil.TryRemove(key, out _);
-                ConnectionBackoffFailureCodes.TryRemove(key, out _);
+                runtime.Circuit.Reset();
             }
         }
 
@@ -196,7 +260,7 @@ namespace Dos.ORM
                 return null;
             }
             catch (OperationCanceledException) { return "DatabaseProbeTimeout"; }
-            catch (Exception ex) { return ClassifyConnectionFailure(ex); }
+            catch (Exception ex) { return DatabaseConnectionFailureEvidence.FromException(ex, DateTime.UtcNow, TimeSpan.Zero).ErrorCode; }
         }
     }
 }

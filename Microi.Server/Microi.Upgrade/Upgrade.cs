@@ -97,9 +97,17 @@ namespace Microi.net
         /// runs independently from ServerVersion: an old release may have
         /// advanced the version while the application-package import failed.
         /// </summary>
-        public async Task<DosResult> EnsureStartupDependenciesAsync(
+        public Task<DosResult> EnsureStartupDependenciesAsync(
             OsClientSecret osClientSecret,
             CancellationToken cancellationToken = default)
+            => EnsureStartupDependenciesAsync(osClientSecret, true, cancellationToken);
+
+        public Task<DosResult> EnsureApiStartupDependenciesAsync(
+            OsClientSecret osClientSecret, CancellationToken cancellationToken = default)
+            => EnsureStartupDependenciesAsync(osClientSecret, false, cancellationToken);
+
+        private async Task<DosResult> EnsureStartupDependenciesAsync(
+            OsClientSecret osClientSecret, bool requireMarketplace, CancellationToken cancellationToken)
         {
             if (osClientSecret?.Db == null)
             {
@@ -113,7 +121,9 @@ namespace Microi.net
                 cancellationToken.ThrowIfCancellationRequested();
                 var enginesReady = UpgradeAppStore.StartupDependenciesReady(osClientSecret, out var readyReason);
                 var metadataReady = UpgradeAppStore.StartupLoginMetadataReady(osClientSecret, out var metadataReason);
-                var marketplaceReason = UpgradeAppStore.IsOfficialSourceTenant(osClientSecret.OsClient)
+                // 开通新租户时商城需要可用。已有部署只等待登录与授权前置条件，
+                // 商城运行资产校验、整包导入及历史版本迁移交给监听后的租户协调器。
+                var marketplaceReason = !requireMarketplace || UpgradeAppStore.IsOfficialSourceTenant(osClientSecret.OsClient)
                     ? null : UpgradeAppStore.GetInstalledMarketplaceRuntimeRepairReason(osClientSecret);
                 if (enginesReady && metadataReady && marketplaceReason == null)
                 {

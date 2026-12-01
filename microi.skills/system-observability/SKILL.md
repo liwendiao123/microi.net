@@ -88,6 +88,8 @@ AI 第一次使用时先查询 `action=Capabilities`，再按返回的动作、�
 - 请求超时或响应未知，使用查询动作 `DatabasePoolRecovery` 与原 `operationId` 回读，禁止换编号重试。每租户 60 秒冷却；命令期限 90 秒；回执保留 10 分钟，过期编号不能重新执行。
 - 回执逐节点区分 `Pending / Incomplete / PartialFailure / CompletedForRegisteredNodes`。只有最后一项证明已注册节点完成；未升级节点不在覆盖范围，最后还需验证原故障只读接口。不得把当前节点探测成功说成全站恢复。
 - 支持当前租户 MySQL/SQL Server 主、读池；`Both / Write / Read`，相同池去重。已加载的其它租户共享池时拒绝；扩展库和其它驱动明确不支持。池上限、驱动版本、退避和失败码可读，`Opening` 不等于驱动借出数。
+- 故障页提供 `DiagnosticId` 时，优先匹配 `DatabasePools` 的首发/最近异常及 `CircuitState`。查看 `ObservedAtUtc/Reason/DriverNumber/SocketError`，并按节点把 `ResourceHistory` 的实例用量、容量、拒绝增量与池额度对齐。`DriverConnectFailed` 表示驱动未留可辨认的底层原因。新后端把 `DatabaseConnectionOpenFailed` 首发事件写入节点日志并排队保存到主租户，匿名域名发现失败时在该入口按编号查询，业务租户继续只读自身池。
+- MySQL 前台直接从驱动池借用；`EffectiveAdmissionLimit` 从启动起等于 `MaximumPoolSize`，服务端采样和拒绝不会缩容。`AdmittedConnections` 记录本节点 ORM 观测到的已打开连接，`WaitingForAdmission=0` 仅描述 ORM 层，`AdmissionDenials` 反映后台维护让出的次数。按真实端点核对数据库侧计数和驱动错误。
 - `Pools[].MinimumPoolSize/ConnectionLifetimeSeconds` 回读保留策略；`CapacityBudget` 合计当前节点所选去重主/读池的配置最大/最小值，`Scope=CurrentNodeSelectedPools`。未知驱动合计为 null，无池连接单列；不包含其它节点、Quartz、扩展库或外部客户端，不用注册节点数虚构全局总量。多节点池预算须低于实例 max_connections 并保留管理/备份余量。
 - 大量 `Sleep` 不证明泄漏；先比对两个窗口的拒绝增量、历史峰值、活跃事务和连接来源。MySQL 未显式配置的业务池默认 100、最小 0，显式值优先；安装器内存足够推荐 500、低内存降级，但现有数据库不会自动扩容。连接 Lifetime 是归还时淘汰过龄连接，不能当空闲回收期限。
 - 服务继续验证 DiyToken、Redis 有效会话和主库管理员；访问密钥需要 `mcp:admin`。仅鉴权使用有界无池连接，每节点应急请求最多 2 个、连接和命令超时各 5 秒；修复后的探测使用原业务池。不得创建匿名维护引擎或另设万能密码。
@@ -103,6 +105,10 @@ AI 第一次使用时先查询 `action=Capabilities`，再按返回的动作、�
 | `Memory` | 当前节点内存压力、线程池及共享请求槽占用/等待、执行分配、对象类型和采集质量 | 无；必须先核对采集器心跳与存储错误 |
 | `MemoryIncidents` | 当前租户共享事故与本机持久记录摘要；持续线程池积压也会触发留证 | 最近最多 50 条 |
 | `MemoryIncident` | 执行链、代码哈希、CLR 分配栈和退出证据 | 32 位小写十六进制 `incidentId` |
+| `ResourceNodes` | 当前 API 主租户 MongoDB 中的最近采样节点 | 仅主租户平台管理员；最多 100 个节点 |
+| `ResourceHistory` | 同窗 CPU、内存、磁盘、磁盘 I/O、网卡、数据库连接和接口归因 | `nodeId` 可省略，`fromUtc/toUtc` 为近 30 天 UTC，`take=1..120`；长区间取每桶末条 |
+
+`runtime-resource-evidence/v1` 随 `framework_resource_history` 每节点 30 秒桶保存，保留 30 天。按 `bootId`、节点、各来源采样时间和 `TraceId` 对齐。`OpenedByOrm` 是本进程借出的逻辑连接，`Opening` 是申请中数量。MySQL 全局连接数、最大值、拒绝计数与池配置分开，退避时不继续探测主库。接口 CPU 是实际线程累计，活跃执行可延迟；托管分配量不表示存活内存，数据库和外部 HTTP 等待不表示物理 I/O 字节。采样空缺、MongoDB 中断和容器视图范围必须标明。需要同时升级后端与 MCP。
 
 | `Logs` | 日志列表和完整详情数据 | `keyword/type/category/source/level/searchMonth/pageIndex/pageSize` |
 | `LogTypes` | 日志类型与数量 | `keyword/searchMonth` |

@@ -39,6 +39,8 @@ namespace Microi.net
 
             var osClient = OsClient.GetConfigOsClient();
             if (osClient.DosIsNullOrWhiteSpace()) osClient = OsClientDefault.OsClient;
+            string lastRefreshFailure = null;
+            var nextRefreshReport = DateTime.MinValue;
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -57,13 +59,21 @@ namespace Microi.net
                     }
                     if (_mqtt.IsRunning)
                         await _mqtt.DisconnectDisabledTenantsAsync().ConfigureAwait(false);
+                    lastRefreshFailure = null;
                 }
                 catch (Exception ex)
                 {
                     _enableState.DisableAll();
                     if (_mqtt.IsRunning) await _mqtt.StopServerAsync().ConfigureAwait(false);
-                    MqttStartupDiagnostics.Report(osClient, "HostedRefreshFailed",
-                        MqttStartupDiagnostics.Describe(ex, 1883));
+                    var detail = MqttStartupDiagnostics.DescribeRefresh(ex);
+                    var now = DateTime.UtcNow;
+                    // 每轮仍重新读取权威开关。持续同因故障只定期提醒，避免重复排队写日志。
+                    if (lastRefreshFailure != detail || now >= nextRefreshReport)
+                    {
+                        MqttStartupDiagnostics.Report(osClient, "HostedRefreshFailed", detail);
+                        lastRefreshFailure = detail;
+                        nextRefreshReport = now.AddMinutes(5);
+                    }
                 }
 
                 try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken).ConfigureAwait(false); }

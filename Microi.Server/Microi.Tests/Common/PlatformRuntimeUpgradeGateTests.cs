@@ -416,7 +416,7 @@ public class PlatformRuntimeUpgradeGateTests
         Assert.Contains("RunMicroiApiAsync", program);
         Assert.Contains("EnsureConfiguredMainTenantReadyAsync", apiHost);
         Assert.Contains("EnsureMainTenantReadyAsync(clientModel", startupGate);
-        Assert.Contains("EnsureStartupDependenciesAsync(mainTenant", startupGate);
+        Assert.Contains("EnsureApiStartupDependenciesAsync(mainTenant", startupGate);
         var versionChain = File.ReadAllText(Path.Combine(serverRoot, "Microi.Upgrade", "Upgrade.cs"));
         Assert.Contains("EnsureRuntimePhysicalPrerequisitesAsync", coordinator);
         Assert.Contains("new UpgradeAppStore().Run", versionChain);

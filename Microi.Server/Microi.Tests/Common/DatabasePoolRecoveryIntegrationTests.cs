@@ -10,6 +10,62 @@ namespace Microi.Tests.Common;
 [Trait("Category", "FullStack")]
 public sealed class DatabasePoolRecoveryIntegrationTests
 {
+    public static bool HasReadOnlyMySql => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MICROI_UPGRADE_TEST_CONN"));
+
+    [Fact(Skip = "Requires a configured MySQL connection for read-only queries", SkipUnless = nameof(HasReadOnlyMySql))]
+    public async Task MaintenanceLeavesARealMySqlQueryAndHeldTransactionUsableDuringRecovery()
+    {
+        var raw = Environment.GetEnvironmentVariable("MICROI_UPGRADE_TEST_CONN");
+        var settings = new MySqlConnectionStringBuilder(ConnectionStringCompatibility.NormalizeProviderSyntax(DatabaseType.MySql, raw))
+        {
+            Pooling = true, MinimumPoolSize = 0, MaximumPoolSize = 4,
+            ConnectionLifeTime = (uint)Random.Shared.Next(600, int.MaxValue)
+        };
+        var session = new DbSession(DatabaseType.MySql, settings.ConnectionString);
+        var db = session.Db;
+        using var live = db.CreateConnection(true);
+        using var transaction = live.BeginTransaction();
+        var borrowed = new List<System.Data.Common.DbConnection>();
+        try
+        {
+            using (Database.BeginBackgroundMaintenance())
+            {
+                borrowed.Add(await db.CreateConnectionAsync());
+                borrowed.Add(db.CreateConnection(true));
+            }
+            Assert.Equal(1, session.FromSql("SELECT 1").ToScalar<int>());
+            // 断连只注入本测试池的 Open 路径，真实实例和其它应用继续服务。
+            using var unavailable = new MySqlConnection(new MySqlConnectionStringBuilder
+            {
+                Server = "127.0.0.1", Port = (uint)UnusedPort(), UserID = "probe", ConnectionTimeout = 1, Pooling = false
+            }.ConnectionString);
+            await Assert.ThrowsAnyAsync<Exception>(() => db.OpenConnectionWithGuardAsync(unavailable));
+            var failed = db.GetConnectionPoolSnapshot();
+            Assert.Equal("DatabaseEndpointUnreachable", failed.FailureCode);
+            await Task.Delay(TimeSpan.FromSeconds(failed.BackoffSeconds + 0.2), TestContext.Current.CancellationToken);
+            Assert.Equal(1, session.FromSql("SELECT 1").ToScalar<int>());
+            Assert.Equal("Closed", db.GetConnectionPoolSnapshot().CircuitState);
+            using var command = live.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT 1";
+            Assert.Equal(1, Convert.ToInt32(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken)));
+        }
+        finally
+        {
+            foreach (var connection in borrowed) connection.Dispose();
+        }
+        transaction.Rollback();
+        live.Close();
+        Assert.Equal(0, db.GetConnectionPoolSnapshot().AdmittedConnections);
+    }
+
+    private static int UnusedPort()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
     public static bool HasSqlServerFixture => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MICROI_UPGRADE_SQLSERVER_TEST_CONN"));
 
     internal static string Connection()
