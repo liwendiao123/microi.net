@@ -432,5 +432,25 @@ test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  assert.equal(after.split(archiveContract).length,2,'reviewed AI archive contract must occur exactly once');
  after=after.replace(archiveContract,
   "        exactKeys: ['mci_ai_data_assistant', 'platform-ai-account', 'platform-ai-runtime', 'platform-ai-custom-hook'],");
+ // 按原位置还原系统帐号母版的只读校验；下载、发布、CAS 与旧包逻辑仍由原始 SHA 逐字保护。
+ const accountPlacementCheck = [
+  '    // 系统帐号包要写入商城时，在正式冻结与实际写回两次核对母版菜单，发现漂移立即保留原包。',
+  '    if (name === accountPackageFile && readViaOfficialMcp && (prepareCandidate || publish)',
+  '        && remoteResources.get(name).content !== content) {',
+  '      await verifyAccountButtonPositions(content, selection =>',
+  '        exportOfficialPackageViaConfiguredMcp(selection, { startDirectory: outputDirectory }));',
+  '    }',
+ ].join('\n') + '\n';
+ const reviewedInsertions = [
+  ['  reconcilePublishedApiEnginesViaConfiguredMcp,\n', '  exportOfficialPackageViaConfiguredMcp,\n'],
+  ["} from './mcp-resource-publisher.mjs';\n", "import { accountPackageFile, verifyAccountButtonPositions } from './official-account-button-positions.mjs';\n"],
+  ['let mcpReadAnnouncementPrinted = false;\n', 'let readViaOfficialMcp = false;\n'],
+  ['      const readResult = await readResourcesViaConfiguredMcp(resourceNames, {\n        startDirectory: outputDirectory,\n      });\n', '      readViaOfficialMcp = true;\n'],
+  ['    let content = normalizeOfficialPackageExecutionLimits(name, mergedResources.get(name));\n', accountPlacementCheck],
+ ];
+ for (const [anchor, addition] of reviewedInsertions) {
+  assert.equal(after.split(anchor + addition).length, 2, `系统帐号母版核对的源码位置已改变：${anchor.trim()}`);
+  after = after.replace(anchor + addition, anchor);
+ }
  assert.equal(sha(after),'c0f38d28744f906b443dc992550d0066b87dc4feb9bc28877acd6be8d963c5fd');
 });
