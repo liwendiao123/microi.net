@@ -103,6 +103,10 @@ AI 第一次使用时先查询 `action=Capabilities`，再按返回的动作、�
 | `Memory` | 当前节点内存压力、线程池及共享请求槽占用/等待、执行分配、对象类型和采集质量 | 无；必须先核对采集器心跳与存储错误 |
 | `MemoryIncidents` | 当前租户共享事故与本机持久记录摘要；持续线程池积压也会触发留证 | 最近最多 50 条 |
 | `MemoryIncident` | 执行链、代码哈希、CLR 分配栈和退出证据 | 32 位小写十六进制 `incidentId` |
+| `ResourceNodes` | 当前 API 主租户 MongoDB 中的最近采样节点 | 仅主租户平台管理员；最多 100 个节点 |
+| `ResourceHistory` | 同窗 CPU、内存、磁盘、磁盘 I/O、网卡、数据库连接和接口归因 | `nodeId` 可省略，`fromUtc/toUtc` 为近 30 天 UTC，`take=1..120`；长区间取每桶末条 |
+
+`runtime-resource-evidence/v1` 随 `framework_resource_history` 每节点 30 秒桶保存，保留 30 天。按 `bootId`、节点、各来源采样时间和 `TraceId` 对齐。`OpenedByOrm` 是本进程借出的逻辑连接，`Opening` 是申请中数量。MySQL 全局连接数、最大值、拒绝计数与池配置分开，退避时不继续探测主库。接口 CPU 是实际线程累计，活跃执行可延迟；托管分配量不表示存活内存，数据库和外部 HTTP 等待不表示物理 I/O 字节。采样空缺、MongoDB 中断和容器视图范围必须标明。需要同时升级后端与 MCP。
 
 | `Logs` | 日志列表和完整详情数据 | `keyword/type/category/source/level/searchMonth/pageIndex/pageSize` |
 | `LogTypes` | 日志类型与数量 | `keyword/searchMonth` |

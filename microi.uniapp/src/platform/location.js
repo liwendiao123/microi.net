@@ -39,6 +39,37 @@ export function inferRegionFromAddress(address = '') {
   return compactRegion([province, city, district])
 }
 
+export function validMapCoordinates(latitude, longitude) {
+  if (![latitude, longitude].every(value => typeof value === 'number' ||
+    (typeof value === 'string' && value.trim()))) return false
+  const lat = Number(latitude)
+  const lng = Number(longitude)
+  return Number.isFinite(lat) && Math.abs(lat) <= 90 &&
+    Number.isFinite(lng) && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)
+}
+
+export function mapPickerCenter(latitude, longitude) {
+  return validMapCoordinates(latitude, longitude)
+    ? { latitude: Number(latitude), longitude: Number(longitude) }
+    : {}
+}
+
+export function requestMapPosition(getLocation, onPreview) {
+  const request = (options) => new Promise((resolve, reject) => {
+    getLocation({ type: 'gcj02', ...options, success: resolve, fail: reject })
+  })
+  const precise = request({ isHighAccuracy: true, highAccuracyExpireTime: 5000 })
+  if (!onPreview) return precise
+  let pending = true
+  // 普通定位只更新地图预览，高精度定位独立执行，先返回的预览不进入表单数据。
+  request({ isHighAccuracy: false }).then((position) => {
+    if (pending && validMapCoordinates(position?.latitude, position?.longitude)) {
+      onPreview({ latitude: Number(position.latitude), longitude: Number(position.longitude) })
+    }
+  }, () => {})
+  return precise.finally(() => { pending = false })
+}
+
 export async function reverseGeocode(longitude, latitude, options = {}) {
   const lng = Number(longitude)
   const lat = Number(latitude)
@@ -94,9 +125,26 @@ export function normalizeChosenLocation(location = {}, geocode = null) {
   }
 }
 
+export async function resolveMapSelection(source, { apiEngineKey, requireRegion = true, onPosition } = {}) {
+  const location = normalizeChosenLocation(source)
+  if (!validMapCoordinates(location.latitude, location.longitude)) throw new Error('定位坐标无效')
+  onPosition?.(location)
+  // 完整的选点地址可直接使用。行政区缺失时仍走原接口补齐，以保持保存格式。
+  if (textValue(source.address).trim() && (!requireRegion || location.region.length === 3)) return location
+  try {
+    return normalizeChosenLocation(source, await reverseGeocode(location.longitude, location.latitude, { apiEngineKey }))
+  } catch {
+    return location
+  }
+}
+
 export default {
   inferRegionFromAddress,
+  validMapCoordinates,
+  mapPickerCenter,
+  requestMapPosition,
   reverseGeocode,
   normalizeChosenLocation,
+  resolveMapSelection,
   stripRegionFromAddress
 }

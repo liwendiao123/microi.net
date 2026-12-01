@@ -9,12 +9,12 @@
     </view>
 
     <scroll-view class="page-scroll" scroll-y>
-      <mci-skeleton v-if="initialLoading" type="form" :rows="6" />
-      <view v-else class="content">
+      <view class="content">
         <view class="time-panel">
           <text class="current-time">{{ currentTime }}</text>
-          <text class="time-note">今日共打卡 {{ todayCount }} 次</text>
-          <view v-if="todayCheckinRecords.length" class="checkin-time-group">
+          <text class="time-note">{{ statisticsLoading ? '正在读取今日打卡…' : `今日共打卡 ${todayCount} 次` }}</text>
+          <view v-if="statisticsLoading" class="checkin-statistics-skeleton" aria-busy="true" />
+          <view v-else-if="todayCheckinRecords.length" class="checkin-time-group">
             <text class="checkin-time-title">今日打卡时间</text>
             <scroll-view class="checkin-time-scroll" scroll-x enable-flex>
               <view class="checkin-time-list">
@@ -38,20 +38,20 @@
           </view>
           <view class="map-wrap" @tap="chooseLocation">
             <map
-              v-if="mapReady && location.latitude && location.longitude"
               class="map-view"
-              :latitude="location.latitude"
-              :longitude="location.longitude"
+              :latitude="mapViewport.latitude"
+              :longitude="mapViewport.longitude"
+              :scale="mapViewport.scale"
               :markers="markers"
-              :show-location="true"
               :enable-zoom="true"
             />
-            <view v-else class="map-placeholder">
-              <image src="/static/xjy/map.png" mode="aspectFit" />
-              <text>{{ locating ? '正在获取位置...' : '点击获取现场位置' }}</text>
+          </view>
+          <view class="address-row">
+            <text class="address-text">{{ location.address || addressStatusText }}</text>
+            <view v-if="addressStatus === 'failed'" class="text-action address-retry" @tap.stop="resolveCheckinAddress">
+              重试地址解析
             </view>
           </view>
-          <text class="address-text">{{ location.address || '尚未选择打卡地址' }}</text>
         </view>
 
         <view class="section form-section">
@@ -102,7 +102,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="!initialLoading" class="submit-bar">
+    <view class="submit-bar">
       <button class="submit-button" :loading="submitting" :disabled="submitting" @tap="submit">
         <view v-if="!submitting" class="submit-check-icon"><text>✓</text></view>
         <text>{{ submitButtonText }}</text>
@@ -115,9 +115,10 @@
 <script>
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
-import { V8, getVerifiedCurrentUser } from '@/utils/request.js'
+import { V8, getToken, getUser, getVerifiedCurrentUser } from '@/utils/request.js'
 import { callApiEngine, openForm, openLowCodeMenu } from '@/platform/business-runtime.js'
-import { normalizeChosenLocation, reverseGeocode } from '@/platform/location.js'
+import { mapPickerCenter, normalizeChosenLocation, requestMapPosition, reverseGeocode, validMapCoordinates } from '@/platform/location.js'
+import { requestVisitCheckinPosition } from '@/tenants/xjy/checkin-location.js'
 import {
   checkinDetailFormOptions,
   checkinTimeLabel,
@@ -134,6 +135,10 @@ import { updateTask } from '@/utils/xjy-task.js'
 import MciVisitTargetFields from '@/components/mci-visit-target-fields/mci-visit-target-fields.vue'
 
 const AMAP_REVERSE_GEOCODE_ENGINE = 'xjy-amap-regeo'
+const MAP_OVERVIEW = { latitude: 35, longitude: 104, scale: 4 }
+const RECENT_LOCATION_TTL_MS = 2 * 60 * 1000
+let recentDeviceLocation = null
+
 export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/native/checkin') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/native/checkin') },
@@ -146,10 +151,12 @@ export default {
       currentTime: '',
       todayCount: 0,
       todayCheckinRecords: [],
-      initialLoading: true,
+      statisticsLoading: true,
       locating: false,
-      mapReady: false,
-      mapMountTimer: null,
+      locationRevision: 0,
+      locationPreview: null,
+      recentMapCenter: null,
+      addressStatus: 'idle',
       submitting: false,
       photoSequence: 0,
       photoUploadPromise: null,
@@ -163,9 +170,33 @@ export default {
     }
   },
   computed: {
+    hasCheckinCoordinates() {
+      return validMapCoordinates(this.location.latitude, this.location.longitude)
+    },
+    mapPosition() {
+      return this.locationPreview || this.location
+    },
+    mapViewport() {
+      if (this.locationPreview || this.hasCheckinCoordinates) {
+        const { latitude, longitude } = this.mapPosition
+        return { latitude, longitude, scale: 16 }
+      }
+      return this.recentMapCenter || MAP_OVERVIEW
+    },
+    addressStatusText() {
+      if (this.locationPreview) return '已显示大致位置，正在确认现场位置…'
+      if (this.locating && this.recentMapCenter) return '地图显示上次位置，正在获取现场位置…'
+      if (this.locating && !this.hasCheckinCoordinates) return '地图显示区域概览，正在获取现场位置…'
+      if (this.locating) return '正在获取现场位置…'
+      if (this.addressStatus === 'loading') return '正在解析现场地址…'
+      if (this.addressStatus === 'failed') return '现场地址解析失败'
+      if (this.recentMapCenter) return '地图显示上次位置，尚未获取现场位置'
+      return '尚未选择打卡地址'
+    },
     markers() {
-      if (!this.location.latitude || !this.location.longitude) return []
-      return [{ id: 1, latitude: this.location.latitude, longitude: this.location.longitude, width: 28, height: 36 }]
+      if (!this.hasCheckinCoordinates && !this.locationPreview) return []
+      const { latitude, longitude } = this.mapPosition
+      return [{ id: 1, latitude, longitude, iconPath: '/static/xjy/map.png', width: 28, height: 36 }]
     },
     hasPhotoUploading() {
       return this.photos.some((photo) => ['queued', 'uploading', 'checking'].includes(photo.uploadState))
@@ -180,6 +211,12 @@ export default {
     submitButtonText() {
       if (!this.submitting) return '确认打卡'
       return this.hasPhotoUploading ? '正在等待照片上传' : '正在提交'
+    },
+    checkinLocationNotice() {
+      if (this.locating) return '正在获取现场位置，请稍候'
+      if (this.addressStatus === 'loading') return '正在解析现场地址，请稍候'
+      if (this.hasCheckinCoordinates && this.location.address) return ''
+      return '请先获取现场位置'
     }
   },
   onLoad(options) {
@@ -195,23 +232,27 @@ export default {
     this.form.targetType = decodeURIComponent(options.targetType || '客户')
     this.targetId = this.form.targetType === '客户' ? decodeURIComponent(options.customerId || '') : ''
     this.returnToFollowup = String(options.returnToFollowup || '0') === '1'
+    const sessionToken = getToken()
+    const userId = getUser()?.Id
+    if (sessionToken && recentDeviceLocation?.sessionToken === sessionToken &&
+      recentDeviceLocation.userId === userId && Date.now() < recentDeviceLocation.expiresAt) {
+      this.recentMapCenter = recentDeviceLocation.center
+    } else {
+      recentDeviceLocation = null
+    }
     this.updateTime()
     this.timer = setInterval(this.updateTime, 1000)
-    this.initializePage()
+    this.initializePage(options.locationRequest)
   },
   onUnload() {
     this.photoUploadActive = false
+    this.locationRevision += 1
     if (this.timer) clearInterval(this.timer)
-    if (this.mapMountTimer) clearTimeout(this.mapMountTimer)
   },
   methods: {
-    initializePage() {
-      // 首屏只等待一次视图刷新，统计、定位和地图均在内容可操作后异步加载。
-      this.$nextTick(() => {
-        this.initialLoading = false
-        this.loadTodayStatistics()
-        setTimeout(() => this.chooseLocation(false), 60)
-      })
+    initializePage(preparationId) {
+      this.chooseLocation(false, preparationId)
+      this.loadTodayStatistics()
     },
     updateTime() {
       const now = new Date()
@@ -225,80 +266,96 @@ export default {
         const statistics = normalizeCheckinStatistics(result)
         this.todayCount = statistics.count
         this.todayCheckinRecords = statistics.records
-      } catch (e) {}
+      } catch (e) {} finally {
+        this.statisticsLoading = false
+      }
     },
     openCheckinDetail(record) {
       const options = checkinDetailFormOptions(record)
       if (options) openForm(options)
     },
-    requestCurrentCheckinLocation() {
-      return new Promise((resolve, reject) => {
-        uni.getLocation({
-          type: 'gcj02',
-          isHighAccuracy: true,
-          highAccuracyExpireTime: 5000,
-          success: resolve,
-          fail: reject
-        })
-      })
-    },
     requestChosenCheckinLocation() {
       return new Promise((resolve, reject) => {
         uni.chooseLocation({
+          ...mapPickerCenter(this.location.latitude, this.location.longitude),
           success: resolve,
           fail: reject
         })
       })
     },
-    async resolveCheckinLocation(source) {
-      const immediate = normalizeChosenLocation(source, null)
-      this.location = { ...this.location, latitude: immediate.latitude, longitude: immediate.longitude, address: immediate.address || '' }
-      this.scheduleMapMount()
-      if (immediate.address) return
-      let geocode = null
+    async resolveCheckinAddress() {
+      if (!this.hasCheckinCoordinates || this.location.address || this.addressStatus === 'loading') return
+      const revision = this.locationRevision
+      const { longitude, latitude } = this.location
+      this.addressStatus = 'loading'
       try {
-        geocode = await reverseGeocode(source.longitude, source.latitude, {
+        const geocode = await reverseGeocode(longitude, latitude, {
           apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE
         })
+        if (revision !== this.locationRevision) return
+        this.location.address = geocode.address
+        this.addressStatus = 'idle'
       } catch (error) {
-        // 地图选点自带地址时仍可使用选点结果；自动定位会在下方校验地址。
+        if (revision === this.locationRevision) this.addressStatus = 'failed'
       }
-      const location = normalizeChosenLocation(source, geocode)
-      if (!location.address) throw new Error('当前坐标的详细地址解析失败')
-      this.location = location
     },
-    scheduleMapMount() {
-      if (this.mapReady || this.mapMountTimer) return
-      this.mapMountTimer = setTimeout(() => {
-        this.mapReady = true
-        this.mapMountTimer = null
-      }, 180)
-    },
-    async chooseLocation(showPicker = true) {
-      if (this.locating) return
+    async chooseLocation(showPicker = true, preparationId) {
+      if (this.locating || this.submitting) return
+      const revision = this.locationRevision
+      const sessionToken = getToken()
+      const userId = sessionToken ? getUser()?.Id : null
+      const isCurrent = () => revision === this.locationRevision &&
+        (!sessionToken || (sessionToken === getToken() && userId === getUser()?.Id))
       this.locating = true
+      let location
       try {
         let source
-        if (showPicker && uni.chooseLocation) {
+        if (showPicker && typeof uni.chooseLocation === 'function') {
           try {
             source = await this.requestChosenCheckinLocation()
           } catch (error) {
             const message = String(error && error.errMsg || error && error.message || '')
-            if (/cancel/i.test(message)) return
-            source = await this.requestCurrentCheckinLocation()
+            if (!isCurrent() || /cancel/i.test(message)) return
+            source = await requestMapPosition(options => uni.getLocation(options))
           }
         } else {
-          source = await this.requestCurrentCheckinLocation()
+          source = await requestVisitCheckinPosition({
+            preparationId,
+            isCurrent,
+            onPreview: (position) => {
+              if (!this.hasCheckinCoordinates) this.locationPreview = mapPickerCenter(position.latitude, position.longitude)
+            }
+          })
         }
-        await this.resolveCheckinLocation(source)
-        if (showPicker) uni.showToast({ title: '签到地点已更新', icon: 'success' })
+        if (!isCurrent()) return
+        location = normalizeChosenLocation(source)
+        if (!validMapCoordinates(location.latitude, location.longitude)) throw new Error('定位坐标无效')
       } catch (error) {
+        if (!isCurrent()) return
         uni.showToast({
-          title: showPicker ? '位置选择失败' : '无法获取位置，请检查定位权限',
+          title: showPicker ? '位置选择失败' : '无法获取现场位置，请重试',
           icon: 'none'
         })
+        return
       } finally {
-        this.locating = false
+        if (revision === this.locationRevision) {
+          this.locating = false
+          this.locationPreview = null
+        }
+      }
+      const selectedRevision = ++this.locationRevision
+      this.location = location
+      this.recentMapCenter = null
+      if (!showPicker && sessionToken && userId) {
+        // 地图可复用同一会话的短时坐标。提交始终读取本次请求单独确认的现场位置。
+        recentDeviceLocation = {
+          sessionToken, userId, center: this.mapViewport, expiresAt: Date.now() + RECENT_LOCATION_TTL_MS
+        }
+      }
+      this.addressStatus = 'idle'
+      if (!location.address) await this.resolveCheckinAddress()
+      if (showPicker && selectedRevision === this.locationRevision && this.location.address) {
+        uni.showToast({ title: '签到地点已更新', icon: 'success' })
       }
     },
     closeDropdowns() {
@@ -307,6 +364,10 @@ export default {
     openWatermarkCamera() {
       if (this.submitting) return
       if (this.photos.length >= 6) return
+      if (this.checkinLocationNotice) {
+        uni.showToast({ title: this.checkinLocationNotice, icon: 'none' })
+        return
+      }
       const query = [
         `customer=${encodeURIComponent(this.form.name || '')}`,
         `address=${encodeURIComponent(this.location.address || '')}`,
@@ -505,8 +566,8 @@ export default {
     },
     async submit() {
       if (this.submitting) return
-      if (!this.location.address) {
-        uni.showToast({ title: '请先获取现场位置', icon: 'none' })
+      if (this.checkinLocationNotice) {
+        uni.showToast({ title: this.checkinLocationNotice, icon: 'none' })
         return
       }
       this.submitting = true
@@ -587,6 +648,7 @@ export default {
 .time-panel { position: relative; display: flex; flex-direction: column; padding: 28rpx; border-radius: 16rpx; overflow: hidden; background: linear-gradient(120deg, #0b86d4, #12a6b3 65%, #31af81); color: #fff; box-shadow: 0 10rpx 28rpx rgba(11, 134, 212, 0.16); }
 .current-time { position: relative; font-size: 37rpx; font-weight: 700; }
 .time-note { position: relative; margin-top: 8rpx; color: rgba(255, 255, 255, 0.78); font-size: 23rpx; }
+.checkin-statistics-skeleton { width: 44%; height: 22rpx; margin-top: 34rpx; border-radius: 6rpx; background: rgba(255, 255, 255, 0.16); }
 .checkin-time-group { position: relative; margin-top: 20rpx; padding-top: 16rpx; border-top: 1rpx solid rgba(255, 255, 255, 0.2); }
 .checkin-time-title { display: block; margin-bottom: 12rpx; color: rgba(255, 255, 255, 0.78); font-size: 21rpx; }
 .checkin-time-scroll { width: 100%; white-space: nowrap; }
@@ -603,11 +665,11 @@ export default {
 .section-title { font-size: 28rpx; font-weight: 650; }
 .section-subtitle { margin-top: 4rpx; color: #8a9fa8; font-size: 21rpx; }
 .text-action { padding: 10rpx 0 10rpx 24rpx; color: #0b86d4; font-size: 23rpx; }
-.map-wrap { width: 100%; aspect-ratio: 16 / 8; border-radius: 14rpx; overflow: hidden; background: #eaf3f6; }
-.map-view { width: 100%; height: 100%; }
-.map-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; color: #718994; font-size: 23rpx; }
-.map-placeholder image { width: 92rpx; height: 92rpx; margin-bottom: 12rpx; opacity: 0.75; }
-.address-text { display: block; margin-top: 14rpx; color: #4d6975; font-size: 23rpx; line-height: 34rpx; }
+.map-wrap { width: 100%; height: 330rpx; border-radius: 14rpx; overflow: hidden; background: #eaf3f6; }
+.map-view { width: 100%; height: 330rpx; }
+.address-row { display: flex; align-items: center; justify-content: space-between; margin-top: 14rpx; }
+.address-text { min-width: 0; color: var(--mci-text-secondary, #4d6975); font-size: 23rpx; line-height: 34rpx; }
+.address-retry { flex-shrink: 0; color: var(--mci-text-link, #0b86d4); }
 .form-section { padding-top: 8rpx; padding-bottom: 8rpx; }
 .field { display: flex; flex-direction: column; align-items: stretch; min-height: 92rpx; padding: 18rpx 0; border-bottom: 1rpx solid #edf3f5; }
 .field:last-child { border-bottom: none; }

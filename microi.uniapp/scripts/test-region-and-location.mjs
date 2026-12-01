@@ -13,6 +13,8 @@ import {
 } from '../src/platform/region-value.mjs'
 import { XJY_CUSTOMER_DEFAULT_REGION } from '../src/tenants/xjy/customer-location.mjs'
 import { customerFollowScopeValues } from '../src/tenants/xjy/customer-follow-scope.mjs'
+import { PROPOSAL_PDF_ACTION } from '../src/tenants/xjy/proposal-pdf.mjs'
+import { isReusedInstallationPosition } from '../src/tenants/xjy/order-renewal.mjs'
 
 const nativeFieldSource = readFileSync(
   new URL('../src/components/mci-native-field/mci-native-field.vue', import.meta.url),
@@ -96,20 +98,38 @@ test('解析失败时保留选点地址和名称，并从完整地址推断省�
 function locationFormHarness({ geocodeFails = false, cancelled = false } = {}) {
   const chosen = [selectedLocation]
   const messages = []
+  const geocodeRequests = []
+  const pickerRequests = []
+  const positions = []
+  const navigations = []
+  const locationMethods = vm.runInNewContext(`${locationSource}; locationApi`, {
+    stripRegionFromAddress,
+    async callApiEngine(key, params) {
+      assert.equal(key, 'xjy-amap-regeo')
+      geocodeRequests.push(params)
+      if (geocodeFails) throw new Error('地址解析失败')
+      return { Code: 1, Data: parsedLocation }
+    }
+  })
   const source = tenantFormSource
     .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
     .replace(/export default\s+/, 'const hooks = ')
     .replace(/export\s+(?=(?:async\s+)?function\s)/g, '')
   const hooks = vm.runInNewContext(`${source}; hooks`, {
-    ...locationApi,
+    ...locationMethods,
+    PROPOSAL_PDF_ACTION,
+    isReusedInstallationPosition,
     customerFollowScopeValues,
-    reverseGeocode: async () => {
-      if (geocodeFails) throw new Error('地址解析失败')
-      return parsedLocation
-    },
+    navigateToVisitCheckin: (options) => navigations.push(options),
+    setTimeout: (callback) => callback(),
     uni: {
-      chooseLocation: ({ success, fail }) => cancelled
-        ? fail({ errMsg: 'chooseLocation:fail cancel' }) : success(chosen.shift()),
+      getLocation: (options) => positions.push(options),
+      navigateTo: (options) => navigations.push(options),
+      chooseLocation: ({ success, fail, ...options }) => {
+        pickerRequests.push(options)
+        if (cancelled) fail({ errMsg: 'chooseLocation:fail cancel' })
+        else success(chosen.shift())
+      },
       showToast: (message) => messages.push(message)
     }
   })
@@ -121,8 +141,29 @@ function locationFormHarness({ geocodeFails = false, cancelled = false } = {}) {
     }
     return result
   }
-  return { hooks, context, chosen, messages }
+  return { hooks, context, chosen, messages, geocodeRequests, pickerRequests, positions, navigations }
 }
+
+test('跟进详情打卡按钮打开独立打卡页，保留客户和保存回传', async () => {
+  const { hooks, context, navigations } = locationFormHarness()
+  const current = context('diy_genjinjl', 'View')
+  current.state.followupCustomerId = 'customer-1'
+  current.state.followupCustomerName = '跟进客户'
+  const action = { key: 'xjy-followup-checkin' }
+  await hooks.runPresentationAction(current, action)
+  await hooks.runPresentationAction(current, action)
+  assert.equal(navigations.length, 1)
+  const route = new URL(navigations[0].url, 'https://unit.test')
+  assert.equal(route.pathname, '/pages/native/checkin')
+  assert.equal(route.searchParams.get('returnToFollowup'), '1')
+  assert.equal(route.searchParams.get('customerId'), 'customer-1')
+  assert.equal(route.searchParams.get('customer'), '跟进客户')
+  navigations[0].success({ eventChannel: { on(event, callback) {
+    assert.equal(event, 'checkinSuccess')
+    callback()
+  } } })
+  assert.equal(current.state.followupCheckinSucceeded, true)
+})
 
 test('客户新增、编辑和客户地址表单的手动定位回填名称并保留提交值', async () => {
   for (const tableName of ['diy_kehu', 'diy_kehudz']) {
@@ -145,6 +186,43 @@ test('客户新增、编辑和客户地址表单的手动定位回填名称并�
       assert.equal(messages.at(-1).title, '位置已更新')
     }
   }
+})
+
+test('地址子表用已保存坐标打开选点，选点已含完整行政区时直接回填', async () => {
+  const { hooks, context, chosen, geocodeRequests, pickerRequests } = locationFormHarness()
+  const current = context('diy_kehudz', 'Edit')
+  Object.assign(current.form, { KehuDT_Lat: '30.25', KehuDT_Lng: '120.16' })
+  chosen[0] = { ...selectedLocation, address: '浙江省宁波市鄞州区中物科技园7号楼' }
+  await hooks.runPresentationAction(current, { key: 'xjy-customer-address-location' })
+  assert.deepEqual(pickerRequests, [{ latitude: 30.25, longitude: 120.16 }])
+  assert.equal(geocodeRequests.length, 0)
+  assert.equal(current.form.Chengshi, '["浙江省","宁波市","鄞州区"]')
+  assert.equal(current.form.KehuDT_Lat, selectedLocation.latitude)
+})
+
+test('自动定位的普通坐标只供预览，销毁表单后丢弃迟到的新位置', async () => {
+  const { hooks, context, positions } = locationFormHarness()
+  const current = context('diy_kehudz')
+  await hooks.initialize(current)
+  assert.equal(positions.length, 2)
+  positions[1].success({ latitude: 30.25, longitude: 120.16 })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(current.state.locationPreview.latitude, 30.25)
+  assert.equal(current.form.KehuDT_Lat, undefined)
+  hooks.dispose(current)
+  positions[0].success(selectedLocation)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(current.state.locationPreview, null)
+  assert.equal(current.form.KehuDT_Lat, undefined)
+})
+
+test('新增客户地址已提供有效坐标时不再自动请求当前设备位置', async () => {
+  const { hooks, context, positions } = locationFormHarness()
+  const current = context('diy_kehudz')
+  Object.assign(current.form, { KehuDT_Lat: '30.25', KehuDT_Lng: '120.16' })
+  await hooks.initialize(current)
+  assert.equal(positions.length, 0)
+  assert.equal(current.form.KehuDT_Lat, '30.25')
 })
 
 test('连续选点使用最新点位，解析失败也不回退到原有详细地址', async () => {

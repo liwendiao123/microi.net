@@ -86,7 +86,7 @@
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { V8 } from '@/utils/request.js'
-import { normalizeChosenLocation, reverseGeocode, stripRegionFromAddress } from '@/platform/location.js'
+import { mapPickerCenter, resolveMapSelection, stripRegionFromAddress } from '@/platform/location.js'
 import { findMenu } from '@/platform/business-runtime.js'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import {
@@ -111,9 +111,9 @@ function isTaskDeviceCompleted(device = {}) {
   return String(device.FuwuZTZ ?? '').trim() === '1' || String(device.FuwuZT || '').trim() === '已完成'
 }
 
-function requestChosenLocation() {
+function requestChosenLocation(latitude, longitude) {
   return new Promise((resolve, reject) => {
-    uni.chooseLocation({ success: resolve, fail: reject })
+    uni.chooseLocation({ ...mapPickerCenter(latitude, longitude), success: resolve, fail: reject })
   })
 }
 
@@ -254,17 +254,8 @@ export default {
       if (this.isCompleted || this.locating) return
       this.locating = true
       try {
-        const source = await requestChosenLocation()
-        let geocode = null
-        try {
-          geocode = await reverseGeocode(source.longitude, source.latitude, {
-            apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE
-          })
-        } catch (error) {
-          // 微信地图选点已包含地址时，逆地理编码失败不阻断现场提交。
-        }
-        const location = normalizeChosenLocation(source, geocode)
-        if (!validCoordinatePair(location.latitude, location.longitude)) throw new Error('定位坐标无效')
+        const source = await requestChosenLocation(this.form.KehuSB_Lat, this.form.KehuSB_Lng)
+        const location = await resolveMapSelection(source, { apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE })
         if (!location.address) throw new Error('未获取到详细地址')
         // 设备处理与订单安装位置保持一致，只保存街道、门牌及地图点名称。
         this.form.AnzhuangWZ = stripRegionFromAddress(location.address, location.region)

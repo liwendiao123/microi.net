@@ -117,6 +117,7 @@
 
 <script>
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
+import { navigateToVisitCheckin } from '@/tenants/xjy/checkin-location.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getUser } from '@/utils/request.js'
 import { canEditMenuRecord } from '@/platform/menu-permission.js'
@@ -394,7 +395,7 @@ export default {
       if (key === 'checkin') {
         if (!this.isOwner && !this.isAdmin) return uni.showToast({ title: '仅当前服务人员可打卡', icon: 'none' })
         const query = `customer=${encodeURIComponent(this.task.customer || '')}&customerId=${encodeURIComponent(this.task.KehuID || '')}&taskId=${encodeURIComponent(this.id)}`
-        return uni.navigateTo({ url: `/pages/native/checkin?${query}` })
+        return navigateToVisitCheckin({ url: `/pages/native/checkin?${query}` })
       }
       if (key === 'devices') {
         const query = [`taskId=${encodeURIComponent(this.id)}`, `taskType=${encodeURIComponent(this.task.type || '')}`].join('&')

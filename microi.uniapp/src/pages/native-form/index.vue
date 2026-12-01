@@ -40,11 +40,11 @@
 					</view>
 					<view class="tenant-form-location__map-wrap"
 						@tap="runTenantPresentationAction(tenantFormPresentation.location.actionKey)">
-						<map v-if="tenantFormPresentation.location.mapReady && tenantFormPresentation.location.latitude && tenantFormPresentation.location.longitude"
+						<map v-if="tenantFormPresentation.location.mapReady"
 							class="tenant-form-location__map"
 							:latitude="tenantFormPresentation.location.latitude"
 							:longitude="tenantFormPresentation.location.longitude"
-							:markers="tenantFormPresentationMarkers" :show-location="true" :enable-zoom="true" />
+							:markers="tenantFormPresentationMarkers" :enable-zoom="true" />
 						<view v-else class="tenant-form-location__placeholder">
 							<text class="tenant-form-location__pin">⌖</text>
 							<text>
@@ -54,10 +54,11 @@
 							</text>
 						</view>
 					</view>
-					<text class="tenant-form-location__address">
-						{{ tenantFormPresentation.location.address || '正在获取并解析签到地点…' }}
+					<text v-if="tenantFormPresentation.location.address || tenantFormPresentation.location.statusText"
+						class="tenant-form-location__address">
+						{{ tenantFormPresentation.location.address || tenantFormPresentation.location.statusText }}
 					</text>
-					<text v-if="tenantFormPresentation.location.latitude && tenantFormPresentation.location.longitude"
+					<text v-if="tenantFormPresentation.location.mapReady"
 						class="tenant-form-location__coordinate">
 						经度 {{ Number(tenantFormPresentation.location.longitude).toFixed(6) }}，纬度
 						{{ Number(tenantFormPresentation.location.latitude).toFixed(6) }}
@@ -176,7 +177,7 @@
 						</view>
 
 						<view v-if="tenantFieldPresentation(field).type === 'map'" class="tenant-field-map">
-							<map v-if="tenantFieldPresentation(field).latitude && tenantFieldPresentation(field).longitude"
+							<map v-if="tenantFieldMapReady(field)"
 								class="tenant-field-map__canvas"
 								:latitude="tenantFieldPresentation(field).latitude"
 								:longitude="tenantFieldPresentation(field).longitude"
@@ -185,10 +186,11 @@
 								<text class="tenant-field-map__pin">⌖</text>
 								<text>{{ tenantFieldPresentation(field).emptyText || '暂无位置信息' }}</text>
 							</view>
-							<text v-if="tenantFieldPresentation(field).address" class="tenant-field-map__address">
-								{{ tenantFieldPresentation(field).address }}
+							<text v-if="tenantFieldPresentation(field).address || tenantFieldPresentation(field).statusText"
+								class="tenant-field-map__address">
+								{{ tenantFieldPresentation(field).address || tenantFieldPresentation(field).statusText }}
 							</text>
-							<text v-if="tenantFieldPresentation(field).latitude && tenantFieldPresentation(field).longitude"
+							<text v-if="tenantFieldMapReady(field)"
 								class="tenant-field-map__coordinate">
 								经度 {{ Number(tenantFieldPresentation(field).longitude).toFixed(6) }}，纬度
 								{{ Number(tenantFieldPresentation(field).latitude).toFixed(6) }}
@@ -633,11 +635,12 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			},
 			tenantFormPresentationMarkers() {
 				const location = this.tenantFormPresentation.location || {}
-				if (!location.latitude || !location.longitude) return []
+				if (!location.mapReady) return []
 				return [{
 					id: 1,
 					latitude: Number(location.latitude),
 					longitude: Number(location.longitude),
+					...(location.markerIcon ? { iconPath: location.markerIcon } : {}),
 					width: 28,
 					height: 36
 				}]
@@ -1302,13 +1305,17 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			relatedPresentation(field) {
 				return getTenantFormRelatedPresentation(this.tenantFormContext(), field)
 			},
+			tenantFieldMapReady(field) {
+				const { mapReady, latitude, longitude } = this.tenantFieldPresentation(field)
+				return mapReady ?? Boolean(latitude && longitude)
+			},
 			tenantFieldMapMarkers(field) {
 				const presentation = this.tenantFieldPresentation(field)
-				if (!presentation.latitude || !presentation.longitude) return []
 				return [{
 					id: 1,
 					latitude: Number(presentation.latitude),
 					longitude: Number(presentation.longitude),
+					...(presentation.markerIcon ? { iconPath: presentation.markerIcon } : {}),
 					width: 32,
 					height: 40
 				}]
@@ -1800,7 +1807,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 
 	.tenant-form-location__map {
 		width: 100%;
-		height: 100%;
+		height: 310rpx;
 	}
 
 	.tenant-form-location__placeholder {

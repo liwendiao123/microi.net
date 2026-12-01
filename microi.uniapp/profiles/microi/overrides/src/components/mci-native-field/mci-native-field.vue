@@ -216,6 +216,7 @@ import {
 import { V8 } from '@/utils/request.js'
 import { isHtmlValue, normalizeRichTextHtml } from '@/platform/display.js'
 import { formatRegionSelection } from '@/platform/region-value.mjs'
+import { mapPickerCenter } from '@/platform/location.js'
 import {
   createRegionPickerState,
   regionPickerSelection,
@@ -710,7 +711,11 @@ export default {
       this.emitValue(JSON.stringify(regionPickerSelection(this.regionPicker)))
     },
     chooseLocation() {
-      uni.chooseLocation({ success: (location) => this.emitValue(JSON.stringify({ address: location.address || location.name, name: location.name, latitude: location.latitude, longitude: location.longitude })) })
+      const { latitude, longitude, Latitude, Longitude } = this.mapValue
+      uni.chooseLocation({
+        ...mapPickerCenter(latitude ?? Latitude, longitude ?? Longitude),
+        success: (location) => this.emitValue(JSON.stringify({ address: location.address || location.name, name: location.name, latitude: location.latitude, longitude: location.longitude }))
+      })
     },
     changeDate(event) {
       const value = event.detail.value
