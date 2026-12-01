@@ -1272,6 +1272,7 @@ export default {
     },
     getStatusClass(row) {
       const statusText = String(this.getStatus(row))
+      if (this.showOrderContractSummary && ['已到期', '已终止'].includes(statusText)) return 'is-danger'
       if (/完成|结束|正常|合作|通过|审批/.test(statusText)) return 'is-success'
       if (/取消|作废|驳回|故障|超时/.test(statusText)) return 'is-danger'
       if (/待|处理中|跟进|预约/.test(statusText)) return 'is-warning'
