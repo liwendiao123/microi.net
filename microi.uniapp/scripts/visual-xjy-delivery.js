@@ -2260,7 +2260,7 @@ async function inspectDeviceIoTControls(cdp, target) {
   const unavailable = ['unlinked', 'offline'].includes(target.iotControlMode);
   if (state.buttons.length !== expectedCount || state.left < 0 || state.right > state.width + 1 ||
       state.buttons.some(button => {
-        const disabled = button.text !== '定时开关机' && (scheduleLocked || unavailable);
+        const disabled = unavailable || (scheduleLocked && button.text !== '定时开关机');
         return button.height < 44 || button.clipped || button.left < state.left || button.right > state.right + 1 ||
           button.disabled !== disabled || (disabled && button.opacity !== 0.5);
       })) fail(`Device control geometry/state failed: ${JSON.stringify(state)}`);

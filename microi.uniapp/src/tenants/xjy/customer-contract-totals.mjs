@@ -39,17 +39,18 @@ export function formatCustomerContractMoney(value) {
 
 export function buildCustomerContractGroups(state = {}) {
   const values = state?.values || {}
+  const formatAmount = state?.status === 'loading' ? () => '加载中' : formatCustomerContractMoney
   return [
     { key: 'rental', title: '租赁总价', items: [
-      { key: 'current', label: '当前有效合同期内', value: formatCustomerContractMoney(values.Rental?.Current) },
-      { key: 'all', label: '所有合同', value: formatCustomerContractMoney(values.Rental?.All) }
+      { key: 'current', label: '当前有效合同期内', value: formatAmount(values.Rental?.Current) },
+      { key: 'all', label: '所有合同', value: formatAmount(values.Rental?.All) }
     ] },
     { key: 'buyout', title: '买断总价', items: [
-      { key: 'all', label: '所有合同', value: formatCustomerContractMoney(values.Buyout?.All) }
+      { key: 'all', label: '所有合同', value: formatAmount(values.Buyout?.All) }
     ] },
     { key: 'annual-filter', title: '包年换芯总价', items: [
-      { key: 'current', label: '当前有效合同期内', value: formatCustomerContractMoney(values.AnnualFilter?.Current) },
-      { key: 'all', label: '所有合同', value: formatCustomerContractMoney(values.AnnualFilter?.All) }
+      { key: 'current', label: '当前有效合同期内', value: formatAmount(values.AnnualFilter?.Current) },
+      { key: 'all', label: '所有合同', value: formatAmount(values.AnnualFilter?.All) }
     ] }
   ]
 }

@@ -63,7 +63,7 @@
     "check:device-detail-actions": "node --test scripts/test-device-detail-actions.mjs scripts/test-device-iot-layout.mjs scripts/test-device-iot-schedule.mjs scripts/test-iot-snapshot-presentation.mjs scripts/test-device-iot-binding-state.mjs",
     "check:list-detail-action-placement": "node scripts/check-list-detail-action-placement.mjs",
     "check:list-card-delete": "node scripts/check-list-card-delete.mjs",
-    "check:region-location": "node --test scripts/test-compact-region-data.mjs scripts/test-region-and-location.mjs scripts/test-region-picker-defaults.mjs scripts/test-customer-address-map.mjs",
+    "check:region-location": "node --test scripts/test-compact-region-data.mjs scripts/test-region-and-location.mjs scripts/test-region-picker-defaults.mjs scripts/test-customer-address-map.mjs scripts/test-checkin-map.mjs",
     "check:checkin-statistics": "node --test scripts/test-checkin-statistics.mjs scripts/test-business-location-mine-filter.mjs",
     "check:checkin-target-picker": "node scripts/check-checkin-target-picker.mjs",
     "check:checkin-current-user": "node scripts/check-checkin-current-user.mjs",

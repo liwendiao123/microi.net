@@ -104,6 +104,24 @@ test('统计失败显示未知而非零，成功状态保留真实数量，重�
   assert.equal(instance.customerStatusCount('使用中'), 0)
 })
 
+test('设备和跟进记录直接复用当前筛选的服务端总数，零值也无需重复查询', async () => {
+  for (const table of ['Diy_KehuSB', 'Diy_GenjinJL']) {
+    const calls = []
+    const instance = await page(async (_config, options) => {
+      calls.push(options.status)
+      return { count: 12 }
+    })
+    instance.config.table = table
+    instance.config.statusOptions = ['选中状态', '其它状态']
+    const pending = instance.loadPlatformStatistics({ status: '选中状态' }, 1, 0)
+    assert.equal(instance.customerStatusCount('选中状态'), 0)
+    await pending
+    assert.deepEqual(calls, ['', '其它状态'])
+    assert.equal(instance.customerStatusCount('All'), 12)
+    assert.equal(instance.customerStatusCount('选中状态'), 0)
+  }
+})
+
 test('快速搜索拒绝旧统计迟到覆盖，翻页不丢失正在加载的状态统计', async () => {
   const pending = []
   const instance = await page((_config, options) => new Promise(resolve => pending.push({ options, resolve })))

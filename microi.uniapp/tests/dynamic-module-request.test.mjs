@@ -83,6 +83,75 @@ test('无菜单上下文的旧入口仍兼容原模块 key', async () => {
   assert.equal((await request({ key: 'legacy-module', table: 'physical_table' })).ModuleEngineKey, 'legacy-module')
 })
 
+test('业务列表复用当前日期总数，其他日期仍按原权限和筛选查询', async () => {
+  const { context, calls } = createRuntime({ response: { Code: 1, Data: [], DataCount: 12 } })
+  const config = { menuId: 'authorized-menu', table: 'physical_table', periodField: 'BusinessDate', statusField: 'State' }
+  const counts = await context.loadModulePeriodCounts(config, { keyword: '测试', status: '进行中' },
+    { knownCounts: { today: 0 } })
+  assert.equal(counts.today, 0)
+  assert.equal(counts.all, 12)
+  assert.equal(calls.length, 6)
+  assert.ok(calls.every(body => body._SysMenuId === 'authorized-menu' &&
+    body._Keyword === '测试' && body._Where[0].Value === '进行中' && body._PageSize === 1))
+})
+
+test('筛选变化后，尚未发出的旧日期统计无需继续查询', async () => {
+  let current = true
+  const { context, calls } = createRuntime({ response: () => {
+    current = false
+    return { Code: 1, Data: [], DataCount: 12 }
+  } })
+  await context.loadModulePeriodCounts({ menuId: 'authorized-menu', table: 'physical_table' }, {},
+    { isCurrent: () => current, concurrency: 1 })
+  assert.equal(calls.length, 1)
+})
+
+test('当前业务菜单仅查询本表定义，关联字段并行加载，并复用旧菜单补查到的表模型', async () => {
+  const registry = fs.readFileSync(new URL('../src/platform/module-registry.js', import.meta.url), 'utf8')
+    .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
+    .replace(/export default[\s\S]*$/, '').replace(/export /g, '')
+  const calls = []
+  const tableModel = { Id: 'device-table', Name: 'Diy_KehuSB', Description: '设备' }
+  let resolveDefinition
+  const definitionReady = new Promise(resolve => { resolveDefinition = resolve })
+  const context = {
+    loadMenuTree: () => assert.fail('当前菜单已有授权快照，无需加载模块目录'),
+    V8: { FormEngine: { GetDiyTableModel: async (params) => {
+      calls.push(['table', params.Name, params._SysMenuId])
+      return { Code: 1, Data: tableModel }
+    } } },
+    loadNativeFormDefinition: (table, refresh, options) => {
+      calls.push(['definition', table, refresh, options.menuId, options.moduleEngineKey, options.tableModel])
+      return definitionReady
+    },
+    loadNativeModuleFields: async (menu, options) => {
+      calls.push(['joined', menu.Id, options.moduleEngineKey])
+      throw new Error('关联字段接口不可用')
+    },
+    parseJson: (_value, fallback) => fallback,
+    normalizeStringList: () => [],
+    moduleProjectionFields: () => [],
+    appendSystemAuditFields: fields => fields,
+    resolveConfiguredFields: () => [],
+    resolveConfiguredFieldNames: () => [],
+    compileModuleFilterFields: () => []
+  }
+  vm.runInNewContext(registry, context)
+  const pending = context.loadModuleDefinition('device-menu', true, {
+    authorizedMenu: { Id: 'device-menu', DiyTableId: 'device-table', ModuleEngineKey: 'device-module' }
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, [
+    ['table', 'device-table', 'device-menu'],
+    ['definition', 'Diy_KehuSB', true, 'device-menu', 'device-module', tableModel],
+    ['joined', 'device-menu', 'device-module']
+  ])
+  resolveDefinition({ fields: [] })
+  const config = await pending
+  assert.equal(config.menuId, 'device-menu')
+  assert.equal(config.table, 'Diy_KehuSB')
+})
+
 test('实际拜访对象组件查询客户、显示选项并回填名称和真实 Id', async () => {
   const menuId = 'customer-menu'
   const row = { Id: 'customer-1', KehuMC: '已有客户' }

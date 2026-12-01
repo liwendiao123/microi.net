@@ -4,6 +4,7 @@ import vm from 'node:vm'
 import test from 'node:test'
 import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
 import { buildRenderManifest, compileListConfig } from '../src/platform/view-schema-core.mjs'
+import { listSummaryHidden } from '../src/pages/business/utils/list-status-counts.mjs'
 
 const current = ['待审批', '进行中', '已到期', '终止待审批', '已终止']
 const legacy = ['待审批', '已审批', '已驳回', '待审批作废', '已作废', '已到期']
@@ -26,7 +27,7 @@ const manifest = buildRenderManifest({ Id: 'orders-menu', ViewConfigVersion: 12,
 }) }, { scene: 'Card', device: 'Mobile', user: {} })
 const scope = {
   loadModuleDefinition: async () => ({ menuId: 'orders-menu', statusOptions: current, definition: { fields: [] } }),
-  loadModuleViewManifest: async () => manifest, compileListConfig,
+  loadModuleViewManifest: async () => manifest, compileListConfig, listSummaryHidden,
   mergeModuleFilterFields: () => []
 }
 
@@ -64,6 +65,7 @@ test('a retained main list with a retired filter reloads all states instead of s
     findMenu: async () => ({ Id: 'orders-menu' }), requiresAuthorizedMenuContext: () => true
   })
   const state = { baseConfig: {}, config: {}, rows: [{ DingdanZT: '已审批' }], status: '已审批',
+    loadRequestId: 0, listQueryGeneration: 0, customerStatisticsRequestId: 0,
     statusOptionsFingerprint: JSON.stringify(legacy), keyword: '',
     loadViewConfig: async function () { this.config.statusOptions = current },
     loadData: async function (...args) { calls.push({ args, status: this.status }) },

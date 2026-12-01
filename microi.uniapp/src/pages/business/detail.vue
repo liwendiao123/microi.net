@@ -149,7 +149,7 @@
 								<view v-if="tenantDetailFieldPresentation(field).type === 'map'"
 									class="detail-field-map">
 									<map
-										v-if="tenantDetailFieldPresentation(field).latitude && tenantDetailFieldPresentation(field).longitude"
+										v-if="tenantDetailMapReady(field)"
 										class="detail-field-map__canvas"
 										:latitude="tenantDetailFieldPresentation(field).latitude"
 										:longitude="tenantDetailFieldPresentation(field).longitude"
@@ -164,7 +164,7 @@
 										{{ tenantDetailFieldPresentation(field).address }}
 									</text>
 									<text
-										v-if="tenantDetailFieldPresentation(field).latitude && tenantDetailFieldPresentation(field).longitude"
+										v-if="tenantDetailMapReady(field)"
 										class="detail-field-map__coordinate">
 										经度 {{ Number(tenantDetailFieldPresentation(field).longitude).toFixed(6) }}，纬度
 										{{ Number(tenantDetailFieldPresentation(field).latitude).toFixed(6) }}
@@ -411,6 +411,7 @@
 
 <script>
 import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { navigateToVisitCheckin } from '@/tenants/xjy/checkin-location.js'
 import { composeDetailPhoneRows } from '@/platform/detail-contact-phone.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
@@ -2407,13 +2408,17 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					nativeField: mapField
 				}).type === 'map'
 			},
+			tenantDetailMapReady(field) {
+				const { mapReady, latitude, longitude } = this.tenantDetailFieldPresentation(field)
+				return mapReady ?? Boolean(latitude && longitude)
+			},
 			tenantDetailMapMarkers(field) {
 				const presentation = this.tenantDetailFieldPresentation(field)
-				if (!presentation.latitude || !presentation.longitude) return []
 				return [{
 					id: 1,
 					latitude: Number(presentation.latitude),
 					longitude: Number(presentation.longitude),
+					...(presentation.markerIcon ? { iconPath: presentation.markerIcon } : {}),
 					width: 32,
 					height: 40
 				}]
@@ -2666,7 +2671,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			goCheckIn() {
 				const params =
 					`customer=${encodeURIComponent(this.detail.KehuMC || '')}&taskId=${encodeURIComponent(this.detail.Id || this.id)}`
-				uni.navigateTo({
+				navigateToVisitCheckin({
 					url: `/pages/native/checkin?${params}`
 				})
 			},

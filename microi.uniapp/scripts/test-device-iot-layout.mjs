@@ -196,7 +196,7 @@ test('只默认展示开关机；滤芯与定时同组并且少量动作也默�
   assert.equal(component.computed.groups.call(context)[0].more, true)
 })
 
-test('设备离线时禁用即时动作，有权限仍可打开定时设置', async () => {
+test('设备离线时禁用所有控制按钮，恢复在线后仍可在待回执期间编辑定时草稿', async () => {
   const component = controlComponent(() => null)
   const actions = deviceControlActions([
     field('IoTControlPowerOn', 'Button', 1), field('IoTControlPowerOff', 'Button', 2),
@@ -210,25 +210,31 @@ test('设备离线时禁用即时动作，有权限仍可打开定时设置', as
   context.disabled = component.methods.disabled.bind(context)
 
   const scheduleAction = actions.find(action => action.editor)
-  for (const action of actions.filter(item => !item.editor)) assert.equal(context.disabled(action), true, action.key)
-  assert.equal(context.disabled(scheduleAction), false)
+  for (const action of actions) assert.equal(context.disabled(action), true, action.key)
   await component.methods.execute.call(context, scheduleAction)
-  assert.deepEqual(events, ['open-schedule'])
+  assert.deepEqual(events, [])
 
   context.state.descriptor.PendingCommand = { CommandId: 'original-command' }
-  assert.equal(context.disabled(scheduleAction), false)
-  assert.equal(component.computed.schedulePreview.call(context), true)
+  assert.equal(context.disabled(scheduleAction), true)
+  assert.equal(component.computed.schedulePreview.call(context), false)
+  await component.methods.execute.call(context, scheduleAction)
+  assert.deepEqual(events, [])
 
   context.state.descriptor.Online = true
   assert.equal(context.disabled(actions[0]), true)
   assert.equal(context.disabled(scheduleAction), false)
   assert.equal(component.computed.schedulePreview.call(context), true)
   await component.methods.execute.call(context, scheduleAction)
-  assert.deepEqual(events, ['open-schedule', 'open-schedule'])
+  assert.deepEqual(events, ['open-schedule'])
 
   context.state.descriptor = { Online: true, Ready: true, FilterReset: { Ready: true } }
   for (const action of actions) assert.equal(context.disabled(action), false, action.key)
   assert.equal(component.computed.schedulePreview.call(context), false)
+
+  context.state.descriptor.Online = false
+  for (const action of actions) assert.equal(context.disabled(action), true, action.key)
+  delete context.state.descriptor.Online
+  for (const action of actions) assert.equal(context.disabled(action), false, action.key)
 })
 
 test('未登录和未关联不请求控制；普通角色通过控制接口取配置，销毁后拒绝迟到结果', async () => {

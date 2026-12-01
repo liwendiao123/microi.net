@@ -2658,6 +2658,9 @@ export default {
                     if (!current()) return false;
                     if (self.DiyCommon.Result(result)) {
                         self.DiyCommon.ForConvertSysMenu(result.Data);
+                        if (Array.isArray(result.Data.FormBtns)) {
+                            result.Data.FormBtns.forEach(btn => { btn.IsVisible = false; });
+                        }
                         self.SysMenuModel = result.Data;
                         self._sysMenuModelIdentity = identity;
                         self._sysMenuModelFailedIdentity = null;
@@ -2686,13 +2689,16 @@ export default {
                 return Promise.resolve();
             }
             self.CurrentRowModel = formData;
+            var row = self.CurrentRowModel;
             self.CallbackSetFormDataFinish = true;
             self.$emit("CallbackSetFormData", formData || {});
             var identity = self.GetSysMenuModelIdentity();
             return self.EnsureSysMenuModel({ retryFailed: false }).then(async function (loaded) {
                 if (!loaded || self._isDestroyed || identity !== self.GetSysMenuModelIdentity()
-                    || self.CurrentRowModel !== formData) return;
-                await self.HandlerBtnsAsync(self.SysMenuModel.FormBtns, formData, {});
+                    || self.CurrentRowModel !== row) return;
+                var v8 = row?._V8 || {};
+                if (!row?._V8) self._getFieldFormRef?.()?.SetV8DefaultValue?.(v8);
+                await self.HandlerBtnsAsync(self.SysMenuModel.FormBtns, row, v8);
             });
         },
         CallbackSetDiyTableModel(model) {
@@ -2705,15 +2711,18 @@ export default {
         // ========== 页面模式专用：异步版本的HandlerBtns ==========
         async HandlerBtnsAsync(btns, row, v8) {
             var self = this;
-            if (btns) {
-                if (self.DiyCommon.IsNull(row)) {
-                    row = {};
-                }
-                for (let index = 0; index < btns.length; index++) {
-                    var btn = btns[index];
-                    var isVisible = await self.LimitMoreBtnAsync(btn, row, v8);
-                    btn.IsVisible = isVisible;
-                }
+            if (!Array.isArray(btns) || btns.length === 0) return;
+            var evaluation = Symbol();
+            var identity = self.GetSysMenuModelIdentity();
+            var currentRow = self.CurrentRowModel;
+            self._formButtonEvaluation = evaluation;
+            var current = () => !self._isDestroyed && self._formButtonEvaluation === evaluation
+                && identity === self.GetSysMenuModelIdentity() && self.CurrentRowModel === currentRow;
+            btns.forEach(btn => { btn.IsVisible = false; });
+            for (var btn of btns) {
+                var isVisible = await self.LimitMoreBtnAsync(btn, row || {}, v8);
+                if (!current()) return;
+                btn.IsVisible = isVisible;
             }
         },
         async LimitMoreBtnAsync(btn, row, v8) {
@@ -2740,6 +2749,7 @@ export default {
                 }
             } catch (error) {
                 self.DiyCommon.Tips("执行前端V8引擎代码出现错误：" + error.message, false);
+                return false;
             }
             var v8Visible = resolveV8ButtonVisibility(V8, v8CodeShowResult);
             if (v8Visible !== null) {

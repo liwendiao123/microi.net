@@ -3,7 +3,8 @@ export var PROPOSAL_AFTER_COST_FIELDS = [
   'HezuoHYDCB', 'HezuoHYSCB', 'HezuoHFWCB', 'HezuoHYSZCB',
   'HezuoHYSSBSL', 'HezuoHYSZCBAll', 'ShisuanNS', 'DuonianLJCBAfter',
   'ShebeiMDCBDT', 'HezuoHYDCBMD', 'HezuoHYSCBMD', 'HezuoHFWCBMD',
-  'HezuoHYSZCBMD', 'HezuoHYSSBSLMD', 'HezuoHYSZCBAllMD', 'ShisuanNSMD', 'DuonianLJCBMD'
+  'HezuoHYSZCBMD', 'HezuoHYSSBSLMD', 'HezuoHYSZCBAllMD', 'ShisuanNSMD', 'DuonianLJCBMD',
+  'genghuanLXCBZL', 'genghuanLXCBMD'
 ];
 
 export var PROPOSAL_CURRENT_COST_FIELDS = [
@@ -50,6 +51,12 @@ export function proposalCooperationAmounts(form) {
   if (typeof form.ShebeiMDCBDT !== 'undefined' && typeof form.HezuoHFWCBMD !== 'undefined') {
     values.YujihezuoJEMD = costPresent(form.ShebeiMDCBDT)
       ? costRound(costNumber(form.ShebeiMDCBDT) + costNumber(form.HezuoHFWCBMD) * years) : form.ShebeiMDCBDT;
+  }
+  // 年度服务费已按点位设备数量加权，包年换芯只在方案层乘试算年数。
+  var hasYears = ['HesuanNS', 'ShisuanNS', 'ShisuanNSMD'].some(function (name) { return typeof form[name] !== 'undefined'; });
+  if (typeof form.HezuoHFWCBMD !== 'undefined' && hasYears) {
+    values.YujihezuoJEBNHX = costPresent(form.HezuoHFWCBMD)
+      ? costRound(costNumber(form.HezuoHFWCBMD) * years) : form.HezuoHFWCBMD;
   }
   return values;
 }
@@ -119,11 +126,16 @@ export function calculateInstallationPointCosts(point, years) {
   var rent = costPresent(point.ShebeiDJZL) ? costRound(costNumber(point.ShebeiDJZL)) : null;
   var buy = costPresent(point.ShebeiDJ) ? costRound(costNumber(point.ShebeiDJ)) : null;
   var filter = costRound(costNumber(point.GenghuanLXJG));
+  // 两种方式共用单台年换芯价。此处只列示试算期换芯成本，避免在原服务费和饮水总成本中重复计费。
+  var filterPrice = Number(point.GenghuanLXJG);
+  var filterCost = costPresent(point.GenghuanLXJG) && isFinite(filterPrice) && filterPrice >= 0
+    ? costRound(filter * qty * years) : null;
   var rentSingle = rent === null ? null : costRound(power + water + rent);
   var buySingle = costRound(power + water + filter);
   var rentAnnual = rentSingle === null ? null : costRound(rentSingle * qty);
   var buyAnnual = costRound(buySingle * qty);
   var values = {
+    genghuanLXCBZL: filterCost, genghuanLXCBMD: filterCost,
     HezuoHYDCB: power, HezuoHYSCB: water, HezuoHFWCB: rent === null ? null : costRound(rent * qty),
     HezuoHYSZCB: rentSingle,
     HezuoHYSSBSL: qty, HezuoHYSZCBAll: rentAnnual, ShisuanNS: years,
@@ -212,7 +224,7 @@ export function aggregateInstallationPointCosts(points, years) {
   // 主表历史单台字段保留兼容，但含义改为全部点位合计，不再计算虚构的平均型号。
   result.HezuoHYSZCB = result.HezuoHYSZCBAll;
   result.HezuoHYSZCBMD = result.HezuoHYSZCBAllMD;
-  // 两个展示字段仅写父方案，不能加入点位计算字段清单后误写入子表。
+  // 合作金额仅写父方案，不能加入点位计算字段清单后误写入子表。
   var amounts = proposalCooperationAmounts(result);
   for (var name in amounts) result[name] = amounts[name];
   return result;

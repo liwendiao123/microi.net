@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { parse as parseVue } from '@vue/compiler-sfc';
 import { parse as parseJs } from '@babel/parser';
+import { reactive, isReactive } from 'vue';
+import { resolveV8ButtonVisibility, runV8ButtonVisibilityCodeAsync } from '../src/utils/v8-button-visibility.js';
 
 // 回放真实组件方法，避免只检查字段名而漏掉重复调用、切换记录和失败重试。
 const sourceRoot = process.env.MICROI_TABLECHILD_BASELINE;
@@ -20,8 +22,10 @@ function methodsOf(source) {
     const methods = component.properties.find(node => node.key?.name === 'methods').value;
     return Object.fromEntries(methods.properties.filter(node => node.type === 'ObjectMethod').map(node => {
         const text = script.slice(node.start, node.end);
-        const method = new Function('normalizeFormOpenMode', 'formTrace', `return ({${text}})[${JSON.stringify(node.key.name)}];`)(
-            (mode, rowId) => mode || (rowId ? 'View' : 'Add'), () => {});
+        const method = new Function('normalizeFormOpenMode', 'formTrace', 'resolveV8ButtonVisibility',
+            'runV8ButtonVisibilityCodeAsync', '_', `return ({${text}})[${JSON.stringify(node.key.name)}];`)(
+            (mode, rowId) => mode || (rowId ? 'View' : 'Add'), () => {}, resolveV8ButtonVisibility,
+            runV8ButtonVisibilityCodeAsync, { where: (rows, { FkId }) => rows.filter(row => row.FkId === FkId) });
         return [node.key.name, method];
     }));
 }
@@ -258,4 +262,89 @@ test('a late data callback from the previous child record cannot replace the swi
     ctx.TableRowId = 'new-row'; ctx.CurrentRowModel = { Id: 'new-row', Name: 'keep' };
     await ctx.CallbackSetFormData({ Id: 'old-row', Name: 'stale' });
     assert.equal(ctx.CurrentRowModel.Name, 'keep'); assert.equal(requests.length, 0); assert.equal(handled.length, 0);
+});
+
+function formButtonContext() {
+    const { ctx, requests, tips } = context();
+    ctx.HandlerBtnsAsync = full.HandlerBtnsAsync;
+    ctx.SetV8DefaultValue = () => {};
+    ctx.GetCurrentUser = { _IsAdmin: true };
+    ctx.DiyCommon.InitV8Code = async () => {};
+    return { ctx: reactive(ctx), requests, tips };
+}
+
+function menuWithFormButtons() {
+    const result = success('contract orders');
+    result.Data.FormBtns = [
+        { Id: 'approve', IsVisible: true, V8CodeShow: "return V8.Form.Status === 'Pending';" },
+        { Id: 'legacy', IsVisible: true, V8CodeShow: 'V8.Result = false;' }
+    ];
+    return result;
+}
+
+test('loading or reloading menu data does not expose buttons before checking the form', async () => {
+    const { ctx, requests } = formButtonContext();
+    const loaded = ctx.EnsureSysMenuModel();
+    requests[0].resolve(menuWithFormButtons());
+    await loaded;
+    assert.deepEqual(ctx.SysMenuModel.FormBtns.map(button => button.IsVisible), [false, false]);
+});
+
+test('a plain form callback is evaluated after Vue wraps the record', async () => {
+    const { ctx, requests } = formButtonContext();
+    const pending = ctx.CallbackSetFormData({ Id: 'child-row', Status: 'Pending' });
+    requests[0].resolve(menuWithFormButtons());
+    await pending;
+    assert.ok(isReactive(ctx.CurrentRowModel));
+    assert.deepEqual(ctx.SysMenuModel.FormBtns.map(button => button.IsVisible), [true, false]);
+});
+
+test('a preallocated form ID reloads the menu without exposing approval buttons on a new record', async () => {
+    const { ctx, requests } = formButtonContext();
+    ctx.FormMode = 'Add';
+    ctx.TableRowId = '';
+    const loaded = ctx.EnsureSysMenuModel();
+    requests[0].resolve(menuWithFormButtons());
+    await loaded;
+
+    ctx.TableRowId = 'new-order';
+    const pending = ctx.CallbackSetFormData({ Id: 'new-order', RenewalSourceId: 'original-order' });
+    requests[1].resolve(menuWithFormButtons());
+    await pending;
+    assert.deepEqual(ctx.SysMenuModel.FormBtns.map(button => button.IsVisible), [false, false]);
+
+    ctx.FormMode = 'Edit';
+    await ctx.CallbackSetFormData({ Id: 'new-order', Status: 'Pending' });
+    assert.deepEqual(ctx.SysMenuModel.FormBtns.map(button => button.IsVisible), [true, false]);
+});
+
+test('a visibility script failure keeps that button hidden and evaluates remaining buttons', async () => {
+    const { ctx, requests, tips } = formButtonContext();
+    const pending = ctx.CallbackSetFormData({ Id: 'child-row' });
+    const result = menuWithFormButtons();
+    result.Data.FormBtns[0].V8CodeShow = 'throw new Error("unavailable");';
+    result.Data.FormBtns[1].V8CodeShow = 'return true;';
+    requests[0].resolve(result);
+    await pending;
+    assert.match(tips[0], /unavailable/);
+    assert.deepEqual(ctx.SysMenuModel.FormBtns.map(button => button.IsVisible), [false, true]);
+});
+
+test('a slower visibility check cannot restore a button on the refreshed form', async () => {
+    const { ctx, requests } = formButtonContext();
+    const loaded = ctx.EnsureSysMenuModel();
+    requests[0].resolve(menuWithFormButtons());
+    await loaded;
+    const oldForm = ctx.CurrentRowModel;
+    ctx.SysMenuModel.FormBtns[0].V8CodeShow = 'return V8.waitForResult ? await V8.waitForResult() : false;';
+    let finishVisibility;
+    const oldCheck = ctx.HandlerBtnsAsync(ctx.SysMenuModel.FormBtns, oldForm, {
+        waitForResult: () => new Promise(resolve => { finishVisibility = resolve; })
+    });
+    await tick();
+    const current = ctx.CallbackSetFormData({ Id: 'child-row', Status: 'Approved' });
+    await current;
+    finishVisibility(true);
+    await oldCheck;
+    assert.deepEqual(ctx.SysMenuModel.FormBtns.map(button => button.IsVisible), [false, false]);
 });

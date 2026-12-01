@@ -262,6 +262,7 @@ import {
 import { V8, getUser } from '@/utils/request.js'
 import { isHtmlValue, normalizeRichTextHtml } from '@/platform/display.js'
 import { formatRegionSelection } from '@/platform/region-value.mjs'
+import { mapPickerCenter } from '@/platform/location.js'
 import { getSafeAreaMetrics } from '@/utils/safe-area.js'
 import { positionNativeSelector } from '@/platform/native-selector-position.mjs'
 import { nativeTreeConfig, nativeTreeOptions, nativeTreeSelectionValues, nativeTreeSelectionKey, collectNativeTreeRows } from '@/platform/native-tree-options.mjs'
@@ -1015,7 +1016,11 @@ export default {
       this.emitValue(JSON.stringify(event.detail.value))
     },
     chooseLocation() {
-      uni.chooseLocation({ success: (location) => this.emitValue(JSON.stringify({ address: location.address || location.name, name: location.name, latitude: location.latitude, longitude: location.longitude })) })
+      const { latitude, longitude, Latitude, Longitude } = this.mapValue
+      uni.chooseLocation({
+        ...mapPickerCenter(latitude ?? Latitude, longitude ?? Longitude),
+        success: (location) => this.emitValue(JSON.stringify({ address: location.address || location.name, name: location.name, latitude: location.latitude, longitude: location.longitude }))
+      })
     },
     clearDateValue() {
       // 一次清空整个模型（含时分），并通知表单联动；权限变化后的迟到点击不能修改只读值。

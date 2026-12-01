@@ -25,7 +25,7 @@ function fixture(options = {}) {
     value(next) { value = next } }
 }
 
-test('只提示微信已核验的未关注状态，首页不要求业务账号已绑定', () => {
+test('微信已核验为未关注时可提示，无需先绑定业务账号', () => {
   assert.equal(canPromptServiceAccountFollow(unfollowed), true)
   assert.equal(canPromptServiceAccountFollow({ ...unfollowed, BindingStatus: 'authorization_required' }), true)
   for (const value of [null, {}, { ...unfollowed, FollowStatusVerified: undefined },
@@ -33,12 +33,23 @@ test('只提示微信已核验的未关注状态，首页不要求业务账号�
     { ...unfollowed, FollowStatus: 'unknown' }, { ...unfollowed, NotificationEnabled: false },
     { ...unfollowed, Username: '' }]) assert.equal(canPromptServiceAccountFollow(value), false)
 })
-test('已关注、未知或未核验不弹；不能用 Ready=false 推导未关注', async () => {
+test('已关注或未取得提示资格时不弹，Ready=false 不触发提示', async () => {
   for (const value of [{ ...unfollowed, FollowStatus: 'followed', Ready: true },
     { ...unfollowed, FollowStatus: 'unknown', Ready: false },
     { ...unfollowed, FollowStatusVerified: false, Ready: false }]) {
     const f = fixture({ value }); assert.equal(await f.controller.check(), false); assert.equal(f.shown, null)
   }
+})
+test('服务端确认无映射时沿用去关注弹窗及免提醒，已关注或配置无效不触发', async () => {
+  const value = { ...unfollowed, FollowStatus: 'unknown', FollowStatusVerified: false, FollowPromptEligible: true }
+  const firstVisit = fixture({ value })
+  assert.equal(await firstVisit.controller.check(), true)
+  assert.equal(firstVisit.shown.FollowStatus, 'unknown')
+  firstVisit.controller.dismiss()
+  assert.equal(await fixture({ value, storage: firstVisit.storage }).controller.check(), false)
+  assert.equal(canPromptServiceAccountFollow({ ...value, FollowStatus: 'followed', FollowStatusVerified: true }), false)
+  assert.equal(canPromptServiceAccountFollow({ ...value, NotificationEnabled: false }), false)
+  assert.equal(canPromptServiceAccountFollow({ ...value, Username: '' }), false)
 })
 test('关闭立即生效，持久化 7 天冷却，重新创建也不重复；到期后可提示', async () => {
   const f = fixture(); assert.equal(await f.controller.check(), true)

@@ -1,4 +1,5 @@
 import { buildTaskScopeWhere } from './task-responsibility.mjs'
+import { navigateToVisitCheckin } from './checkin-location.js'
 
 async function repairMetrics(callApiEngine, context) {
   if (!context.QueryRequired) return context
@@ -136,7 +137,11 @@ export async function openBusiness(context, key) {
   } else if (moduleConfig.target === 'native-list') {
     uni.navigateTo({ url: `/pages/business/list?key=${encodeURIComponent(key)}` })
   } else if (moduleConfig.target === 'native-page') {
-    uni.navigateTo({ url: moduleConfig.path })
+    if (moduleConfig.path === '/pages/native/checkin') {
+      navigateToVisitCheckin({ url: moduleConfig.path })
+    } else {
+      uni.navigateTo({ url: moduleConfig.path })
+    }
   } else if (moduleConfig.target === 'form-add') {
     await openForm({
       table: moduleConfig.table,

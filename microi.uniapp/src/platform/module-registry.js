@@ -354,10 +354,22 @@ export async function loadApiModuleDefinition(config, refresh = false) {
 }
 
 export async function loadModuleDefinition(menuId, refresh = false, options = {}) {
-  const modules = await loadAccessibleModules(refresh)
-  let module = modules.find((item) =>
-    String(item.menuId) === String(menuId) || String(item.key) === String(menuId)
-  )
+  const authorizedMenu = options.authorizedMenu
+  let module
+  let tableModel
+  if (authorizedMenu?.Id && String(authorizedMenu.Id) === String(menuId) && menuVisible(authorizedMenu)) {
+    module = baseModule(authorizedMenu, null)
+    if (!module.table) {
+      const tableMap = await loadTableMap([{ menu: authorizedMenu }])
+      tableModel = tableMap.get(String(authorizedMenu.DiyTableId))
+      module = baseModule(authorizedMenu, null, tableModel)
+    }
+  } else {
+    const modules = await loadAccessibleModules(refresh)
+    module = modules.find((item) =>
+      String(item.menuId) === String(menuId) || String(item.key) === String(menuId)
+    )
+  }
   // 隐藏菜单回读只能由关联子表等明确场景开启。普通业务列表仍只认
   // Display/AppDisplay 可见模块，避免主列表被隐藏子菜单定义替换。
   if (!module && options.includeHidden === true) {
@@ -368,21 +380,15 @@ export async function loadModuleDefinition(menuId, refresh = false, options = {}
       module = baseModule(menu, null, table)
     }
   }
-  if (!module) throw new Error('模块不存在或当前账号无权访问')
-  const definition = await loadNativeFormDefinition(module.table, refresh, {
+  if (!module?.table) throw new Error('模块不存在或当前账号无权访问')
+  const authorization = {
     menuId: module.menuId,
     moduleEngineKey: module.key
-  })
-  let metadataFields = []
-  try {
-    metadataFields = await loadNativeModuleFields(module.menu, {
-      menuId: module.menuId,
-      moduleEngineKey: module.key,
-      refresh
-    })
-  } catch (error) {
-    // Older servers can still render projection fields as text while keeping the list available.
   }
+  const [definition, metadataFields] = await Promise.all([
+    loadNativeFormDefinition(module.table, refresh, { ...authorization, tableModel }),
+    loadNativeModuleFields(module.menu, { ...authorization, refresh }).catch(() => [])
+  ])
   return createModuleDefinition(module, definition, metadataFields)
 }
 

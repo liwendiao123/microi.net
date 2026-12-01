@@ -2,9 +2,10 @@ export const FOLLOW_PROMPT_COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000
 export const FOLLOW_STATUS_INTERVAL_MS = 60 * 1000
 
 export function canPromptServiceAccountFollow(status) {
-  // 首页关注事实来自微信核验，业务账号绑定状态由设置页单独管理。
-  return status?.FollowStatusVerified === true && status.FollowStatus === 'not_followed'
-    && status.NotificationEnabled === true && /^gh_[a-zA-Z0-9]{6,40}$/.test(status.Username || '')
+  if (status?.NotificationEnabled !== true || !/^gh_[a-zA-Z0-9]{6,40}$/.test(status.Username || '')) return false
+  if (status.FollowStatusVerified === true) return status.FollowStatus === 'not_followed'
+  // 服务端只在微信身份有效且没有服务号映射时允许引导，关注事实仍是未知。
+  return status.FollowStatus === 'unknown' && status.FollowStatusVerified === false && status.FollowPromptEligible === true
 }
 
 export function createServiceNotificationPrompt({ getIdentity, status, readStorage, writeStorage,

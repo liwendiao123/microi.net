@@ -111,8 +111,8 @@ function applyCostForm(values) {
 }
 `
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.1.1',
-  '校验点位归属和输入，已保存方案按其试算年数计算，新增方案允许按预分配关联先保存点位；小程序快速新增和复制在父方案锁内分配排序。', server + `
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.1.3',
+  '校验点位归属和输入，按方案年数和设备数量计算点位费用及租赁、买断换芯成本，允许归属明确的草稿点位先保存，快速新增和复制时在父方案锁内分配排序。', server + `
 var form = mergedCostForm();
 var oldParent = V8.OldForm && V8.OldForm.AnzhuangdianweiId;
 if (oldParent && oldParent != form.AnzhuangdianweiId) return { Code: 0, Msg: '安装点位不能直接转移到另一需求方案，请复制到目标方案' };
@@ -132,8 +132,8 @@ applyCostForm(calculateInstallationPointCosts(form, proposalCostYears(parent || 
 return { Code: 1 };
 `)
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.1.9',
-  '点位新增、修改、复制或删除后，在同一事务刷新已保存方案的设备总数、人数和费用汇总；未保存方案在首次保存时统一汇总。', server + `
+event('diy_anzhuang_dw', '需求方案安装点位', 'SubmitAfterServerV8', '后端表单提交后V8事件', 'v1.2.3',
+  '点位新增、修改、复制或删除后，在同一事务刷新父方案设备数、人数、费用和各点位换芯成本合计。', server + `
 var form = mergedCostForm();
 var parent = lockCostPlan(form.AnzhuangdianweiId, true);
 if (!parent) return { Code: 1 };
@@ -146,8 +146,8 @@ if (!saved || saved.Code != 1) return { Code: 0, Msg: saved && saved.Msg || '需
 return { Code: 1 };
 `)
 
-event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.2.0',
-  '按方案试算年数批量重算点位，包括方案首次保存前已关联的点位，并累计所有点位的设备数、人数和费用。', server + `
+event('diy_kehufaxx', '需求方案', 'SubmitBeforeServerV8', '后端表单提交前V8事件', 'v1.2.4',
+  '按方案试算年数重算全部点位费用和换芯成本，包括首次保存前的点位，并累计设备数、人数和费用。', server + `
 if (costIsDelete) return { Code: 1 };
 var form = mergedCostForm();
 var error = validateProposalCostInputs(form, false);
@@ -183,9 +183,11 @@ applyCostForm(summary);
 return { Code: 1 };
 `)
 
-event('diy_anzhuang_dw', '需求方案安装点位', 'InFormV8', '前端表单进入V8事件', 'v1.0.0',
-  '进入点位时继承父方案试算年数，保留原设备数量并实时预览点位费用。', `
+event('diy_anzhuang_dw', '需求方案安装点位', 'InFormV8', '前端表单进入V8事件', 'v1.0.8',
+  '进入点位时继承父方案试算年数，保留设备数量，实时预览点位费用和只读换芯成本。', `
 if (V8.LoadMode === 'Design') return;
+V8.FieldSet('genghuanLXCBZL', 'Readonly', true);
+V8.FieldSet('genghuanLXCBMD', 'Readonly', true);
 if (!costPresent(V8.Form.ShebeiSL)) V8.Form.ShebeiSL = 1;
 if (V8.FormMode === 'Add' && !costPresent(V8.Form.DangqianYSSBSL)) V8.Form.DangqianYSSBSL = 1;
 var parent = V8.ParentV8 && V8.ParentV8.Form;
@@ -219,9 +221,11 @@ if (typeof window.CalcHezuohou === 'function') {
 }
 `)
 
-event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.1.7',
-  '新增方案默认试算一年并沿用同客户的排序规则，按主表年数刷新点位费用，并直接回填派生字段以避免触发重复刷新。', `
+event('diy_kehufaxx', '需求方案', 'InFormV8', '前端表单进入V8事件', 'v1.2.1',
+  '新增方案默认试算一年并沿用同客户排序规则，按主表年数刷新费用和只读换芯成本合计。', `
 if (V8.LoadMode === 'Design') return;
+V8.FieldSet('genghuanLXCBZL', 'Readonly', true);
+V8.FieldSet('genghuanLXCBMD', 'Readonly', true);
 if (V8.FormMode === 'Add' && !costPresent(V8.Form.HesuanNS)) V8.Form.HesuanNS = 1;
 window.CalcProposalCooperationAmounts = function () {
   var cooperationAmounts = proposalCooperationAmounts(V8.Form);
@@ -320,7 +324,7 @@ window.CalcHezuoqian();
 await V8.RefreshProposalPointCosts();
 `)
 
-event('diy_kehufaxx', '需求方案', 'DataFilterV8', '后端数据处理V8事件', 'v1.0.0',
+event('diy_kehufaxx', '需求方案', 'DataFilterV8', '后端数据处理V8事件', 'v1.1.0',
   '读取需求方案时按设备和年度服务费用补齐预计合作金额，排除客户自付水电；仅修改返回数据，缺少计算输入时保留原值。', `
 // 查看历史记录时即时展示同口径金额，数据库持久化仍由正常保存和点位汇总负责。
 var cooperationAmounts = proposalCooperationAmounts(V8.Form);
@@ -331,9 +335,9 @@ const engineFile = path.join(target, '接口引擎/客户管理/客户方案一�
 const engine = `/*
  * V8 ApiEngine
  * ApiEngineKey: xjy_compare_customer_proposals
- * Version: v1.1.4
+ * Version: v1.2.5
  * 功能说明：
- * - 读取授权方案的全部点位，统一年数计算租赁和买断成本；人工确认设备适配后，校验同一客户及已填需求和完整报价，返回成本排名、并列推荐、节省金额与排除原因；兼容单方案预览，不写库。
+ * - 读取授权方案的全部点位，统一年数计算租赁、买断和换芯成本。根据需求与报价提供比价推荐，兼容单方案预览。
  */
 ${common}
 ${recommendation}

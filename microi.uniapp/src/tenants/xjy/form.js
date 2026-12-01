@@ -1,10 +1,12 @@
 import { resolveOrderStatus } from './order-status.mjs'
+import { navigateToVisitCheckin } from './checkin-location.js'
 import { faultAssignmentParams, FAULT_ASSIGNMENT_COMMAND } from './fault-assignment.mjs'
 import { openPdfFile } from '@/platform/pdf-file.js'
 import { PROPOSAL_PDF_ACTION, proposalPdfPresentation, exportProposalPdf } from './proposal-pdf.mjs'
 import {
-  normalizeChosenLocation,
-  reverseGeocode,
+  mapPickerCenter,
+  requestMapPosition,
+  resolveMapSelection,
   stripRegionFromAddress
 } from '@/platform/location.js'
 import {
@@ -906,21 +908,9 @@ async function initializeOrderDraft(context) {
   }
 }
 
-function requestCurrentLocation() {
+function requestChosenLocation(position = {}) {
   return new Promise((resolve, reject) => {
-    uni.getLocation({
-      type: 'gcj02',
-      isHighAccuracy: true,
-      highAccuracyExpireTime: 5000,
-      success: resolve,
-      fail: reject
-    })
-  })
-}
-
-function requestChosenLocation() {
-  return new Promise((resolve, reject) => {
-    uni.chooseLocation({ success: resolve, fail: reject })
+    uni.chooseLocation({ ...mapPickerCenter(position.latitude, position.longitude), success: resolve, fail: reject })
   })
 }
 
@@ -1679,36 +1669,37 @@ async function locateCustomer(context, chooseFromMap) {
   const editableLocationForm = (isCustomerForm(context) || isCustomerAddressForm(context)) &&
     ['Add', 'Edit'].includes(context.mode)
   if (!editableLocationForm || context.state.locating) return
+  const requestId = ++context.state.locationRequestId
+  const isCurrent = () => isCurrentFormLocation(context, requestId)
+  const onPosition = (position) => { if (isCurrent()) context.state.locationPreview = position }
   context.state.locating = true
   try {
     const source = chooseFromMap
-      ? await requestChosenLocation()
-      : await requestCurrentLocation()
-    let geocode = null
-    try {
-      geocode = await reverseGeocode(source.longitude, source.latitude, {
-        apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE
-      })
-    } catch (error) {
-      // 地图选点已经包含地址时，逆地理编码失败不阻断保存。
-    }
-    const location = normalizeChosenLocation(source, geocode)
-    applyCustomerLocation(context, location)
+      ? await requestChosenLocation(formMapPosition(context, CUSTOMER_LOCATION_FIELDS, '详细地址'))
+      : await requestMapPosition(options => uni.getLocation(options), onPosition)
+    if (!isCurrent()) return
+    const location = await resolveMapSelection(source, { apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE, onPosition })
+    if (!isCurrent()) return
+    // 已填写的地址缺少可确认的新地址时，保留原位置，避免旧地址和新坐标被一起保存。
+    const addressName = fieldName(context, CUSTOMER_LOCATION_FIELDS.address, '详细地址')
+    if (location.address || !context.form[addressName]) applyCustomerLocation(context, location)
     if (chooseFromMap) {
-      uni.showToast({ title: '位置已更新', icon: 'success' })
+      uni.showToast(location.address
+        ? { title: '位置已更新', icon: 'success' }
+        : { title: '未获取到详细地址，请重新选点', icon: 'none' })
     } else if (!location.address || !location.region.length) {
       uni.showToast({ title: '已获取坐标，地址解析失败', icon: 'none' })
     }
   } catch (error) {
     const message = String(error && error.errMsg || error && error.message || '')
-    if (!/cancel/i.test(message)) {
+    if (isCurrent() && !/cancel/i.test(message)) {
       uni.showToast({
         title: chooseFromMap ? '位置选择失败' : '自动定位失败，请点击重新定位',
         icon: 'none'
       })
     }
   } finally {
-    context.state.locating = false
+    finishFormLocation(context, requestId)
   }
 }
 
@@ -1743,17 +1734,11 @@ async function locateBusinessAddress(context) {
     !['Add', 'Edit'].includes(context.mode) || context.state.locating) return
   context.state.locating = true
   try {
-    const source = await requestChosenLocation()
-    let geocode = null
-    try {
-      geocode = await reverseGeocode(source.longitude, source.latitude, {
-        apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE
-      })
-    } catch (error) {
-      // 地图选点已经包含地址时，逆地理编码失败不阻断保存。
-    }
-    const location = normalizeChosenLocation(source, geocode)
-    if (!validCoordinatePair(location.latitude, location.longitude)) throw new Error('定位坐标无效')
+    const { latitudeName, longitudeName } = businessAddressLocationConfig(context)
+    const source = await requestChosenLocation({
+      latitude: context.form[latitudeName], longitude: context.form[longitudeName]
+    })
+    const location = await resolveMapSelection(source, { apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE })
     if (!location.address) throw new Error('未获取到详细地址')
     if (!Array.isArray(location.region) || !location.region.length) throw new Error('未获取到省市区信息')
     applyBusinessAddressLocation(context, location)
@@ -1769,11 +1754,45 @@ async function locateBusinessAddress(context) {
 }
 
 function validCoordinatePair(latitude, longitude) {
+  if (latitude == null || longitude == null || String(latitude).trim() === '' ||
+    String(longitude).trim() === '') return false
   const lat = Number(latitude)
   const lng = Number(longitude)
   return Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
     Number.isFinite(lng) && lng >= -180 && lng <= 180 &&
     !(lat === 0 && lng === 0)
+}
+
+function formMapPosition(context, fields, addressLabel) {
+  const saved = {
+    latitude: context.form[fieldName(context, fields.latitude)],
+    longitude: context.form[fieldName(context, fields.longitude)],
+    address: context.form[fieldName(context, fields.address, addressLabel)]
+  }
+  const preview = context.state?.locationPreview
+  const position = preview || saved
+  const mapReady = validCoordinatePair(position.latitude, position.longitude)
+  return {
+    latitude: mapReady ? Number(position.latitude) : null,
+    longitude: mapReady ? Number(position.longitude) : null,
+    address: String(position.address || ''),
+    markerIcon: '/static/xjy/map.png',
+    mapReady,
+    statusText: preview
+      ? (preview.address === undefined ? '已显示大致位置，正在确认坐标…' : '正在解析地址…')
+      : ''
+  }
+}
+
+function isCurrentFormLocation(context, requestId) {
+  return context.state.locationRequestId === requestId &&
+    (!context.readCurrentForm || Boolean(context.readCurrentForm()))
+}
+
+function finishFormLocation(context, requestId) {
+  if (context.state.locationRequestId !== requestId) return
+  context.state.locationPreview = null
+  context.state.locating = false
 }
 
 function applyInstallationPositionLocation(context, location, options = {}) {
@@ -1921,17 +1940,8 @@ async function locateInstallationPosition(context) {
   if (!isInstallationPositionEditable(context) || context.state.locating) return
   context.state.locating = true
   try {
-    const source = await requestChosenLocation()
-    let geocode = null
-    try {
-      geocode = await reverseGeocode(source.longitude, source.latitude, {
-        apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE
-      })
-    } catch (error) {
-      // 微信地图选点自带有效地址时，逆地理编码失败不阻断用户保存。
-    }
-    const location = normalizeChosenLocation(source, geocode)
-    if (!validCoordinatePair(location.latitude, location.longitude)) throw new Error('定位坐标无效')
+    const source = await requestChosenLocation(formMapPosition(context, INSTALLATION_POSITION_LOCATION_FIELDS, '安装位置'))
+    const location = await resolveMapSelection(source, { apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE })
     if (!location.address) throw new Error('未获取到详细地址')
     applyInstallationPositionLocation(context, location)
     uni.showToast({ title: '安装位置已更新', icon: 'success' })
@@ -1960,71 +1970,45 @@ function applyCheckinLocation(context, location) {
   const latitudeName = fieldName(context, CHECKIN_FIELDS.latitude)
   const longitude = Number(location.longitude)
   const latitude = Number(location.latitude)
-  const hasCoordinates = Number.isFinite(longitude) && longitude >= -180 && longitude <= 180 &&
-    Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
   const addressName = fieldName(context, CHECKIN_FIELDS.address, '签到地点')
   const locationValues = {
-    ...(location.address ? { [addressName]: location.address } : {}),
-    ...(hasCoordinates ? { [longitudeName]: longitude, [latitudeName]: latitude } : {})
+    [addressName]: location.address,
+    [longitudeName]: longitude,
+    [latitudeName]: latitude
   }
-  if (Object.keys(locationValues).length) context.patchForm(locationValues)
-  context.state.checkinLocation = {
-    ...(context.state.checkinLocation || {}),
-    ...location,
-    ...(hasCoordinates ? { longitude, latitude } : {}),
-    address: location.address || context.state.checkinLocation?.address || context.form[addressName] || ''
-  }
+  context.patchForm(locationValues)
   context.state.checkinValues = {
     ...(context.state.checkinValues || {}),
     ...locationValues
   }
 }
 
-function scheduleCheckinMapMount(context) {
-  if (context.state.checkinMapReady || context.state.checkinMapTimer) return
-  context.state.checkinMapTimer = setTimeout(() => {
-    context.state.checkinMapReady = true
-    context.state.checkinMapTimer = null
-  }, 180)
-}
-
 async function locateCheckin(context, chooseFromMap) {
   if (!isCheckinEditable(context) || context.state.locating) return
+  const requestId = ++context.state.locationRequestId
+  const isCurrent = () => isCurrentFormLocation(context, requestId)
+  const onPosition = (position) => { if (isCurrent()) context.state.locationPreview = position }
   context.state.locating = true
   try {
     const source = chooseFromMap
-      ? await requestChosenLocation()
-      : await requestCurrentLocation()
-    // 先提交坐标给页面并延迟挂载地图，地址解析不再阻塞地图和表单交互。
-    const immediate = normalizeChosenLocation(source, null)
-    applyCheckinLocation(context, immediate)
-    scheduleCheckinMapMount(context)
-    if (immediate.address) {
-      if (chooseFromMap) uni.showToast({ title: '签到地点已更新', icon: 'success' })
-      return
-    }
-    let geocode = null
-    try {
-      geocode = await reverseGeocode(source.longitude, source.latitude, {
-        apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE
-      })
-    } catch (error) {
-      // 地图选点自带地址时仍可继续；自动定位会在下方校验地址。
-    }
-    const location = normalizeChosenLocation(source, geocode)
+      ? await requestChosenLocation(formMapPosition(context, CHECKIN_FIELDS, '签到地点'))
+      : await requestMapPosition(options => uni.getLocation(options), onPosition)
+    if (!isCurrent()) return
+    const location = await resolveMapSelection(source, { apiEngineKey: AMAP_REVERSE_GEOCODE_ENGINE, requireRegion: false, onPosition })
+    if (!isCurrent()) return
     if (!location.address) throw new Error('当前坐标的详细地址解析失败')
     applyCheckinLocation(context, location)
     if (chooseFromMap) uni.showToast({ title: '签到地点已更新', icon: 'success' })
   } catch (error) {
     const message = String(error && error.errMsg || error && error.message || '')
-    if (!/cancel/i.test(message)) {
+    if (isCurrent() && !/cancel/i.test(message)) {
       uni.showToast({
         title: chooseFromMap ? '位置选择失败' : '自动定位失败，请点击重新定位',
         icon: 'none'
       })
     }
   } finally {
-    context.state.locating = false
+    finishFormLocation(context, requestId)
   }
 }
 
@@ -2082,18 +2066,13 @@ export function createState() {
   return {
     locating: false,
     locationInitialized: false,
+    locationRequestId: 0,
+    locationPreview: null,
     locationValues: {},
     businessLocationValues: {},
     personnelValues: {},
     checkinInitialized: false,
     checkinValues: {},
-    checkinLocation: {
-      latitude: 0,
-      longitude: 0,
-      address: ''
-    },
-    checkinMapReady: false,
-    checkinMapTimer: null,
     currentTime: '',
     followupInitialized: false,
     leadFollowupInitialized: false,
@@ -2219,31 +2198,12 @@ export async function initialize(context) {
   if ((isCustomerAdd(context) || isCustomerAddressAdd(context)) &&
     !context.state.locationInitialized) {
     context.state.locationInitialized = true
-    setTimeout(() => locateCustomer(context, false), 0)
+    if (!formMapPosition(context, CUSTOMER_LOCATION_FIELDS, '详细地址').mapReady) void locateCustomer(context, false)
   }
   if (isCheckinEditable(context) && !context.state.checkinInitialized) {
     context.state.checkinInitialized = true
-    const addressName = fieldName(context, CHECKIN_FIELDS.address, '签到地点')
-    const longitudeName = fieldName(context, CHECKIN_FIELDS.longitude)
-    const latitudeName = fieldName(context, CHECKIN_FIELDS.latitude)
-    const rawLongitude = context.form[longitudeName]
-    const rawLatitude = context.form[latitudeName]
-    const longitude = rawLongitude === null || rawLongitude === undefined || String(rawLongitude).trim() === ''
-      ? null
-      : Number(rawLongitude)
-    const latitude = rawLatitude === null || rawLatitude === undefined || String(rawLatitude).trim() === ''
-      ? null
-      : Number(rawLatitude)
-    const hasSavedCoordinates = Number.isFinite(longitude) && longitude >= -180 && longitude <= 180 &&
-      Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
-    context.state.checkinLocation = {
-      ...(context.state.checkinLocation || {}),
-      latitude: hasSavedCoordinates ? latitude : 0,
-      longitude: hasSavedCoordinates ? longitude : 0,
-      address: String(context.form[addressName] || '')
-    }
-    if (hasSavedCoordinates) scheduleCheckinMapMount(context)
     if (isCheckinAdd(context)) {
+      if (!formMapPosition(context, CHECKIN_FIELDS, '签到地点').mapReady) void locateCheckin(context, false)
       context.state.currentTime = currentTimestamp()
       applyCheckinTime(context)
       const targetTypeName = fieldName(context, CHECKIN_FIELDS.targetType, '拜访对象类型')
@@ -2258,7 +2218,6 @@ export async function initialize(context) {
         ...(context.state.checkinValues || {}),
         [userName]: user.Name
       }
-      setTimeout(() => locateCheckin(context, false), 60)
     }
   }
   if (isFollowupForm(context)) {
@@ -2406,38 +2365,28 @@ export function getPresentation(context) {
       detailPoster: customerCasePoster(context)
     }
   }
-  if (isCheckinEditable(context)) {
-    const location = context.state.checkinLocation || {}
+  if (isCheckinForm(context)) {
+    const editable = isCheckinEditable(context)
     return {
       location: {
+        ...formMapPosition(context, CHECKIN_FIELDS, '签到地点'),
         title: '现场位置',
-        actionKey: 'xjy-checkin-location',
+        actionKey: editable ? 'xjy-checkin-location' : '',
         actionLabel: context.state.locating ? '定位中…' : '重新定位',
         locating: Boolean(context.state.locating),
-        mapReady: Boolean(context.state.checkinMapReady),
-        latitude: Number(location.latitude || 0),
-        longitude: Number(location.longitude || 0),
-        address: String(location.address || ''),
-        emptyText: '点击获取当前位置'
+        emptyText: editable ? '点击获取当前位置' : '该记录暂未保存坐标'
       }
     }
   }
   if (isCustomerAddressForm(context)) {
-    const latitudeName = fieldName(context, CUSTOMER_LOCATION_FIELDS.latitude)
-    const longitudeName = fieldName(context, CUSTOMER_LOCATION_FIELDS.longitude)
-    const addressName = fieldName(context, CUSTOMER_LOCATION_FIELDS.address, '详细地址')
     const editable = context.mode !== 'View'
     return {
       location: {
+        ...formMapPosition(context, CUSTOMER_LOCATION_FIELDS, '详细地址'),
         title: '地址定位',
         actionKey: editable ? 'xjy-customer-address-location' : '',
         actionLabel: context.state.locating ? '定位中…' : '重新定位',
         locating: Boolean(context.state.locating),
-        // 地址坐标已随表单回读，无需等待打卡定位计时器即可挂载地图。
-        mapReady: validCoordinatePair(context.form[latitudeName], context.form[longitudeName]),
-        latitude: Number(context.form[latitudeName] || 0),
-        longitude: Number(context.form[longitudeName] || 0),
-        address: String(context.form[addressName] || ''),
         emptyText: editable ? '点击选择地址位置' : '该地址暂未保存坐标'
       }
     }
@@ -2484,7 +2433,7 @@ export async function runPresentationAction(context, action) {
       `customerId=${encodeURIComponent(customerId)}`,
       `customer=${encodeURIComponent(customerName)}`
     ]
-    uni.navigateTo({
+    navigateToVisitCheckin({
       url: `/pages/native/checkin?${params.join('&')}`,
       success: (result) => {
         if (result.eventChannel && typeof result.eventChannel.on === 'function') {
@@ -2598,20 +2547,10 @@ export function getFieldPresentation(context, field) {
   const component = String(field.component || field.Component || '').toLowerCase()
   if (label !== '客户地图' && !['map', 'maparea'].includes(component)) return {}
 
-  const latitudeName = fieldName(context, CUSTOMER_LOCATION_FIELDS.latitude)
-  const longitudeName = fieldName(context, CUSTOMER_LOCATION_FIELDS.longitude)
-  const addressName = fieldName(context, CUSTOMER_LOCATION_FIELDS.address, '详细地址')
-  const latitude = Number(context.form[latitudeName])
-  const longitude = Number(context.form[longitudeName])
-  const hasCoordinates = Number.isFinite(latitude) && latitude !== 0 &&
-    Number.isFinite(longitude) && longitude !== 0
-
   return {
     type: 'map',
-    latitude: hasCoordinates ? latitude : 0,
-    longitude: hasCoordinates ? longitude : 0,
-    address: String(context.form[addressName] || ''),
-    emptyText: context.mode === 'Add' ? '正在获取客户位置…' : '该客户暂未保存位置信息'
+    ...formMapPosition(context, CUSTOMER_LOCATION_FIELDS, '详细地址'),
+    emptyText: context.state?.locating ? '正在获取客户位置…' : '该客户暂未保存位置信息'
   }
 }
 
@@ -3587,11 +3526,14 @@ export async function beforeSubmit(context) {
       Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
     const values = {
       ...context.state.checkinValues,
-      [addressName]: context.form[addressName] || context.state.checkinLocation.address || '',
+      [addressName]: context.form[addressName] || '',
       [customerIdName]: targetType === '客户' ? context.form[customerIdName] || '' : '',
       ...(hasCoordinates ? { [longitudeName]: longitude, [latitudeName]: latitude } : {})
     }
     if (isCheckinAdd(context)) {
+      if (!validCoordinatePair(latitude, longitude) || !String(values[addressName]).trim()) {
+        throw new Error('请先获取有效签到位置')
+      }
       const user = await verifiedCurrentUserOption()
       values[timeName] = context.form[timeName] || context.state.currentTime || currentTimestamp()
       values[userName] = user.Name
@@ -3687,8 +3629,13 @@ export async function refreshDerivedValues(context) {
     if (!result || Number(result.Code) !== 1 || !result.Data?.[0]?.CostFields) {
       throw new Error(result?.Msg || '方案成本汇总读取失败')
     }
-    const { CostFields, DeviceCount } = result.Data[0]
-    const values = proposalSummaryValues(CostFields, DeviceCount)
+    const { CostFields, DeviceCount, Locations, PointCount } = result.Data[0]
+    const values = { ...proposalSummaryValues(CostFields, DeviceCount) }
+    const missingFilterCosts = ['genghuanLXCBZL', 'genghuanLXCBMD'].filter(name => values[name] === undefined)
+    if (missingFilterCosts.length && Array.isArray(Locations) && Locations.length === PointCount) {
+      const totals = aggregateInstallationPointCosts(Locations, years)
+      for (const name of missingFilterCosts) values[name] = totals[name]
+    }
     context.patchForm(values)
     return values
   }
@@ -3751,9 +3698,8 @@ export function dispose(context) {
       uni.showToast({ title: '草稿暂未释放，将由系统自动回收', icon: 'none' })
     })
   }
-  if (context.state && context.state.checkinMapTimer) {
-    clearTimeout(context.state.checkinMapTimer)
-    context.state.checkinMapTimer = null
+  if (context.state) {
+    finishFormLocation(context, ++context.state.locationRequestId)
   }
 }
 

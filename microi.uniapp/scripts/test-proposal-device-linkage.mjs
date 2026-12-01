@@ -13,7 +13,7 @@ const read = (file) => fs.readFileSync(new URL(`../src/${file}`, import.meta.url
 const stripImports = (source) => source.replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
 
 // 执行实际表单钩子、卡片事件和保存方法，仅替换网络与页面宿主。
-function runtime({ draft = false, failure = false } = {}) {
+function runtime({ draft = false, failure = false, projectComparison = (summary) => summary } = {}) {
   const writes = [], notices = [], summaries = []
   const other = { Id: 'point-2', ShebeiSL: 1, Renshu: 20, ShebeiDJZL: 100, ShebeiDJ: 1000, GenghuanLXJG: 50 }
   const point = { ...installation.proposalInstallationDraft('point-1'), ShebeiSL: 2, AnzhuangCS: '教学楼' }
@@ -30,8 +30,9 @@ function runtime({ draft = false, failure = false } = {}) {
     } },
     ApiEngine: { async Run(key, params) {
       summaries.push({ key, params })
-      const CostFields = costs.aggregateInstallationPointCosts([saved, other], params.Years)
-      return { Code: 1, Data: [{ CostFields, DeviceCount: CostFields.HezuoHYSSBSL }] }
+      const Locations = [saved, other].map((row) => ({ ...row }))
+      const CostFields = costs.aggregateInstallationPointCosts(Locations, params.Years)
+      return { Code: 1, Data: [projectComparison({ CostFields, Locations, PointCount: Locations.length, DeviceCount: CostFields.HezuoHYSSBSL })] }
     } }
   }
   const scope = { ...installation, ...costs, ...calculation, ...renewal, proposalCostFieldPresentation, V8, console, setTimeout, clearTimeout,
@@ -87,6 +88,65 @@ test('已保存方案从既有比价接口读取全量设备总数', async () =>
   await hooks.refreshDerivedValues(parent)
   assert.equal(parent.form.ShebeiZS, '3')
   assert.equal(parent.form.ChangsuoDWSL, 2)
+  assert.equal(parent.form.YujihezuoJEBNHX, 350)
+  assert.equal(parent.form.genghuanLXCBZL, 350)
+  assert.equal(parent.form.genghuanLXCBMD, 350)
+  parent.form.HesuanNS = 3
+  await hooks.handleFieldChange(parent, { field: { Name: 'HesuanNS' }, value: 3 })
+  assert.equal(parent.form.YujihezuoJEBNHX, 150)
+  assert.equal(parent.form.genghuanLXCBZL, 150)
+  assert.equal(parent.form.genghuanLXCBMD, 150)
+})
+
+test('旧比价接口缺少换芯总成本时，修改点位数量后刷新方案详情的两项合计', async () => {
+  const r = runtime({
+    projectComparison(summary) {
+      delete summary.CostFields.genghuanLXCBZL
+      delete summary.CostFields.genghuanLXCBMD
+      return summary
+    }
+  })
+  r.parent.mode = 'View'
+  r.parent.form.HesuanNS = 2
+  Object.assign(r.point, { ShebeiSL: 1, GenghuanLXJG: '4600' })
+  Object.assign(r.saved, r.point)
+  Object.assign(r.other, { GenghuanLXJG: '4600', genghuanLXCBZL: null, genghuanLXCBMD: null })
+
+  await r.hooks.refreshDerivedValues(r.parent)
+  assert.equal(r.parent.form.genghuanLXCBZL, 18400)
+  assert.equal(r.parent.form.genghuanLXCBMD, 18400)
+  assert.equal(r.writes.length, 0)
+
+  await r.card.saveProposalPointField(r.point, 'ShebeiSL', 2)
+  await r.flush()
+  assert.equal(r.parent.form.ShebeiZS, '3')
+  assert.equal(r.parent.form.genghuanLXCBZL, 27600)
+  assert.equal(r.parent.form.genghuanLXCBMD, 27600)
+  assert.equal(r.writes.length, 1)
+  assert.equal(r.writes[0].table, 'diy_anzhuang_dw')
+})
+
+test('方案回显保留接口明确返回的零价和空报价，明细不全时不补算缺失金额', async () => {
+  const r = runtime({
+    projectComparison(summary) {
+      summary.CostFields.genghuanLXCBZL = 0
+      summary.CostFields.genghuanLXCBMD = null
+      return summary
+    }
+  })
+  await r.hooks.refreshDerivedValues(r.parent)
+  assert.equal(r.parent.form.genghuanLXCBZL, 0)
+  assert.equal(r.parent.form.genghuanLXCBMD, null)
+
+  const partial = runtime({
+    projectComparison(summary) {
+      delete summary.CostFields.genghuanLXCBMD
+      summary.Locations.pop()
+      return summary
+    }
+  })
+  const values = await partial.hooks.refreshDerivedValues(partial.parent)
+  assert.equal(values.genghuanLXCBMD, undefined)
 })
 
 test('小程序父表实际钩子在草稿汇总、直接变更和提交时同步预计合作金额', async () => {
@@ -94,16 +154,20 @@ test('小程序父表实际钩子在草稿汇总、直接变更和提交时同�
   await hooks.refreshDerivedValues(parent)
   assert.equal(parent.form.YujihezuoJEZL, 700)
   assert.equal(parent.form.YujihezuoJEMD, 1350)
+  assert.equal(parent.form.YujihezuoJEBNHX, 350)
   parent.form.DuonianLJCBAfter = '47200.00'
   await hooks.handleFieldChange(parent, { field: { Name: 'DuonianLJCBAfter' }, value: '47200.00' })
   assert.equal(parent.form.YujihezuoJEZL, 700)
   parent.form.YujihezuoJEZL = 1
+  parent.form.YujihezuoJEBNHX = 1
   const values = await hooks.beforeSubmit(parent)
   assert.equal(values.YujihezuoJEZL, 700)
   assert.equal(values.YujihezuoJEMD, 1350)
+  assert.equal(values.YujihezuoJEBNHX, 350)
   assert.equal(values.ShebeiZS, String(parent.form.HezuoHYSSBSL))
   assert.equal(hooks.getFieldPresentation(parent, { Name: 'ShebeiZS', Component: 'Text' }).readonly, true)
   assert.equal(hooks.getFieldPresentation(parent, { Name: 'YujihezuoJEZL', Component: 'Text' }).readonly, true)
+  assert.equal(hooks.getFieldPresentation(parent, { Name: 'YujihezuoJEBNHX', Component: 'Text' }).readonly, true)
 })
 
 test('新增点位默认 10 人；显式 0、编辑、详情和重复初始化保留用户人数', async () => {
@@ -134,6 +198,10 @@ for (const draft of [false, true]) {
     assert.equal(r.point.HezuoHYSZCBAll, 684)
     assert.equal(r.point.DuonianLJCBAfter, 4788)
     assert.equal(r.point.DuonianLJCBMD, 12308)
+    assert.equal(r.point.genghuanLXCBZL, 3640)
+    assert.equal(r.point.genghuanLXCBMD, 3640)
+    assert.equal(r.parent.form.genghuanLXCBZL, 3990)
+    assert.equal(r.parent.form.genghuanLXCBMD, 3990)
     assert.equal(r.parent.form.HezuoHYSZCBAll, 1432)
     assert.equal(r.parent.form.DuonianLJCBAfter, 10024)
     assert.equal(r.parent.form.ChangsuoDWSL, 2)
@@ -161,6 +229,10 @@ for (const draft of [false, true]) {
     assert.equal(r.point.GenghuanLXJG, '')
     assert.equal(r.point.DuonianLJCBAfter, null)
     assert.equal(r.point.DuonianLJCBMD, null)
+    assert.equal(r.point.genghuanLXCBZL, null)
+    assert.equal(r.point.genghuanLXCBMD, null)
+    assert.equal(r.parent.form.genghuanLXCBZL, 350)
+    assert.equal(r.parent.form.genghuanLXCBMD, 350)
     assert.equal(r.parent.form.HezuoHYSZCBAll, 748)
   })
 }
@@ -201,6 +273,17 @@ test('完整点位表单选型后提交隐藏的型号 ID，清空型号也显�
     patchForm(values) { Object.assign(this.form, values) } }
   await hooks.handleFieldSelect(context, { ...selection, field: { Name: 'ShebeiXH' } })
   assert.equal((await hooks.beforeSubmit(context)).ShebeiXHID, 'product-2')
+  for (const field of ['genghuanLXCBZL', 'genghuanLXCBMD']) {
+    assert.equal(hooks.getFieldPresentation(context, { Name: field }).readonly, true)
+    assert.equal(context.form[field], 1300)
+  }
+  context.form.ShebeiSL = 3
+  await hooks.handleFieldChange(context, { field: { Name: 'ShebeiSL' }, value: 3 })
+  assert.equal(context.form.genghuanLXCBZL, 3900)
+  assert.equal((await hooks.beforeSubmit(context)).genghuanLXCBMD, 3900)
   await hooks.handleFieldSelect(context, { field: { Name: 'ShebeiXH' }, cleared: true })
-  assert.equal((await hooks.beforeSubmit(context)).ShebeiXHID, '')
+  const cleared = await hooks.beforeSubmit(context)
+  assert.equal(cleared.ShebeiXHID, '')
+  assert.equal(cleared.genghuanLXCBZL, null)
+  assert.equal(cleared.genghuanLXCBMD, null)
 })
