@@ -31,13 +31,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.3",
+  "version": "v7.8.4",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
   "title": "表单引擎平台微服务同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.55，表单引擎可独立打开物理表加载页面。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
-  "releaseTime": "2026-11-27 00:46:58"
+  "content": "同步平台内置微服务 v2.0.57，表单引擎可独立打开物理表加载页面。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
+  "releaseTime": "2026-12-01 19:42:41"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.12",
@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.1.29",
+  "version": "v9.3.5",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "兼容旧目录的删除标志存储类型",
-  "changeType": "Fix",
-  "content": "系统账号、机构、角色和岗位表的 IsDeleted 兼容既有 BIT 与整数布尔类型，可信应用安装保留正常的列与数据，并继续执行原有的目录保护。",
-  "releaseTime": "2026-11-28 13:00:13"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.57 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
+  "releaseTime": "2026-12-01 19:42:41"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.52",
+  "version": "v8.8.54",
   "serverMinVersion": "9.1.14",
   "clientMinVersion": "9.1.18",
-  "title": "节点资源历史与连接压力诊断",
-  "changeType": "Feature",
-  "content": "系统日志/监控新增主租户节点目录和 MongoDB 资源历史查询，关联 CPU、内存、磁盘、I/O、网络和数据库连接压力。",
-  "releaseTime": "2026-11-30 15:20:00"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.57 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
+  "releaseTime": "2026-12-01 19:42:41"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -91,13 +91,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.13",
+  "version": "v8.8.14",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。企业统一目录一键纳管、既有计划续接与具名管理员角色分配",
-  "releaseTime": "2026-11-27 00:46:58"
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
+  "releaseTime": "2026-12-01 19:42:41"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -108,12 +108,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.14",
+  "version": "v8.8.15",
   "serverMinVersion": "8.7.12",
-  "title": "节点资源历史与连接压力诊断",
-  "changeType": "Feature",
-  "content": "系统日志/监控新增主租户节点目录和 MongoDB 资源历史查询，关联 CPU、内存、磁盘、I/O、网络和数据库连接压力。",
-  "releaseTime": "2026-11-30 15:20:00"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "同步平台内置微服务 v2.0.57 的已校验运行产物与个人外观设置。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
+  "releaseTime": "2026-12-01 19:42:41"
 })
 });
 
