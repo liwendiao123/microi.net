@@ -3100,14 +3100,9 @@ SHOW STATUS LIKE 'Max_used_connections';
 
 升级框架后，未显式设置的 MySQL 业务池默认上限为 100，最小池为驱动默认的 0；
 显式 `Max Pool Size`、`Min Pool Size` 和 `Connection Lifetime` 保持原值。
-新版运行时以 `Max Pool Size` 为驱动硬上限，在 MySQL 的 Dos.ORM 借用入口另设动态额度。
-配置 `100`、`500`、`800` 或 `2000` 均使用相同策略。冷启动最多先开放 64 个借用名额，
-有等待且连接打开正常时逐步增加。观测到实例上限、全局拒绝计数增长或驱动容量错误时，
-暂停增长并按压力降低额度。已经借出的连接继续完成操作，归还后释放名额。
+MySQL 业务连接从启动起即可使用连接串的完整 `Max Pool Size`。例如配置 500 时，第 65 个借用继续由驱动处理。池随业务按需打开连接，实例采样、拒绝计数和驱动错误不会自动降低配置额度。数据库暂不可达时，每池独立退避并由一次探测恢复；自动升级在同一池内为在线请求预留容量。管理员显式配置的“同时打开连接数”只在建连期间生效。
 
-`EffectiveAdmissionLimit` 表示当前节点的 ORM 额度。`MaximumPoolSize` 表示驱动硬上限。
-压测时把这两个值和连接等待、数据库端实际连接数一起看。独立客户端、其它节点和 Quartz
-仍需各自核对预算。
+`MaximumPoolSize` 和 `EffectiveAdmissionLimit` 反映当前 MySQL 池的驱动上限。`OpenedByOrm`／`AdmittedConnections` 是 ORM 观测到的已打开连接。前台不经过 ORM 二次借用队列，`WaitingForAdmission` 为 0；驱动自己的等待不在此计数中。`AdmissionDenials` 统计维护因资源竞争而让出的次数。
 
 读写池、Quartz、多个租户/节点和其它客户端都可能独立占用同一实例：合计配置上限
 应小于服务器 `max_connections`，并留出管理员、备份和滚动发布余量。例如两节点各有

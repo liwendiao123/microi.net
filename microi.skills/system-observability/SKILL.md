@@ -89,7 +89,7 @@ AI 第一次使用时先查询 `action=Capabilities`，再按返回的动作、�
 - 回执逐节点区分 `Pending / Incomplete / PartialFailure / CompletedForRegisteredNodes`。只有最后一项证明已注册节点完成；未升级节点不在覆盖范围，最后还需验证原故障只读接口。不得把当前节点探测成功说成全站恢复。
 - 支持当前租户 MySQL/SQL Server 主、读池；`Both / Write / Read`，相同池去重。已加载的其它租户共享池时拒绝；扩展库和其它驱动明确不支持。池上限、驱动版本、退避和失败码可读，`Opening` 不等于驱动借出数。
 - 故障页提供 `DiagnosticId` 时，优先匹配 `DatabasePools` 的首发/最近异常及 `CircuitState`。查看 `ObservedAtUtc/Reason/DriverNumber/SocketError`，并按节点把 `ResourceHistory` 的实例用量、容量、拒绝增量与池额度对齐。`DriverConnectFailed` 表示驱动未留可辨认的底层原因。新后端把 `DatabaseConnectionOpenFailed` 首发事件写入节点日志并排队保存到主租户，匿名域名发现失败时在该入口按编号查询，业务租户继续只读自身池。
-- `EffectiveAdmissionLimit/AdmittedConnections/WaitingForAdmission/AdmissionDenials` 是当前节点的 MySQL ORM 借用额度和排队证据。`MaximumPoolSize` 仍是驱动按连接串执行的硬上限。观察已用实例容量和拒绝计数，不把本节点额度等同于实例全量连接或其它应用的预算。
+- MySQL 前台直接从驱动池借用；`EffectiveAdmissionLimit` 从启动起等于 `MaximumPoolSize`，服务端采样和拒绝不会缩容。`AdmittedConnections` 记录本节点 ORM 观测到的已打开连接，`WaitingForAdmission=0` 仅描述 ORM 层，`AdmissionDenials` 反映后台维护让出的次数。按真实端点核对数据库侧计数和驱动错误。
 - `Pools[].MinimumPoolSize/ConnectionLifetimeSeconds` 回读保留策略；`CapacityBudget` 合计当前节点所选去重主/读池的配置最大/最小值，`Scope=CurrentNodeSelectedPools`。未知驱动合计为 null，无池连接单列；不包含其它节点、Quartz、扩展库或外部客户端，不用注册节点数虚构全局总量。多节点池预算须低于实例 max_connections 并保留管理/备份余量。
 - 大量 `Sleep` 不证明泄漏；先比对两个窗口的拒绝增量、历史峰值、活跃事务和连接来源。MySQL 未显式配置的业务池默认 100、最小 0，显式值优先；安装器内存足够推荐 500、低内存降级，但现有数据库不会自动扩容。连接 Lifetime 是归还时淘汰过龄连接，不能当空闲回收期限。
 - 服务继续验证 DiyToken、Redis 有效会话和主库管理员；访问密钥需要 `mcp:admin`。仅鉴权使用有界无池连接，每节点应急请求最多 2 个、连接和命令超时各 5 秒；修复后的探测使用原业务池。不得创建匿名维护引擎或另设万能密码。

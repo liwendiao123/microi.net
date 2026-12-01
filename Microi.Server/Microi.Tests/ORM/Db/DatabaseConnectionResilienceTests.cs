@@ -10,68 +10,59 @@ namespace Dos.ORM.Tests.Db;
 public sealed class DatabaseConnectionResilienceTests
 {
     [Fact]
-    public async Task AutomaticMaintenanceLeavesCapacityForForegroundAndDoesNotQueueWhenFull()
+    public async Task AutomaticMaintenanceReservesOnlyItsShareAndForegroundNeverQueuesInOrm()
     {
         var admission = new DatabaseConnectionAdmission(4);
-        var foreground = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var held = new List<DatabaseConnectionAdmission.Lease>();
-        var request = Task.Run(async () =>
+        using var held = new CancellationTokenSource();
+        var foreground = Task.Run(async () =>
         {
-            await foreground.Task;
-            var lease = await admission.AcquireAsync(TimeSpan.Zero, CancellationToken.None);
-            Assert.Equal(4, admission.Admitted);
-            lease.Release();
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, held.Token); }
+            catch (OperationCanceledException) when (held.IsCancellationRequested) { }
+            Assert.Null(admission.ReserveMaintenance(4, 0));
         });
-        try
+        using (Database.BeginBackgroundMaintenance())
         {
-            using (Database.BeginBackgroundMaintenance())
+            var first = admission.ReserveMaintenance(0, 0);
+            var second = admission.ReserveMaintenance(1, 0);
+            var third = admission.ReserveMaintenance(2, 0);
+            try
             {
-                held.Add(admission.Acquire(TimeSpan.Zero));
-                using (Database.BeginBackgroundMaintenance())
-                    held.Add(await admission.AcquireAsync(TimeSpan.Zero, CancellationToken.None));
-                held.Add(admission.Acquire(TimeSpan.Zero));
-                var busy = await Assert.ThrowsAsync<TimeoutException>(() =>
-                    admission.AcquireAsync(TimeSpan.FromMinutes(1), CancellationToken.None));
+                var busy = Assert.Throws<TimeoutException>(() => admission.ReserveMaintenance(3, 0));
                 Assert.Equal("DatabaseMaintenanceDeferred", Database.ClassifyConnectionFailure(busy));
-                Assert.Equal(0, admission.Waiting);
-                foreground.SetResult();
-                await request;
+                held.Cancel();
+                await foreground;
+                first.Release();
+                Assert.Throws<TimeoutException>(() => admission.ReserveMaintenance(3, 1));
+                admission.ReserveMaintenance(0, 0).Release();
             }
-            var normal = admission.Acquire(TimeSpan.Zero);
-            normal.Release();
+            finally { first.Release(); second.Release(); third.Release(); }
         }
-        finally
-        {
-            foreground.TrySetResult();
-            foreach (var lease in held) lease.Release();
-        }
-        Assert.Equal(0, admission.Admitted);
+        Assert.Null(admission.ReserveMaintenance(int.MaxValue, int.MaxValue));
     }
 
     [Fact]
-    public void AbandonedConnectionReturnsItsPermitWithoutRevokingALiveBorrower()
+    public void AbandonedMaintenanceLeaseRecoversWithoutRevokingLiveMaintenanceConnections()
     {
-        var admission = new DatabaseConnectionAdmission(2);
-        var live = admission.Acquire(TimeSpan.Zero);
+        var admission = new DatabaseConnectionAdmission(3);
+        using var maintenance = Database.BeginBackgroundMaintenance();
+        var live = admission.ReserveMaintenance(0, 0);
         AbandonConnection(admission);
         GC.Collect();
         GC.WaitForPendingFinalizers();
-        Assert.Equal(1, admission.Admitted);
-        var replacement = admission.Acquire(TimeSpan.Zero);
-        Assert.Throws<TimeoutException>(() => admission.Acquire(TimeSpan.Zero));
+        var replacement = admission.ReserveMaintenance(0, 0);
+        Assert.Throws<TimeoutException>(() => admission.ReserveMaintenance(0, 0));
         replacement.Release();
         live.Release();
-        Assert.Equal(0, admission.Admitted);
+        admission.ReserveMaintenance(0, 0).Release();
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static void AbandonConnection(DatabaseConnectionAdmission admission)
     {
         var connection = new FaultFactory().CreateConnection();
-        var lease = admission.Acquire(TimeSpan.Zero);
+        var lease = admission.ReserveMaintenance(0, 0);
         lease.Bind(connection);
         connection.Open();
-        // 模拟调用方遗弃整条连接对象图；不会触发提供程序的关闭事件。
     }
 
     [Fact]
@@ -100,90 +91,53 @@ public sealed class DatabaseConnectionResilienceTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(65)]
     [InlineData(100)]
     [InlineData(500)]
     [InlineData(800)]
     [InlineData(2000)]
-    public void RealServerSampleChangesAdmissionWithoutReplacingDriverPool(int configuredMax)
+    public void ServerSamplesNeverReduceConfiguredPoolCapacity(int configuredMax)
     {
-        var database = new DbSession(DatabaseType.MySql,
-            $"Server=127.0.0.1;Database=adaptive-admission;User ID=example;Max Pool Size={configuredMax}").Db;
-        var originalString = database.ConnectionString;
-        var originalPoolId = database.ConnectionPoolId;
-
-        Assert.Equal(64, database.GetConnectionPoolSnapshot().EffectiveAdmissionLimit);
-        database.ObserveConnectionServerCapacity(60, 59, 10);
-        // 高占用时仍允许复用池里的空闲连接，拒绝计数增长才进一步缩容。
-        Assert.Equal(54, database.GetConnectionPoolSnapshot().EffectiveAdmissionLimit);
-        database.ObserveConnectionServerCapacity(60, 59, 11);
-
-        var snapshot = database.GetConnectionPoolSnapshot();
+        var db = new DbSession(DatabaseType.MySql,
+            $"Server=127.0.0.1;Database=fixed-admission;User ID=example;Max Pool Size={configuredMax}").Db;
+        var poolId = db.ConnectionPoolId;
+        Assert.Equal(configuredMax, db.GetConnectionPoolSnapshot().EffectiveAdmissionLimit);
+        db.ObserveConnectionServerCapacity(60, 59, 10);
+        db.ObserveConnectionServerCapacity(60, 60, 1000);
+        var snapshot = db.GetConnectionPoolSnapshot();
         Assert.Equal(configuredMax, snapshot.MaximumPoolSize);
-        Assert.Equal(40, snapshot.EffectiveAdmissionLimit);
-        Assert.Equal(originalString, database.ConnectionString);
-        Assert.Equal(originalPoolId, snapshot.PoolId);
+        Assert.Equal(configuredMax, snapshot.EffectiveAdmissionLimit);
+        Assert.Equal(poolId, snapshot.PoolId);
         Assert.Equal(0, snapshot.Generation);
     }
 
     [Fact]
-    public async Task ShrinkingWaitsForBorrowedConnectionsAndCancelsQueuedCallers()
+    public async Task AllFiveHundredForegroundBorrowsPassBothOpenPathsWithoutASecondPool()
     {
-        var admission = new DatabaseConnectionAdmission(16);
-        var leases = Enumerable.Range(0, 16).Select(_ => admission.Acquire(TimeSpan.Zero)).ToArray();
-        var now = DateTime.UtcNow;
-        admission.ObserveCapacityFailure(now);
-        Assert.Equal(12, admission.Limit);
-        Assert.Equal(16, admission.Admitted);
-
-        using var cancellation = new CancellationTokenSource();
-        var canceled = admission.AcquireAsync(TimeSpan.FromSeconds(5), cancellation.Token);
-        Assert.Equal(1, admission.Waiting);
-        cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceled);
-        Assert.Equal(0, admission.Waiting);
-
-        var next = admission.AcquireAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        foreach (var lease in leases.Take(4)) lease.Release();
-        Assert.False(next.IsCompleted);
-        leases[4].Release();
-        var admitted = await next;
-        Assert.Equal(12, admission.Admitted);
-        admitted.Release();
-        admitted.Release();
-        foreach (var lease in leases) lease.Release();
-        Assert.Equal(0, admission.Admitted);
-    }
-
-    [Fact]
-    public async Task FastOpenUnderDemandRecoversOnlyWithinConfiguredCeiling()
-    {
-        var admission = new DatabaseConnectionAdmission(68);
-        var leases = Enumerable.Range(0, 64).Select(_ => admission.Acquire(TimeSpan.Zero)).ToArray();
-        var next = admission.AcquireAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        var now = DateTime.UtcNow;
-        admission.ObserveSuccessfulOpen(now, TimeSpan.FromMilliseconds(700));
-        Assert.Equal(64, admission.Limit);
-        admission.ObserveSuccessfulOpen(now, TimeSpan.FromMilliseconds(15));
-        Assert.Equal(68, admission.Limit);
-        (await next).Release();
-        foreach (var lease in leases) lease.Release();
-        Assert.Equal(0, admission.Admitted);
-    }
-
-    [Fact]
-    public void GuardRetainsPermitUntilConnectionIsClosed()
-    {
-        var database = new DbSession(DatabaseType.MySql,
-            "Server=127.0.0.1;Database=lease-life;Max Pool Size=1").Db;
-        using var connection = new FaultFactory().CreateConnection();
-        database.OpenConnectionWithGuard(connection);
-        Assert.Equal(1, database.GetConnectionPoolSnapshot().AdmittedConnections);
-        connection.Close();
-        Assert.Equal(0, database.GetConnectionPoolSnapshot().AdmittedConnections);
-        database.OpenConnectionWithGuard(connection);
-        Assert.Equal(1, database.GetConnectionPoolSnapshot().AdmittedConnections);
-        connection.Close();
-        Assert.Equal(0, database.GetConnectionPoolSnapshot().AdmittedConnections);
+        var db = new DbSession(DatabaseType.MySql,
+            "Server=127.0.0.1;Database=foreground500;Max Pool Size=500").Db;
+        var connections = new List<System.Data.Common.DbConnection>();
+        try
+        {
+            for (var index = 0; index < 500; index++)
+            {
+                var connection = new FaultFactory().CreateConnection();
+                connections.Add(connection);
+                if (index % 2 == 0) db.OpenConnectionWithGuard(connection);
+                else await db.OpenConnectionWithGuardAsync(connection, TestContext.Current.CancellationToken);
+            }
+            Assert.All(connections, connection => Assert.Equal(System.Data.ConnectionState.Open, connection.State));
+            var snapshot = db.GetConnectionPoolSnapshot();
+            Assert.Equal(500, snapshot.EffectiveAdmissionLimit);
+            Assert.Equal(0, snapshot.WaitingForAdmission);
+            Assert.Equal(0, snapshot.AdmissionDenials);
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            using var extra = new FaultFactory().CreateConnection();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => db.OpenConnectionWithGuardAsync(extra, cancelled.Token));
+        }
+        finally { foreach (var connection in connections) connection.Dispose(); }
     }
 
     [Theory]

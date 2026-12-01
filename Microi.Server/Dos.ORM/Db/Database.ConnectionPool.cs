@@ -85,14 +85,10 @@ namespace Dos.ORM
             return new PoolRuntime(admission);
         });
 
-        /// <summary>应用当前连接端点的只读 MySQL 容量样本。样本只影响 ORM 借用额度，不更换连接串或驱动池。</summary>
+        /// <summary>兼容旧版监控调用。实例容量样本用于诊断，连接池始终服从驱动配置。</summary>
         public void ObserveConnectionServerCapacity(long maximumConnections, long connected, long? rejectedConnections = null)
         {
-            // 多主机连接的单次探针不能证明业务下一次借用会落到同一个实例。
-            if (!(dbProvider.DbProviderFactory is MySqlClientFactory)
-                || new MySqlConnectionStringBuilder(ConnectionString).Server.Contains(",")) return;
-            var admission = GetPoolRuntime(GetConnectionGuardKey()).Admission;
-            admission?.ObserveServerCapacity(maximumConnections, connected, rejectedConnections, DateTime.UtcNow);
+            // 已发行调用者可继续提交样本；实例指标由 FrameworkRuntimeDiagnostics 单独记录。
         }
 
         /// <summary>
@@ -173,8 +169,8 @@ namespace Dos.ORM
                 OpenedByOrm = mysql != null || sql != null ? (int?)Volatile.Read(ref runtime.OpenedByOrm) : null,
                 PressureFailures = Interlocked.Read(ref runtime.PressureFailures),
                 EffectiveAdmissionLimit = runtime.Admission?.Limit,
-                AdmittedConnections = runtime.Admission?.Admitted,
-                WaitingForAdmission = runtime.Admission?.Waiting,
+                AdmittedConnections = runtime.Admission == null ? (int?)null : Volatile.Read(ref runtime.OpenedByOrm),
+                WaitingForAdmission = runtime.Admission == null ? (int?)null : 0,
                 AdmissionDenials = runtime.Admission?.Denied
             };
             runtime.Circuit.Capture(snapshot, DateTime.UtcNow);

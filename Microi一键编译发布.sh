@@ -505,6 +505,10 @@ DOCKER_PLANS=(
     "前端镜像-测试|client|microi-web-dev|microi-web-dev:{latest},microi-web-dev:{version},microi-client-dev:{latest},microi-client-dev:{version}"
     "前端镜像-正式和测试|client|microi-web|microi-web:{latest},microi-web:{version},microi-client:{latest},microi-client:{version},microi-web-dev:{latest},microi-web-dev:{version},microi-client-dev:{latest},microi-client-dev:{version}"
 )
+# 同版本正式热修只移动客户使用的 latest 标签，已发布的版本标签继续指向原摘要。
+if [ "$MICROI_DOCKER_ONLY_HOTFIX" = true ]; then
+    DOCKER_PLANS+=("后端镜像-正式 latest（同版本热修复）|api|microi-api|microi-api:{latest}")
+fi
 #
 # 【前端 package.json 文件路径列表】（用于同步更新版本号）
 PACKAGE_JSON_FILES=(

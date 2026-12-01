@@ -37,7 +37,6 @@ namespace Dos.ORM
     public sealed partial class Database : ILogable
     {
         private DbProvider dbProvider;
-        private static int MaxConcurrentConnectionOpens => ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", 64);
         // Waiting for a connection-open slot is request-path work. Keep the bound
         // hard even when an old deployment still carries the historical 600-second
         // value; callers may choose a smaller value but cannot restore the stall.
@@ -325,9 +324,6 @@ namespace Dos.ORM
             var failure = DatabaseConnectionFailureEvidence.FromException(error, now, elapsed);
             if (failure.IsTransient) Interlocked.Increment(ref runtime.PressureFailures);
             if (!runtime.Circuit.Fail(attempt, failure, ConnectionPressureBackoffSeconds, out var publish)) return;
-            if (failure.ErrorCode == "DatabasePoolExhausted" || failure.Reason == "ServerConnectionLimit" ||
-                failure.Reason == "AccountConnectionLimit" || failure.Reason == "ConnectionLimitOrHostBlock")
-                runtime.Admission?.ObserveCapacityFailure(now);
             if (!publish && !IsMySqlHostBlockedException(error)) return;
 
             // 驱动异常仍由原调用方处理。诊断使用有限字段，避免恢复中的探测覆盖首发证据或泄露异常正文。
@@ -386,9 +382,10 @@ namespace Dos.ORM
             }
         }
 
-        private SemaphoreSlim GetConnectionOpenSemaphore(string guardKey)
+        private SemaphoreSlim GetConnectionOpenSemaphore(string guardKey, PoolRuntime runtime)
         {
-            var limit = MaxConcurrentConnectionOpens;
+            // 未单独配置建连并发时，MySQL 跟随真实池容量；显式 SaaS 限值只约束 Open 阶段。
+            var limit = ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", runtime.Admission?.Limit ?? 64);
             return ConnectionOpenSemaphores.GetOrAdd($"{guardKey}:limit:{limit}", _ => new SemaphoreSlim(limit, limit));
         }
 
@@ -408,8 +405,8 @@ namespace Dos.ORM
             runtime.Circuit.CheckAvailable(DateTime.UtcNow);
             var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
             var stopwatch = Stopwatch.StartNew();
-            var semaphore = GetConnectionOpenSemaphore(guardKey);
-            var lease = runtime.Admission?.Acquire(wait);
+            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
             var ownsSlot = false;
             var opened = false;
             try
@@ -433,7 +430,6 @@ namespace Dos.ORM
                 }
                 var now = DateTime.UtcNow;
                 runtime.Circuit.Complete(attempt, now);
-                runtime.Admission?.ObserveSuccessfulOpen(now, stopwatch.Elapsed);
             }
             finally
             {
@@ -457,8 +453,8 @@ namespace Dos.ORM
             runtime.Circuit.CheckAvailable(DateTime.UtcNow);
             var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
             var stopwatch = Stopwatch.StartNew();
-            var semaphore = GetConnectionOpenSemaphore(guardKey);
-            var lease = runtime.Admission == null ? null : await runtime.Admission.AcquireAsync(wait, cancellationToken).ConfigureAwait(false);
+            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
             var ownsSlot = false;
             var opened = false;
             try
@@ -483,7 +479,6 @@ namespace Dos.ORM
                 }
                 var now = DateTime.UtcNow;
                 runtime.Circuit.Complete(attempt, now);
-                runtime.Admission?.ObserveSuccessfulOpen(now, stopwatch.Elapsed);
             }
             finally
             {
