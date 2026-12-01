@@ -8,12 +8,11 @@ internal static class SegmentRotationRegression
     {
         Directory.CreateDirectory(directory);
         var collector = new AllocationCollector(processId, ProcessStartIdentity.Read(processId), Guid.NewGuid().ToString("N"), directory);
-        var capture = typeof(AllocationCollector).GetMethod("CollectSegmentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var truncated = typeof(AllocationCollector).GetField("_truncatedSegments", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var results = new List<object>();
         for (var round = 0; round < 3; round++)
         {
-            await (Task)capture.Invoke(collector, null)!;
+            await collector.CollectSessionAsync(persistRaw: true, captureId: null);
             var file = Directory.EnumerateFiles(directory, "allocation-*.nettrace").Order(StringComparer.Ordinal).Last();
             var length = new FileInfo(file).Length;
             if (length <= 0 || length > AllocationCollector.RawSegmentLimit) throw new InvalidOperationException("Raw trace exceeded its fixed budget.");

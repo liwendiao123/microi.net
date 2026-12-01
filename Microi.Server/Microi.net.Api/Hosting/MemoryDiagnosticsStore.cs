@@ -11,6 +11,7 @@ public sealed class MemoryDiagnosticsStore(string root)
     public long DroppedFiles { get; private set; }
     public string LastError { get; private set; } = "";
     public const int MaximumJsonBytes = 3 * 1024 * 1024;
+    internal const string TenantAttemptsField = "TenantSnapshotAttemptsUtc";
 
     public string BootDirectory(string bootId)
     {
@@ -74,6 +75,27 @@ public sealed class MemoryDiagnosticsStore(string root)
 
     private static string TenantHash(string tenant) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(tenant.ToLowerInvariant())))[..24];
 
+    internal IEnumerable<string> SavedTenants(string boot, string id)
+    {
+        if (!Guid.TryParseExact(id, "N", out _)) yield break;
+        var directory = BootDirectory(boot);
+        if (!Directory.Exists(directory)) yield break;
+        foreach (var path in Directory.EnumerateFiles(directory, id + "-*.incident.json.summary.json"))
+        {
+            var summary = Read(path);
+            if (summary?.Value<string>("Tenant") is string tenant && summary.Value<string>("Id") == id && summary.Value<string>("BootId") == boot
+                && Path.GetFileName(path) == $"{id}-{TenantHash(tenant)}.incident.json.summary.json") yield return tenant;
+        }
+    }
+
+    internal JObject? ReadSavedTenant(string boot, string id, string tenant)
+    {
+        if (!Guid.TryParseExact(id, "N", out _)) return null;
+        var value = Read(Path.Combine(BootDirectory(boot), $"{id}-{TenantHash(tenant)}.incident.json"));
+        return value?.Value<string>("Id") == id && value.Value<string>("BootId") == boot
+            && string.Equals(value.Value<string>("Tenant"), tenant, StringComparison.OrdinalIgnoreCase) ? value : null;
+    }
+
     public IEnumerable<JObject> LocalIncidents(string tenant, string? incidentId = null)
     {
         var suffix = "-" + TenantHash(tenant) + ".incident.json";
@@ -130,23 +152,41 @@ public sealed class MemoryDiagnosticsStore(string root)
 
     public static JObject ForTenant(JObject incident, string tenant)
     {
-        var value = (JObject)incident.DeepClone();
+        // 先过滤，后复制。数十个租户共用节点事故时，只分配当前租户有权读取的执行、等待和栈记录。
+        var value = new JObject();
+        foreach (var p in incident.Properties())
+        {
+            if (p.Name is TenantAttemptsField or "DefaultTenant" or "Executions" or "AllocationTop") continue;
+            if (p.Name is "Stacks" or "RequestWaits" or "WaitEvidence")
+            {
+                if (p.Value is not JObject detail) continue;
+                var projected = new JObject();
+                foreach (var field in detail.Properties())
+                {
+                    if (p.Name == "Stacks" && field.Name == "Top") continue;
+                    if (p.Name != "Stacks" && field.Name is "Groups" or "Samples" or "Recent") continue;
+                    projected[field.Name] = field.Value.DeepClone();
+                }
+                value[p.Name] = projected;
+            }
+            else value[p.Name] = p.Value.DeepClone();
+        }
         value["Tenant"] = tenant;
-        if (!string.Equals(value.Value<string>("DefaultTenant"), tenant, StringComparison.OrdinalIgnoreCase)
+        if (!string.Equals(incident.Value<string>("DefaultTenant"), tenant, StringComparison.OrdinalIgnoreCase)
             && value["MongoDB"] is JObject mongo)
             foreach (var name in new[] { "LogDataBytes", "LogStorageBytes", "LogIndexBytes" }) mongo.Remove(name);
-        value.Remove("DefaultTenant");
-        value["Executions"] = FilterExecutions(value["Executions"] as JArray, tenant);
-        foreach (var waits in new[] { value["RequestWaits"], value["WaitEvidence"] }.OfType<JObject>())
+        value["Executions"] = FilterExecutions(incident["Executions"] as JArray, tenant);
+        foreach (var key in new[] { "RequestWaits", "WaitEvidence" })
         {
-            foreach (var name in new[] { "Groups", "Samples", "Recent" }) waits[name] = FilterExecutions(waits[name] as JArray, tenant);
+            if (value[key] is not JObject waits) continue;
+            foreach (var name in new[] { "Groups", "Samples", "Recent" }) waits[name] = FilterExecutions(incident[key]?[name] as JArray, tenant);
             waits["ActiveCount"] = (waits["Groups"] as JArray)!.Sum(row => row.Value<int>("Count"));
             waits["ActiveCountScope"] = "仅已保留的本租户分组；全节点截断/溢出计数表示可见性缺口。";
         }
-        value["AllocationTop"] = FilterAllocations(value["AllocationTop"] as JArray, tenant);
+        value["AllocationTop"] = FilterAllocations(incident["AllocationTop"] as JArray, tenant);
         if (value["Stacks"] is JObject stacks)
         {
-            stacks["Top"] = FilterAllocations(stacks["Top"] as JArray, tenant);
+            stacks["Top"] = FilterAllocations(incident["Stacks"]?["Top"] as JArray, tenant);
             var samples = stacks.Value<long>("Samples");
             var missing = stacks.Value<long>("MissingStackSamples");
             var lost = stacks.Value<long>("LostEvents");

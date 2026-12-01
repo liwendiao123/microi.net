@@ -6,9 +6,10 @@ using MongoDB.Driver;
 namespace Microi.Tests.MemoryDiagnostics;
 
 /// <summary>内存诊断断言归入统一门禁；改变线程池或采集 EventPipe 的场景仍在子进程隔离。</summary>
-public sealed class MemoryDiagnosticsProcessTests
+public sealed class MemoryDiagnosticsProcessTests : IDisposable
 {
     private static readonly string WorkspaceRoot = Common.TestProjectPaths.WorkspaceRoot();
+    private readonly List<string> _evidenceDirectories = [];
     private static readonly string Fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "MemoryDiagnosticsNode",
         "Microi.MemoryDiagnostics.Fixture.dll");
 
@@ -124,6 +125,68 @@ public sealed class MemoryDiagnosticsProcessTests
     }
 
     [Fact, Trait("Category", "FullStack")]
+    public async Task HealthyCollectorKeepsSamplingWithoutRewritingRawTracesAndCanCaptureAnIncident()
+    {
+        var evidence = Directory.CreateTempSubdirectory("microi-collector-io-");
+        var ready = Path.Combine(evidence.FullName, "ready");
+        var statePath = Path.Combine(evidence.FullName, "collector.json");
+        using var workload = StartFixture("allocation-loop", ready);
+        Process? collector = null;
+        try
+        {
+            await WaitForFileAsync(ready, workload, TimeSpan.FromSeconds(30));
+            collector = StartDotnet(Path.Combine(Path.GetDirectoryName(Fixture)!, "Microi.MemoryDiagnostics.dll"),
+                workload.Id.ToString(), Microi.MemoryDiagnostics.ProcessStartIdentity.Read(workload.Id).ToString(),
+                Guid.NewGuid().ToString("N"), evidence.FullName);
+            await WaitForFileAsync(statePath, collector, TimeSpan.FromSeconds(15));
+            // 超过旧实现连续两次轮转的期限。真实负载持续分配，既检查文件也检查在线采样仍在推进。
+            await Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            var first = ReadState();
+            var raw = Assert.Single(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace"));
+            var bytes = new FileInfo(raw).Length;
+            await Task.Delay(TimeSpan.FromSeconds(14), TestContext.Current.CancellationToken);
+            var current = ReadState();
+            Assert.Equal(raw, Assert.Single(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace")));
+            Assert.Equal(bytes, new FileInfo(raw).Length);
+            Assert.True(current.GetProperty("AllocationSamples").GetInt64() > first.GetProperty("AllocationSamples").GetInt64());
+            Assert.Equal("LiveSummary", current.GetProperty("CaptureMode").GetString());
+            Assert.Contains(current.GetProperty("Windows").EnumerateArray()
+                .Where(window => window.GetProperty("AtUtc").GetDateTime() > first.GetProperty("SampledAtUtc").GetDateTime())
+                .SelectMany(window => window.GetProperty("Top").EnumerateArray()),
+                row => row.GetProperty("Execution") is { ValueKind: JsonValueKind.Object } execution
+                    && execution.GetProperty("Key").GetString() == "segment-rotation");
+            var id = Guid.NewGuid().ToString("N");
+            var request = Path.Combine(evidence.FullName, "capture.request");
+            await File.WriteAllTextAsync(request, id, TestContext.Current.CancellationToken);
+            var result = Path.Combine(evidence.FullName, $"stacks-{id}.json");
+            await WaitForFileAsync(result, collector, TimeSpan.FromSeconds(60));
+            using var stacks = JsonDocument.Parse(await File.ReadAllTextAsync(result, TestContext.Current.CancellationToken));
+            Assert.Contains(stacks.RootElement.GetProperty("Top").EnumerateArray(),
+                row => row.GetProperty("Stack").EnumerateArray().Any(frame => frame.GetString()!.Contains("ProbeAllocation")));
+            await File.WriteAllTextAsync(request, id, TestContext.Current.CancellationToken);
+            await Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken);
+            await StopAsync(workload);
+            await collector.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(55));
+            Assert.Equal(0, collector.ExitCode);
+            Assert.True(File.Exists(Path.Combine(evidence.FullName, "stacks-parent-exit.json")));
+            Assert.Equal(2, ReadState().GetProperty("CompletedRawSegments").GetInt64());
+            Assert.Equal(2, Directory.GetFiles(evidence.FullName, "allocation-*.nettrace").Length);
+        }
+        finally
+        {
+            try { if (collector != null) { await StopAsync(collector); collector.Dispose(); } }
+            finally { await StopAsync(workload); evidence.Delete(recursive: true); }
+        }
+
+        JsonElement ReadState()
+        {
+            using var stream = new FileStream(statePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var json = JsonDocument.Parse(stream);
+            return json.RootElement.Clone();
+        }
+    }
+
+    [Fact, Trait("Category", "FullStack")]
     public async Task HttpHost_ExposesTraceAndMemoryContracts()
     {
         RequireEnvironment("MICROI_TEST_MONGO_CURRENT");
@@ -192,21 +255,30 @@ public sealed class MemoryDiagnosticsProcessTests
         foreach (var database in databases) await client.DropDatabaseAsync(database, cleanup.Token);
     }
 
-    private static string NewEvidenceDirectory()
+    private string NewEvidenceDirectory()
     {
         var directory = Path.Combine(WorkspaceRoot, ".tmp", "reports", "memory-diagnostics-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
+        _evidenceDirectories.Add(directory);
         return directory;
+    }
+
+    public void Dispose()
+    {
+        foreach (var directory in _evidenceDirectories)
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
 
     private static void RequireEnvironment(string key) =>
         Assert.False(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(key)), $"Full 测试缺少 {key}。");
 
-    private static Process StartFixture(params string[] args)
+    private static Process StartFixture(params string[] args) => StartDotnet(Fixture, args);
+
+    private static Process StartDotnet(string assembly, params string[] args)
     {
-        Assert.True(File.Exists(Fixture), $"内存诊断隔离夹具未构建：{Fixture}");
+        Assert.True(File.Exists(assembly), $"内存诊断隔离程序未构建：{assembly}");
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, CreateNoWindow = true };
-        start.ArgumentList.Add(Fixture);
+        start.ArgumentList.Add(assembly);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         return Process.Start(start) ?? throw new InvalidOperationException("无法启动内存诊断隔离夹具。");
     }

@@ -10,6 +10,88 @@ namespace Microi.Tests.Common;
 public sealed class IncidentDurabilityTests
 {
     [Fact]
+    public void UpdatingOneIncidentDoesNotRewriteEveryTenantEveryTenSeconds()
+    {
+        var scratch = Directory.CreateTempSubdirectory("microi-incident-fanout-");
+        try
+        {
+            var store = new MemoryDiagnosticsStore(scratch.FullName);
+            using var writer = new CriticalIncidentWriter((_, _) => { });
+            var runtime = (MemoryDiagnosticsService)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(MemoryDiagnosticsService));
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            typeof(MemoryDiagnosticsService).GetField("_store", flags)!.SetValue(runtime, store);
+            typeof(MemoryDiagnosticsService).GetField("_critical", flags)!.SetValue(runtime, writer);
+            var persist = typeof(MemoryDiagnosticsService).GetMethod("PersistTenants", flags)!;
+            var start = DateTime.UtcNow;
+            var incident = Incident("t0");
+            var id = incident.Value<string>("Id")!;
+            incident["BootId"] = Guid.NewGuid().ToString("N");
+            incident["DefaultTenant"] = "t0";
+            incident["Executions"] = new JArray(Enumerable.Range(0, 80).Select(i => new JObject { ["OsClient"] = $"t{i}", ["Key"] = $"private-{i}" }));
+            JObject Read(string tenant) => store.LocalIncidents(tenant, id).Single();
+            void Save(int seconds, string status = "Capturing")
+            {
+                incident["UpdatedAtUtc"] = start.AddSeconds(seconds);
+                incident["Status"] = status;
+                persist.Invoke(runtime, [incident]);
+            }
+            Save(0);
+            Assert.Equal(80, store.IncidentFiles().Count());
+            Save(10);
+            Assert.Single(store.IncidentFiles().Where(p => MemoryDiagnosticsStore.Read(p)!.Value<DateTime>("UpdatedAtUtc") == start.AddSeconds(10)));
+            Assert.Equal(start.AddSeconds(10), Read("t0").Value<DateTime>("UpdatedAtUtc"));
+            Assert.Equal(start, Read("t1").Value<DateTime>("UpdatedAtUtc"));
+            ((JArray)incident["Executions"]!).Add(new JObject { ["OsClient"] = "new", ["Key"] = "new-private" });
+            Save(20);
+            Assert.Equal(start.AddSeconds(20), Read("new").Value<DateTime>("UpdatedAtUtc"));
+            Save(70);
+            var updated = store.IncidentFiles().Count(p => MemoryDiagnosticsStore.Read(p)!.Value<DateTime>("UpdatedAtUtc") == start.AddSeconds(70));
+            Assert.Equal(9, updated);
+            ((JArray)incident["Executions"]!).RemoveAt(1); // 最终全节点前 200 名可能已不含某个曾参与的租户。
+            Save(80, "Recorded");
+            foreach (var file in store.IncidentFiles())
+            {
+                var saved = MemoryDiagnosticsStore.Read(file)!;
+                Assert.Equal("Recorded", saved.Value<string>("Status"));
+                Assert.False(saved.ContainsKey(MemoryDiagnosticsStore.TenantAttemptsField));
+                Assert.All((JArray)saved["Executions"]!, row => Assert.Equal(saved.Value<string>("Tenant"), row.Value<string>("OsClient")));
+            }
+            Assert.Equal("private-1", Read("t1")["Executions"]![0]!.Value<string>("Key"));
+            incident.Remove(MemoryDiagnosticsStore.TenantAttemptsField); // 回放旧版、没有参与者清单的文件。
+            Save(90, "RecoveredAfterUncleanExit");
+            Assert.Equal("RecoveredAfterUncleanExit", Read("t1").Value<string>("Status"));
+            Assert.Equal("private-1", Read("t1")["Executions"]![0]!.Value<string>("Key"));
+        }
+        finally { scratch.Delete(true); }
+    }
+
+    [Fact]
+    public void TenantProjectionAllocationsDoNotGrowWithForeignEvidenceTrees()
+    {
+        var row = new JObject { ["OsClient"] = "a", ["Key"] = "owned" };
+        var baseline = Incident("a");
+        baseline["Executions"] = new JArray(row);
+        var crowded = (JObject)baseline.DeepClone();
+        var foreign = new JObject { ["OsClient"] = "b", ["Execution"] = new JObject { ["OsClient"] = "b" },
+            ["Details"] = new JArray(Enumerable.Range(0, 50).Select(i => new JObject { ["Property"] = i })) };
+        var others = new JArray(Enumerable.Range(0, 180).Select(_ => foreign.DeepClone()));
+        crowded["Executions"] = new JArray(others.Concat(new[] { row }));
+        crowded["RequestWaits"] = new JObject { ["Groups"] = others.DeepClone(), ["Samples"] = others.DeepClone() };
+        crowded["WaitEvidence"] = crowded["RequestWaits"]!.DeepClone();
+        crowded["AllocationTop"] = others.DeepClone();
+        crowded["Stacks"] = new JObject { ["Top"] = others.DeepClone() };
+        _ = MemoryDiagnosticsStore.ForTenant(crowded, "a");
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var projection = MemoryDiagnosticsStore.ForTenant(crowded, "a");
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.InRange(bytes, 0, 128 * 1024);
+        Assert.Single((JArray)projection["Executions"]!);
+        Assert.DoesNotContain("Details", projection.ToString());
+        projection["Executions"]![0]!["Key"] = "isolated";
+        Assert.Equal("owned", crowded["Executions"]!.Last!.Value<string>("Key"));
+    }
+
+    [Fact]
     public void Incident_RetainsBlockedRequestEvidenceAfterRecovery()
     {
         // 只调用合并逻辑，不启动宿主/采样线程；防止事故结束后空快照覆盖真正的阻塞现场。

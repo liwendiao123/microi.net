@@ -131,6 +131,48 @@ void Check(string name, Action test)
     test(); results.Add(new { Name = name, Passed = true, ElapsedMs = timer.ElapsedMilliseconds });
 }
 void Assert(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+Check("Raw trace budget survives idle periods, repeated incidents and helper restarts", () =>
+{
+    var rule = new Microi.MemoryDiagnostics.RawTraceSchedule();
+    var start = TimeSpan.Zero;
+    Assert(rule.IsDue(start, false), "first baseline missing");
+    rule.StartRaw(start, false);
+    Assert(!rule.IsDue(TimeSpan.FromSeconds(299), false), "idle path rotates too early");
+    Assert(rule.IsDue(TimeSpan.FromMinutes(5), false), "periodic baseline suppressed");
+    var request = TimeSpan.FromSeconds(8);
+    Assert(rule.IsDue(request, true), "first incident blocked by startup baseline");
+    rule.StartRaw(request, true);
+    rule.AttemptIncident(request + TimeSpan.FromSeconds(10));
+    Assert(!rule.IsDue(TimeSpan.FromSeconds(77), true) && rule.IsDue(TimeSpan.FromSeconds(78), true),
+        "repeated or failed incident bypassed cooldown");
+    var restarted = new Microi.MemoryDiagnostics.RawTraceSchedule();
+    restarted.Resume(start, TimeSpan.FromSeconds(15));
+    Assert(!restarted.IsDue(start, false) && !restarted.IsDue(start, true), "helper restart repeated a recent raw capture");
+    Assert(restarted.IsDue(TimeSpan.FromSeconds(45), true) && restarted.IsDue(TimeSpan.FromSeconds(285), false), "restart never resumed sampling");
+    restarted.Resume(start, TimeSpan.FromMinutes(-10));
+    Assert(restarted.IsDue(TimeSpan.FromMinutes(5), false), "clock change suppressed the next baseline");
+});
+Check("Offline recovery preserves gaps between actual trace windows", () =>
+{
+    var scratch = Directory.CreateTempSubdirectory("microi-recovered-trace-");
+    try
+    {
+        var original = Path.Combine(scratch.FullName, "recovery-windows.json");
+        var next = Path.Combine(scratch.FullName, "recovery-window-part.json");
+        var begin = DateTime.UtcNow.AddMinutes(-6);
+        JObject Window(DateTime at) => new() { ["StartedAtUtc"] = at, ["EndedAtUtc"] = at.AddSeconds(15), ["Top"] = new JArray(), ["Samples"] = 2 };
+        var store = new MemoryDiagnosticsStore(scratch.FullName);
+        store.Write(original, Window(begin));
+        store.Write(next, Window(begin.AddMinutes(5)));
+        Microi.MemoryDiagnostics.TraceAnalysis.MergeRecovered(original, next);
+        var merged = MemoryDiagnosticsStore.Read(original)!;
+        var windows = (JArray)merged["CaptureWindows"]!;
+        Assert(windows.Count == 2 && merged.Value<int>("Samples") == 4, "merged trace windows or samples lost");
+        Assert(windows[1]!.Value<DateTime>("StartedAtUtc") - windows[0]!.Value<DateTime>("EndedAtUtc") == TimeSpan.FromSeconds(285),
+            "unobserved interval reported as a continuous trace");
+    }
+    finally { scratch.Delete(true); }
+});
 Check("W3C trace fallback is stable and separate from request id", () =>
 {
     var context = new DefaultHttpContext { TraceIdentifier = "0HNK8VLTM0001:00000001" };
@@ -230,9 +272,12 @@ Check("Memory query exposes incompatible helper instead of reporting healthy emp
     var old = runtime.QueryAsync("memory", "protocol-test", "", default).GetAwaiter().GetResult();
     Assert(old["Collector"]!.Value<string>("Status") == "Degraded" && old["Collector"]!.Value<string>("Error")!.Contains("IdentityProtocolMismatch"), "old helper was marked healthy");
     state["IdentityProtocolVersion"] = 2; state["BackgroundIdentityRefreshes"] = 5;
+    state["CaptureMode"] = "LiveSummary"; state["CompletedRawBytes"] = 12345;
     store.Write(file, state);
     var current = runtime.QueryAsync("memory", "protocol-test", "", default).GetAwaiter().GetResult();
     Assert(current["Collector"]!.Value<string>("Status") == "Collecting" && current["Collector"]!.Value<long>("BackgroundIdentityRefreshes") == 5, "new helper metadata missing in Memory contract");
+    Assert(current["Collector"]!.Value<string>("CaptureMode") == "LiveSummary" && current["Collector"]!.Value<long>("CompletedRawBytes") == 12345,
+        "raw write budget not exposed through the authenticated Memory query");
     Assert(current["Executions"]!.Value<string>("ObservationMode") == "BoundaryAccounting+BackgroundIdentity", "observation mode not visible to MCP");
 });
 Check("Incident projection filters nested allocation and stack identities", () =>

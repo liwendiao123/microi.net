@@ -121,7 +121,9 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 | MongoDB 驻留内存、WiredTiger 缓存、日志库存储 | Mongo 进程 RAM、缓存和磁盘空间分别多大 | 日志库 22 GB 磁盘占用不等于 Mongo 进程用了 22 GB 内存 |
 | 事故检查点和重启恢复 | 重启前尚在运行的执行、最后压力与分配栈 | “未正常退出”不能单独证明 OOM；需结合 cgroup/内核退出证据 |
 
-默认每 2 秒保留一次检查点，实时压力窗口约 2 分钟。宿主余量不足、cgroup 达到 80%、RSS 快速增长、高分配率、OOM kill 计数变化或磁盘空间不足会产生诊断事故；这些阈值仅触发留证，不拒绝业务。独立采集器每段最长采集 15 秒，主体达到 16 MiB 时提前收尾，单段硬上限为 64 MiB；保留最近两段，加上正在写入的一段最多 192 MiB。EventPipe 缓冲固定为 64 MiB，解析工作在受限子进程执行，故障会退避重试并在页面显示降级。
+默认每 2 秒保留一次检查点，实时压力窗口约 2 分钟。宿主余量不足、cgroup 达到 80%、RSS 快速增长、高分配率、OOM kill 计数变化或磁盘空间不足会产生诊断事故。独立采集器在 `Collector.CaptureMode=LiveSummary` 时直接从 EventPipe 统计分配类型和执行归属。启动及每 5 分钟保留一次原始栈片段，新事故可以提前取证，事故重采至少间隔 1 分钟。每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。
+
+新参与租户立即留取首份事故快照，主租户继续每 10 秒更新节点现场。其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次独立快照，`LastTenantEvidenceAtUtc` 标明它的证据时间。重启恢复的 `Stacks.CaptureWindows` 逐段给出实际采样区间，两段之间可能有空档。
 
 完整 API 的收尾元数据实测约 35 MiB，原 16/32 MiB 缓冲出现丢事件，64 MiB 缓冲的对应验证未丢事件。微软说明 rundown 是恢复动态方法栈所需的收尾数据，大应用的文件体积会明显增加，因此不能用小型测试宿主代替完整平台验收；截断、缺栈和丢事件仍须如实展示。[EventPipe 采集配置说明](https://source.dot.net/Microsoft.Diagnostics.NETCore.Client/DiagnosticsClient/EventPipeSessionConfiguration.cs.html)
 

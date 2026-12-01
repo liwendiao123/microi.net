@@ -170,7 +170,7 @@ public sealed class CriticalIncidentWriter : IDisposable
     {
         var result = RelationalIncidentRepository.Summary(value);
         result["StorageKind"] = "MySqlCriticalEvidence";
-        foreach (var key in new[] { "Current", "RequestWaits", "WaitEvidence", "MongoDB", "Boundary", "ExitEvidence", "RegistryOverflowCount", "ActiveCount" }) result[key] = value[key]?.DeepClone();
+        foreach (var key in new[] { "Current", "RequestWaits", "WaitEvidence", "MongoDB", "Boundary", "ExitEvidence", "LastTenantEvidenceAtUtc", "RegistryOverflowCount", "ActiveCount" }) result[key] = value[key]?.DeepClone();
         result["Frames"] = new JArray((value["Frames"] as JArray ?? new()).TakeLast(6).Select(x => x.DeepClone()));
         result["Executions"] = new JArray((value["Executions"] as JArray ?? new()).Take(32).Select(x => x.DeepClone()));
         result["EvidenceTruncated"] = (value["Executions"] as JArray)?.Count > 32 || (value["Frames"] as JArray)?.Count > 6;

@@ -37,6 +37,8 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private long _replayed;
     private string _samplerStage = "Starting";
     private readonly Dictionary<string, (int Pid, DateTime Started, long SampleTick, double CpuMs)> _helperSamples = new();
+    private static readonly TimeSpan TenantRefreshInterval = TimeSpan.FromMinutes(1);
+    private const int TenantRefreshLimit = 8;
 
     public MemoryDiagnosticsService(IHostEnvironment environment, IServiceProvider services)
     {
@@ -98,22 +100,21 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                     {
                         _samplerStage = "MergeIncident";
                         MergeIncident(_incident, checkpoint);
-                        if ((metrics.AtUtc - _lastIncidentWrite).TotalSeconds >= 10)
-                        {
-                            var id = _incident.Value<string>("Id")!;
-                            _samplerStage = "PersistTenants";
-                            PersistTenants(_incident);
-                            TryLocal(() => {
-                                _store.Write(Path.Combine(_directory, "incident-state.json"), _incident);
-                                if (!File.Exists(Path.Combine(_directory, "stacks-" + id + ".json"))) File.WriteAllText(Path.Combine(_directory, "capture.request"), id);
-                            });
-                            _lastIncidentWrite = metrics.AtUtc;
-                        }
+                        // 终态直接写最终版本，避免同一采样时间先向全部存储写一份 Capturing 再写 Recorded。
                         if ((metrics.AtUtc - _lastTrigger).TotalSeconds > 60 || (metrics.AtUtc - _incident.Value<DateTime>("OccurredAtUtc")).TotalMinutes > 5)
                         {
                             _incident["Status"] = "Recorded";
                             PersistTenants(_incident); _incident = null;
                             TryLocal(() => File.Delete(Path.Combine(_directory, "incident-state.json")));
+                        }
+                        else if ((metrics.AtUtc - _lastIncidentWrite).TotalSeconds >= 10)
+                        {
+                            var id = _incident.Value<string>("Id")!;
+                            _samplerStage = "PersistTenants";
+                            TryLocal(() => RequestStackCapture(id));
+                            PersistTenants(_incident);
+                            TryLocal(() => _store.Write(Path.Combine(_directory, "incident-state.json"), _incident));
+                            _lastIncidentWrite = metrics.AtUtc;
                         }
                     }
                     if (++_iteration % 15 == 1) TryLocal(() => { RecoverInterruptedBoots(); _store.Trim(_boot); });
@@ -144,6 +145,17 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private void TryLocal(Action action)
     {
         try { action(); } catch (Exception ex) { _storageError = ex.GetType().Name; }
+    }
+
+    private void RequestStackCapture(string id)
+    {
+        var request = Path.Combine(_directory, "capture.request");
+        if (File.Exists(Path.Combine(_directory, $"stacks-{id}.json"))
+            || (File.Exists(request) && File.ReadAllText(request).Trim() == id)) return;
+        // 每个启动目录只有一个 API 写请求。原子替换避免采集器读到半个编号，同一事故不重复刷文件。
+        var temp = request + ".tmp";
+        try { File.WriteAllText(temp, id); File.Move(temp, request, overwrite: true); }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
     private JObject BuildCheckpoint(MemoryDiagnosticsMetrics metrics, MemoryDiagnosticsMetrics[] history, ExecutionObservationWindow executions) => new()
@@ -188,16 +200,66 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
 
     private void PersistTenants(JObject incident)
     {
-        var tenants = (incident["Executions"] as JArray ?? new JArray()).OfType<JObject>().Select(e => e.Value<string>("OsClient"))
+        var primary = incident.Value<string>("DefaultTenant");
+        var observed = (incident["Executions"] as JArray ?? new JArray()).OfType<JObject>().Select(e => e.Value<string>("OsClient"))
             .Concat((incident["RequestWaits"]?["Groups"] as JArray ?? new JArray()).Select(e => e.Value<string>("OsClient")))
             .Concat((incident["WaitEvidence"]?["Groups"] as JArray ?? new JArray()).Select(e => e.Value<string>("OsClient")))
-            .Append(incident.Value<string>("DefaultTenant")).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct(StringComparer.OrdinalIgnoreCase).Take(200);
-        foreach (var tenant in tenants)
+            .Prepend(primary).OfType<string>().Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(200).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var boot = incident.Value<string>("BootId")!;
+        var id = incident.Value<string>("Id")!;
+        var at = incident.Value<DateTime>("UpdatedAtUtc");
+        var terminal = incident.Value<string>("Status") != "Capturing";
+        // 只保存在节点的事故恢复文件，投影到任何租户时排除此清单。尝试时间不代表任何存储已确认。
+        var ledger = incident[MemoryDiagnosticsStore.TenantAttemptsField] as JObject;
+        if (ledger == null) incident[MemoryDiagnosticsStore.TenantAttemptsField] = ledger = new JObject();
+        var attempts = ledger.Properties().ToDictionary(p => p.Name, p => p.Value.Value<DateTime>(), StringComparer.OrdinalIgnoreCase);
+        IEnumerable<string> selected;
+        if (terminal)
         {
-            var value = MemoryDiagnosticsStore.ForTenant(incident, tenant!);
-            // 入队不依赖本地目录；即使容器只读/磁盘满，MySQL 仍可确认关键证据。
-            _critical.Enqueue(value);
-            TryLocal(() => _store.SaveIncident(incident.Value<string>("BootId")!, value));
+            selected = observed.Concat(attempts.Keys);
+            // 旧节点不会留下清单，恢复时从此启动周期和事故编号的已持久化摘要找回早先参与的租户。
+            if (incident.Value<string>("Status") == "RecoveredAfterUncleanExit")
+            {
+                string[] saved = [];
+                TryLocal(() => saved = _store.SavedTenants(boot, id).ToArray());
+                selected = selected.Concat(saved);
+            }
+        }
+        else
+        {
+            // 首次证据和主租户的节点现场立即写。其余按最久未更新优先轮转，避免每十秒重写全部历史参与者。
+            var immediate = observed.Where(t => !attempts.ContainsKey(t) || string.Equals(t, primary, StringComparison.OrdinalIgnoreCase));
+            var refresh = observed.Where(t => !string.Equals(t, primary, StringComparison.OrdinalIgnoreCase)
+                && attempts.TryGetValue(t, out var last) && (at < last || at - last >= TenantRefreshInterval))
+                .OrderBy(t => attempts[t]).ThenBy(t => t, StringComparer.OrdinalIgnoreCase).Take(TenantRefreshLimit);
+            selected = immediate.Concat(refresh);
+        }
+
+        foreach (var tenant in selected.Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
+        {
+            JObject value;
+            if (observed.Contains(tenant)) value = MemoryDiagnosticsStore.ForTenant(incident, tenant);
+            else
+            {
+                // 已离开全节点排名的租户保留其最后一次真实证据，只同步终态和相应时间。
+                var previous = _store.ReadSavedTenant(boot, id, tenant);
+                if (previous == null) { _storageError = "PriorTenantIncidentUnavailable"; continue; }
+                previous["DefaultTenant"] = primary;
+                value = MemoryDiagnosticsStore.ForTenant(previous, tenant);
+                value["LastTenantEvidenceAtUtc"] = (previous["LastTenantEvidenceAtUtc"] ?? previous["UpdatedAtUtc"])?.DeepClone();
+                value["UpdatedAtUtc"] = at;
+                value["Status"] = incident["Status"]?.DeepClone();
+                if (incident["ExitEvidence"] != null) value["ExitEvidence"] = incident["ExitEvidence"]!.DeepClone();
+            }
+            if (!terminal)
+            {
+                var property = ledger.Property(tenant, StringComparison.OrdinalIgnoreCase);
+                if (property == null) ledger.Add(tenant, at); else property.Value = at;
+            }
+            // 两种保存独立尝试；某一租户投影超额或本地卷故障不能阻断其余租户的首次/最终证据。
+            TryLocal(() => _critical.Enqueue(value));
+            TryLocal(() => _store.SaveIncident(boot, value));
         }
     }
 
@@ -247,6 +309,14 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                 var recoveredStacks = MemoryDiagnosticsStore.Read(Path.Combine(directory, "stacks-recovered.json"));
                 if (recoveredStacks != null) incident["Stacks"] = recoveredStacks;
                 else incident["StackRecoveryError"] = "NoUsablePersistedTraceSegment";
+            }
+            if (incident["Stacks"] is JObject prior)
+            {
+                // 恢复使用实际留下的原始窗口；采样间隔中的崩溃不能把上一个片段冒充退出瞬间的栈。
+                prior["EvidenceScope"] = "AvailableTraceWindowsBeforeRecovery";
+                prior["LastCheckpointAtUtc"] = checkpoint["UpdatedAtUtc"]?.DeepClone();
+                if (prior.Value<DateTime?>("EndedAtUtc") is DateTime end && checkpoint.Value<DateTime?>("UpdatedAtUtc") is DateTime last)
+                    prior["CheckpointMinusTraceEndSeconds"] = (last.ToUniversalTime() - end.ToUniversalTime()).TotalSeconds;
             }
             incident["Status"] = "RecoveredAfterUncleanExit";
             incident["UpdatedAtUtc"] = DateTime.UtcNow;
@@ -456,6 +526,8 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private JObject Evidence() => new()
     {
         ["EnabledByDefault"] = true, ["IndependentOfV8Limits"] = true, ["CheckpointIntervalSeconds"] = 2,
+        ["TenantIncidentRefreshIntervalSeconds"] = (int)TenantRefreshInterval.TotalSeconds,
+        ["TenantIncidentRefreshesPerPass"] = TenantRefreshLimit,
         ["RetentionDays"] = 14, ["LocalBudgetBytes"] = 256L * 1024 * 1024, ["PendingUploads"] = _pending,
         ["SharedWrites"] = Interlocked.Read(ref _replayed), ["SharedStorageError"] = _sharedError,
         ["LocalStorageError"] = _storageError.Length == 0 ? _store.LastError : _storageError, ["DroppedUnuploadedFiles"] = _store.DroppedFiles,
@@ -479,6 +551,12 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
             ["Status"] = mismatch ? "Degraded" : collector?.Value<string>("Status") ?? "Unavailable", ["Fresh"] = fresh,
             ["SampledAtUtc"] = at, ["Error"] = mismatch ? "IdentityProtocolMismatch: update API and diagnostics helper together" : collector?.Value<string>("Error") ?? _collectorError,
             ["LastCaptureError"] = collector?.Value<string>("LastCaptureError") ?? "",
+            ["CaptureMode"] = collector?.Value<string>("CaptureMode"),
+            ["RawPeriodicIntervalSeconds"] = collector?.Value<int?>("RawPeriodicIntervalSeconds"),
+            ["RawIncidentCooldownSeconds"] = collector?.Value<int?>("RawIncidentCooldownSeconds"),
+            ["CompletedRawSegments"] = collector?.Value<long?>("CompletedRawSegments"),
+            ["CompletedRawBytes"] = collector?.Value<long?>("CompletedRawBytes"),
+            ["LastRawEndedAtUtc"] = collector?.Value<DateTime?>("LastRawEndedAtUtc"),
             ["AllocationSamples"] = collector?.Value<long>("AllocationSamples") ?? 0,
             ["UnattributedEstimatedBytes"] = collector?.Value<long>("UnattributedEstimatedBytes") ?? 0,
             ["OverflowSamples"] = collector?.Value<long>("OverflowSamples") ?? 0,
@@ -487,7 +565,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
             ["ObservedIdentityProtocolVersion"] = collector?.Value<int?>("ObservedIdentityProtocolVersion"),
             ["BackgroundIdentityRefreshes"] = collector?.Value<long?>("BackgroundIdentityRefreshes"),
             ["RejectedStaleIdentityMarkers"] = collector?.Value<long?>("RejectedStaleIdentityMarkers"),
-            ["Boundary"] = "GC 分配事件是抽样；会话轮换/非托管/未标记线程产生归属缺口。"
+            ["Boundary"] = "在线统计持续解析 GC 分配样本。原始栈按定期窗口和事故请求保存；查看片段起止时间。会话切换、未标记线程和非托管分配可能缺少归属。"
         };
     }
 

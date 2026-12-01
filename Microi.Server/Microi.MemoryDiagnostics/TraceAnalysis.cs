@@ -15,6 +15,16 @@ public static class TraceAnalysis
         var current = Read(segment) ?? throw new InvalidDataException("No analyzed trace segment.");
         if (previous != null)
         {
+            // 两个完整片段可能相隔数分钟。保留各自起止时间，不能把两端之间的空档当作连续采集。
+            var windows = new JsonArray();
+            foreach (var document in new[] { previous, current })
+            {
+                if (document["CaptureWindows"] is JsonArray captured)
+                    foreach (var item in captured) windows.Add(item?.DeepClone());
+                else if (document["StartedAtUtc"] != null && document["EndedAtUtc"] != null)
+                    windows.Add(new JsonObject { ["StartedAtUtc"] = document["StartedAtUtc"]!.DeepClone(), ["EndedAtUtc"] = document["EndedAtUtc"]!.DeepClone() });
+            }
+            current["CaptureWindows"] = windows;
             var rows = (previous["Top"] as JsonArray ?? []).Concat(current["Top"] as JsonArray ?? []).OfType<JsonObject>();
             var merged = rows.GroupBy(row => (row["Execution"]?["ExecutionId"]?.ToString() ?? "unknown") + "|" + row["Type"] + "|" + row["Stack"]?.ToJsonString())
                 .Select(group =>
@@ -72,6 +82,7 @@ public static class TraceAnalysis
         AllocationCollector.WriteJson(output, new
         {
             StartedAtUtc = trace.SessionStartTime.ToUniversalTime(), EndedAtUtc = trace.SessionEndTime.ToUniversalTime(),
+            CaptureWindows = new[] { new { StartedAtUtc = trace.SessionStartTime.ToUniversalTime(), EndedAtUtc = trace.SessionEndTime.ToUniversalTime() } },
             Samples = samples, MissingStackSamples = missing, OverflowSamples = overflow + identities.OverflowCount,
             IdentityProtocolVersion = 2, ObservedIdentityProtocolVersion = identities.ObservedProtocolVersion,
             BackgroundIdentityRefreshes = identities.BackgroundRefreshCount, RejectedStaleIdentityMarkers = identities.RejectedStaleCount,

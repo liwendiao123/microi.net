@@ -25,6 +25,10 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
     private int _segment;
     private int _flushing;
     private readonly string _attempt = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly RawTraceSchedule _schedule = new();
+    private volatile string _captureMode = "Starting";
+    private long _completedRawBytes, _completedRawSegments, _lastRawEndTicks;
     internal const long RawSegmentLimit = 64L * 1024 * 1024;
     // 完整平台已测得约 35 MiB rundown。为收尾留出空间，且仍保持固定硬上限。
     private const long RawSegmentRotationThreshold = RawSegmentLimit / 4;
@@ -33,6 +37,10 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
     {
         Directory.CreateDirectory(directory);
         using var lease = new FileStream(Path.Combine(directory, "collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var previous = Directory.EnumerateFiles(directory, "allocation-*.nettrace")
+            .Select(File.GetLastWriteTimeUtc).DefaultIfEmpty(DateTime.MinValue).Max();
+        // 同一 API 启动周期内采集器可能重启。沿用已有片段的冷却，避免每次重连都生成一次 rundown。
+        if (previous != DateTime.MinValue) _schedule.Resume(_clock.Elapsed, DateTime.UtcNow - previous);
         using var shutdown = new CancellationTokenSource();
         var heartbeat = Task.Run(async () =>
         {
@@ -46,7 +54,13 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         {
             while (ParentAlive())
             {
-                try { await CollectSegmentAsync().ConfigureAwait(false); }
+                try
+                {
+                    var request = ReadPendingCapture();
+                    var raw = _schedule.IsDue(_clock.Elapsed, request != null);
+                    if (raw) _schedule.StartRaw(_clock.Elapsed, request != null);
+                    await CollectSessionAsync(raw, request).ConfigureAwait(false);
+                }
                 catch (Exception ex)
                 {
                     _status = "Degraded";
@@ -57,6 +71,22 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
                 }
             }
             _status = "ParentExited";
+            // 父进程在在线统计期退出时，仍提供最近落盘窗口的可读栈，时间范围来自该文件本身。
+            var exitStacks = Path.Combine(directory, "stacks-parent-exit.json");
+            if (!File.Exists(exitStacks))
+            {
+                try
+                {
+                    var last = Directory.EnumerateFiles(directory, "allocation-*.nettrace")
+                        .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                    if (last != null)
+                    {
+                        using var guard = new Timer(_ => Environment.Exit(2), null, 45000, Timeout.Infinite);
+                        TraceAnalysis.Write(last, exitStacks);
+                    }
+                }
+                catch (Exception ex) { _lastCaptureError = "StackAnalysis:" + ex.GetType().Name; }
+            }
         }
         finally
         {
@@ -76,7 +106,19 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         catch { return false; }
     }
 
-    private async Task CollectSegmentAsync()
+    private string? ReadPendingCapture()
+    {
+        var path = Path.Combine(directory, "capture.request");
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var id = File.ReadAllText(path).Trim();
+            return Guid.TryParseExact(id, "N", out _) && !File.Exists(Path.Combine(directory, $"stacks-{id}.json")) ? id : null;
+        }
+        catch (IOException) { return null; } // API 可能正在替换请求，下个心跳再读。
+    }
+
+    internal async Task CollectSessionAsync(bool persistRaw, string? captureId)
     {
         var client = new DiagnosticsClient(pid);
         var providers = new[]
@@ -84,16 +126,23 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             new EventPipeProvider("Microsoft-Windows-DotNETRuntime", EventLevel.Verbose, 0x1),
             new EventPipeProvider("Microi-Execution", EventLevel.Informational)
         };
-        // 16/32 MiB 缓冲在完整 API 的 rundown 阶段会丢事件；64 MiB 实测完整收尾。
-        using var session = client.StartEventPipeSession(providers, requestRundown: true, circularBufferMB: 64);
-        PruneRawSegments();
-        var file = Path.Combine(directory, $"allocation-{_attempt}-{Interlocked.Increment(ref _segment):D6}.nettrace");
-        // 目标进程卡住时，本机诊断 IPC 也可能阻塞；只结束本采集器，由 API 退避重启。
+        // 普通窗口直接解析 IPC 流。仅需离线栈的原始片段才请求完整方法元数据和持久化。
+        // 限制磁盘保留文件数只能限制容量，不能限制反复写完整 rundown 的速率。
         using var deadlineGuard = new Timer(_ => Environment.Exit(2), null, 45000, Timeout.Infinite);
-        using var raw = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536);
-        using var tee = new BoundedTeeStream(session.EventStream, raw, RawSegmentLimit);
-        using var source = new EventPipeEventSource(tee);
+        var configuration = new EventPipeSessionConfiguration(providers, circularBufferSizeMB: 64,
+            requestRundown: persistRaw, requestStackwalk: persistRaw);
+        using var session = client.StartEventPipeSession(configuration);
+        string? file = null;
+        if (persistRaw)
+        {
+            PruneRawSegments();
+            file = Path.Combine(directory, $"allocation-{_attempt}-{Interlocked.Increment(ref _segment):D6}.nettrace");
+        }
+        using var raw = file == null ? null : new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 65536);
+        using var tee = raw == null ? null : new BoundedTeeStream(session.EventStream, raw, RawSegmentLimit);
+        using var source = new EventPipeEventSource((Stream?)tee ?? session.EventStream);
         lock (_gate) { _threads.Clear(); _segmentStart = DateTime.UtcNow; }
+        _captureMode = persistRaw ? "RawTrace" : "LiveSummary";
         _status = "Collecting";
         _error = "";
         source.Dynamic.All += data =>
@@ -123,9 +172,20 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             }
         };
         var processing = Task.Run(() => source.Process());
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (!processing.IsCompleted && ParentAlive() && tee.WrittenBytes < RawSegmentRotationThreshold && DateTime.UtcNow < deadline)
-            await Task.Delay(100).ConfigureAwait(false);
+        var started = _clock.Elapsed;
+        if (!persistRaw) deadlineGuard.Change(RawTraceSchedule.PeriodicInterval + TimeSpan.FromSeconds(45), Timeout.InfiniteTimeSpan);
+        while (!processing.IsCompleted && ParentAlive())
+        {
+            var now = _clock.Elapsed;
+            if (tee != null)
+            {
+                if (tee.WrittenBytes >= RawSegmentRotationThreshold || now - started >= TimeSpan.FromSeconds(15)) break;
+            }
+            else if (_schedule.IsDue(now, ReadPendingCapture() != null)) break;
+            await Task.Delay(persistRaw ? 100 : 1000).ConfigureAwait(false);
+        }
+        // 长时间在线统计仍对停止、排空、解析设硬期限，不会因切换采集模式而终止业务进程。
+        deadlineGuard.Change(45000, Timeout.Infinite);
         try { await Task.Run(() => session.Stop()).WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); } catch { }
         if (await Task.WhenAny(processing, Task.Delay(5000)).ConfigureAwait(false) != processing)
         {
@@ -134,25 +194,28 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         }
         await processing.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         Interlocked.Add(ref _lostEvents, source.EventsLost);
+        if (raw == null || tee == null || file == null) return;
         raw.Flush(true);
         // Windows 离线解析要求关闭写句柄，单纯 Flush 后仍会产生共享冲突。
         raw.Dispose();
+        Interlocked.Increment(ref _completedRawSegments);
+        Interlocked.Add(ref _completedRawBytes, tee.WrittenBytes);
+        Interlocked.Exchange(ref _lastRawEndTicks, DateTime.UtcNow.Ticks);
+        if (tee.Truncated) Interlocked.Increment(ref _truncatedSegments);
         Flush();
-        // 只在事故或父进程退出时解析；重型栈解析始终留在独立进程。
-        var requestPath = Path.Combine(directory, "capture.request");
-        var captureId = File.Exists(requestPath) ? File.ReadAllText(requestPath).Trim() : "";
-        if (Guid.TryParseExact(captureId, "N", out _) || !ParentAlive())
+        // 采样中途出现的事故可以复用本段。事故栈文件是回执，不删除共享请求，以免覆盖新的事故编号。
+        captureId ??= ReadPendingCapture();
+        if (captureId != null || !ParentAlive())
         {
+            if (captureId != null) _schedule.AttemptIncident(_clock.Elapsed);
             try
             {
-                var name = Guid.TryParseExact(captureId, "N", out _) ? "stacks-" + captureId : "stacks-parent-exit";
+                var name = captureId != null ? "stacks-" + captureId : "stacks-parent-exit";
                 TraceAnalysis.Write(file, Path.Combine(directory, name + ".json"));
                 _lastCaptureError = "";
-                if (File.Exists(requestPath) && File.ReadAllText(requestPath).Trim() == captureId) File.Delete(requestPath);
             }
             catch (Exception ex) { _lastCaptureError = "StackAnalysis:" + ex.GetType().Name; }
         }
-        if (tee.Truncated) Interlocked.Increment(ref _truncatedSegments);
         PruneRawSegments();
         foreach (var old in Directory.EnumerateFiles(directory, "*.etlx")) File.Delete(old);
     }
@@ -188,6 +251,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
                 windows = _windows.ToArray(); samples = _samples; unknown = _unattributed; overflow = _overflow + _threads.OverflowCount;
                 refreshes = _threads.BackgroundRefreshCount; stale = _threads.RejectedStaleCount; protocol = _threads.ObservedProtocolVersion;
             }
+            var lastRawEnd = Interlocked.Read(ref _lastRawEndTicks);
             WriteJson(Path.Combine(directory, "collector.json"), new
             {
                 BootId = bootId, ProcessId = pid, ParentStartedTicks = startedTicks,
@@ -195,6 +259,10 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
                 Error = _error.Length > 0 ? _error : Interlocked.Read(ref _truncatedSegments) > 0
                     ? "RawSegmentSizeLimit: truncated raw segments=" + Interlocked.Read(ref _truncatedSegments) + "; live samples retained, stacks may be incomplete" : "",
                 RawTruncatedSegments = Interlocked.Read(ref _truncatedSegments),
+                CaptureMode = _captureMode, RawPeriodicIntervalSeconds = (int)RawTraceSchedule.PeriodicInterval.TotalSeconds,
+                RawIncidentCooldownSeconds = (int)RawTraceSchedule.IncidentInterval.TotalSeconds,
+                CompletedRawSegments = Interlocked.Read(ref _completedRawSegments), CompletedRawBytes = Interlocked.Read(ref _completedRawBytes),
+                LastRawEndedAtUtc = lastRawEnd == 0 ? (DateTime?)null : new DateTime(lastRawEnd, DateTimeKind.Utc),
                 LastCaptureError = _lastCaptureError,
                 Accounting = "EventPipe sampled allocation traffic; not retained bytes. Unattributed and dropped samples are explicit.",
                 AllocationSamples = samples, UnattributedEstimatedBytes = unknown, OverflowSamples = overflow,
@@ -217,6 +285,27 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             stream.Flush(true);
         }
         File.Move(temp, path, true);
+    }
+}
+
+// 以单调时间限定取证写入次数。普通运行保留最近的完整栈片段，首次事故无需等待下一个定期窗口。
+internal sealed class RawTraceSchedule
+{
+    internal static readonly TimeSpan PeriodicInterval = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan IncidentInterval = TimeSpan.FromMinutes(1);
+    private TimeSpan _periodicAt, _incidentAt;
+    internal bool IsDue(TimeSpan now, bool pending) => now >= _periodicAt || (pending && now >= _incidentAt);
+    internal void StartRaw(TimeSpan now, bool requested)
+    {
+        _periodicAt = now + PeriodicInterval;
+        if (requested) AttemptIncident(now);
+    }
+    internal void AttemptIncident(TimeSpan now) => _incidentAt = now + IncidentInterval;
+    internal void Resume(TimeSpan now, TimeSpan age)
+    {
+        if (age < TimeSpan.Zero) age = TimeSpan.Zero;
+        _periodicAt = now + PeriodicInterval - age;
+        _incidentAt = now + IncidentInterval - age;
     }
 }
 
