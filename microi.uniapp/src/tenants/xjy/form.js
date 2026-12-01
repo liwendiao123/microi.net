@@ -3629,8 +3629,13 @@ export async function refreshDerivedValues(context) {
     if (!result || Number(result.Code) !== 1 || !result.Data?.[0]?.CostFields) {
       throw new Error(result?.Msg || '方案成本汇总读取失败')
     }
-    const { CostFields, DeviceCount } = result.Data[0]
-    const values = proposalSummaryValues(CostFields, DeviceCount)
+    const { CostFields, DeviceCount, Locations, PointCount } = result.Data[0]
+    const values = { ...proposalSummaryValues(CostFields, DeviceCount) }
+    const missingFilterCosts = ['genghuanLXCBZL', 'genghuanLXCBMD'].filter(name => values[name] === undefined)
+    if (missingFilterCosts.length && Array.isArray(Locations) && Locations.length === PointCount) {
+      const totals = aggregateInstallationPointCosts(Locations, years)
+      for (const name of missingFilterCosts) values[name] = totals[name]
+    }
     context.patchForm(values)
     return values
   }

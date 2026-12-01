@@ -3,7 +3,8 @@ export var PROPOSAL_AFTER_COST_FIELDS = [
   'HezuoHYDCB', 'HezuoHYSCB', 'HezuoHFWCB', 'HezuoHYSZCB',
   'HezuoHYSSBSL', 'HezuoHYSZCBAll', 'ShisuanNS', 'DuonianLJCBAfter',
   'ShebeiMDCBDT', 'HezuoHYDCBMD', 'HezuoHYSCBMD', 'HezuoHFWCBMD',
-  'HezuoHYSZCBMD', 'HezuoHYSSBSLMD', 'HezuoHYSZCBAllMD', 'ShisuanNSMD', 'DuonianLJCBMD'
+  'HezuoHYSZCBMD', 'HezuoHYSSBSLMD', 'HezuoHYSZCBAllMD', 'ShisuanNSMD', 'DuonianLJCBMD',
+  'genghuanLXCBZL', 'genghuanLXCBMD'
 ];
 
 export var PROPOSAL_CURRENT_COST_FIELDS = [
@@ -125,11 +126,16 @@ export function calculateInstallationPointCosts(point, years) {
   var rent = costPresent(point.ShebeiDJZL) ? costRound(costNumber(point.ShebeiDJZL)) : null;
   var buy = costPresent(point.ShebeiDJ) ? costRound(costNumber(point.ShebeiDJ)) : null;
   var filter = costRound(costNumber(point.GenghuanLXJG));
+  // 两种方式共用单台年换芯价。此处只列示试算期换芯成本，避免在原服务费和饮水总成本中重复计费。
+  var filterPrice = Number(point.GenghuanLXJG);
+  var filterCost = costPresent(point.GenghuanLXJG) && isFinite(filterPrice) && filterPrice >= 0
+    ? costRound(filter * qty * years) : null;
   var rentSingle = rent === null ? null : costRound(power + water + rent);
   var buySingle = costRound(power + water + filter);
   var rentAnnual = rentSingle === null ? null : costRound(rentSingle * qty);
   var buyAnnual = costRound(buySingle * qty);
   var values = {
+    genghuanLXCBZL: filterCost, genghuanLXCBMD: filterCost,
     HezuoHYDCB: power, HezuoHYSCB: water, HezuoHFWCB: rent === null ? null : costRound(rent * qty),
     HezuoHYSZCB: rentSingle,
     HezuoHYSSBSL: qty, HezuoHYSZCBAll: rentAnnual, ShisuanNS: years,

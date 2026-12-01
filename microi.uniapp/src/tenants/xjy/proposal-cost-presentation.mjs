@@ -2,6 +2,9 @@
 export function proposalCostFieldPresentation(tableName, field = {}) {
   const table = String(tableName || '').toLowerCase()
   const name = String(field.Name || '').toLowerCase()
+  if (['diy_kehufaxx', 'diy_anzhuang_dw'].includes(table) && ['genghuanlxcbzl', 'genghuanlxcbmd'].includes(name)) {
+    return { readonly: true }
+  }
   if (table === 'diy_kehufaxx' && (name.startsWith('dangqian') || ['renshu', 'duonianljcb'].includes(name))) {
     return { readonly: true }
   }

@@ -203,6 +203,10 @@ test('真实接口按所选基准统一年数，保留旧Data契约且仅进行�
   assert.equal(single.Code, 1)
   assert.equal(single.Data[0].CostFields.ShisuanNS, 7)
   assert.equal(single.Data[0].CostFields.YujihezuoJEBNHX, single.Data[0].FilterPriceTotal * 7)
+  for (const field of ['genghuanLXCBZL', 'genghuanLXCBMD']) {
+    assert.equal(single.Data[0].Locations[0][field], single.Data[0].FilterPriceTotal * 7)
+    assert.equal(single.Data[0].CostFields[field], single.Data[0].Locations[0][field])
+  }
   assert.equal(single.DataAppend.Comparison.RequirementsConfirmed, false)
 })
 

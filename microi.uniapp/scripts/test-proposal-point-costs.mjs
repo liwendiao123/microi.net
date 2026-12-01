@@ -24,6 +24,28 @@ const points = [
   { Id: 'b', AnzhuangdianweiId: 'plan', ShebeiSL: 3, Renshu: 60, ShebeiDJZL: 900, ShebeiDJ: 5000, GenghuanLXJG: 200 }
 ]
 
+test('换芯成本按单台年价、设备数量和试算年数计算，方案直接累计有效点位', () => {
+  const rows = [
+    { ...points[0], GenghuanLXJG: '300.12', genghuanLXCBZL: 1, genghuanLXCBMD: 2 },
+    points[1],
+    { ShebeiSL: 8, GenghuanLXJG: 900, IsDeleted: 1 },
+    { ShebeiSL: 9, GenghuanLXJG: null }
+  ]
+  for (const field of ['genghuanLXCBZL', 'genghuanLXCBMD']) {
+    assert.equal(calculateInstallationPointCosts(rows[0], 2)[field], 1200.48)
+    assert.equal(aggregateInstallationPointCosts(rows, 2)[field], 2400.48)
+    assert.equal(aggregateInstallationPointCosts(rows, 3)[field], 3600.72)
+    assert.equal(aggregateInstallationPointCosts(rows.slice(1), 2)[field], 1200)
+    for (const missing of [null, '', '未报价', '-1']) {
+      const missingPrice = { ShebeiSL: 2, GenghuanLXJG: missing }
+      assert.equal(calculateInstallationPointCosts(missingPrice, 2)[field], null)
+      assert.equal(aggregateInstallationPointCosts([missingPrice], 2)[field], null)
+    }
+    assert.equal(aggregateInstallationPointCosts([{ ShebeiSL: 2, GenghuanLXJG: '0' }], 2)[field], 0)
+    assert.equal(aggregateInstallationPointCosts([], 2)[field], 0)
+  }
+})
+
 test('预计合作金额仅包含设备与服务报价，重算年数和删除点位后同步更新', () => {
   for (const rows of [points, points.slice(1), []]) {
     for (const years of [5, 7]) {
@@ -496,6 +518,8 @@ test('点位先保存，首次提交方案按预分配 Id 重新计算和汇总'
   }
   assert.equal(runEvent(before, draftPoint).Code, 1)
   assert.equal(draftPoint.Form.DuonianLJCBAfter, calculateInstallationPointCosts(points[0], 3).DuonianLJCBAfter)
+  assert.equal(draftPoint.Form.genghuanLXCBZL, 1800)
+  assert.equal(draftPoint.Form.genghuanLXCBMD, 1800)
   assert.equal(runEvent(after, draftPoint).Code, 1, '尚无主记录时不尝试回写')
   const edit = { ...draftPoint, FormSubmitAction: 'Update', OldForm: draftPoint.Form, Form: { Renshu: 11 } }
   assert.equal(runEvent(before, edit).Code, 1)
@@ -511,6 +535,8 @@ test('点位先保存，首次提交方案按预分配 Id 重新计算和汇总'
       assert.equal(rows.length, 1)
       assert.equal(rows[0].Id, persistedPoint.Id)
       assert.equal(rows[0].ShisuanNS, 7)
+      assert.equal(rows[0].genghuanLXCBZL, 4200)
+      assert.equal(rows[0].genghuanLXCBMD, 4200)
       return { Code: 1 }
     }
   } }
@@ -519,6 +545,8 @@ test('点位先保存，首次提交方案按预分配 Id 重新计算和汇总'
   assert.equal(plan.Form.ShebeiZS, '2')
   assert.equal(plan.Form.Renshu, 11)
   assert.equal(plan.Form.YujihezuoJEZL, 16800)
+  assert.equal(plan.Form.genghuanLXCBZL, 4200)
+  assert.equal(plan.Form.genghuanLXCBMD, 4200)
 })
 
 test('已删除方案、无效草稿主键和他人草稿不能借用预保存点位路径', () => {
@@ -552,6 +580,8 @@ test('设备总数和比价使用相同口径，空方案和删除点位正确�
     assert.equal(summary.HezuoHYSSBSL, expected)
     assert.equal(summary.HezuoHYSSBSLMD, expected)
     assert.equal(summary.YujihezuoJEBNHX, filterAmount)
+    assert.equal(summary.genghuanLXCBZL, filterAmount)
+    assert.equal(summary.genghuanLXCBMD, filterAmount)
   }
 })
 
