@@ -9,8 +9,8 @@ microi.uniapp/resources/xjy/customer-contract-totals/engine.js text eol=lf
 # Canonical V8 release sources must retain the exact LF bytes embedded in official packages.
 Microi.Server/OfficialApplications/Resource/**/*.js text eol=lf
 Microi.Server/OfficialApplications/Resource/**/*.mjs text eol=lf
-# Synchronization baselines remain owned by the resource synchronizer.
-Microi.Server/OfficialApplications/Resource/.resource-sync-base/** !text !eol
+# Preserve the synchronizer's exact published bytes, including with core.autocrlf=true.
+Microi.Server/OfficialApplications/Resource/.resource-sync-base/** -text !eol
 
 .gitattributes text eol=lf
 

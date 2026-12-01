@@ -40,6 +40,20 @@ import {
 import { packageDefinitions } from './configure-v8-first-platform-packages.mjs';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
+
+test('Git checkout preserves the published bytes of JSON and JavaScript synchronization baselines', () => {
+  const options = { cwd: resolve(testDirectory, '../../..'), windowsHide: true, maxBuffer: 8 * 1024 * 1024 };
+  for (const name of ['app.microi.sys_user.json', 'import-package.js']) {
+    const file = `Microi.Server/OfficialApplications/Resource/.resource-sync-base/${name}`;
+    const committed = spawnSync('git', ['cat-file', 'blob', `HEAD:${file}`], options);
+    const checkout = spawnSync('git', ['-c', 'core.autocrlf=true', 'cat-file', '--filters', `--path=${file}`, `HEAD:${file}`], options);
+    assert.equal(committed.status, 0);
+    assert.equal(checkout.status, 0);
+    // 共同基线的版本由官网正文哈希定义，两种文件都必须逐字节回交。
+    assert.equal(createHash('sha256').update(checkout.stdout).digest('hex'),
+      createHash('sha256').update(committed.stdout).digest('hex'), name);
+  }
+});
 const refreshSource = await readFile(resolve(testDirectory, 'refresh-resources.mjs'), 'utf8');
 
 test('concurrent schema changes in different tables merge by physical identity and derive counts', () => {
