@@ -176,6 +176,11 @@ namespace Microi.net
                 await MicroiEngine.CacheTenant.Cache(osClient).RemoveAsync(settingsCacheKey);
                 await MicroiEngine.CacheTenant.Default().RemoveAsync(settingsCacheKey);
             }
+            else if (normalizedTableName == "sys_apiengine")
+            {
+                // 表单数据可能只有修改字段。提交后失效旧、新别名，由运行时用主库重建完整快照。
+                await ApiEngineRouteCache.InvalidateAfterFormWriteAsync(osClient, formData).ConfigureAwait(false);
+            }
             //如果【增删改】diy_field表
             if(normalizedTableName == "diy_field")
             {

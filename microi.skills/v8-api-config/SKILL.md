@@ -330,6 +330,12 @@ Body: {"ApiEngineKey":"your_key","Action":"Bootstrap"}
 - 动态路由缓存未命中后允许从 `sys_apiengine` 权威回源并重建 `ApiEngineKey`、`ApiAddress` 两个别名。回源对象如果来自 `dynamic`，先转换为 `JObject`/`object`，并把字段显式赋给 `string`、`bool` 等强类型局部变量，再调用普通方法或扩展方法；禁止让 `dynamic` 调用链延续到 `DosIsNullOrWhiteSpace`、LINQ 或 JToken 扩展。
 - 自动化必须覆盖“缓存预热命中”和“缓存为空首次请求”两条路径；首次请求不得 404，且回源后两个缓存别名均可再次命中。滚动发布、节点重启或缓存清理后要重复执行无 Header 与带 `apiengine: 1` 的真实 HTTP smoke test。
 
+### 匿名接口保存后返回 `1001 / MissingToken`
+
+- 先比较租户主库和请求实际命中的别名。逐项核对接口 ID、Key、主地址及多路由的 `AllowAnonymous`、`StopHttp`、`IsEnable`、`IsDeleted` 与 `ApiRole`。数据库配置正确时，缺列缓存要从主库重建。保留明确的 `0`、`false` 和历史空值语义，不能让默认值替代主库权限。
+- `V8.Form` 可以只有本次修改的字段。`sys_apiengine` 保存后事件只失效路由别名。后端在事务提交后清理旧、新别名，由真实路由读取完整主库快照。CLI、MCP 和 VS Code 的专用源码保存调用共用后端缓存刷新，先核对保存回执的 `CacheRefresh`，再回读实际路由。
+- 回归用最小更新只改 `ApiV8Code`，验证公开地址和 Key 能继续匿名调用。对私有、停用、`StopHttp`、回滚及旧别名分别做负例。含外部写入的业务接口用可提前结束的参数验证 HTTP，保留业务自己的凭据校验。
+
 ### 复盘：接口引擎冷缓存回源异常被吞成空 404
 
 - 触发场景：接口配置、启用和匿名设置都正确，接口昨天可用；节点重启或缓存缺失后，小程序首次请求 `/apiengine/{key}` 返回空 body 404。
