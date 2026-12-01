@@ -89,6 +89,12 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ### 普通吾码发布固定流程（30 分钟）
 
+直接运行一键脚本、选择菜单 8 或使用 `AI-Project/AI对话.txt` 的完整发布提示，执行同一套发行规则。用上一正式版按吾码三段进位规则加一，`9.3.9 → 9.4.0`、`9.9.9 → 10.0.0`。续发使用原会话。首条官网日志填写本版实际改动，脚本在冻结前核对相邻版本，并按原会话的北京时间写入年月日时分秒。
+
+每次发布都处理遇到的问题。能复现的缺陷修在责任源码或发布脚本，并以原失败用例验证。环境或操作问题将触发条件、诊断方法、恢复步骤和成功判据写回本 Skill 的对应章节。已有规则仍反复失效时，在实际入口补自动检查。以阶段耗时定位重复成本，将低成本检查前移，续发复用仍然有效的测试、构建和上传回执。收尾记录本轮修复、回归结果和仍耗时的阶段，供下一次发布核对。
+
+正式发布提交有变更的八仓原分支。根仓包含 PC、官网和 Skills，七个独立仓为 `Microi.Server/{Microi.net,Microi.AI,Microi.MCP,Microi.WorkFlow,Microi.Vision}`、`Microi.Agent`、`Microi.Client/src/views/webos`。加密 `Microi.{net,AI,MCP,WorkFlow,Vision}.dll`，以加密后的实物执行冒烟。NuGet 以脚本验证的本版完整包清单为准，9.3.4 对应 `Dos.{Common,ORM}` 和 `Microi.{AI,Cache,Captcha,Core,HDFS,Job,MCP,MongoDB,MQ,MQTT,net,NPOI,NPOI.Core,NPOI.OOXML,NPOI.OpenXml4Net,NPOI.OpenXmlFormats,OCR,Office,SearchEngine,Spider,SSO,Translate,Upgrade,V8Engine,Vision,WeChat,WorkFlow}`。Docker 发布 API、PC 的 web/client 别名及官网的全部配置标签并回读摘要。
+
 `PlatformRelease` 在同一原入口先执行 C# 编译及组件测试，再执行原有四组 Node 回归；
 编译或组件失败立即停止该候选，所有已选 Node 组、断言与最终证据门禁继续保留。
 

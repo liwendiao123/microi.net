@@ -48,6 +48,8 @@ printf 'SCOPE=%s\\n' "\${_release_test_scope_args[*]}"
 for(const scenario of [
  {name:'blank menu defaults to complete formal release',complete:true},
  {name:'explicit menu 8 completes every channel',mode:'8',complete:true},
+ {name:'menu 8 carries patch nine into the minor version',mode:'8',complete:true,base:'9.3.9',version:'9.4.0'},
+ {name:'formal flag carries both nines into the major version',flag:'--platform-release',complete:true,base:'9.9.9',version:'10.0.0'},
  {name:'explicit platform flag needs no scope prompts',flag:'--platform-release',complete:true},
  {name:'dirty version still increments for a new complete flag release',flag:'--platform-release',complete:true,head:'1.2.2'},
  {name:'dirty version still increments for a new menu 8 release',mode:'8',complete:true,head:'1.2.2'},
@@ -68,6 +70,8 @@ for(const scenario of [
  {name:'Full cannot be combined with complete publishing',flag:'--full-only --platform-release',fail:true,exit:1},
  {name:'Full cannot be combined in reversed argument order',flag:'--platform-release --full-only',fail:true,exit:1},
  {name:'invalid release version fails before preparation',flag:'--platform-release --release-version=1.2',fail:true,exit:1},
+ {name:'new complete flag release rejects a skipped version',flag:'--platform-release --release-version=1.2.5',fail:true},
+ {name:'new menu 8 release rejects a skipped version',mode:'8',manualVersion:'1.2.5',fail:true},
  {name:'release version requires the explicit equals syntax',flag:'--platform-release --release-version',fail:true,exit:1},
  {name:'conflicting release versions fail before preparation',flag:'--platform-release --release-version=1.2.3 --release-version=1.2.4',fail:true,exit:1},
  {name:'a version override cannot change the hotfix contract',flag:'--release-version=1.2.3 --docker-only-hotfix',fail:true,exit:1},
@@ -77,8 +81,11 @@ for(const scenario of [
  const props=path.join(directory,'Microi.Server/Directory.Build.props'),pkg=path.join(directory,'Microi.Client/package.json');
  try{
   fs.mkdirSync(path.dirname(props),{recursive:true});fs.mkdirSync(path.join(directory,'Microi.Server/Fixture'));
-  fs.writeFileSync(props,'<Project><MicroiNetVersion>1.2.3</MicroiNetVersion></Project>');
-  fs.writeFileSync(path.join(directory,'head.props'),`<MicroiNetVersion>${scenario.head||'1.2.3'}</MicroiNetVersion>`);
+  fs.mkdirSync(path.join(directory,'Microi.Server/tools'));
+  fs.copyFileSync(path.join(root,'Microi.Server/tools/release-metadata.mjs'),path.join(directory,'Microi.Server/tools/release-metadata.mjs'));
+  const baseVersion=scenario.base||'1.2.3';
+  fs.writeFileSync(props,`<Project><MicroiNetVersion>${baseVersion}</MicroiNetVersion></Project>`);
+  fs.writeFileSync(path.join(directory,'head.props'),`<MicroiNetVersion>${scenario.head||baseVersion}</MicroiNetVersion>`);
   fs.writeFileSync(path.join(directory,'Microi.Server/Fixture/Fixture.csproj'),'<Project><Version>1.2.3</Version></Project>');
   fs.mkdirSync(path.dirname(pkg),{recursive:true});fs.writeFileSync(pkg,'{"version": "1.2.3", "name":"fixture"}');
   if(scenario.docs!==false){fs.mkdirSync(path.join(directory,'microi.doc'));fs.writeFileSync(path.join(directory,'microi.doc/package.json'),'{}');}

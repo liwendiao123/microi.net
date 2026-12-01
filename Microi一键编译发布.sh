@@ -574,6 +574,7 @@ print_fail() {
     echo ""
     echo -e "  ${RED}════════════════════════════════════════════════════════════${NC}"
     echo -e "  ${RED}${BOLD}发布流程已中止！请修复上述错误后重新执行。${NC}"
+    echo "  修复重复故障的根因并补回归。环境或操作经验写入吾码部署 Skill，对照阶段耗时前移检查。"
     echo -e "  ${RED}════════════════════════════════════════════════════════════${NC}"
     check_release_budget
     if [ -n "$MICROI_RELEASE_SESSION" ]; then
@@ -820,13 +821,7 @@ MICROI_JSON_VALUE
 
 # 自动递增版本号：patch+1，满10进位（如 4.8.9→4.9.0，4.9.9→5.0.0）
 auto_increment_version() {
-    local IFS=.
-    local parts=($1)
-    local major=${parts[0]} minor=${parts[1]} patch=${parts[2]}
-    patch=$((patch + 1))
-    if [ $patch -ge 10 ]; then patch=0; minor=$((minor + 1)); fi
-    if [ $minor -ge 10 ]; then minor=0; major=$((major + 1)); fi
-    echo "${major}.${minor}.${patch}"
+    node Microi.Server/tools/release-metadata.mjs next "$1"
 }
 
 PHASE_NUM=0
@@ -957,7 +952,7 @@ fi
 # 局部入口保留历史版本建议。dirty 版本不能证明是同一未完成候选：
 # 新完整发布始终从当前版本递增；只有明确指定版本才用于已核验候选的续发。
 REUSE_CURRENT_VERSION=false
-DEFAULT_INCREMENTED_VERSION=$(auto_increment_version "$CURRENT_VERSION")
+DEFAULT_INCREMENTED_VERSION=$(auto_increment_version "$CURRENT_VERSION") || print_fail "无法按吾码进位规则计算发布版本。"
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" != true ] && [ -n "$HEAD_VERSION" ] && [ "$HEAD_VERSION" != "$CURRENT_VERSION" ]; then
     NEXT_VERSION="$CURRENT_VERSION"
     REUSE_CURRENT_VERSION=true
@@ -1036,6 +1031,12 @@ fi
         if [ "$MICROI_RELEASE_VERSION_EXPLICIT" != true ]; then
             NEXT_VERSION="$DEFAULT_INCREMENTED_VERSION"
             REUSE_CURRENT_VERSION=false
+        elif [ -z "$MICROI_RELEASE_RESUME" ] && [ "$NEXT_VERSION" != "$DEFAULT_INCREMENTED_VERSION" ]; then
+            # 兼容已在工作区准备好的一次进位。菜单手输和命令行指定都不能让新发行跳号。
+            if [ "$NEXT_VERSION" != "$CURRENT_VERSION" ] || [ -z "$HEAD_VERSION" ] \
+                || [ "$(auto_increment_version "$HEAD_VERSION")" != "$CURRENT_VERSION" ]; then
+                print_fail "新正式版必须按吾码规则递增为 $DEFAULT_INCREMENTED_VERSION；续发请使用原会话。"
+            fi
         fi
         [ "$HAS_CLIENT" = true ] || print_fail "完整正式发布需要 Microi.Client 源码；仅发布后端请显式选择模式2。"
         [ "$HAS_NUGET" = true ] || print_fail "完整正式发布缺少有效 NuGet 配置，不能跳过 NuGet。"
@@ -1395,6 +1396,11 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$BUILD_BACKEND" = true ] || [ "$BUILD_CL
     if [ "$MICROI_RELEASE_LOCK_HELD" != true ]; then acquire_workspace_lock; fi
 fi
 verify_release_coordination --upstreams || print_fail "本批源码或原分支已交付成果尚未完整合入，停止冻结和上传。"
+
+if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-}" ]; then
+    node Microi.Server/tools/release-metadata.mjs prepare "$PWD" "$VERSION" "$START_TIME" \
+        || print_fail "正式发布版本、官网日志或安装器版本预检失败。"
+fi
 
 # 合并发布先验证官网已有门禁，避免平台渠道已上传才发现官网源码尚未成为可发布候选。
 if [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ] \

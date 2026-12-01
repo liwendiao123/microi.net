@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=workspace-conventions-010 sha256=6c78c50dbd0cf9a8499a9f4c9a077196ad90d417a75d6e57a3a5edfa9689efa7 -->
+<!-- microi-progressive:chunk id=workspace-conventions-010 sha256=dfa4dbdfb9e3425df280d738b3fb5c43a0a87bcd20c3c2e8f28ab0c92cdc23df -->
 ## 版本更新日志保护规则（强制）
 
 - 日常功能开发、缺陷修复、测试、普通文档补充、Skill 完善和代码重构期间，不得修改 `microi.doc/docs/doc/about/update-log.md`。
@@ -11,7 +11,7 @@
 
 - 编写正式更新日志必须以“上一条已发布更新日志所对应的正式候选”为起点，逐仓核对到本次冻结候选之间的全部提交、合并和最终文件差异；不能只取最后一次提交、最后一次推送或仅看当前任务。历史改写导致的等价提交按内容去重，合并提交需要核对实际引入的功能。保留起止提交、逐项来源与纳入/排除原因的本地审计记录；客户私有业务、生成文件与重复提交不得凑成平台功能条目。
 - 页面版本断档（例如 v8.5.6 后直接是 v8.5.11）时，查验中间各正式版本的候选及渠道回执并补齐可证实的遗漏，不能把当前候选新增功能倒写为历史版本已发布。历史条目补充需用户的更新日志授权；本次新版本单列，并区分代码已完成、制品已发布与客户部署。日志内容不能以“六条概括”替代完整区间核对，也不能因条数少直接推断缺失。
-- 中文更新日志的 Markdown 二级标题只写版本与发布时间，新增正式记录格式为 `## vX.Y.Z - (YYYY-MM-DD HH:mm)`，按 `Asia/Shanghai` 记录可核验的发布时分。历史只有日期的记录保留原样；同版本的功能分组使用列表或加粗正文，右侧大纲只展示版本与发布时间。
+- 中文更新日志使用 `## vX.Y.Z - (YYYY-MM-DD HH:mm:ss)`。新条目按 `Asia/Shanghai` 记录原正式发布会话的开始时间，同一版本续发沿用同一秒。保留历史条目原有的日期或分钟精度。
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=workspace-conventions-011 sha256=8e3904f45392b7c27746de274bbc4725a7eb0964f0aeab1d83918c0174336dc4 -->

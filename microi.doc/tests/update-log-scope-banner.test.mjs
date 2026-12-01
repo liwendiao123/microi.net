@@ -31,7 +31,8 @@ test('更新日志大纲仅收录版本标题并保留历史日期精度', () =>
   assert.match(updateLog, /^---\r?\noutline: 2\r?\n---/u)
   const outlineEntries = [...updateLog.matchAll(/^## (.+)$/gmu)].map(match => match[1].trim())
   assert.ok(outlineEntries.length > 500)
-  const versionHeading = /^v\d+\.\d+\.\d+(?:（(?:前端|后端)）)?(?: - \(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?\)(?: \{#[^\s}]+\})?| \/ \d{4}-\d{2}-\d{2})$/u
+  const versionHeading = /^v\d+\.\d+\.\d+(?:（(?:前端|后端)）)?(?: - \(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?\)(?: \{#[^\s}]+\})?| \/ \d{4}-\d{2}-\d{2})$/u
+  assert.match(outlineEntries[0], /^v\d+\.\d+\.\d+ - \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)$/u)
   assert.deepEqual(outlineEntries.filter(entry => !versionHeading.test(entry)), [])
   assert.doesNotMatch(updateLog, /^#{3,6} |<h2\b/mu)
 })
@@ -42,14 +43,14 @@ test('更新日志按发布时间倒序排列，并在页面底部保留最早�
       version: [Number(match[1]), Number(match[2]), Number(match[3])],
       track: match[4] || '统一',
       date: match[5],
-      dateKey: match[5].length === 10 ? `${match[5]} 00:00` : match[5]
+      dateKey: (match[5].length === 10 ? `${match[5]} 00:00:00` : match[5]).padEnd(19, ':00')
     }))
 
   assert.ok(headings.length > 500, `应完整读取历史版本，实际只有 ${headings.length} 条`)
   for (let index = 1; index < headings.length; index += 1) {
     const previous = headings[index - 1]
     const current = headings[index]
-    assert.match(previous.date, /^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$/)
+    assert.match(previous.date, /^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?$/)
     assert.ok(previous.dateKey >= current.dateKey, `发布时间未倒序：${previous.date} 后出现 ${current.date}`)
   }
 

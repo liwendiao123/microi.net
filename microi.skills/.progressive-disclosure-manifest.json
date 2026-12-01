@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T11:20:35.433Z",
+  "generatedAt": "2026-12-01T12:37:44.455Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "b46914f8c6bb537685dee48e1424fb72a39d9efbc1349724496227f8ae66c89b",
-      "originalLines": 790,
-      "prefixSha256": "c35c7725a22e2cf2f07a3e0a32bfd9ae6722fca07bc94d0dfe88dac584d3a3a0",
-      "prefixBytes": 28981,
-      "entryLines": 229,
+      "originalSha256": "1510504bda56b0f0ca7f83028b9765fc4cfa38702687d7dca044874b27520b97",
+      "originalLines": 792,
+      "prefixSha256": "8ee8fb3622625652796a66d8fbc1080c6b143500a17393e2e2c97dad3f0b3052",
+      "prefixBytes": 29167,
+      "entryLines": 231,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3357,7 +3357,7 @@
           "id": "workspace-conventions-010",
           "ordinal": 10,
           "destination": "workspace-conventions/references/progressive-01-版本更新日志保护规则-强制.md",
-          "sha256": "6c78c50dbd0cf9a8499a9f4c9a077196ad90d417a75d6e57a3a5edfa9689efa7",
+          "sha256": "dfa4dbdfb9e3425df280d738b3fb5c43a0a87bcd20c3c2e8f28ab0c92cdc23df",
           "lines": 11,
           "heading": "版本更新日志保护规则（强制）"
         },
