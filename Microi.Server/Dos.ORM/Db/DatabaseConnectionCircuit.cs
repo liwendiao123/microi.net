@@ -18,6 +18,43 @@ namespace Dos.ORM
         public long OpenDurationMilliseconds { get; internal set; }
         public string ExceptionType { get; internal set; }
         public string RootExceptionType { get; internal set; }
+        public string Provider { get; internal set; }
+
+        // SqlClient 的 Number 只代表 Errors[0]。SNI 建连时可能先给 0，再给具体错误。
+        internal static string DescribeSqlServerOpen(global::System.Data.SqlClient.SqlException error, out int number)
+        {
+            number = error.Number;
+            foreach (global::System.Data.SqlClient.SqlError item in error.Errors)
+            {
+                var reason = SqlServerOpenReason(item.Number, item.Message);
+                if (reason != "SqlServerOpenFailed" && item.Number != 0)
+                {
+                    number = item.Number;
+                    return reason;
+                }
+                if (number == 0 && item.Number != 0) number = item.Number;
+            }
+            return SqlServerOpenReason(number, error.Message);
+        }
+
+        internal static string SqlServerOpenReason(int number, string message)
+        {
+            bool Has(string marker) => message?.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0;
+            return number switch
+            {
+                18452 or 18456 => "AuthenticationRejected",
+                4060 or 911 => "DatabaseNotFound",
+                -2 or 258 or 10060 => "DriverConnectTimeout",
+                11001 or 11004 => "NameResolutionFailed",
+                10061 => "TcpConnectionRefused",
+                64 or 10053 or 10054 => "TcpConnectionReset",
+                26 or 40 or 53 or 10051 or 10065 => "SqlServerEndpointOpenFailed",
+                _ when Has("timeout expired") || Has("连接超时") || Has("超时时间已到") => "DriverConnectTimeout",
+                _ when Has("network-related or instance-specific") || Has("与网络相关的或特定于实例的")
+                    || Has("error: 40 -") || Has("error: 26 -") => "SqlServerEndpointOpenFailed",
+                _ => "SqlServerOpenFailed"
+            };
+        }
 
         internal static DatabaseConnectionFailureEvidence FromException(Exception error, DateTime now, TimeSpan elapsed)
         {
@@ -26,14 +63,18 @@ namespace Dos.ORM
             SocketException socket = null;
             var tls = false;
             var timedOut = false;
+            string sqlReason = null;
             for (var cause = error; cause != null; cause = cause.InnerException)
             {
                 if (cause is global::MySql.Data.MySqlClient.MySqlException mysql && mysql.Number != 0)
                     number ??= mysql.Number;
                 if (cause is global::MySqlConnector.MySqlException connector && connector.Number != 0)
                     number ??= connector.Number;
-                if (cause is global::System.Data.SqlClient.SqlException sql && sql.Number != 0)
-                    number ??= sql.Number;
+                if (cause is global::System.Data.SqlClient.SqlException sql)
+                {
+                    sqlReason = DescribeSqlServerOpen(sql, out var sqlNumber);
+                    number ??= sqlNumber;
+                }
                 if (cause is SocketException socketCause) socket = socketCause;
                 if (cause is AuthenticationException) tls = true;
                 if (cause is TimeoutException || cause is OperationCanceledException) timedOut = true;
@@ -60,6 +101,7 @@ namespace Dos.ORM
                 "DatabaseNotFound" => "DatabaseNotFound",
                 "DatabaseHostInvalid" => "NameResolutionFailed",
                 _ when number == -2 || timedOut => "DriverConnectTimeout",
+                _ when sqlReason != null => sqlReason,
                 _ when number == 1043 => "MySqlHandshakeFailed",
                 "DatabaseEndpointUnreachable" => "DriverConnectFailed",
                 _ => "OpenFailed"
@@ -82,6 +124,7 @@ namespace Dos.ORM
                 case "TcpConnectionTimeout":
                 case "DriverConnectTimeout":
                 case "MySqlHandshakeFailed":
+                case "SqlServerEndpointOpenFailed":
                     code = "DatabaseEndpointUnreachable";
                     break;
             }
@@ -89,6 +132,7 @@ namespace Dos.ORM
             return new DatabaseConnectionFailureEvidence
             {
                 ObservedAtUtc = now, ErrorCode = code, Reason = reason, DriverNumber = number,
+                Provider = sqlReason == null ? null : "SqlServer",
                 ExceptionType = error?.GetType().Name, RootExceptionType = error?.GetBaseException().GetType().Name,
                 SocketError = socketError?.ToString(), OpenDurationMilliseconds = Math.Max(0, (long)elapsed.TotalMilliseconds)
             };
@@ -98,7 +142,7 @@ namespace Dos.ORM
             || ErrorCode == "DatabaseEndpointUnreachable" || ErrorCode == "DatabaseHostInvalid";
 
         internal string ToLogMessage() =>
-            $"DiagnosticId={DiagnosticId}; AtUtc={ObservedAtUtc:O}; ErrorCode={ErrorCode}; Reason={Reason}; DriverNumber={DriverNumber?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}; SocketError={SocketError ?? "Unknown"}; OpenMs={OpenDurationMilliseconds.ToString(CultureInfo.InvariantCulture)}; ExceptionType={ExceptionType}; RootExceptionType={RootExceptionType}";
+            $"DiagnosticId={DiagnosticId}; AtUtc={ObservedAtUtc:O}; ErrorCode={ErrorCode}; Reason={Reason}; DriverNumber={DriverNumber?.ToString(CultureInfo.InvariantCulture) ?? "Unknown"}; SocketError={SocketError ?? "Unknown"}; OpenMs={OpenDurationMilliseconds.ToString(CultureInfo.InvariantCulture)}; Provider={Provider ?? "Unknown"}; ExceptionType={ExceptionType}; RootExceptionType={RootExceptionType}";
     }
 
     /// <summary>每个实际驱动池独立退避。首发失败保留，冷却后只开放一个恢复尝试。</summary>
@@ -172,7 +216,7 @@ namespace Dos.ORM
                 // 若据此解除退避，所有排队请求都会重新冲击尚未恢复的数据库。
                 var unknownProbeFailure = attempt.IsProbe && failure.ErrorCode == "DatabaseConnectionUnavailable";
                 // 认证拒绝按精确驱动池冷却，改密产生的新池可立即使用；不计入连接压力。
-                if ((failure.IsTransient || unknownProbeFailure || credentialsRejected) && maximumBackoffSeconds > 0)
+                if ((failure.IsTransient || unknownProbeFailure || credentialsRejected || failure.Reason == "SqlServerOpenFailed") && maximumBackoffSeconds > 0)
                 {
                     consecutiveFailures = Math.Min(8, consecutiveFailures + 1);
                     var ceiling = Math.Min(120, maximumBackoffSeconds);

@@ -3090,6 +3090,8 @@ SHOW STATUS LIKE 'Max_used_connections';
 
 ### 连接达到上限时的处理
 
+从 9.3.5 起，打开连接失败的日志包含 `Provider`。`SqlServer` 的 `DriverNumber=0` 表示驱动返回了编号 0，具体定位还要结合 `Reason`。`OpenMs` 记录实际等待时长。`MySQL` 的 `DriverNumber=1045` 表示目标数据库拒绝认证，可按 `PoolId` 核对对应租户连接的账号、凭据和来源主机授权。后台任务的 `Stage=Schema` 和 `Stage=Claim` 分别标识检查任务表与领取任务，记录中的租户是实际访问的租户。
+
 `Too many connections` 是数据库实例总容量不足，`obtaining a connection from the pool`
 是应用连接池借用超时。200 是否过低取决于节点数、池数和其它客户端；几百个 `Sleep`
 可能是正常池复用，不能据此认定泄漏。比较两个业务窗口的新增拒绝次数、历史峰值、

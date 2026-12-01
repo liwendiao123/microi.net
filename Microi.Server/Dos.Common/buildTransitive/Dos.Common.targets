@@ -1,0 +1,9 @@
+<Project>
+  <!-- PackageReference 可经过多层类库。最终应用与源码发布使用相同的字体路径。 -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../assets/fonts/NotoSansCJKsc-Regular.otf;$(MSBuildThisFileDirectory)../assets/fonts/NotoSansCJK-LICENSE.txt"
+          Link="Dos.Common.Fonts/%(Filename)%(Extension)" TargetPath="Dos.Common.Fonts/%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" Visible="false" />
+  </ItemGroup>
+</Project>

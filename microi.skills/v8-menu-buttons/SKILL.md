@@ -21,7 +21,7 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 
 | 字段 | 渲染位置 | 必填项 |
 |------|---------|--------|
-| `MoreBtns` | 列表每行尾的"…更多"操作 | `Id, Name, V8Code`，建议 `ShowRow:true` |
+| `MoreBtns` | 列表行操作和“更多”下拉项 | `Id, Name, V8Code`；`ShowRow:true/1` 行内显示，`false/0` 收进“更多” |
 | `FormBtns` | 表单右上角 / 移动端 FAB | `Id, Name, V8Code` |
 | `BatchSelectMoreBtns` | 列表勾选多行后顶部出现 | `Id, Name, V8Code`，按钮里用 `V8.TableRowSelected` 取选中行 |
 | `PageTabs` | 列表页模块 Hero 下方的页签切换 | `Id, Name`，当前模块筛选用 `V8Code`；跨模块切换用 `TargetSysMenuId` |
@@ -171,7 +171,7 @@ V8.OpenDialog({
 });
 ```
 
-按钮应设置稳定 `Id`、`ShowRow:true`、`Icon:"fas fa-key"`。前端显隐只改善体验，创建、查询、吊销等接口仍必须在服务端重新校验普通登录会话以及本人/平台管理员权限。
+系统帐号的“清除登录信息”“禁用”“访问密钥”使用稳定 `Id` 和 `ShowRow:0` 收进“更多”。制作新版系统帐号应用时，按 Id 从官方母版核对 `ShowRow`，通过 `official-account-button-positions.mjs` 校验。创建、查询与吊销访问密钥继续在服务端校验登录会话及本人或平台管理员权限。
 
 复杂策略编辑器（例如角色 AI 数据权限）应把行按钮持久化到菜单 `MoreBtns`，按钮只通过
 `V8.OpenDialog({ ComponentName, DataAppend })` 打开已注册的 Vue 组件。验收需同时回读菜单按钮 JSON、

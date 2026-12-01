@@ -332,6 +332,7 @@ export function verifyTaskClosure(workspace, filename, { completedSnapshot = fal
         throw new Error(`任务缺少完整源码交付指纹：${filename}。先执行 --task-capture。`);
     }
     const sourceHeads = {};
+    const branches = new Map();
     for (const candidate of delivery.sourceRepositories) {
         const root = requireRepository(record.primary, candidate.repository);
         const head = runGit(root, 'rev-parse', `refs/heads/${candidate.branch}`).stdout.trim();
@@ -344,23 +345,32 @@ export function verifyTaskClosure(workspace, filename, { completedSnapshot = fal
             throw new Error(`候选提交尚未完整合入原分支：${candidate.repository} ${candidate.candidateCommit}。`);
         }
         sourceHeads[candidate.repository] = deliveredHead;
+        branches.set(`${candidate.repository}\0${candidate.branch}`, { root, head, deliveredHead, branch: candidate.branch, paths: [], blobs: new Map() });
     }
     for (const item of delivery.sourceFiles) {
-        const root = requireRepository(record.primary, item.repository);
+        const group = branches.get(`${item.repository}\0${item.branch}`);
         if (!relativeSource(item.path) || !/^[a-f0-9]{64}$/.test(item.sha256 || '')
             || !/^[a-f0-9]{40}$/.test(item.gitBlob || '')
-            || !item.branch || runGit(root, 'check-ref-format', `refs/heads/${item.branch}`).status !== 0) {
+            || !group || !/^[a-f0-9]{40}$/.test(group.head)) {
             throw new Error('任务源码交付指纹包含无效路径、分支或哈希。');
         }
-        const head = runGit(root, 'rev-parse', `refs/heads/${item.branch}`).stdout.trim();
-        // 已收尾的历史任务核验当时已合入的提交。后续合法开发不应被旧文件指纹永久冻结。
-        const deliveredHead = completedSnapshot ? record.content.completion?.sourceHeads?.[item.repository] : head;
-        if (!/^[a-f0-9]{40}$/.test(deliveredHead || '')
-            || completedSnapshot && runGit(root, 'merge-base', '--is-ancestor', deliveredHead, `refs/heads/${item.branch}`).status !== 0) {
-            throw new Error('任务收尾提交不再属于原分支。');
+        group.paths.push(item.path);
+    }
+    // 一次核验只固定一次原分支；按提交分批读取不可变树，逐文件比较 Blob。literal 与 NUL 保留中文和特殊路径。
+    for (const group of branches.values()) {
+        for (let start = 0; start < group.paths.length; start += 32) {
+            const paths = group.paths.slice(start, start + 32).map(file => `:(literal)${file}`);
+            const result = runGit(group.root, 'ls-tree', '-r', '-z', group.deliveredHead, '--', ...paths);
+            if (result.status !== 0) throw new Error(`无法读取已验收提交树：${group.deliveredHead}`);
+            for (const row of result.stdout.split('\0')) {
+                const entry = /^100(?:644|755) blob ([a-f0-9]{40})\t([\s\S]+)$/.exec(row);
+                if (entry) group.blobs.set(entry[2], entry[1]);
+            }
         }
-        const committed = runGit(root, 'rev-parse', `${deliveredHead}:${item.path}`);
-        if (!/^[a-f0-9]{40}$/.test(head) || committed.status !== 0 || committed.stdout.trim() !== item.gitBlob) {
+    }
+    for (const item of delivery.sourceFiles) {
+        const { root, deliveredHead, blobs } = branches.get(`${item.repository}\0${item.branch}`);
+        if (blobs.get(item.path) !== item.gitBlob) {
             throw new Error(`任务源码尚未完整合入原分支 ${item.repository}:${item.branch}：${item.path}。`);
         }
         if (Object.hasOwn(item, 'preserveWorkingCopy')) {
@@ -377,6 +387,10 @@ export function verifyTaskClosure(workspace, filename, { completedSnapshot = fal
             }
         }
         sourceHeads[item.repository] = deliveredHead;
+    }
+    for (const { root, branch, head } of branches.values()) {
+        if (runGit(root, 'rev-parse', `refs/heads/${branch}`).stdout.trim() !== head)
+            throw new Error(`核验期间原分支已变化：${branch}`);
     }
     const temporaryPaths = temporaryTaskPaths(record.primary, record.content, delivery.temporaryPaths);
     if (temporaryPaths.length !== delivery.temporaryPaths.length

@@ -1,12 +1,34 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { syncAccountButtonPositions, verifyAccountButtonPositions } from './official-account-button-positions.mjs';
 
 const readPackage = name => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
 const pkg = readPackage('./app.microi.sys_user.json');
 const menu = pkg.SysMenus.find(item => item.Url === '/mic-sys-user');
 const fieldName = item => typeof item === 'string' ? item : item?.Name;
 const card = JSON.parse(menu.ViewSchema).Views.find(view => view.Scene === 'Card').Layout.Card;
+test('系统帐号升级交付更多菜单的位置，母版同步保留按钮身份、脚本与权限', async () => {
+    const current = JSON.parse(menu.MoreBtns);
+    for (const name of ['清除登录信息', '禁用', '访问密钥']) {
+        assert.ok(current.some(button => button.Name === name && [false, 0].includes(button.ShowRow)), name);
+    }
+    const older = structuredClone(pkg);
+    const legacyMenu = older.SysMenus.find(row => row.Id === menu.Id);
+    const legacy = JSON.parse(legacyMenu.MoreBtns);
+    const id = legacy.find(button => button.Name === '访问密钥').Id;
+    legacy.find(button => button.Id === id).ShowRow = true;
+    legacyMenu.MoreBtns = JSON.stringify(legacy);
+    const exportMother = async selection => {
+        assert.deepEqual(selection, { MenuIds: [menu.Id] });
+        return pkg;
+    };
+    await assert.rejects(verifyAccountButtonPositions(JSON.stringify(older), exportMother), /ShowRow/);
+    assert.deepEqual(syncAccountButtonPositions(older, pkg), [id]);
+    assert.deepEqual(JSON.parse(legacyMenu.MoreBtns), current);
+    assert.deepEqual(syncAccountButtonPositions(older, pkg), []);
+    await verifyAccountButtonPositions(JSON.stringify(older), exportMother);
+});
 const cardFields = () => [
     card.TitleField, card.AvatarField, card.AvatarTextField,
     ...['StatusFields', 'TopFields', 'SubtitleFields', 'RightFields', 'Fields', 'MetaFields', 'BottomFields']

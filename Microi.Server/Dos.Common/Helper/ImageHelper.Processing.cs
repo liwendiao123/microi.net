@@ -289,10 +289,8 @@ namespace Dos.Common
         public const long UploadImageMaxSourcePixels = 250_000_000L;
         private const long UploadImageMaxFullDecodePixels = 50_000_000L;
         private const int UploadImageMinEdge = 64;
-        private const string EmbeddedFallbackFontResource =
-            "Dos.Common.Resource.NotoSansCJKsc-Regular.otf";
-        private static readonly Lazy<byte[]> EmbeddedFallbackFontBytes =
-            new Lazy<byte[]>(LoadEmbeddedFallbackFontBytes);
+        private const string FallbackFontFile = "NotoSansCJKsc-Regular.otf";
+        private static readonly Lazy<byte[]> FallbackFontBytes = new Lazy<byte[]>(LoadFallbackFontBytes);
 
         /// <summary>
         /// 为普通上传生成展示图。默认把最长边限制到 1920px，并把体积控制在
@@ -1628,14 +1626,14 @@ namespace Dos.Common
             }
             catch
             {
-                // fontconfig 在精简 Linux / NAS 环境可能不可用，继续使用程序集内置字体。
+                // fontconfig 在精简 Linux / NAS 环境可能不可用，继续使用随包交付的字体。
             }
 
             if (typeface != null && typeface.ContainsGlyph(codepoint))
                 return typeface;
 
             typeface?.Dispose();
-            typeface = CreateEmbeddedFallbackTypeface();
+            typeface = CreateBundledFallbackTypeface();
             if (typeface.ContainsGlyph(codepoint))
                 return typeface;
 
@@ -1643,31 +1641,28 @@ namespace Dos.Common
             return null;
         }
 
-        private static SKTypeface CreateEmbeddedFallbackTypeface()
+        private static SKTypeface CreateBundledFallbackTypeface()
         {
             // FromStream 会接管流的所有权；每次绘制创建独立 typeface，随后由调用方释放，
             // 字体原始字节只在托管内存中缓存一份，避免并发共享可释放的 Skia 句柄。
-            var stream = new MemoryStream(EmbeddedFallbackFontBytes.Value, false);
+            var stream = new MemoryStream(FallbackFontBytes.Value, false);
             var typeface = SKTypeface.FromStream(stream);
             if (typeface == null)
                 throw new InvalidOperationException("内置 Noto Sans CJK SC 字体资源无效，无法绘制文字。");
             return typeface;
         }
 
-        private static byte[] LoadEmbeddedFallbackFontBytes()
+        private static byte[] LoadFallbackFontBytes()
         {
-            var assembly = typeof(ImageHelper).Assembly;
-            using (var stream = assembly.GetManifestResourceStream(EmbeddedFallbackFontResource))
+            // 常规及单文件宿主都在应用目录交付字体；独立加载的插件也可将字体放在自身 DLL 旁。
+            var relative = Path.Combine("Dos.Common.Fonts", FallbackFontFile);
+            var path = Path.Combine(AppContext.BaseDirectory, relative);
+            if (!File.Exists(path))
             {
-                if (stream == null)
-                    throw new InvalidOperationException(
-                        $"缺少内置字体资源 {EmbeddedFallbackFontResource}，请重新发布完整程序集。");
-                using (var buffer = new MemoryStream())
-                {
-                    stream.CopyTo(buffer);
-                    return buffer.ToArray();
-                }
+                var directory = Path.GetDirectoryName(typeof(ImageHelper).Assembly.Location);
+                if (!string.IsNullOrEmpty(directory)) path = Path.Combine(directory, relative);
             }
+            return File.ReadAllBytes(path);
         }
 
         private sealed class TextDrawRun
@@ -1689,7 +1684,7 @@ namespace Dos.Common
             var typeface = string.IsNullOrWhiteSpace(fontFamily)
                 ? SKTypeface.Default
                 : SKTypeface.FromFamilyName(fontFamily, weight, SKFontStyleWidth.Normal, slant);
-            return typeface ?? CreateEmbeddedFallbackTypeface();
+            return typeface ?? CreateBundledFallbackTypeface();
         }
 
         private static void DrawCreateBackground(SKCanvas canvas, int width, int height, string start,

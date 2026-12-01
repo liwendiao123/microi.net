@@ -34,16 +34,12 @@
       <Pack>True</Pack>
       <PackagePath></PackagePath>
     </None>
-    <None Update="Resource\NotoSansCJK-LICENSE.txt">
-      <Pack>True</Pack>
-      <PackagePath>licenses\NotoSansCJK-LICENSE.txt</PackagePath>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <TargetPath>licenses\NotoSansCJK-LICENSE.txt</TargetPath>
-    </None>
-    <!-- Noto Sans CJK SC, official noto-cjk commit f8d1575, SIL Open Font License 1.1. -->
-    <EmbeddedResource Include="Resource\NotoSansCJKsc-Regular.otf"
-                      LogicalName="Dos.Common.Resource.NotoSansCJKsc-Regular.otf" />
+    <!-- 两个 TFM 共用同一份离线字形与 OFL。项目引用直接复制，NuGet 引用由 buildTransitive 传递。 -->
+    <None Remove="Resource\NotoSansCJKsc-Regular.otf;Resource\NotoSansCJK-LICENSE.txt;buildTransitive\Dos.Common.targets" />
+    <Content Include="Resource\NotoSansCJKsc-Regular.otf;Resource\NotoSansCJK-LICENSE.txt"
+             Pack="true" PackagePath="assets/fonts/" TargetPath="Dos.Common.Fonts\%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="buildTransitive\Dos.Common.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" />

@@ -551,3 +551,17 @@ test('CLI verifies closure failure without marking the task complete', t => {
     assert.match(result.stderr, /尚未完整合入原分支/);
     assert.equal(JSON.parse(fs.readFileSync(f.record)).state, 'validated-local');
 });
+
+test('批量读取跨页的中文路径与方括号文件，逐项复核实际提交', t => {
+    const f = fixture(t);
+    const files = Array.from({ length: 35 }, (_, i) => ({ repository: '.', path: `回执[${i}].txt` }));
+    for (const file of files) fs.writeFileSync(path.join(f.root, file.path), file.path);
+    git(f.root, 'add', '--', '.');
+    commit(f.root, 'tracked batch');
+    captureTaskDelivery(f.root, name, { files });
+    verifyTaskClosure(f.root, name);
+    fs.writeFileSync(path.join(f.root, files.at(-1).path), 'changed in second batch');
+    git(f.root, 'add', '--', `:(literal)${files.at(-1).path}`);
+    commit(f.root, 'change last blob');
+    assert.throws(() => verifyTaskClosure(f.root, name), /尚未完整合入原分支/);
+});

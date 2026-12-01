@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Dos.Common;
 using Dos.ORM;
@@ -41,7 +42,11 @@ namespace Microi.net
                     var evidence = $"PoolId={guardKey}\n{message}";
                     // 匿名启动可能还没有租户上下文。首发证据进入节点日志及主租户日志队列，
                     // 租户管理员仍只从连接池诊断协议查看自己的池。
-                    Console.WriteLine($"Microi：【失败】【数据库连接保护】{failureTitle} {evidence.Replace('\n', ' ')}");
+                    string owners;
+                    try { owners = DescribeConnectionPoolOwners(guardKey, OsClientExtend.ClientList.Values); }
+                    // 另一个租户的连接串损坏或列表正在更新时，仍然记录原始故障证据。
+                    catch (Exception error) when (!(error is OutOfMemoryException)) { owners = "Unavailable"; }
+                    Console.WriteLine($"Microi：【失败】【数据库连接保护】{failureTitle} {evidence.Replace('\n', ' ')}; PoolOwners={owners}");
                     QueueSystemLog(OsClientDefault.OsClient, "数据库连接保护", eventName, failureTitle,
                         evidence, 3, false, guardKey);
                     return;
@@ -68,6 +73,30 @@ namespace Microi.net
                     succeeded,
                     guardKey);
             };
+        }
+        internal static string DescribeConnectionPoolOwners(string poolId, IEnumerable<OsClientSecret> clients)
+        {
+            // 仅检查已经构造的会话，绝不为诊断加载扩展库或新开连接。多租户归属只写宿主控制台。
+            var matches = new List<string>();
+            foreach (var client in clients)
+            {
+                var tenant = client?.OsClient;
+                if (string.IsNullOrWhiteSpace(tenant) || tenant.Length > 64 || tenant.Any(char.IsControl)) continue;
+                void Match(DbSession session, string role)
+                {
+                    if (session?.Db?.ConnectionPoolId == poolId && matches.Count < 8)
+                        matches.Add($"{tenant}/{role}");
+                }
+                Match(client.Db, "Write");
+                Match(client.DbRead, "Read");
+                foreach (var extension in client.DataBases?.ToArray() ?? Array.Empty<OsClientDataBase>())
+                {
+                    Match(extension?.Db, "ExtensionWrite");
+                    Match(extension?.DbRead, "ExtensionRead");
+                }
+                if (matches.Count >= 8) break;
+            }
+            return matches.Count == 0 ? "Unregistered" : string.Join(",", matches);
         }
         public static T GetService<T>() where T : class
         {

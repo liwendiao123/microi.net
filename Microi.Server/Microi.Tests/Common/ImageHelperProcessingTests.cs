@@ -251,13 +251,13 @@ public class ImageHelperProcessingTests
     }
 
     [Fact]
-    public void Embedded_fallback_font_is_packaged_and_contains_latin_and_simplified_chinese()
+    public void Shared_fallback_font_is_delivered_with_its_license_and_contains_latin_and_simplified_chinese()
     {
         var assembly = typeof(ImageHelper).Assembly;
-        const string resourceName = "Dos.Common.Resource.NotoSansCJKsc-Regular.otf";
-        Assert.Contains(resourceName, assembly.GetManifestResourceNames());
-
-        var stream = Assert.IsAssignableFrom<Stream>(assembly.GetManifestResourceStream(resourceName));
+        Assert.DoesNotContain("Dos.Common.Resource.NotoSansCJKsc-Regular.otf", assembly.GetManifestResourceNames());
+        var fonts = Path.Combine(AppContext.BaseDirectory, "Dos.Common.Fonts");
+        Assert.Contains("SIL OPEN FONT LICENSE", File.ReadAllText(Path.Combine(fonts, "NotoSansCJK-LICENSE.txt")), StringComparison.OrdinalIgnoreCase);
+        using var stream = File.OpenRead(Path.Combine(fonts, "NotoSansCJKsc-Regular.otf"));
         using var typeface = Assert.IsType<SKTypeface>(SKTypeface.FromStream(stream));
         Assert.True(typeface.ContainsGlyphs("Microi吾码图片合成123"));
     }

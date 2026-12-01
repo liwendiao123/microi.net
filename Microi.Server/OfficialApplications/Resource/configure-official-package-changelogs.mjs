@@ -73,13 +73,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.25",
+  "version": "v8.7.26",
   "serverMinVersion": "9.1.18",
   "clientMinVersion": "9.1.18",
-  "title": "企业统一目录维护与成员退出",
+  "title": "系统帐号行按钮与官方菜单同步",
   "changeType": "Fix",
-  "content": "角色在子系统维护，目录编辑按实际归属保存。系统成员支持移出，整套系统退出时自动交接可用凭据。新操作随支持统一目录生命周期版本 2 的 API 和内置微服务启用。",
-  "releaseTime": "2026-11-30 17:46:14"
+  "content": "清除登录信息、禁用和访问密钥随官方菜单收进“更多”。保留原按钮 Id、脚本、排序和授权。",
+  "releaseTime": "2026-12-02 02:49:06"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",

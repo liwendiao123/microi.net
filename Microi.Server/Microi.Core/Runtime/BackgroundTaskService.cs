@@ -818,11 +818,12 @@ namespace Microi.net
                                 queueHint.ApiEngineKey,
                                 FailedLaneHintRetryDelay);
                         }
-                        LogFailure("", "WorkerClaimFailed", "后台任务抢占失败", ex, NodeId);
+                        var sourceTenant = claimingHint ? queueHint.OsClient : OsClientDefault.OsClient;
+                        LogFailure(sourceTenant, "WorkerClaimFailed", "后台任务抢占失败", ex, NodeId);
                         if (Interlocked.CompareExchange(ref _claimFailureReported, 1, 0) == 0)
                         {
                             Console.WriteLine(
-                                $"Microi：【Error异常】主租户[{OsClientDefault.OsClient}]后台任务抢占失败：{ex.Message}");
+                                $"Microi：【Error异常】租户[{sourceTenant}]后台任务抢占失败：{ex.GetType().Name}");
                         }
                         item = null;
                     }

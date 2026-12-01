@@ -97,6 +97,7 @@ async function probe(sourcePath, resourceDirectory, scenario) {
   };
   const publisher = {
     readResourcesViaConfiguredMcp: async requested => { calls.remoteReads++; assert.deepEqual(Array.from(requested), names); return { resources: remote }; },
+    exportOfficialPackageViaConfiguredMcp: async () => JSON.parse(remote.get('app.microi.sys_user.json').Content),
     publishResourcesViaConfiguredMcp: async () => { calls.remoteWrites++; throw new Error('Unexpected remote publication'); },
     reconcilePublishedApiEnginesViaConfiguredMcp: async () => { calls.projections++; throw new Error('Unexpected live projection'); },
   };

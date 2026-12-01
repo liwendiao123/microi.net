@@ -42,7 +42,9 @@ import {
   publishResourcesViaConfiguredMcp,
   readResourcesViaConfiguredMcp,
   reconcilePublishedApiEnginesViaConfiguredMcp,
+  exportOfficialPackageViaConfiguredMcp,
 } from './mcp-resource-publisher.mjs';
+import { accountPackageFile, verifyAccountButtonPositions } from './official-account-button-positions.mjs';
 
 const resourceNames = [
   'export-package.js',
@@ -1205,6 +1207,7 @@ const retryDelayMilliseconds = Math.max(
 );
 
 let mcpReadAnnouncementPrinted = false;
+let readViaOfficialMcp = false;
 
 async function downloadAllOnce() {
   const configuredTransport = String(process.env.MICROI_UPGRADE_RESOURCE_TRANSPORT || 'auto')
@@ -1223,6 +1226,7 @@ async function downloadAllOnce() {
       const readResult = await readResourcesViaConfiguredMcp(resourceNames, {
         startDirectory: outputDirectory,
       });
+      readViaOfficialMcp = true;
       return new Map(resourceNames.map(name => [
         name,
         normalizeDownloadedResource(name, readResult.resources.get(name), 'microi_itdos MCP'),
@@ -1794,6 +1798,12 @@ if (process.argv.includes('--validate-only')) {
   let currentReleaseVersion;
   for (const name of resourceNames) {
     let content = normalizeOfficialPackageExecutionLimits(name, mergedResources.get(name));
+    // 系统帐号包要写入商城时，在正式冻结与实际写回两次核对母版菜单，发现漂移立即保留原包。
+    if (name === accountPackageFile && readViaOfficialMcp && (prepareCandidate || publish)
+        && remoteResources.get(name).content !== content) {
+      await verifyAccountButtonPositions(content, selection =>
+        exportOfficialPackageViaConfiguredMcp(selection, { startDirectory: outputDirectory }));
+    }
     if (name.endsWith('.json') && remoteResources.get(name).content !== content) {
       const packageModel = JSON.parse(content);
       const packageVersion = String(packageModel?.PackageInfo?.Version || '');

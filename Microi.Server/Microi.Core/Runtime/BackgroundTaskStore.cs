@@ -58,6 +58,32 @@ RuntimeOsClientType,RuntimeOsClientNetwork,FencingToken,AttemptCount,MaxAttempts
             new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, long> TenantMaintenanceDueUtcTicks =
             new ConcurrentDictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, (string Pool, long Until, string Code)> FailedClaims =
+            new ConcurrentDictionary<string, (string, long, string)>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool IsClaimDeferred(string tenant, string pool, DateTime now)
+            => FailedClaims.TryGetValue(tenant, out var failure) && failure.Pool == pool && now.Ticks < failure.Until;
+
+        internal static bool DeferClaim(string tenant, string pool, string code, DateTime now)
+        {
+            var next = (Pool: pool, Until: now.AddSeconds(30).Ticks, Code: code);
+            while (true)
+            {
+                if (!FailedClaims.TryGetValue(tenant, out var prior))
+                {
+                    if (FailedClaims.TryAdd(tenant, next)) return true;
+                }
+                else if (FailedClaims.TryUpdate(tenant, next, prior))
+                    return prior.Pool != pool || prior.Code != code;
+            }
+        }
+
+        private static bool IsDatabaseClaimFailure(Exception error)
+        {
+            for (; error != null; error = error.InnerException)
+                if (error is System.Data.Common.DbException || error is TimeoutException) return true;
+            return false;
+        }
         private const string Projection = @"Id,OsClient,UserKey,Title,Type,ApiEngineKey,Status,StatusText,
 Progress,ProgressMode,WorkCurrent AS Current,WorkTotal AS Total,Msg,Log,CreateTime,StartTime,EndTime,
 HeartbeatTime,EstimatedEndTime,RemainingSeconds,EstimateConfidence,CancelRequested,ResultJson,ParamJson,
@@ -512,11 +538,30 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
             if (osClient.DosIsNullOrWhiteSpace()) return null;
             var stopwatch = Stopwatch.StartNew();
             var claimed = false;
+            var client = GetClient(osClient);
+            if (client?.Db == null) return null;
+            var tenantKey = RuntimeCoordinateKey(osClient);
+            var pool = client.Db.Db.ConnectionPoolId;
+            var hadFailure = FailedClaims.TryGetValue(tenantKey, out var previousFailure);
+            void DeferDatabaseFailure(Exception error, string stage)
+            {
+                var code = Database.ClassifyConnectionFailure(error);
+                if (code == "DatabaseConnectionUnavailable") code = "DatabaseCommandFailed";
+                if (!DeferClaim(tenantKey, pool, code, DateTime.UtcNow)) return;
+                // 任务行仍在数据库中。只让失败租户的恢复扫描退避，凭据变化会使用新池立即重试。
+                var details = $"Stage={stage}; PoolId={pool}; Provider={client.Db.Db.DbProvider.DatabaseType}; ErrorCode={code}; ExceptionType={error.GetType().Name}";
+                Console.WriteLine($"Microi：【Error异常】租户[{osClient}]后台任务领取暂缓：{details}");
+                try { MicroiEngine.QueueSystemLog(osClient, "BackgroundTask", "TenantClaimDeferred", "后台任务领取暂缓", details, 2, false, nodeId); }
+                catch { }
+            }
             try
             {
-                if (!IsAvailable(osClient)) return null;
+                if (IsClaimDeferred(tenantKey, pool, DateTime.UtcNow)) return null;
+                if (!ValidateSchemaCached(osClient, client, out _, error =>
+                    { if (IsDatabaseClaimFailure(error)) DeferDatabaseFailure(error, "Schema"); })) return null;
                 if (shouldYieldToPriorityTenant?.Invoke() == true) return null;
                 var item = TryClaimTenantCore(
+                    client,
                     osClient,
                     nodeId,
                     excludedApiEngineKeys,
@@ -524,7 +569,17 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
                     runMaintenance,
                     shouldYieldToPriorityTenant);
                 claimed = item != null;
+                // 成功的旧请求只能清除进入时看到的记录，不能清除另一请求刚登记的故障。
+                if (hadFailure)
+                    ((ICollection<KeyValuePair<string, (string, long, string)>>)FailedClaims)
+                        .Remove(new KeyValuePair<string, (string, long, string)>(tenantKey, previousFailure));
                 return item;
+            }
+            catch (Exception error) when (IsDatabaseClaimFailure(error))
+            {
+                InvalidateSchemaAvailability(osClient);
+                DeferDatabaseFailure(error, "Claim");
+                return null;
             }
             catch
             {
@@ -587,6 +642,7 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
         }
 
         private static BackgroundTaskRecord TryClaimTenantCore(
+            OsClientSecret client,
             string osClient,
             string nodeId,
             IReadOnlyCollection<string> excludedApiEngineKeys,
@@ -594,7 +650,6 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
             bool runMaintenance,
             Func<bool> shouldYieldToPriorityTenant)
         {
-            var client = GetRequiredClient(osClient);
             var now = DateTime.Now;
             var runtimeType = CurrentRuntimeOsClientType();
             var runtimeNetwork = CurrentRuntimeOsClientNetwork();
@@ -1392,7 +1447,7 @@ WHERE Id=@ownerId AND OsClient=@ownerOsClient AND Status='Running'
             return output.ToString();
         }
 
-        private static bool ValidateSchema(OsClientSecret client, out string reason)
+        private static bool ValidateSchema(OsClientSecret client, out string reason, Action<Exception> onFailure = null)
         {
             reason = "";
             try
@@ -1416,6 +1471,7 @@ WHERE Id=@ownerId AND OsClient=@ownerOsClient AND Status='Running'
             }
             catch (Exception ex)
             {
+                onFailure?.Invoke(ex);
                 reason = SafeSchemaError(ex);
                 return false;
             }
@@ -1424,7 +1480,8 @@ WHERE Id=@ownerId AND OsClient=@ownerOsClient AND Status='Running'
         private static bool ValidateSchemaCached(
             string osClient,
             OsClientSecret client,
-            out string reason)
+            out string reason,
+            Action<Exception> onFailure = null)
         {
             reason = "";
             var key = SchemaCacheKey(osClient, client);
@@ -1434,7 +1491,7 @@ WHERE Id=@ownerId AND OsClient=@ownerOsClient AND Status='Running'
             {
                 return true;
             }
-            if (!ValidateSchema(client, out reason))
+            if (!ValidateSchema(client, out reason, onFailure))
             {
                 SchemaReadyUntilUtcTicks.TryRemove(key, out _);
                 return false;

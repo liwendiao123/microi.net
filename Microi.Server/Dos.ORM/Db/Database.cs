@@ -199,6 +199,15 @@ namespace Dos.ORM
                 }
 
                 var message = ex.Message ?? string.Empty;
+                if (ex is global::System.Data.SqlClient.SqlException sql)
+                {
+                    var reason = DatabaseConnectionFailureEvidence.DescribeSqlServerOpen(sql, out number);
+                    hostInvalid |= reason == "NameResolutionFailed";
+                    credentialsRejected |= reason == "AuthenticationRejected";
+                    databaseNotFound |= reason == "DatabaseNotFound";
+                    endpointUnreachable |= reason == "DriverConnectTimeout" || reason == "TcpConnectionRefused"
+                        || reason == "TcpConnectionReset" || reason == "SqlServerEndpointOpenFailed";
+                }
                 if (message.Contains("[ErrorCode=DatabaseMaintenanceDeferred]")) return "DatabaseMaintenanceDeferred";
                 poolExhausted = poolExhausted
                     || message.Contains("[ErrorCode=DatabasePoolExhausted]")
@@ -322,6 +331,7 @@ namespace Dos.ORM
             }
             var now = DateTime.UtcNow;
             var failure = DatabaseConnectionFailureEvidence.FromException(error, now, elapsed);
+            failure.Provider ??= DbProvider.DatabaseType.ToString();
             if (failure.IsTransient) Interlocked.Increment(ref runtime.PressureFailures);
             if (!runtime.Circuit.Fail(attempt, failure, ConnectionPressureBackoffSeconds, out var publish)) return;
             if (!publish && !IsMySqlHostBlockedException(error)) return;
