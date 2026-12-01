@@ -16,7 +16,7 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 ---
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=v8-menu-buttons-000 sha256=bb9b02dd84d917e61d6a96b2b0222b31678994c38d1a14ea5cbbad02b5a2ab7d -->
+<!-- microi-progressive:chunk id=v8-menu-buttons-000 sha256=214780926bd680262baefde04f76edc19cc7bf8de19b0ed4a2587cc6c7f65f2d -->
 ## 1. 字段总览
 
 | 字段 | 渲染位置 | 必填项 |
@@ -78,7 +78,7 @@ V8.ConfirmTips('确认领取该任务？', function () {
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-menu-buttons-003 sha256=3b1d5525f9fc40203729f88d7e481b0ae6dc6cc9653f3752b330abbbcf68d4ef -->
+<!-- microi-progressive:chunk id=v8-menu-buttons-003 sha256=5395c3d12dc135959d871028c36b032a2274d30d02200da2221ed2fff8fbeb23 -->
 ## 4.1 模式 B2：在线微服务定制页（OpenAppDialog）
 
 当弹窗包含复杂布局、多步骤交互、实时校验或后续需要 AI 在线维护时，优先把页面实现为在线微服务，按钮 V8 代码只负责打开页面、传入上下文和接收结果。不要把长篇 HTML/CSS 写进 `V8Code`。

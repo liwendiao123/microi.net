@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T12:37:44.455Z",
+  "generatedAt": "2026-12-01T19:27:04.793Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2650,7 +2650,7 @@
       ]
     },
     "v8-menu-buttons": {
-      "originalSha256": "31a0bd6b4f5b3a6d19099c8bd6d8a3f97e80f9757d2265580792da69806b07ef",
+      "originalSha256": "bee82f2fa399bc9678143750e65443cbded2059f25d128e7d5b09799d0426231",
       "originalLines": 690,
       "prefixSha256": "485069ce8a2192366d730b50e1ac27c5c66d38a0e5a8949a978cb27b6ac15e23",
       "prefixBytes": 1612,
@@ -2660,7 +2660,7 @@
           "id": "v8-menu-buttons-000",
           "ordinal": 0,
           "destination": "v8-menu-buttons/SKILL.md",
-          "sha256": "bb9b02dd84d917e61d6a96b2b0222b31678994c38d1a14ea5cbbad02b5a2ab7d",
+          "sha256": "214780926bd680262baefde04f76edc19cc7bf8de19b0ed4a2587cc6c7f65f2d",
           "lines": 14,
           "heading": "1. 字段总览"
         },
@@ -2684,7 +2684,7 @@
           "id": "v8-menu-buttons-003",
           "ordinal": 4,
           "destination": "v8-menu-buttons/SKILL.md",
-          "sha256": "3b1d5525f9fc40203729f88d7e481b0ae6dc6cc9653f3752b330abbbcf68d4ef",
+          "sha256": "5395c3d12dc135959d871028c36b032a2274d30d02200da2221ed2fff8fbeb23",
           "lines": 99,
           "heading": "4.1 模式 B2：在线微服务定制页（OpenAppDialog）"
         },
