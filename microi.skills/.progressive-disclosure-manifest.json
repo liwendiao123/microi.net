@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-02T00:38:19.918Z",
+  "generatedAt": "2026-12-02T03:42:41.021Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3267,17 +3267,17 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "53ca1616ec2f38242579af304f44b1a9c3b460bd32fb0a9dbcb64ac8fd9b40d3",
-      "originalLines": 802,
+      "originalSha256": "da77ad867e94d0ccc4644ee461f027afd3afc6e7750a587dcc1fcc035779e47e",
+      "originalLines": 800,
       "prefixSha256": "0fe2dab8fc408a0eccaef7ffcef9862890066bec99fe85553c9a7d06dd3b66a3",
       "prefixBytes": 31000,
-      "entryLines": 241,
+      "entryLines": 239,
       "chunks": [
         {
           "id": "workspace-conventions-000",
           "ordinal": 0,
           "destination": "workspace-conventions/SKILL.md",
-          "sha256": "31990746b27d29d6f3a471dc800c843f1ddcc08b09a8444efdbf5c04cbde5503",
+          "sha256": "49b3a74702ad8cb84c89766e257c906897908252916eedf3a14ab859405674b7",
           "lines": 62,
           "heading": "任务启动前 Skill 读取规则（强制）"
         },
@@ -3285,8 +3285,8 @@
           "id": "workspace-conventions-001",
           "ordinal": 1,
           "destination": "workspace-conventions/SKILL.md",
-          "sha256": "c3db79fb5f6f00a6ea619f7129f1e81259efe899256a5100f9c84a5b5dca58f4",
-          "lines": 12,
+          "sha256": "97602f28adb1d7503afc4600827358797188bc54b9417db2b44ea43fbe80c363",
+          "lines": 10,
           "heading": "Microi吾码工作进度播报规范（强制）"
         },
         {

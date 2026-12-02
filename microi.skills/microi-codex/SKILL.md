@@ -95,7 +95,7 @@ description: 在 Microi Agent、Codex 或 DeepSeek Harness 中完成 Microi吾�
 
 ## 非阻塞自动更新（强制）
 
-每次新建或接续吾码任务必须执行 `workspace-conventions` 的版本检查、首次“Microi吾码开发工具版本”播报与后台自动升级，不限模型。先调用 `microi_codex action="profiles"` 读取 `toolchain` 中的当前已加载版本、工作区 Skills 版本和自动更新状态；未知项准确标记，不能把当前进程版本当成全局 CLI 或 npm 最新版。完整强制规范只维护在基础入口。
+每次新建或接续吾码任务必须执行 `workspace-conventions` 的版本检查、版本播报与后台自动升级，不限模型。版本与进度的产品名按当前对话实际核验的连接决定。使用当前连接入口的 `profiles` 读取 `toolchain` 中已加载版本、工作区 Skills 版本和自动更新状态。未知项准确标记，不能把当前进程版本当成全局 CLI 或 npm 最新版。完整规则维护在基础入口。
 
 Codex Router 启动后会异步调用 bundled CLI 的 `microi update --background`。需要了解完整安装/诊断机制时读取同级 `microi-codex-installer/SKILL.md`；更新检查不得发生在用户工作之前，也不得让任务等待。
 

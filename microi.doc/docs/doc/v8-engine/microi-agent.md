@@ -590,7 +590,9 @@ npx --yes @microi.net/cli@latest codex install --yes
 
 #### 非阻塞自动更新
 
-版本检查和自动升级与“Microi吾码本次工作进度”同属强制基础规范，适用于所有模型和 AI 宿主。每次新建或接续吾码任务，AI 必须读取 `workspace-conventions/SKILL.md`，首次说明用“Microi吾码开发工具版本”报告实际 CLI、官方 `latest`、自动更新状态及 Skills/MCP 同步结果。未知项写“检测中/待回读”，不能猜测版本或把已安装新版说成当前会话已热加载。
+每次新建或接续吾码任务，AI 读取 `workspace-conventions/SKILL.md`，首次按当前对话品牌报告实际 CLI、官方 `latest`、自动更新和 Skills/MCP 同步状态。尚未确认的状态标为“检测中”或“待回读”。
+
+普通对话和吾码 MCP 对话使用“Microi吾码本次工作进度”，每 3–5 次普通工作说明播报一次。当前对话选定并核验可用的 MCP 由 `@cswork/cli` 提供时，每 2–3 次普通工作说明播报一次“【CSWork当前工作进度】”，版本播报也使用 CSWork。两套工具同时配置时，以该对话实际选定的连接为准。安装、后台更新、工具发现和读取连接列表仅说明本机工具或配置状态。
 
 VS Code 扩展激活、Codex Router 启动以及任一常规 `microi` 命令都会轻量投递：
 

@@ -133,7 +133,7 @@ description: 每次 Microi 任务开始前必读的基础规范。用于识别�
 - 自动化入口共用 `Microi.Server/tools/Microi.ArtifactSafety.ps1` 的祖先/目录树预检。Full 的 `Microi.TestArtifactCleanup.ps1` 在移除输出链接前检查整个目标树、受保护属性和 Windows 文件占用；发布脚本的构建/打包/冒烟日志、NuGet 解包临时目录统一进入 `release-scratch.mjs` 新建的独占目录，以目录内标记和目录外归属记录校验身份，退出后保留小型 `.cleanup.json` 回执。没有清单、身份变化或预检失败都保留，不能扫描同名前缀代替所有权。
 - 发布退出顺序为停止本次写入者、普通清理、释放本次发布锁；成功、失败及可捕获的 INT/TERM/HUP 都走同一收尾。清理失败令原成功退出变为非零，原有失败码仍保留；测试原异常不被清理/回执写入错误覆盖。硬杀、掉电和执行器在 shell 启动前拒绝无法保证运行 `finally/EXIT`，接续时先重新盘点已登记路径，不自动清理其它任务或全部历史目录。
 
-<!-- microi-progressive:chunk id=workspace-conventions-000 sha256=31990746b27d29d6f3a471dc800c843f1ddcc08b09a8444efdbf5c04cbde5503 -->
+<!-- microi-progressive:chunk id=workspace-conventions-000 sha256=49b3a74702ad8cb84c89766e257c906897908252916eedf3a14ab859405674b7 -->
 ## 任务启动前 Skill 读取规则（强制）
 
 AI 处理任何 Microi 低代码、V8、MCP、OpenClaw、采集引擎、前端、后端、UniApp、文档、测试或交付任务前，必须先按任务类型读取相关 `microi.skills/**/SKILL.md`。不能等到写代码或出问题后才补读。
@@ -186,9 +186,9 @@ AI 处理任何 Microi 低代码、V8、MCP、OpenClaw、采集引擎、前端�
 
 ### Microi吾码非阻塞自动更新（强制）
 
-- 本规范与“Microi吾码工作进度播报规范”同属无条件基础规则，适用于任何 AI 模型与宿主，不限 Codex，也不要求用户提到安装、版本或更新。每次新建或接续 Microi 对话，AI 必须读取本节并检查版本；已有 CLI 时必须投递 `microi update --background --workspace "<工作区绝对路径>" --json`，由更新器去重、节流和重试，不得改写为“可选”“建议更新”或等用户提醒。后台任务与业务工作并行，不得等待更新完成才开始业务分析、MCP 调用、源码修改、构建或发布。
+- 本规范与下方“当前对话工作进度播报规范”同属基础规则，适用于任何 AI 模型与宿主。每次新建或接续 Microi 对话都执行版本检查，已有 CLI 时投递 `microi update --background --workspace "<工作区绝对路径>" --json`，由更新器去重、节流和重试。后台维护与业务工作并行，维护哪套 CLI 不改变当前对话的播报品牌。
 - `@microi.net/cli` 必须自动升级到 npm 官方 `latest`，并使用新版包重新同步吾码 Skills、AI 宿主规则、插件与 MCP。不能只执行 `npx @latest`、只查询版本或只更新全局 CLI 后就声称完整升级；旧 CLI 缺少 `update` 时按 `microi-codex-installer` 的官方安装恢复路径更新。完全未安装且本次未授权初始化时准确记录缺失，不擅自创建服务器连接。
-- 首次工作过程说明必须包含一次版本播报，以“Microi吾码开发工具版本”开头，报告当前实际 CLI 版本、npm 官方最新版本（含查询时间）、自动更新是否启用及状态、Skills/MCP 是否已同步。读取 `microi version --json` 与后台状态文件，或 MCP `profiles.toolchain`；后者的 `loadedVersion` 只代表当前 MCP 提供者，`latestObservedVersion` 是带时间的历史查询结果，不能冒充全局 CLI 版本或刚刚在线查询的最新版。尚未确认的项必须写“检测中/未知/待回读”，后续回读补齐；禁止猜测、硬编码当前发布号或把 `expectedVersion` 当 npm 最新版。
+- 首次版本播报按下方规范采用当前对话对应的产品名，报告实际 CLI 版本、npm 官方最新版本（含查询时间）、自动更新启用和运行状态，以及 Skills/MCP 同步情况。读取对应 CLI 的 `version --json`、后台状态文件或所选 MCP 的 `profiles.toolchain`。`loadedVersion` 只代表当前 MCP 提供者，`latestObservedVersion` 与 `checkedAt` 记录历史查询。未知项写“检测中/未知/待回读”，后续回读补齐。正在核验用户选定的连接时，可先发送普通工作说明，核验后再发版本播报。
 - CLI 最新版只从 npm 官方 registry 查询：`npm view '@microi.net/cli' version --json --prefer-online --registry=https://registry.npmjs.org/`；VS Code 扩展只使用官方扩展宿主的自动更新/安装命令。不得使用第三方 registry 或不明镜像冒充官方更新。
 - 后台更新完整闭环包含全局 CLI、已安装宿主的 `microi@microi-net` / DSH bundle，以及已配置连接工作区的 `microi ai init`、`microi doctor`、`microi codex status` / `microi dsh status`。回读全局版本、工作区 Skills bundle/file 版本及 MCP provider 版本，确认不低于本次官方查询版本；较新提供者保留。未安装的宿主安静跳过，未配置连接的目录不生成 AI/MCP 文件。完成后重新读取已更新的基础规范与本任务专项 Skill，并在收尾说明升级或延后结果。`codex install --yes` 的 `--yes` 只兼容旧脚本，不是用户继续工作的授权开关。
 - 当前运行中的 VS Code Extension Host、CLI、Codex Router、MCP 和对话继续使用已加载版本。禁止为了更新终止进程、强制重载、要求立即新建任务或拒绝新工作；新版只在后续新进程或宿主自然重启时接管。
@@ -196,18 +196,16 @@ AI 处理任何 Microi 低代码、V8、MCP、OpenClaw、采集引擎、前端�
 - 用户明确关闭自动更新或宿主不允许终端执行时，尊重该限制，报告具体未完成项和恢复命令；不能静默宣称已是最新版。自动更新只覆盖开发工具、Skills 和本机 MCP 入口，不授权升级客户 API/数据库、部署容器或安装业务应用；已签名 Microi Agent 安装目录仍通过桌面官方更新渠道升级。
 - 只有任务明确依赖旧版本不存在的具体能力时，才准确说明该能力边界与可用降级方案；不得用“最新版未通过”“尚未授权升级”作为整项任务的失败理由。
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=workspace-conventions-001 sha256=c3db79fb5f6f00a6ea619f7129f1e81259efe899256a5100f9c84a5b5dca58f4 -->
-## Microi吾码工作进度播报规范（强制）
+<!-- microi-progressive:chunk id=workspace-conventions-001 sha256=97602f28adb1d7503afc4600827358797188bc54b9417db2b44ea43fbe80c363 -->
+## 当前对话工作进度播报规范（强制）
 
-AI 在任何新建或已有对话中处理 Microi吾码任务并向用户输出工作过程记录时，必须默认执行本规范，无需用户再次提醒：
+按当前对话为任务选定且已核验的 MCP 连接选择版本和进度播报品牌。同一规则适用于初始化、接续与切换连接。
 
-- 每累计输出 3-5 次面向用户的工作过程记录，根据任务复杂度和实际阶段选择合适时机，追加一次进度播报；首次播报不得晚于第 5 次工作过程记录。工具调用结果、系统消息和最终答复不计入次数。
-- 播报必须以“Microi吾码本次工作进度”开头，让用户明确知道这是【Microi吾码】规范；不得改成含义模糊的“当前进度”，也不得描述为 AI 自带功能。
-- 每次播报必须同时包含四项快速估算：已完成进度百分比、预计还需要多长时间结束、目前大概已消耗多少 token、预计总共需要消耗多少 token。
-- 预计剩余时间不足 60 分钟时使用分钟；达到 60 分钟后换算为“X小时Y分钟”；达到 24 小时后换算为“X天Y小时Z分钟”。为 0 的低位单位可以省略，禁止继续只显示累计分钟数。
-- 进度、时间和 token 只需快速估算，不得为了提高估算精度中断主要工作，也不得声称这些数据来自平台精确计量。token 较多时可用 `k` 简写。
-- 推荐使用紧凑格式：`Microi吾码本次工作进度：约 55%；预计还需 12 分钟；目前已消耗约 8k tokens；预计总计约 15k tokens。以上为快速估算。`
-- 短任务若在不足 3 次工作过程记录时已经完成，不得为了凑次数拆分无意义消息；可直接在最终交付中简要汇总。
+- 默认使用“Microi吾码本次工作进度”，每 3-5 次普通工作过程消息单独播报一次，版本前缀使用“Microi吾码开发工具版本”。适用于普通本地任务、吾码 MCP 对话及未选定 CSWork 连接的对话。
+- 当前对话选定 `@cswork/cli` 提供的 MCP，并通过同一 Profile 的 `cswork_get_status` 等正常只读调用核验连接成功后，使用“【CSWork当前工作进度】”，每 2-3 次普通工作过程消息单独播报一次，版本前缀使用“CSWork 开发工具版本”。宿主已明确绑定并验证的当前对话连接也可作为依据。
+- `cswork_codex action="profiles"` 的 `toolchain.package` 可以确认入口所属包。安装或更新 CLI、工作区配置、工具列表、`initialize` 握手及 `profiles` 列表单独都不能作为已选定并连通的依据。两套工具并存时，使用当前对话已选定的连接。只为播报选择品牌时，无需主动连接其它租户。
+- 已确认的 CSWork 对话在连接不变时持续使用 CSWork 版本和进度前缀。临时超时或后台升级时沿用已核验的连接。用户或宿主明确切换时核验新连接，明确断开或取消选择时回到默认规则。
+- 普通工作说明不加进度前缀，工具结果、系统消息、版本播报和最终答复不计入次数。短任务直接给结果。正式播报给出完成百分比、预计剩余时间、已用和预计总 token 四项快速估算。剩余时间满 60 分钟用小时和分钟，满 24 小时加天数。估算不作为精确计量。
 <!-- /microi-progressive:chunk -->
 
 ## AI 编写代码的意图注释规范（强制）

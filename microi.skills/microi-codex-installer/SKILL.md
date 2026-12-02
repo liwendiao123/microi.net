@@ -20,7 +20,7 @@ description: 当用户在 Codex、DeepSeek Harness、WorkBuddy、CodeBuddy、Qod
 
 ## 非阻塞自动更新（强制）
 
-任意 AI 模型与宿主每次新建或接续吾码任务，都必须执行 [基础规范](../workspace-conventions/SKILL.md) 中的版本检查、首次“Microi吾码开发工具版本”播报与后台自动升级；不能因为用户只问业务问题就跳过。`@microi.net/cli` 必须自动升级到 npm 官方 `latest`，再同步 Skills、AI 规则和 MCP。具体播报、回读与失败边界以基础规范为唯一来源；本技能提供执行和诊断方法。
+任意 AI 模型与宿主每次新建或接续吾码任务，都必须执行 [基础规范](../workspace-conventions/SKILL.md) 中的版本检查、版本播报与后台自动升级。版本与进度播报按当前对话核验的 MCP 连接决定。`@microi.net/cli` 必须自动升级到 npm 官方 `latest`，再同步 Skills、AI 规则和 MCP。具体播报、回读与失败边界以基础规范为唯一来源，本技能提供执行和诊断方法。
 
 只要当前宿主已装有 Microi VS Code 扩展、`@microi.net/cli`、Codex 插件或 DeepSeek Harness bundle，就应由宿主/CLI 在后台投递自动更新。更新检查与业务工作并行，绝不能成为分析、MCP 调用、源码修改、构建、测试、发布或新任务的前置门禁。
 
