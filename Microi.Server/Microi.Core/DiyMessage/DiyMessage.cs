@@ -256,19 +256,73 @@ namespace Microi.net
         /// </summary>
         internal static void ReplaceTenantMessages(string osClient, IDictionary<string, JObject> rows)
         {
+            ReplaceTenantMessages(osClient, rows, null, false);
+        }
+
+        internal static bool TryReplaceTenantMessages(
+            string osClient, Dictionary<string, JObject> previousSnapshot, Dictionary<string, JObject> rows)
+        {
+            return ReplaceTenantMessages(osClient, rows, previousSnapshot, true);
+        }
+
+        private static bool ReplaceTenantMessages(
+            string osClient, IDictionary<string, JObject> rows,
+            Dictionary<string, JObject> previousSnapshot, bool requireUnchangedSnapshot)
+        {
             if (osClient.DosIsNullOrWhiteSpace())
             {
                 throw new ArgumentException("OsClient不能为空。", nameof(osClient));
             }
 
-            var snapshot = rows == null
-                ? new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase)
-                : new Dictionary<string, JObject>(rows, StringComparer.OrdinalIgnoreCase);
             lock (MessageWriteLock)
             {
+                // 扫描分批回读时允许单行编辑。旧扫描完成得较晚时，不能覆盖提交后的新词条。
+                Msg.TryGetValue(osClient, out var current);
+                if (requireUnchangedSnapshot && !ReferenceEquals(current, previousSnapshot)) return false;
+                var snapshot = rows == null
+                    ? new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, JObject>(rows, StringComparer.OrdinalIgnoreCase);
                 Msg[osClient] = snapshot;
                 ClearSourceTextCache(osClient);
                 LoadedTenantMessages[osClient] = 0;
+                return true;
+            }
+        }
+
+        internal static void InvalidateTenantMessages(string osClient)
+        {
+            lock (MessageWriteLock)
+            {
+                LoadedTenantMessages.TryRemove(osClient, out _);
+                // 保留可用投影作为短时降级，同时改变其身份，使已经开始的旧扫描不能发布。
+                if (Msg.TryGetValue(osClient, out var current))
+                    Msg[osClient] = new Dictionary<string, JObject>(current, StringComparer.OrdinalIgnoreCase);
+                else
+                    Msg[osClient] = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+                ClearSourceTextCache(osClient);
+            }
+        }
+
+        internal static void ApplyCommittedTenantMessage(string osClient, string id, JObject row)
+        {
+            lock (MessageWriteLock)
+            {
+                // 保持读取快照不变。按已保存的 Id 移除旧键，重命名或软删除时不会覆盖别的记录。
+                var snapshot = Msg.TryGetValue(osClient, out var current) && current != null
+                    ? new Dictionary<string, JObject>(current, StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+                var currentKey = row?.Value<string>("Key");
+                foreach (var oldKey in snapshot.Where(item =>
+                        string.Equals(item.Value?.Value<string>("Id"), id, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(item.Key, currentKey, StringComparison.OrdinalIgnoreCase))
+                    .Select(item => item.Key).ToArray())
+                {
+                    snapshot.Remove(oldKey);
+                }
+
+                if (row != null) snapshot[currentKey] = row;
+                Msg[osClient] = snapshot;
+                ClearSourceTextCache(osClient);
             }
         }
 
@@ -434,19 +488,7 @@ namespace Microi.net
         private static string GetJObjectLang(JObject jObj, string key, string lang)
         {
             var langField = NormalizeLangField(lang);
-            if (langField == "ZhCN")
-            {
-                return jObj["ZhCN"]?.ToString() ?? key;
-            }
-            else if (langField == "En")
-            {
-                return jObj["En"]?.ToString() ?? key;
-            }
-            else if (langField == "ZhTW")
-            {
-                return jObj["ZhTW"]?.ToString() ?? key;
-            }
-            return jObj[langField]?.ToString() ?? key;
+            return jObj.GetValue(langField, StringComparison.OrdinalIgnoreCase)?.ToString() ?? key;
         }
         public static string GetLangCode(string osClient, string key)
         {

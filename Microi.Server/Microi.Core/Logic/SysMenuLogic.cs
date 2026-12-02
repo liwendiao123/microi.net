@@ -183,8 +183,11 @@ namespace Microi.net
                 return new DosResultList<dynamic>(0, null, DiyMessage.GetLang(param.OsClient, "NoAuth", param._Lang));
             }
             // 词条尚未就绪时仍可返回有权限的菜单，但不要缓存原文作为目标语言。
-            var languageReady = DiyMessage.IsDefaultLang(param._Lang)
-                || await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(param.OsClient).ConfigureAwait(false);
+            var isDefaultLanguage = DiyMessage.IsDefaultLang(param._Lang);
+            var languageRevision = isDefaultLanguage ? "0"
+                : await DiyLangRuntimeWarmup.ReadRevisionAsync(param.OsClient).ConfigureAwait(false);
+            var languageReady = isDefaultLanguage
+                || await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(param.OsClient, languageRevision).ConfigureAwait(false);
             // The menu tree is part of the authenticated platform bootstrap and cannot
             // be delegated to a tenant ApiEngine. Reuse the same cross-node
             // authorization version that is incremented by every menu/role/user write;
@@ -193,7 +196,8 @@ namespace Microi.net
             var authorizationVersion = await FormEngineAuthorizationCache
                 .GetCurrentVersionAsync(param.OsClient)
                 .ConfigureAwait(false);
-            var menuTreeCacheKey = languageReady ? BuildMenuTreeCacheKey(param, authorizationVersion) : null;
+            var menuTreeCacheKey = languageReady && languageRevision != null
+                ? BuildMenuTreeCacheKey(param, authorizationVersion, languageRevision) : null;
             if (!menuTreeCacheKey.DosIsNullOrWhiteSpace())
             {
                 try
@@ -424,7 +428,7 @@ namespace Microi.net
             return new DosResultList<dynamic>(1, firstList, "", dataCount);
         }
 
-        internal static string BuildMenuTreeCacheKey(SysMenuParam param, string authorizationVersion)
+        internal static string BuildMenuTreeCacheKey(SysMenuParam param, string authorizationVersion, string languageRevision = "0")
         {
             if (param == null
                 || param.OsClient.DosIsNullOrWhiteSpace()
@@ -454,6 +458,7 @@ namespace Microi.net
                 param._Top,
                 // 菜单树包含已翻译的名称，缓存须按翻译字段隔离。
                 Language = DiyMessage.NormalizeLangField(param._Lang),
+                LanguageRevision = languageRevision,
                 SelectFields = (param._SelectFields ?? new List<string>())
                     .Where(value => !value.DosIsNullOrWhiteSpace())
                     .Select(value => value.Trim())

@@ -64,6 +64,8 @@ namespace Dos.ORM
         private readonly List<Action> afterCommitCallbacks = new List<Action>();
         private readonly List<Action<DbTransactionCompletion>> completionCallbacks = new List<Action<DbTransactionCompletion>>();
         private DbTransactionCompletion completion = DbTransactionCompletion.Unknown;
+        /// <summary>事务真实终态。仅收到数据库提交确认时才是 Committed。</summary>
+        public DbTransactionCompletion Completion => completion;
         private bool commitOutcomeUncertain;
 
         /// <summary>

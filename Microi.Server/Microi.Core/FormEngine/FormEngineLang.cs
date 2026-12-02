@@ -2918,16 +2918,24 @@ namespace Microi.net
                 {
                     return new DosResult(0, null, $"租户[{osClient}]数据库运行时不可用。");
                 }
+                var provider = db.Db.DbProvider;
+                var scope = TokenString(client.OsClientModel, "DbOracleTableSpace");
+                var orm = ResolveDatabaseOrm(db);
+                var quotedTable = orm.GetTableName(DiyLangTableName, scope);
+                var sysConfigTable = orm.GetTableName("sys_config", scope);
+                var sysLangs = provider.BuildTableName("SysLangs", null);
+                var isEnable = provider.BuildTableName("IsEnable", null);
+                var isEnableParameter = provider.BuildParameterName("isEnable");
                 var configuredSysLangs = DefaultSysLangsValue;
                 try
                 {
                     configuredSysLangs = await RunDiyLangDbOperationAsync(osClient, () =>
                     {
                         var command = db.FromSql(
-                            "SELECT `SysLangs` FROM `sys_config` WHERE `IsEnable` = @isEnable LIMIT 1");
+                            $"SELECT {sysLangs} FROM {sysConfigTable} WHERE {isEnable} = {isEnableParameter}");
                         command.SetCommandTimeout(commandTimeoutSeconds);
                         var value = command
-                            .AddInParameter("@isEnable", 1)
+                            .AddInParameter(isEnableParameter, 1)
                             .ToScalar<string>();
                         return Task.FromResult(IsBlank(value) ? DefaultSysLangsValue : value);
                     });
@@ -2950,23 +2958,20 @@ namespace Microi.net
                     .Concat(runtimeLangFields)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
-                var physicalColumns = GetPhysicalColumnNames(db, osClient, "diy_lang");
-                var selectFields = requestedFields
-                    .Where(field => IsSafeSqlIdentifier(field)
-                                    && (physicalColumns == null || physicalColumns.Contains(field)))
-                    .ToArray();
-                if (!selectFields.Contains("Id", StringComparer.OrdinalIgnoreCase)
-                    || !selectFields.Contains("Key", StringComparer.OrdinalIgnoreCase))
+                var physicalColumns = GetPhysicalColumnNames(db, osClient, DiyLangTableName);
+                if (physicalColumns == null || !physicalColumns.Contains("Id") || !physicalColumns.Contains("Key"))
                 {
                     return new DosResult(0, null, "多语言表缺少运行时缓存所需的Id或Key字段。");
                 }
-                var selectSql = string.Join(", ", selectFields.Select(field => $"`{field}`"));
-                var activeRowPredicate = physicalColumns?.Contains("IsDeleted") == true
-                    ? "(`IsDeleted` <> 1 OR `IsDeleted` IS NULL)"
+                var selectSql = string.Join(", ", QuoteDiyLangColumns(provider, physicalColumns, requestedFields));
+                var quotedId = QuoteDiyLangColumns(provider, physicalColumns, new[] { "Id" }).Single();
+                var quotedIsDeleted = QuoteDiyLangColumns(provider, physicalColumns, new[] { "IsDeleted" }).SingleOrDefault();
+                var activeRowPredicate = quotedIsDeleted != null
+                    ? $"({quotedIsDeleted} <> 1 OR {quotedIsDeleted} IS NULL)"
                     : "";
                 var sourceRowCount = await RunDiyLangDbOperationAsync(osClient, () =>
                 {
-                    var sql = "SELECT COUNT(*) FROM `diy_lang`";
+                    var sql = $"SELECT COUNT(*) FROM {quotedTable}";
                     if (!IsBlank(activeRowPredicate)) sql += " WHERE " + activeRowPredicate;
                     var command = db.FromSql(sql);
                     command.SetCommandTimeout(commandTimeoutSeconds);
@@ -2998,6 +3003,7 @@ namespace Microi.net
                         0,
                         rejectedStats);
                 }
+                DiyMessage.Msg.TryGetValue(osClient, out var previousSnapshot);
                 var rows = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
                 var rawRowCount = 0;
                 long totalCharacters = 0;
@@ -3012,18 +3018,19 @@ namespace Microi.net
                     {
                         var predicates = new List<string>();
                         if (!IsBlank(activeRowPredicate)) predicates.Add(activeRowPredicate);
+                        var lastIdParameter = provider.BuildParameterName("lastId");
                         if (!IsBlank(lastId))
                         {
-                            predicates.Add("`Id` > @lastId");
+                            predicates.Add($"{quotedId} > {lastIdParameter}");
                         }
-                        var sql = $"SELECT {selectSql} FROM `diy_lang`";
+                        var sql = $"SELECT {selectSql} FROM {quotedTable}";
                         if (predicates.Count > 0) sql += " WHERE " + string.Join(" AND ", predicates);
-                        sql += $" ORDER BY `Id` ASC LIMIT {currentPageSize}";
+                        sql = SqlDialectCompatibility.ApplyPagination(provider, sql, $"{quotedId} ASC", 1, currentPageSize);
                         var command = db.FromSql(sql);
                         command.SetCommandTimeout(commandTimeoutSeconds);
                         if (!IsBlank(lastId))
                         {
-                            command.AddInParameter("@lastId", lastId);
+                            command.AddInParameter(lastIdParameter, lastId);
                         }
                         var data = command.ToList<dynamic>()
                             .Select(ToJObjectSafe)
@@ -3040,7 +3047,7 @@ namespace Microi.net
                     {
                         break;
                     }
-                    var nextLastId = TokenString(pageRows[pageRows.Count - 1], "Id");
+                    var nextLastId = TokenString(pageRows[pageRows.Count - 1].GetValue("Id", StringComparison.OrdinalIgnoreCase));
                     if (IsBlank(nextLastId)
                         || string.Equals(nextLastId, lastId, StringComparison.OrdinalIgnoreCase))
                     {
@@ -3050,26 +3057,10 @@ namespace Microi.net
                     foreach (var source in pageRows)
                     {
                         rawRowCount++;
-                        var key = LimitDiyLangRuntimeText(TokenString(source, "Key"), DiyLangRuntimeCacheKeyLength);
-                        if (IsBlank(key))
+                        var projected = ProjectDiyLangRuntimeRow(source, out var rowCharacters);
+                        if (projected == null)
                         {
                             continue;
-                        }
-
-                        var projected = new JObject
-                        {
-                            ["Id"] = LimitDiyLangRuntimeText(TokenString(source, "Id"), 128),
-                            ["Key"] = key,
-                            ["Code"] = LimitDiyLangRuntimeText(TokenString(source, "Code"), DiyLangRuntimeCacheKeyLength)
-                        };
-                        long rowCharacters = projected["Id"].ToString().Length
-                                             + key.Length
-                                             + projected["Code"].ToString().Length;
-                        foreach (var lang in SupportedDiyLangFields)
-                        {
-                            var value = LimitDiyLangRuntimeText(TokenString(source, lang.Field), DiyLangTextColumnLength);
-                            projected[lang.Field] = value;
-                            rowCharacters += value.Length;
                         }
 
                         if (totalCharacters + rowCharacters > maxCharacters)
@@ -3078,7 +3069,7 @@ namespace Microi.net
                             break;
                         }
                         totalCharacters += rowCharacters;
-                        rows[key] = projected;
+                        rows[TokenString(projected, "Key")] = projected;
                     }
 
                     if (truncated || pageRows.Count < currentPageSize)
@@ -3117,7 +3108,8 @@ namespace Microi.net
                         rows.Count,
                         stats);
                 }
-                DiyMessage.ReplaceTenantMessages(osClient, rows);
+                if (!DiyMessage.TryReplaceTenantMessages(osClient, previousSnapshot, rows))
+                    return new DosResult(0, stats, "缓存加载期间词条已更新，将保留较新的缓存并重试。");
                 return new DosResult(1, stats, "多语言缓存重载成功。", rows.Count, stats);
             }
             catch (Exception ex)
@@ -3190,9 +3182,10 @@ namespace Microi.net
             foreach (object record in records)
             {
                 var row = ToJObjectSafe(record);
-                var key = TokenString(row, "Key");
+                var key = TokenString(row.GetValue("Key", StringComparison.OrdinalIgnoreCase));
                 if (IsBlank(key) || !key.StartsWith("Msg.", StringComparison.OrdinalIgnoreCase)) continue;
-                characters += key.Length + (hasField ? (TokenString(row, field)?.Length ?? 0) : 0);
+                characters += key.Length + (hasField
+                    ? TokenString(row.GetValue(field, StringComparison.OrdinalIgnoreCase)).Length : 0);
                 if (characters > 262144) return new DosResult(0, null, "登录词条前缀超过字符预算。");
                 rows[key] = row;
             }
@@ -3215,7 +3208,7 @@ namespace Microi.net
                 return;
             }
             var tableName = (param.FormEngineKey ?? param.TableName ?? param._TableName ?? "").DosToLower();
-            if (!IsMetadataTable(tableName) && tableName != "diy_lang" && tableName != "sys_osclients")
+            if (!IsMetadataTable(tableName) && tableName != "sys_osclients")
             {
                 return;
             }
@@ -3239,10 +3232,6 @@ namespace Microi.net
             {
                 QueueDiyFieldLangSync(param.OsClient, TokenString(row, "TableName"), TokenString(row, "Name"), TokenString(row, "Label"));
                 QueueDiyFieldTabsLangSync(param.OsClient, TokenString(row, "TableName"), TokenString(row, "Name"), row);
-            }
-            else if (tableName == "diy_lang")
-            {
-                UpsertLangCache(param.OsClient, row);
             }
         }
 

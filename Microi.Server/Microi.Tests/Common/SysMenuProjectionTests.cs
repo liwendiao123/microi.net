@@ -51,6 +51,8 @@ public class SysMenuProjectionTests
         var chinese = SysMenuLogic.BuildMenuTreeCacheKey(request, "7");
         request._Lang = "vi";
         Assert.NotEqual(chinese, SysMenuLogic.BuildMenuTreeCacheKey(request, "7"));
+        Assert.NotEqual(SysMenuLogic.BuildMenuTreeCacheKey(request, "7", "1"),
+            SysMenuLogic.BuildMenuTreeCacheKey(request, "7", "2"));
         request._Lang = "cn";
         Assert.Equal(chinese, SysMenuLogic.BuildMenuTreeCacheKey(request, "7"));
     }

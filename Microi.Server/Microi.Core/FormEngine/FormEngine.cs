@@ -181,6 +181,11 @@ namespace Microi.net
                 // 表单数据可能只有修改字段。提交后失效旧、新别名，由运行时用主库重建完整快照。
                 await ApiEngineRouteCache.InvalidateAfterFormWriteAsync(osClient, formData).ConfigureAwait(false);
             }
+            else if (normalizedTableName == DiyLangTableName)
+            {
+                if (transaction == null || transaction.Completion == DbTransactionCompletion.Committed)
+                    await RefreshDiyLangAfterWriteAsync(osClient, formData).ConfigureAwait(false);
+            }
             //如果【增删改】diy_field表
             if(normalizedTableName == "diy_field")
             {
