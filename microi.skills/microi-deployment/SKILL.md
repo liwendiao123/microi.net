@@ -145,6 +145,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 Windows 发布机已通过本机系统代理成功上传 NuGet 大包时，下次发布开始前核对 `HTTPS_PROXY` 对应同一可信代理，并用 `node --help` 确认支持 `--use-env-proxy`。在发行进程设置 `NODE_USE_ENV_PROXY=1`，保留内网服务的 `NO_PROXY`，以无密钥请求验证 NuGet 官方发布端点的 TLS。遇到 `upload-failed` 且缺少成功回执时，先回读包身份和远端状态，以原会话续发，由发布器核对已占用版本的正文与仓库签名。保持原有证书验证和上传地址校验。
 
+Windows 使用 Docker Desktop 的发布机，在整套测试前检查 `docker desktop status`、当前 Linux context 和两个配置地域的仓库连接。使用标准输入执行有超时的实际登录预检。若仓库与凭据助手正常，`docker version` 能应答，但 Desktop 持续显示 `starting`、登录超时，检查 WSL 启动与转发日志。反复出现 `/run/host-services/backend.sock` 缺失时，核对运行中的容器、构建任务和 WSL 发行版归属，先尝试正常退出并启动 Desktop。仅当确认没有运行中的容器、构建或其他 WSL 工作，而且退出 Desktop 后仍只剩已核实的故障 WSL 虚拟机，才由本机管理员按宿主计算服务枚举到的精确虚拟机标识恢复；重新验证存储健康、引擎和私有仓库登录。随后从原会话续发，复用已完成的测试、加密、冒烟和 NuGet 上传记录。
+
 **静态镜像校验复用**：一键入口的 `release-image-verification.mjs` 将同一次 `docker image save` 交给原有配置和五个 DLL 严格解析器，不创建容器；成功回执绑定同一发布会话、冻结候选、不可变 ImageID/configId、模板 SHA-256、加密回执原始 SHA-256 和校验器源码 SHA-256。绑定一致且证据完整才复用，命中仍读取真实 DLL 与加密签名，不能无意义重写 `encryptedAt`。身份、输入或证据变化时重新校验，失败不写成功缓存；每个远端标签仍独立回读摘要，缓存不能替代发布确认。
 
 **Docker 构建输出与 PC 静态校验**：API、PC 和官网构建都显式加载本地镜像。每次构建和重试使用独立临时标签与新的 IID 文件，核对 IID 和已加载镜像的身份。PC 推送前从不可变镜像归档读取页面、静态文件及 Nginx 配置，逐项比对冻结产物的 SHA-256。文件缺失、字节不同、出现旧静态文件或无法验证镜像身份时，停止推送并保留失败记录。
