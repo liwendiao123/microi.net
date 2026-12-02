@@ -1387,6 +1387,11 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUN
     node Microi.Server/tools/platform-release-runtime.mjs profile-preflight "$PWD" "${MICROI_PLATFORM_RELEASE_PROFILE:-}" \
         || print_fail "本机发行配置预检失败。隔离工作树请将 MICROI_PLATFORM_RELEASE_PROFILE 指向主工作区已授权的私有 profile.json。"
 fi
+if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+    # 本轮真实依赖回归会创建临时测试数据，先验证其归属与退出清理契约。
+    node --test --test-name-pattern='shared Mongo memory fixture uses parent-owned nonces' Microi.Server/Microi.Tests/ReleaseGate/sqlserver-exemption.test.mjs \
+        || print_fail "Mongo 测试夹具归属或退出清理契约未通过，已停止本轮依赖测试。"
+fi
 
 # 按所选产品取得锁；Full 构建使用本次结果目录隔离，服务保持运行供业务回归。
 RELEASE_COORDINATION_CHANNELS=()

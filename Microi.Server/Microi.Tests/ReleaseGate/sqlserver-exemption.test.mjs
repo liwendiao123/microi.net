@@ -235,12 +235,19 @@ test('all real SQL Server entry points verify the registered fixture before data
 test('shared Mongo memory fixture uses parent-owned nonces and cleanup after child exit',()=>{
   const child=fs.readFileSync(new URL('../Fixtures/MemoryDiagnosticsNode/Program.cs',import.meta.url),'utf8');
   const parent=fs.readFileSync(new URL('../MemoryDiagnostics/MemoryDiagnosticsProcessTests.cs',import.meta.url),'utf8');
+  // 只检查指定的类成员；相邻方法的名称、顺序和 static 修饰符不属于清理契约。
+  function fixtureMethod(name) {
+    const match=parent.match(new RegExp(`^    (?:private|public) (?:static )?async Task ${name}\\([^\\r\\n]*\\)\\s*\\{[\\s\\S]*?^    \\}`,'m'));
+    assert.ok(match,`未找到测试夹具方法 ${name}`);
+    return match[0];
+  }
   assert.doesNotMatch(child,/"(?:memorytesta|memorytestb|memoryrepositorytest)"/);
   assert.match(child,/FixtureMongoTenant\(args\[2\]\)/);assert.match(child,/FixtureMongoTenant\(args\[3\]\)/);
-  const serve=parent.slice(parent.indexOf('public async Task HttpHost_ExposesTraceAndMemoryContracts()'),parent.indexOf('public void MongoFixtureDatabaseNamesRejectFixedAndForeignTenants()'));
+  const serve=fixtureMethod('HttpHost_ExposesTraceAndMemoryContracts');
   assert.match(serve,/StartFixture\("serve", evidence, tenantA, tenantB\)/);
-  assert.ok(serve.lastIndexOf('await StopAsync(host)')<serve.lastIndexOf('await CleanupMongoFixtureAsync(tenantA, tenantB)'));
-  const cleanup=parent.slice(parent.indexOf('private static async Task CleanupMongoFixtureAsync'),parent.indexOf('private static string NewEvidenceDirectory'));
+  const stop=serve.lastIndexOf('await StopAsync(host)');
+  assert.ok(stop>=0 && stop<serve.lastIndexOf('await CleanupMongoFixtureAsync(tenantA, tenantB)'));
+  const cleanup=fixtureMethod('CleanupMongoFixtureAsync');
   assert.match(cleanup,/tenants\.Select\(OwnedMongoDatabaseName\)/);
   assert.match(cleanup,/new CancellationTokenSource\(TimeSpan\.FromSeconds\(15\)\)/);
   assert.match(cleanup,/DropDatabaseAsync\(database, cleanup\.Token\)/);
