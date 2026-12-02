@@ -63,6 +63,25 @@ if (-not [string]::IsNullOrWhiteSpace($SqlServerExemptionReceipt) -or -not [stri
     throw 'SQL Server skip exemptions are retired. Full requires a frozen dependency matrix with selected providers and zero skips.'
 }
 
+if ($Mode -eq 'PlatformRelease' -and ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') -and
+    (Test-Path -LiteralPath (Join-Path $serverRoot 'Microi.AI/Microi.AI.Tests/RealFfmpegFixture.cs'))) {
+    # 发布工作树可建在其它盘。沿实际 Git 主工作树复用编解码器，在长时间编译前检查真实依赖。
+    if ([string]::IsNullOrWhiteSpace($env:MICROI_TEST_FFMPEG_EXECUTABLE)) {
+        $worktrees = @(git -C $serverRoot -c core.quotePath=false worktree list --porcelain)
+        if ($LASTEXITCODE -ne 0 -or $worktrees.Count -eq 0 -or $worktrees[0] -notlike 'worktree *') {
+            throw 'Cannot locate the original Git workspace for the real FFmpeg test dependency.'
+        }
+        $primaryWorkspace = $worktrees[0].Substring('worktree '.Length)
+        $env:MICROI_TEST_FFMPEG_EXECUTABLE = Join-Path $primaryWorkspace '.venv/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe'
+    }
+    $ffmpeg = $env:MICROI_TEST_FFMPEG_EXECUTABLE
+    if (-not [IO.Path]::IsPathRooted($ffmpeg) -or -not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)) {
+        throw 'PlatformRelease requires the real FFmpeg test executable at an absolute path. See the deployment Skill.'
+    }
+    & $ffmpeg -version | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The real FFmpeg test executable did not report its version.' }
+}
+
 if ([string]::IsNullOrWhiteSpace($ResultsDirectory)) {
     $ResultsDirectory = Join-Path $testRoot "TestResults"
 }

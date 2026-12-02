@@ -485,8 +485,12 @@ namespace Dos.ORM
             }
         }
 
-        internal static bool TryGetConnectionOpenFailure(Exception error, out Database database) =>
-            ConnectionOpenFailures.TryGetValue(error, out database);
+        /// <summary>
+        /// 判断异常是否来自当前实例的实际建连阶段。调用者必须持有此实例，诊断不会暴露其它连接对象。
+        /// </summary>
+        public bool IsConnectionOpenFailure(Exception error) =>
+            error != null && ConnectionOpenFailures.TryGetValue(error, out var database)
+                && ReferenceEquals(database, this);
 
         private async Task OpenConnectionAsync(DbConnection connection, CancellationToken cancellationToken)
         {

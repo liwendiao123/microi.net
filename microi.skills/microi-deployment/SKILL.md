@@ -360,6 +360,8 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 
 Windows 发布还要核对 `Win32_PerfFormattedData_PerfOS_Memory` 的 `CommitLimit - CommittedBytes`。固定分页文件可能使提交余量先于物理内存耗尽。Node 或 MCP 子进程在资源准备阶段异常退出时，用 System 日志的 `Microsoft-Windows-Resource-Exhaustion-Detector` 事件 2004 对照退出时间，区分构建机容量不足和远端资源错误。确认下一阶段的物理和提交余量均已恢复后，使用原发布会话续跑。
 
+发行工作树建在其它盘或目录时，执行真实媒体编解码回归的 Windows 门禁在编译前从 Git 主工作树的 `.venv` 找到 FFmpeg 并验证版本。已有安装位于其他位置时，在私有测试环境配置 `MICROI_TEST_FFMPEG_EXECUTABLE` 为已核验的可执行文件绝对路径。C# 的 XML 文档由 SDK 写入构建输出，避免重复编译改写已冻结的源码文件。
+
 ## Windows 多 AI 本地服务与 Release 文件锁
 
 Microi.net.Api 和平台项目使用 .NET 11 SDK（`11.0.100` 起），API 运行镜像使用 ASP.NET Core 11。`Dos.Common` 和 `Dos.ORM` 保持 `netstandard2.1;net11.0` 双目标，打包后应检查两个 `lib/` 目录。源码联调切换 API 前先验证构建产物的 `runtimeconfig.json`，并核验共享进程归属和 API/PC 发布锁。

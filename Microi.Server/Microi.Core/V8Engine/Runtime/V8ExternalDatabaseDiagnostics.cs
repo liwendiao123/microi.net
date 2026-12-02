@@ -163,8 +163,7 @@ namespace Microi.net
             if (databases == null) return null;
             for (var cause = exception; cause != null; cause = cause.InnerException)
             {
-                if (Database.TryGetConnectionOpenFailure(cause, out var database)
-                    && databases.FindDatabaseKey(database) is { } dbKey)
+                if (databases.FindConnectionFailureKey(cause) is { } dbKey)
                 {
                     var evidence = DatabaseConnectionFailureEvidence.FromException(cause, DateTime.UtcNow, TimeSpan.Zero);
                     var reason = evidence.Reason switch

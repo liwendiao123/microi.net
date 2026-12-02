@@ -74,13 +74,13 @@ namespace Microi.net
         internal bool TryGetInitializationFailure(Exception error, out string key) =>
             initializationFailures.TryGetValue(error, out key);
 
-        internal string FindDatabaseKey(Database database)
+        internal string FindConnectionFailureKey(Exception error)
         {
             string key = null;
             foreach (var session in sessions)
             {
                 // 只检查已经取出的会话，诊断过程不创建或连接其它扩展库。
-                if (!session.Value.IsValueCreated || !ReferenceEquals(session.Value.Value?.Db, database))
+                if (!session.Value.IsValueCreated || session.Value.Value?.Db.IsConnectionOpenFailure(error) != true)
                     continue;
                 if (key != null)
                     return null;
