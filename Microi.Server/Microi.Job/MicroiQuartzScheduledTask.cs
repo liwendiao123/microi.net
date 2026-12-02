@@ -30,6 +30,11 @@ namespace Microi.net
         private IScheduler _scheduler;
         private ISchedulerFactory _schedulerFactory;
         private readonly Func<string, JObject, string, string, Task<int>> _writeRuntimeTimes;
+        private readonly TimeProvider _timeProvider;
+        private static readonly TimeSpan TimeSyncWarningInterval = TimeSpan.FromMinutes(15);
+        private readonly HashSet<(string Tenant, string Action, string Content)> _queuedTimeSyncWarnings = new();
+        private long _timeSyncWarningWindow = -1;
+        private int _timeSyncStarted;
 
         // 添加一个标志表示是否已初始化
         private bool _isInitialized = false;
@@ -109,10 +114,11 @@ namespace Microi.net
         }
 
         internal MicroiQuartzScheduledTask(ISchedulerFactory schedulerFactory,
-            Func<string, JObject, string, string, Task<int>> writeRuntimeTimes)
+            Func<string, JObject, string, string, Task<int>> writeRuntimeTimes, TimeProvider timeProvider = null)
         {
             _schedulerFactory = schedulerFactory;
             _writeRuntimeTimes = writeRuntimeTimes ?? throw new ArgumentNullException(nameof(writeRuntimeTimes));
+            _timeProvider = timeProvider ?? TimeProvider.System;
             // 2026-01-03：不在这里立即创建scheduler --延迟启动未实验成功
             _scheduler = schedulerFactory.GetScheduler().GetAwaiter().GetResult();
         }
@@ -797,7 +803,8 @@ namespace Microi.net
 
         public void SyncTaskTime()
         {
-            // EnsureInitialized();//--延迟启动未实验成功
+            // 每个宿主只启动一个时间同步循环，诊断窗口由该循环顺序维护。
+            if (Interlocked.Exchange(ref _timeSyncStarted, 1) != 0) return;
             Task.Run(async () =>
             {
                 while (!_cts.Token.IsCancellationRequested)
@@ -823,17 +830,55 @@ namespace Microi.net
                             }
                             catch (Exception ex)
                             {
-                                WriteJobLog(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败", MicroiSchedulingDiagnostics.SafeError(ex));
+                                WriteTimeSyncWarning(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败", MicroiSchedulingDiagnostics.SafeError(ex));
                             }
                         }
                     }
                     catch (Exception ex)
                     {
-                        WriteJobLog(OsClientDefault.OsClient, "ScheduleSyncLoopFailed", "任务调度后台同步循环异常", MicroiSchedulingDiagnostics.SafeError(ex));
+                        WriteTimeSyncWarning(OsClientDefault.OsClient, "ScheduleSyncLoopFailed", "任务调度后台同步循环异常", MicroiSchedulingDiagnostics.SafeError(ex));
                     }
                 }
                 WriteJobLog(OsClientDefault.OsClient, "ScheduleSyncStopped", "任务调度后台同步已停止", "后台同步任务已正常停止。", 1, success: true);
             }, _cts.Token);
+        }
+
+        private void WriteTimeSyncWarning(string osClient, string action, string title, string content)
+        {
+            if (string.IsNullOrWhiteSpace(osClient)) osClient = OsClientDefault.OsClient;
+            if (string.IsNullOrWhiteSpace(osClient)) return;
+
+            var now = _timeProvider.GetUtcNow();
+            var window = now.UtcTicks / TimeSyncWarningInterval.Ticks;
+            if (_timeSyncWarningWindow != window)
+            {
+                _queuedTimeSyncWarnings.Clear();
+                _timeSyncWarningWindow = window;
+            }
+
+            var warning = (Tenant: NormalizeJobTenant(osClient), Action: action, Content: content);
+            if (_queuedTimeSyncWarnings.Contains(warning)) return;
+
+            // 每个节点只接受一次相同摘要。节点共享时间窗口和事件 ID，
+            // 由现有 MongoDB 按 ID 合并持久记录，无需在故障路径上另读 Redis。
+            var identity = string.Join('\0',
+                "TimeSyncWarning", warning.Tenant, window.ToString(CultureInfo.InvariantCulture), action, content
+            );
+            var eventId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16)).ToString("N");
+            try
+            {
+                if (MicroiEngine.QueueSysLog(new SysLogParam
+                    {
+                        EventId = eventId, OsClient = osClient, OccurredAt = now.LocalDateTime,
+                        Category = "System", Source = "Job", Type = "Job", TargetType = "Job",
+                        Action = action, Title = title, Content = content, Level = 2
+                    }))
+                    _queuedTimeSyncWarnings.Add(warning);
+            }
+            catch
+            {
+                // 日志不可用不能中断同步。未被接受的摘要可在下一轮重试。
+            }
         }
 
         /// <summary>
@@ -855,7 +900,7 @@ namespace Microi.net
             DosResultList<dynamic> result = await MicroiEngine.FormEngine.GetTableDataAsync(param);
             if (result.Code != 1)
             {
-                WriteJobLog(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败",
+                WriteTimeSyncWarning(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败",
                     OperationalLogStorage.SanitizeContent(result.Msg, 1000));
                 return;
             }
@@ -891,10 +936,10 @@ namespace Microi.net
                 }
             }
 
-            // 共享库切换时允许任务尚未注册；保留历史时间，并且每个租户每轮只入队一条摘要。
+            // 共库切换时未登记任务保留历史时间，健康任务继续刷新，只合并重复故障摘要。
             if (missingTriggers > 0 || failures > 0)
-                WriteJobLog(osClient, "ScheduleTimeSyncIncomplete", "定时任务时间同步未全部完成",
-                    $"无运行触发器 {missingTriggers} 个，读取或写回失败 {failures} 个。{firstError}");
+                WriteTimeSyncWarning(osClient, "ScheduleTimeSyncIncomplete", "定时任务时间同步未全部完成",
+                    FormattableString.Invariant($"无运行触发器 {missingTriggers} 个，读取或写回失败 {failures} 个。{firstError}"));
         }
         
         /// <summary>

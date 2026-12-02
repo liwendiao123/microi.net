@@ -182,7 +182,7 @@ public class MicroiJobRuntimeTests
     }
 
     [Fact]
-    public async Task BackgroundTimeSync_UpdatesHealthyTriggerAndSummarizesMissingJobsOnce()
+    public async Task BackgroundTimeSync_UpdatesHealthyTriggerAndThrottlesRepeatedWarnings()
     {
         var factory = new StdSchedulerFactory(new NameValueCollection
         {
@@ -193,14 +193,16 @@ public class MicroiJobRuntimeTests
         var ct = TestContext.Current.CancellationToken;
         var scheduler = await factory.GetScheduler(ct);
         var writes = new List<string>();
+        var clock = new ScheduleTimeProvider(new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.Zero));
         var service = new MicroiQuartzScheduledTask(factory, (tenant, row, _, _) =>
         {
             Assert.Equal("tenantA", tenant);
             writes.Add(row.Value<string>("JobName")!);
             return Task.FromResult(1);
-        });
+        }, clock);
         var formEngine = DispatchProxy.Create<IFormEngine, RecordingScheduleFormEngine>();
-        ((RecordingScheduleFormEngine)formEngine).JobNames =
+        var form = (RecordingScheduleFormEngine)formEngine;
+        form.JobNames =
             Enumerable.Range(0, 60).Select(index => $"missing{index}").Append("healthy").ToArray();
         var logQueue = new ScheduleLogQueue();
         using var provider = new ServiceCollection().AddSingleton(formEngine)
@@ -217,14 +219,55 @@ public class MicroiJobRuntimeTests
             });
             Assert.Equal(1, added.Code);
             var sync = typeof(MicroiQuartzScheduledTask).GetMethod("SyncTenantTaskTime", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            await (Task)sync.Invoke(service, new object[] { "tenantA" })!;
+            Task Refresh(MicroiQuartzScheduledTask runtime, string tenant = "tenantA") =>
+                (Task)sync.Invoke(runtime, new object[] { tenant })!;
 
-            Assert.Equal("healthy", Assert.Single(writes));
+            await Refresh(service);
+            clock.UtcNow = clock.UtcNow.AddMinutes(1);
+            await Refresh(service);
+
+            // 重复故障摘要应被合并，但不能因此跳过正常任务的时间同步。
+            Assert.Equal(new[] { "healthy", "healthy" }, writes);
             var log = Assert.Single(logQueue.Records);
             Assert.Equal("tenantA", log.OsClient);
+            Assert.Equal("System", log.Category);
             Assert.Equal("ScheduleTimeSyncIncomplete", log.Action);
             Assert.Contains("无运行触发器 60 个", log.Content);
             Assert.Contains("读取或写回失败 0 个", log.Content);
+
+            // 独立实例共享调度数据时，同一个时间窗口里的记录使用相同的 MongoDB 主键。
+            var anotherNode = new MicroiQuartzScheduledTask(factory, (_, _, _, _) => Task.FromResult(1), clock);
+            await Refresh(anotherNode);
+            Assert.Equal(2, logQueue.Records.Count);
+            Assert.Equal(log.EventId, logQueue.Records[1].EventId);
+            Assert.True(Guid.TryParse(log.EventId, out _));
+
+            form.JobNames = ["healthy"];
+            await Refresh(service);
+            Assert.Equal(2, logQueue.Records.Count);
+
+            form.JobNames = ["new-missing"];
+            await Refresh(service);
+            var changed = logQueue.Records[2];
+            Assert.Contains("无运行触发器 1 个", changed.Content);
+            Assert.NotEqual(log.EventId, changed.EventId);
+
+            // 另一个租户的同类故障可独立记录，拒绝入队时下一轮可以补记。
+            await Refresh(service, "tenantB");
+            var otherTenant = logQueue.Records[3];
+            Assert.Equal("tenantB", otherTenant.OsClient);
+            Assert.Equal(changed.Content, otherTenant.Content);
+            Assert.NotEqual(changed.EventId, otherTenant.EventId);
+
+            clock.UtcNow = clock.UtcNow.AddMinutes(15);
+            logQueue.AcceptLogs = false;
+            await Refresh(service);
+            Assert.Equal(4, logQueue.Records.Count);
+            logQueue.AcceptLogs = true;
+            await Refresh(service);
+            var repeated = logQueue.Records[4];
+            Assert.Equal(changed.Content, repeated.Content);
+            Assert.NotEqual(changed.EventId, repeated.EventId);
         }
         finally
         {
@@ -233,12 +276,20 @@ public class MicroiJobRuntimeTests
         }
     }
 
+    private sealed class ScheduleTimeProvider(DateTimeOffset initial) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = initial;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
+
     private sealed class ScheduleLogQueue : ISysLogQueue
     {
         public List<SysLogParam> Records { get; } = new();
+        public bool AcceptLogs { get; set; } = true;
 
         public bool Enqueue(SysLogParam log)
         {
+            if (!AcceptLogs) return false;
             Records.Add(log);
             return true;
         }
