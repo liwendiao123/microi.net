@@ -86,15 +86,13 @@ export default {
     },
     methods: {
         async addPinyinField(list) {
-            const { default: pinyin } = await import("pinyin");
+            const { menuPinyin } = await import("@/utils/menu-pinyin.mjs");
             if (Array.isArray(list)) {
                 list.forEach((element) => {
                     const title = element.title;
                     if (Array.isArray(title)) {
                         title.forEach((v) => {
-                            v = pinyin(v, {
-                                style: pinyin.STYLE_NORMAL
-                            }).join("");
+                            v = menuPinyin(v).join("");
                             element.pinyinTitle = v;
                         });
                     }

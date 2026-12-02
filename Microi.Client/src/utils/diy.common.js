@@ -16,7 +16,7 @@ import { DiyApi } from "./api.itdos";
 import packageInfo from "../../package.json";
 import $ from "jquery";
 import _ from "underscore";
-import { pinyin as convertChineseToPinyin } from "pinyin";
+import { menuPinyin, NORMAL, FIRST_LETTER } from "./menu-pinyin.mjs";
 import LocalStorageManager from "./localStorage-manager.js";
 import { initV8ScanCode } from "./v8-scan-code.js";
 import { initV8Print } from "./v8-print.js";
@@ -4977,15 +4977,10 @@ var DiyCommon = {
                 type = 1;
             }
             var pyStr = "";
-            // pinyin 3.x exposes the converter as a named export. Calling the
-            // CommonJS module object directly silently returned an empty value.
-            var pinyin = convertChineseToPinyin;
             if (chinese.length > fullPyLen) {
                 // 先把前2个的全拼音取出来
                 var label1 = chinese.substring(0, fullPyLen);
-                var pyArr = pinyin(label1, {
-                    style: pinyin.STYLE_NORMAL
-                });
+                var pyArr = menuPinyin(label1, NORMAL);
                 pyArr.forEach((element) => {
                     // var tName = element[0];
                     // pyStr += tName[0].toUpperCase() + tName.substring(1, tName.length);
@@ -5004,9 +4999,7 @@ var DiyCommon = {
                 // 再把剩下的取首字母出来。如果前面的length=2，后面的就不要大写
                 var lengthIs2 = pyStr.length == fullPyLen;
                 var label2 = chinese.substring(fullPyLen, chinese.length);
-                pyArr = pinyin(label2, {
-                    style: pinyin.STYLE_FIRST_LETTER
-                });
+                pyArr = menuPinyin(label2, FIRST_LETTER);
                 pyArr.forEach((element) => {
                     if (type == 1) {
                         pyStr += lengthIs2 ? element[0] : element[0].toUpperCase();
@@ -5017,9 +5010,7 @@ var DiyCommon = {
                     }
                 });
             } else {
-                var pyArr = pinyin(chinese, {
-                    style: pinyin.STYLE_NORMAL
-                });
+                var pyArr = menuPinyin(chinese, NORMAL);
                 pyArr.forEach((element) => {
                     pyStr += element[0];
                 });

@@ -21,22 +21,43 @@ public sealed class MemoryDiagnosticsStore(string root)
 
     public void Write(string path, JObject value)
     {
-        var json = value.ToString(Formatting.None);
-        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaximumJsonBytes) throw new InvalidOperationException("Diagnostic JSON budget exceeded.");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var file = new BudgetedFile(temp))
             {
-                using var writer = new StreamWriter(file, new System.Text.UTF8Encoding(false), 16384, leaveOpen: true);
-                writer.Write(json); writer.Flush(); file.Flush(true);
+                using var writer = new StreamWriter(file, new System.Text.UTF8Encoding(false), 4096, leaveOpen: true);
+                using var json = new JsonTextWriter(writer) { Formatting = Formatting.None, CloseOutput = false };
+                // 超限只影响临时文件。按实际 UTF-8 字节限制写入，旧检查点一直保留到完整刷盘。
+                value.WriteTo(json); json.Flush();
+                file.Flush(true);
             }
             File.Move(temp, path, overwrite: true);
             LastError = "";
         }
         catch (Exception ex) { LastError = ex.GetType().Name; throw; }
         finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
+    }
+
+    private sealed class BudgetedFile(string path) : FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+    {
+        private void CheckSize(int count)
+        {
+            if (count > MaximumJsonBytes - Position) throw new InvalidOperationException("Diagnostic JSON budget exceeded.");
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            CheckSize(count);
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            CheckSize(buffer.Length);
+            base.Write(buffer);
+        }
     }
 
     public static JObject? Read(string path)

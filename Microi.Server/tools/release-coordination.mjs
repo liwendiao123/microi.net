@@ -12,7 +12,19 @@ const upstreamRepositories = {
     pc: ['Microi.Client/src/views/webos'],
 };
 const gitOptions = { encoding: 'utf8', timeout: 5000, windowsHide: true };
-const runGit = (directory, ...args) => spawnSync('git', ['-C', directory, ...args], gitOptions);
+let immutableGitChecks;
+function runGit(directory, ...args) {
+    // 同一次只读发行检查中的历史提交树与两端均为提交号的祖先关系不会变化。
+    // 原分支、HEAD、工作副本及远端仍逐次回读；缓存不跨发布命令复用。
+    const immutable = args[0] === 'merge-base' && args[1] === '--is-ancestor' && [args[2],args[3]].every(a=>/^[a-f0-9]{40}$/.test(a))
+        || args[0] === 'ls-tree' && args.some(a=>/^[a-f0-9]{40}$/.test(a))
+        || args[0] === 'check-ref-format';
+    const key = immutableGitChecks && immutable ? JSON.stringify([directory,...args]) : undefined;
+    if (key && immutableGitChecks.has(key)) return immutableGitChecks.get(key);
+    const result = spawnSync('git', ['-C', directory, ...args], gitOptions);
+    if (key && result.status === 0) immutableGitChecks.set(key,result);
+    return result;
+}
 const execGit = promisify(execFile);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const samePath = (left, right) => {
@@ -496,6 +508,12 @@ function nextBatchReview(workspace, sessionFile) {
 }
 
 export function verifyReleaseCoordination(workspace, channels, sessionFile) {
+    immutableGitChecks = new Map();
+    try { return checkReleaseRecords(workspace, channels, sessionFile); }
+    finally { immutableGitChecks = undefined; }
+}
+
+function checkReleaseRecords(workspace, channels, sessionFile) {
     const shared = path.join(releaseWorktrees(workspace)[0], '.tmp', 'microi-release-coordination');
     if (!fs.existsSync(shared)) return [];
     const proofFile = path.join(shared, 'proofs', 'included.json');

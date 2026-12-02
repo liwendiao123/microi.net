@@ -10,6 +10,27 @@ namespace Microi.Tests.Common;
 public sealed class IncidentDurabilityTests
 {
     [Fact]
+    public void DiagnosticCheckpointCountsUtf8BytesAndPreservesLastCommitOnOverflow()
+    {
+        var directory = Directory.CreateTempSubdirectory("microi-checkpoint-budget-");
+        try
+        {
+            var store = new MemoryDiagnosticsStore(directory.FullName);
+            var file = Path.Combine(directory.FullName, "checkpoint.json");
+            var expected = new JObject { ["Active"] = false, ["中文"] = new string('界', 8192), ["Optional"] = null };
+            store.Write(file, expected);
+            var bytes = File.ReadAllBytes(file);
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected.ToString(Newtonsoft.Json.Formatting.None)), bytes);
+            Assert.Throws<InvalidOperationException>(() => store.Write(file, new JObject {
+                ["Text"] = new string('界', MemoryDiagnosticsStore.MaximumJsonBytes / 3 + 1)
+            }));
+            Assert.Equal(bytes, File.ReadAllBytes(file));
+            Assert.Single(directory.GetFiles());
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public void UpdatingOneIncidentDoesNotRewriteEveryTenantEveryTenSeconds()
     {
         var scratch = Directory.CreateTempSubdirectory("microi-incident-fanout-");

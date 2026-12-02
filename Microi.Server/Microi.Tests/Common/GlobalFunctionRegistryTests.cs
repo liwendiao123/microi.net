@@ -131,6 +131,12 @@ public class GlobalFunctionRegistryTests
         for (var i = 0; i < 100; i++) Assert.Equal(first.ToString(), GlobalFunctionRegistry.Attach(raw, tenant).ToString());
         Assert.Equal(sets, scope.Cache.Sets); // 热路径既不回源数据库，也不重新编译合并函数。
         Assert.Equal(original, raw.ToString());
+        var changedInput = (JObject)raw.DeepClone();
+        changedInput["GlobalV8Code"] = "function Extra(){return 7;}";
+        var withExtra = GlobalFunctionRegistry.AttachToOwnedSnapshot(changedInput, tenant);
+        Assert.Same(changedInput, withExtra);
+        Assert.Contains("function Extra()", GlobalFunctionRegistry.Decode(withExtra.Value<string>("GlobalV8Code")));
+        Assert.DoesNotContain("function Extra()", GlobalFunctionRegistry.Decode(GlobalFunctionRegistry.Attach(raw, tenant).Value<string>("GlobalV8Code")));
         GlobalFunctionRegistry.InvalidateAfterCommit(tenant);
         var revision = (string)scope.Cache.Values[GlobalFunctionRegistry.RevisionKey(tenant)];
         scope.Cache.Values[$"Microi:{tenant}:GlobalFunctions:Rows:v1:{revision}"] = new GlobalFunctionSnapshot

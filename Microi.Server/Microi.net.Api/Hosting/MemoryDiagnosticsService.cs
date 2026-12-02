@@ -23,6 +23,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private readonly long _startedTicks = Microi.MemoryDiagnostics.ProcessStartIdentity.Read(Environment.ProcessId);
     private readonly object _gate = new();
     private readonly Queue<MemoryDiagnosticsMetrics> _history = new();
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<MemoryDiagnosticsMetrics, JObject> _frameJson = new();
     private MemoryDiagnosticsMetrics? _current;
     private JObject? _incident;
     private JObject _database = new() { ["Status"] = "NotYetSampled" };
@@ -162,11 +163,15 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     {
         ["BootId"] = _boot, ["NodeId"] = _node, ["ProcessId"] = _pid, ["ParentStartedTicks"] = _startedTicks,
         ["BuildVersion"] = _version, ["UpdatedAtUtc"] = metrics.AtUtc, ["GracefulStop"] = false,
-        ["Current"] = JObject.FromObject(metrics), ["Frames"] = JArray.FromObject(history),
+        // 样本发布后不可变。每个样本只做一次反射序列化，独立克隆保持持久化历史的完整结构。
+        ["Current"] = FrameJson(metrics), ["Frames"] = new JArray(history.Select(FrameJson)),
         ["ActiveCount"] = executions.ActiveCount, ["RegistryOverflowCount"] = executions.RegistryOverflowCount,
         ["Executions"] = JArray.FromObject(executions.Active.Concat(executions.Recent)),
         ["DefaultTenant"] = OsClient.GetConfigOsClient(), ["Evidence"] = Evidence(), ["MongoDB"] = _database.DeepClone()
     };
+
+    private JObject FrameJson(MemoryDiagnosticsMetrics sample) =>
+        (JObject)_frameJson.GetValue(sample, static value => JObject.FromObject(value)).DeepClone();
 
     private JObject NewIncident(string id, string boot, DateTime at, string trigger) => new()
     {
@@ -268,8 +273,6 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
         foreach (var directory in _store.BootDirectories().Where(p => Path.GetFileName(p) != _boot))
         {
             if (File.Exists(Path.Combine(directory, "recovered.json"))) continue;
-            var checkpoint = MemoryDiagnosticsStore.Read(Path.Combine(directory, "checkpoint.json"));
-            if (checkpoint == null || checkpoint.Value<bool>("GracefulStop")) continue;
             // A recreated container can have a different hostname/PID namespace.
             // An exclusive boot lease protects live nodes sharing this volume; use
             // PID identity only for legacy records without that lease.
@@ -280,8 +283,12 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                 try { recoveryLease = new FileStream(leasePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
                 catch (IOException) { continue; }
             }
-            else if (checkpoint.Value<string>("NodeId") != _node || IsAlive(checkpoint.Value<int>("ProcessId"), checkpoint.Value<long>("ParentStartedTicks"))) continue;
             using var heldRecoveryLease = recoveryLease;
+            // 活跃节点每两秒替换检查点。先确认节点租约，避免每轮恢复都读取并反序列化其它存活节点的完整历史。
+            var checkpoint = MemoryDiagnosticsStore.Read(Path.Combine(directory, "checkpoint.json"));
+            if (checkpoint == null || checkpoint.Value<bool>("GracefulStop")) continue;
+            if (recoveryLease == null && (checkpoint.Value<string>("NodeId") != _node ||
+                IsAlive(checkpoint.Value<int>("ProcessId"), checkpoint.Value<long>("ParentStartedTicks")))) continue;
             // 父进程退出后，独立采集器仍可能正在保存最后一个栈片段；
             // 等待其释放租约再封存，避免提前标记“已恢复”导致最终栈永远不被补传。
             FileStream? collectorLease = null;
@@ -367,8 +374,9 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     {
         if (_collector != null && !_collector.HasExited)
         {
-            var state = MemoryDiagnosticsStore.Read(Path.Combine(_directory, "collector.json"));
-            var last = state?.Value<DateTime?>("SampledAtUtc") ?? _lastCollectorAttempt;
+            // 采集器完成采样后原子替换文件。健康探测只需最后发布时间，查询和事故归档仍读取完整分配证据。
+            var published = File.GetLastWriteTimeUtc(Path.Combine(_directory, "collector.json"));
+            var last = published > _lastCollectorAttempt ? published : _lastCollectorAttempt;
             _collector.Refresh();
             if ((DateTime.UtcNow - last).TotalSeconds < 30 && _collector.WorkingSet64 < 768L * 1024 * 1024) return;
             _collectorError = "StaleOrOverBudget";
@@ -435,7 +443,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
         {
             var collector = MemoryDiagnosticsStore.Read(Path.Combine(_directory, "collector.json"));
             JObject result;
-            lock (_gate) result = new JObject { ["Current"] = _current == null ? null : JObject.FromObject(_current), ["History"] = JArray.FromObject(_history) };
+            lock (_gate) result = new JObject { ["Current"] = _current == null ? null : FrameJson(_current), ["History"] = new JArray(_history.Select(FrameJson)) };
             result["BootId"] = _boot; result["NodeId"] = _node; result["BuildVersion"] = _version; result["CurrentNodeOnly"] = true;
             result["Executions"] = JObject.FromObject(ExecutionObservation.Snapshot(tenant, 100));
             result["RequestWaits"] = RequestWaitObservation.Snapshot(tenant);

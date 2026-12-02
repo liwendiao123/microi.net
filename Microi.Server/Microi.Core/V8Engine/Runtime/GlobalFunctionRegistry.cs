@@ -91,14 +91,39 @@ namespace Microi.net
         /// </summary>
         public static JObject Attach(object rawConfig, string osClient)
         {
-            osClient = TenantConfigurationSecurity.NormalizeTenantId(osClient);
             var config = rawConfig is JObject obj ? (JObject)obj.DeepClone() : JObject.FromObject(rawConfig);
+            return AttachToOwnedSnapshot(config, osClient);
+        }
+
+        // 调用方已经为本次请求创建独立快照。只复用不可变脚本文本，每次仍读取租户版本和行指纹。
+        private sealed class ComposedCodes
+        {
+            internal string Tenant, Revision, Fingerprint, Id, ClientSource, ServerSource, Client, Server;
+        }
+        private static readonly ComposedCodes[] RecentCodes = new ComposedCodes[32];
+
+        internal static JObject AttachToOwnedSnapshot(JObject config, string osClient)
+        {
+            osClient = TenantConfigurationSecurity.NormalizeTenantId(osClient);
             var cache = MicroiEngine.CacheTenant.Cache(osClient);
             var revision = cache.Get<string>(RevisionKey(osClient)) ?? "initial";
             var snapshot = LoadRows(osClient, cache, revision);
             var rows = snapshot.Rows;
-            var clientCode = Decode(config["GlobalV8Code"]?.ToString());
-            var serverCode = Decode(config["GlobalServerV8Code"]?.ToString());
+            var id = config["Id"]?.ToString();
+            var clientSource = config["GlobalV8Code"]?.ToString();
+            var serverSource = config["GlobalServerV8Code"]?.ToString();
+            var slot = (StringComparer.Ordinal.GetHashCode(osClient) & int.MaxValue) % RecentCodes.Length;
+            var recent = System.Threading.Volatile.Read(ref RecentCodes[slot]);
+            if (recent != null && recent.Tenant == osClient && recent.Revision == revision &&
+                recent.Fingerprint == snapshot.Fingerprint && recent.Id == id &&
+                recent.ClientSource == clientSource && recent.ServerSource == serverSource)
+            {
+                config["GlobalV8Code"] = recent.Client;
+                config["GlobalServerV8Code"] = recent.Server;
+                return config;
+            }
+            var clientCode = Decode(clientSource);
+            var serverCode = Decode(serverSource);
             // 快照内容参与签名：安装前空快照失效后，新函数不被旧合并结果遮住。
             var signature = Hash(config["Id"] + "\n" + snapshot.Fingerprint + "\n" + clientCode + "\n" + serverCode);
             var key = $"Microi:{osClient}:GlobalFunctions:Merged:v1:{revision}:{signature}";
@@ -116,6 +141,14 @@ namespace Microi.net
             }
             config["GlobalV8Code"] = codes["GlobalV8Code"];
             config["GlobalServerV8Code"] = codes["GlobalServerV8Code"];
+            var client = codes.Value<string>("GlobalV8Code");
+            var server = codes.Value<string>("GlobalServerV8Code");
+            // 每槽限制保留的字符数；碰撞只会逐出已算结果，绝不会把一个租户的代码交给另一个租户。
+            if (!string.IsNullOrEmpty(snapshot.Fingerprint) && client != null && server != null &&
+                (long)(clientSource?.Length ?? 0) + (serverSource?.Length ?? 0) + client.Length + server.Length <= 65536)
+                System.Threading.Volatile.Write(ref RecentCodes[slot], new ComposedCodes { Tenant = osClient, Revision = revision,
+                    Fingerprint = snapshot.Fingerprint, Id = id, ClientSource = clientSource, ServerSource = serverSource,
+                    Client = client, Server = server });
             return config;
         }
 
