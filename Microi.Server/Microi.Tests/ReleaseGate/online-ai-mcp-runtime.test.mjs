@@ -76,11 +76,13 @@ test('directory link cycles are rejected before replacing a prior runtime', asyn
   assert.equal((await fs.readFile(path.join(destination, 'prior.txt'))).toString(), 'preserve');
 });
 
-test('actual online MCP source compiles and packs a self-contained production runtime before release', () => {
+test('actual online MCP source compiles and packs a self-contained production runtime before release', { timeout: 315000 }, () => {
   const root = path.resolve(import.meta.dirname, '../../..');
+  // Windows 实测仅锁文件安装就可超过 50 秒，且还需编译、两遍文件检查、复制和清理。
+  // 仍要求完整产物及成功退出。制品构建不得与失败或未清理的预检共用回执。
   const result = spawnSync(process.execPath, [
     path.join(root, 'Microi.Server/tools/pack-online-ai-mcp.mjs'), '--verify-only'
-  ], { cwd: root, encoding: 'utf8', timeout: 120000, maxBuffer: 2 * 1024 * 1024 });
+  ], { cwd: root, encoding: 'utf8', timeout: 300000, maxBuffer: 2 * 1024 * 1024 });
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr + '\n' + result.stdout);
   assert.match(result.stdout, /Online AI MCP runtime reproducible build, production prune and self-contained copy passed/);

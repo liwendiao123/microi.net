@@ -33,13 +33,10 @@ try {
     throw new Error('The packaged MCP entry point is missing');
   const destination = verifyOnly ? path.join(staging, 'runtime') : path.join(publish, 'ai-mcp');
   copyOnlineAiMcpRuntime(staging, destination);
-  if (verifyOnly) {
-    console.log('Online AI MCP runtime reproducible build, production prune and self-contained copy passed');
-    process.exitCode = 0;
-  } else {
-    console.log('Online AI MCP runtime packed into API publish output');
-  }
 } finally {
   // The generated staging path is always a direct child of the fixed workspace directory.
-  if (path.dirname(staging) === buildRoot) fs.rmSync(staging, { recursive: true, force: true });
+  if (path.dirname(staging) === buildRoot) await fs.promises.rm(staging, { recursive: true, force: true });
 }
+console.log(verifyOnly
+  ? 'Online AI MCP runtime reproducible build, production prune and self-contained copy passed'
+  : 'Online AI MCP runtime packed into API publish output');

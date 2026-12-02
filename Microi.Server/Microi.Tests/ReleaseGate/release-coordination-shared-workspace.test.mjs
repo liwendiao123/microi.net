@@ -29,10 +29,15 @@ test('shared primary closes its committed source without adopting 441 other task
     git(root, 'config', 'core.autocrlf', 'false');
     fs.writeFileSync(path.join(root, '.gitignore'), '.tmp/\n');
     fs.writeFileSync(path.join(root, 'owned.js'), 'accepted own source\n');
-    for (let index = 0; index < 220; index++) {
-        fs.writeFileSync(path.join(root, `other-${index}.js`), 'previous source\n');
-    }
-    git(root, 'add', '.');
+    fs.writeFileSync(path.join(root, 'other-0.js'), 'previous source\n');
+    // 220 份逻辑文件共享同一个初始 Blob。用 Git 原生索引输入构造提交，
+    // 免得 Windows 为字节一致的夹具逐个创建、扫描及读取工作文件。
+    const baseline = git(root, 'hash-object', '-w', 'other-0.js');
+    git(root, 'add', '.gitignore', 'owned.js');
+    const initialEntries = Array.from({ length: 220 }, (_, index) => `100644 ${baseline}\tother-${index}.js\n`);
+    execFileSync('git', ['-C', root, 'update-index', '--index-info'], {
+        input: initialEntries.join(''), windowsHide: true, timeout: 10000
+    });
     git(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
         'commit', '--quiet', '-m', 'accepted own source');
     const acceptedHead = git(root, 'rev-parse', 'HEAD');

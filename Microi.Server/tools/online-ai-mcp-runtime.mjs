@@ -31,7 +31,8 @@ export function copyOnlineAiMcpRuntime(staging, destination) {
     else {
       // Copy the resolved regular file; bin wrappers remain usable after staging is removed.
       fs.copyFileSync(entry.target, file);
-      fs.chmodSync(file, entry.mode & 0o777);
+      // Windows 无 POSIX 执行位。逐文件设置模式只增加一次元数据写入。
+      if (process.platform !== 'win32') fs.chmodSync(file, entry.mode & 0o777);
     }
   }
   if (!fs.existsSync(path.join(destination, 'dist/index.js'))) {

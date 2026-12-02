@@ -4,6 +4,7 @@ import test from "node:test";
 import { compileStyle, compileTemplate, parse } from "@vue/compiler-sfc";
 import { appendPresentationSelectFields } from "../src/views/form-engine/utils/table-presentation-query.js";
 import { getModuleViewFieldNames, selectModuleView } from "../src/views/form-engine/form-view-blocks/view-schema-runtime.js";
+import { localizeCompletedStatus } from "../src/views/form-engine/form-view-blocks/module-presentation-runtime.js";
 
 const component = readFileSync(new URL("../src/views/form-engine/diy-table.vue", import.meta.url), "utf8");
 const presentationSource = readFileSync(new URL("../src/views/form-engine/mixins/diy-table-presentation.mixin.js", import.meta.url), "utf8");
@@ -11,9 +12,9 @@ const presentation = new Function(presentationSource
     .replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, "")
     .replace("export default", "return"))();
 const schemaSource = readFileSync(new URL("../src/views/form-engine/mixins/diy-table-schema.mixin.js", import.meta.url), "utf8");
-const schema = new Function(schemaSource
+const schema = new Function("localizeCompletedStatus", schemaSource
     .replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, "")
-    .replace("export default", "return"))();
+    .replace("export default", "return"))(localizeCompletedStatus);
 
 function fieldContext() {
     const context = {
