@@ -1076,7 +1076,7 @@ public class CacheAndUpgradeRegressionTests
             Assert.False(failed);
             Assert.True(RetryAfter(failed) > firstDelay);
             Assert.Single(Directory.GetFiles(spool.FullName));
-            Assert.Equal(new[] { "healthy-page", "healthy-page" }, recorder.Events);
+            Assert.Equal(new[] { "healthy-page" }, recorder.Events);
             recorder.FailBadTenant = false;
             Assert.True(await Page());
             Assert.Empty(Directory.GetFiles(spool.FullName));
@@ -1145,10 +1145,92 @@ public class CacheAndUpgradeRegressionTests
             var first = recorder.Events.ToArray();
             Assert.Equal(2, first.Distinct().Count());
             Assert.All(first, id => Assert.False(string.IsNullOrWhiteSpace(id)));
+            var residual = Assert.Single(JArray.Parse(File.ReadAllText(Path.Combine(spool.FullName, "legacy.json"))));
+            var expectedId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes("legacy.json/2")), 0, 16).ToLowerInvariant();
+            Assert.Equal(expectedId, residual.Value<string>("EventId"));
             recorder.FailBadTenant = false;
             await service.FlushAsync(TestContext.Current.CancellationToken);
-            Assert.Equal(first, recorder.Events.Skip(2).Take(2));
+            Assert.Equal(3, recorder.Events.Count);
+            Assert.Equal(3, recorder.Events.Distinct().Count());
+            Assert.Equal(expectedId, recorder.Events[2]);
             Assert.Empty(Directory.GetFiles(spool.FullName));
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_DrainsHistoryAlongsideLiveBatchesDuringTenantOutage()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-live-");
+        try
+        {
+            for (var i = 0; i < 48; i++)
+                File.WriteAllText(Path.Combine(spool.FullName, $"{i}.json"),
+                    $"[{{\"OsClient\":\"goodTenant\",\"EventId\":\"old-{i}\"}},{{\"OsClient\":\"badTenant\",\"EventId\":\"pending-{i}\"}}]");
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(),
+                new SysLogQueueOptions { SpoolDirectory = spool.FullName, BatchSize = 32, MaxSpoolFiles = 64, PersistenceConfigured = _ => true });
+            await service.StartAsync(TestContext.Current.CancellationToken);
+            try
+            {
+                for (var round = 0; round < 6; round++)
+                {
+                    for (var i = 0; i < 32; i++)
+                        Assert.True(service.Enqueue(new SysLogParam { OsClient = "goodTenant", EventId = $"live-{round}-{i}" }));
+                    await service.FlushAsync(TestContext.Current.CancellationToken);
+                }
+                Assert.InRange(spool.GetFiles("*.json").Length, 1, 8);
+                Assert.Equal(48 + 6 * 32, recorder.Events.Distinct().Count());
+                Assert.Equal(recorder.Events.Count, recorder.Events.Distinct().Count());
+                recorder.FailBadTenant = false;
+                for (var i = 0; i < 8 && service.GetHealth().Pending > 0; i++)
+                    await service.FlushAsync(TestContext.Current.CancellationToken);
+                Assert.Empty(spool.GetFiles());
+                Assert.Equal(96 + 6 * 32, recorder.Events.Count);
+                Assert.Equal(0, service.GetHealth().Dropped);
+            }
+            finally { await service.StopAsync(TestContext.Current.CancellationToken); }
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(12)]
+    public async Task SysLogReplay_CoalescesSmallFilesAndRecoversOnlyOutstandingEventsAfterRestart(int capacity)
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-backlog-");
+        try
+        {
+            for (var i = 0; i < 12; i++)
+                File.WriteAllText(Path.Combine(spool.FullName, $"{i}.json"),
+                    "[{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"badTenant\"}]");
+            var options = new SysLogQueueOptions { SpoolDirectory = spool.FullName, BatchSize = 32, MaxSpoolFiles = capacity, PersistenceConfigured = _ => true };
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            using (var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(), options))
+            {
+                await service.FlushAsync(TestContext.Current.CancellationToken);
+                Assert.Equal(2, recorder.TenantCalls.Count);
+                Assert.Equal(12, service.GetHealth().Retried);
+                Assert.Equal(1, service.GetHealth().Pending);
+            }
+            var remainder = Assert.Single(spool.GetFiles("*.json"));
+            var rows = Newtonsoft.Json.JsonConvert.DeserializeObject<List<SysLogParam>>(File.ReadAllText(remainder.FullName))!;
+            Assert.Equal(12, rows.Count);
+            Assert.All(rows, row => { Assert.Equal("badTenant", row.OsClient); Assert.NotEmpty(row.EventId); Assert.NotNull(row.OccurredAt); });
+            recorder.FailBadTenant = false;
+            using var restarted = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(), options);
+            Assert.True(restarted.Enqueue(new SysLogParam { OsClient = "goodTenant", EventId = "live" }));
+            await restarted.StartAsync(TestContext.Current.CancellationToken);
+            try { await restarted.FlushAsync(TestContext.Current.CancellationToken); }
+            finally { await restarted.StopAsync(TestContext.Current.CancellationToken); }
+            Assert.Equal(25, recorder.Events.Count);
+            Assert.Equal(25, recorder.Events.Distinct().Count());
+            Assert.Empty(spool.GetFiles());
+            Assert.Equal(0, restarted.GetHealth().Dropped);
         }
         finally { spool.Delete(true); }
     }

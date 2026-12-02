@@ -10,6 +10,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 
+test('平台与业务开发均从默认入口进入运行性能验收', () => {
+  const section = read('microi.skills/workspace-conventions/SKILL.md')
+    .split('### 每次新功能和升级的运行性能验收（强制）')[1]?.split('\n##')[0];
+  assert.ok(section);
+  for (const requirement of ['平台功能', '租户业务功能', '版本升级', 'CPU', '分配/GC', '磁盘 I/O', '基线', '积压净变化'])
+    assert.ok(section.includes(requirement), requirement);
+  assert.match(read('microi.skills/microi-system-delivery/SKILL.md'), /workspace-conventions\/SKILL\.md#每次新功能和升级的运行性能验收强制/);
+});
+
 test('完整系统保留原八项与菜单报表增补；小改动不以预算代替准确性', () => {
   const workflow = read('microi.skills/microi-system-delivery/references/progressive-01-标准工作流.md');
   const checklist = workflow.slice(workflow.indexOf('## 完整系统开发默认交付清单'), workflow.indexOf('## 菜单先行与经营报表增补要求'));

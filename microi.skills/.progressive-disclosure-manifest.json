@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-01T19:27:04.793Z",
+  "generatedAt": "2026-12-02T00:16:45.108Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,11 +766,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "a46ec8bfb35a7ade6addec129ce6625dc9685dbcb326e999fb7a3332576c5698",
-      "originalLines": 751,
-      "prefixSha256": "1b635426802684ac02b0e204aec140770e557fe242a5ecb8ea860bb902e6b64a",
-      "prefixBytes": 10340,
-      "entryLines": 138,
+      "originalSha256": "cea52f8ad5637455680c8021819a331b3b1f6af3c28e822ad44b629d61ec6a9a",
+      "originalLines": 753,
+      "prefixSha256": "d3ce6670723ab2f8385fbc72019a06d1bc97a7ea27a38b4090254c007be2eea9",
+      "prefixBytes": 10655,
+      "entryLines": 140,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "1510504bda56b0f0ca7f83028b9765fc4cfa38702687d7dca044874b27520b97",
-      "originalLines": 792,
-      "prefixSha256": "8ee8fb3622625652796a66d8fbc1080c6b143500a17393e2e2c97dad3f0b3052",
-      "prefixBytes": 29167,
-      "entryLines": 231,
+      "originalSha256": "8164f2ba1250f3ec0770645483d41652532f5774000f0ac4d4362bb90d9e73bd",
+      "originalLines": 800,
+      "prefixSha256": "e762dc456bc46b633b22bd8f3a8db7303fa94ee3beb05d8c64ea28faba80fd98",
+      "prefixBytes": 30623,
+      "entryLines": 239,
       "chunks": [
         {
           "id": "workspace-conventions-000",
