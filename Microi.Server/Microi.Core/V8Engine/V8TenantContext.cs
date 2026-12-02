@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using Dos.ORM;
 
@@ -128,6 +129,11 @@ namespace Microi.net
             public string EventName { get; set; }
 
             public DbTrans DbTrans { get; set; }
+
+            internal V8DatabaseCollection ExternalDatabases { get; set; }
+            internal Jint.Engine ScriptEngine { get; set; }
+            internal ConcurrentDictionary<(int Line, int Column), string> MissingDatabaseLookups { get; set; }
+            internal int ExternalDatabaseMisses;
 
             /// <summary>
             /// Server-derived owner identity for app_* interface engines. It is

@@ -373,6 +373,7 @@ namespace Microi.net
                 // 等危险命名空间访问宿主机能力（防 RCE / 沙箱逃逸）。
                 options.SetTypeResolver(_safeTypeResolver);
                 options.AddObjectConverter(new DdlDiagnosticsObjectConverter());
+                options.AddObjectConverter(new V8ExternalDatabaseDiagnostics.TaskRejectionConverter());
 
                 // 2026-05-01 安全加固：禁止 GetType()、Activator、反射相关 API，
                 // 防止用户脚本通过 obj.GetType().Assembly.GetTypes() 绕过黑名单。
@@ -403,6 +404,7 @@ namespace Microi.net
                     // 返回 false 表示让异常继续冒泡到 C# 层
                     return true;
                 });
+                options.DecorateClrExceptionErrors(V8ExternalDatabaseDiagnostics.DecorateClrError);
             });
             // 日期函数必须早于系统设置应用和自定义全局 V8，保证旧库安装器也能启动。
             GlobalFunctionRegistry.InstallBootstrap(engine);
@@ -496,7 +498,7 @@ namespace Microi.net
             var cacheSize = PreparedScriptCacheSize;
             if (cacheSize <= 0)
             {
-                return Engine.PrepareScript(code, "<microi-v8>");
+                return Engine.PrepareScript(code, V8ExternalDatabaseDiagnostics.ScriptSource);
             }
 
             string hash;
@@ -510,7 +512,7 @@ namespace Microi.net
             }
 
             // Prepared<Script> 由 Jint 官方保证可跨 Engine、跨线程复用。
-            var prepared = Engine.PrepareScript(code, "<microi-v8>");
+            var prepared = Engine.PrepareScript(code, V8ExternalDatabaseDiagnostics.ScriptSource);
             if (!PreparedScriptCache.TryAdd(hash, prepared))
             {
                 return PreparedScriptCache[hash];
@@ -526,7 +528,11 @@ namespace Microi.net
         }
 
         internal static Prepared<Script> PrepareExecutableScript(string code)
+            => PrepareExecutableScript(code, out _);
+
+        internal static Prepared<Script> PrepareExecutableScript(string code, out int lineOffset)
         {
+            lineOffset = 0;
             try
             {
                 return GetPreparedScript(code);
@@ -535,6 +541,7 @@ namespace Microi.net
             {
                 // 顶层 await 不是普通 Script 语法；仅在原脚本无法解析且确实含 await 时包装，
                 // 避免旧版仅靠 Contains("async ") 导致注释/字符串误判。
+                lineOffset = 1;
                 return GetPreparedScript(string.Concat("(async function() {\n", code, "\n})()"));
             }
         }
@@ -744,6 +751,8 @@ namespace Microi.net
             JintHostEnvironment hostEnvironment = null;
             IDisposable executionScope = null;
             var parentMemoryExclusion = MicroiV8ExecutionScope.PauseCurrentExclusiveMemory();
+            Script executingScript = null;
+            var scriptLineOffset = 0;
             // V8 租户隔离：进入 V8 执行上下文，非主库租户的 V8 代码将被禁止跨租户访问
             IDisposable tenantScope = null;
             IDisposable passwordFormScope = null;
@@ -849,6 +858,9 @@ namespace Microi.net
                     param.ExternalCancellationToken);
 
                 engine.SetValue("V8", param);
+                var tenantExecution = V8TenantContext.Current;
+                tenantExecution.ExternalDatabases = param.Dbs;
+                tenantExecution.ScriptEngine = engine;
 
                 // 注入所有已注册的扩展对象（Alipay、WeChat 等）
                 // 扩展注册由 Microi.V8Engine 在 V8BuiltInExtensions 中管理
@@ -868,7 +880,9 @@ namespace Microi.net
                 // 同步执行路径
                 if (param.SyncRun == true)
                 {
-                    var engineResult = engine.Evaluate(GetPreparedScript(param.V8Code));
+                    var prepared = GetPreparedScript(param.V8Code);
+                    executingScript = prepared.Program;
+                    var engineResult = engine.Evaluate(prepared);
                     if (param.V8Code.Contains("return "))
                     {
                         ApplySyncEvaluationResult(param, engineResult);
@@ -887,7 +901,8 @@ namespace Microi.net
                     // 4.6+ 的 EvaluateAsync 会非阻塞地等待 Promise；Prepared<Script> 避免每次重复解析。
                     // 同步脚本也可走此路径，若结果不是 Promise 会立即完成。
                     using var executionCancellation = CreateExecutionCancellation(param, unlimitedRuntime);
-                    var preparedScript = PrepareExecutableScript(param.V8Code);
+                    var preparedScript = PrepareExecutableScript(param.V8Code, out scriptLineOffset);
+                    executingScript = preparedScript.Program;
                     var evaluateResult = await engine
                         .EvaluateAsync(preparedScript, executionCancellation.Token)
                         .ConfigureAwait(false);
@@ -938,6 +953,26 @@ namespace Microi.net
                         ? param.ExternalCancellationToken
                         : param?.HttpContext?.RequestAborted ?? CancellationToken.None;
                     throw new OperationCanceledException("V8执行已由请求方、后台任务或节点停止信号取消。", ex, cancellationToken);
+                }
+
+                var databaseFailure = V8ExternalDatabaseDiagnostics.Resolve(ex, param, executingScript, scriptLineOffset);
+                if (databaseFailure != null)
+                {
+                    MicroiEngine.QueueSystemLog(param?.OsClient, "V8", databaseFailure.Code,
+                        "V8 扩展数据库执行失败", $"{contextText}，{databaseFailure.Message}", 3, false,
+                        databaseFailure.Script);
+                    return new DosResult<V8EngineParam>(0, null, databaseFailure.Message, new
+                    {
+                        V8Database = new
+                        {
+                            databaseFailure.Code,
+                            databaseFailure.DbKey,
+                            databaseFailure.Reason,
+                            databaseFailure.Script,
+                            databaseFailure.Line,
+                            databaseFailure.Column
+                        }
+                    });
                 }
 
                 var limitDiagnostic = BuildLimitDiagnostic(param, ex, effectiveMessage);

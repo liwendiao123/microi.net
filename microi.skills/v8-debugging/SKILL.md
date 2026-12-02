@@ -105,6 +105,13 @@ return {
 
 ## try/catch 异常捕获 + 详情上报
 
+### 扩展数据库 V8.Dbs 报错
+
+- 接口引擎或表单后端事件提示 `V8_DB_NOT_CONFIGURED` 时，按响应中的 `DbKey`、脚本名和行列号确认当前租户调用路径，在“数据库管理”核对该别名是否存在并启用。停用记录也会使 `V8.Dbs.<DbKey>` 缺失。
+- `V8_DB_CONFIGURATION_INVALID` 是连接对象初始化失败。`V8_DB_CONNECTION_FAILED` 是 ORM 实际打开连接失败，按中文原因区分凭据、DNS、证书、网络和连接池。`DataAppend.V8Database` 及同编码的系统日志提供脱敏证据。
+- 保留历史脚本的 `typeof`、空值条件和可选链行为。动态引用和异步异常只在运行位置可以确认时报告行列号。其它对象上的 `undefined`、SQL 执行错误和请求取消继续按各自原因处理。
+- 排查时使用现有 `microi_inspect_external_database` 和 `microi_query_system_observability` 查当前租户的配置与错误，不回显连接串、密码、SQL 或驱动异常正文。别名缺失不会自动启用历史连接，尤其不能为了只读功能启用原有可写账号。
+
 ```javascript
 try {
   var r = V8.Http.Post({

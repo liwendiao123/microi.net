@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Dos.ORM;
 
@@ -16,6 +17,7 @@ namespace Microi.net
         // 扩展库目录不是当前表的依赖。仅在访问指定 DbKey 时初始化会话，避免一条
         // 未配置完成的扩展库阻断主库 CRUD、登录和平台升级；错误仍在实际使用时抛出。
         private readonly Dictionary<string, Lazy<DbSession>> sessions = new Dictionary<string, Lazy<DbSession>>(StringComparer.OrdinalIgnoreCase);
+        private readonly ConditionalWeakTable<Exception, string> initializationFailures = new();
         private static readonly HashSet<string> ReservedKeys = new HashSet<string>(
             new[] { "Open", "Count", "Keys", "Values", "Comparer", "Add", "AddLazy", "Remove", "Clear", "ContainsKey", "TryGetValue" },
             StringComparer.OrdinalIgnoreCase);
@@ -43,8 +45,41 @@ namespace Microi.net
         public void AddLazy(string key, Func<DbSession> factory)
         {
             if (factory == null) throw new ArgumentNullException(nameof(factory));
-            sessions.Add(key, new Lazy<DbSession>(factory, LazyThreadSafetyMode.ExecutionAndPublication));
+            sessions.Add(key, new Lazy<DbSession>(() =>
+            {
+                try
+                {
+                    return factory();
+                }
+                catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
+                {
+                    // 保留原异常与延迟初始化的行为，诊断只在当前租户目录中查找。
+                    initializationFailures.GetValue(error, _ => key);
+                    throw;
+                }
+            }, LazyThreadSafetyMode.ExecutionAndPublication));
         }
+
+        internal bool TryGetInitializationFailure(Exception error, out string key) =>
+            initializationFailures.TryGetValue(error, out key);
+
+        internal string FindDatabaseKey(Database database)
+        {
+            string key = null;
+            foreach (var session in sessions)
+            {
+                // 只检查已经取出的会话，诊断过程不创建或连接其它扩展库。
+                if (!session.Value.IsValueCreated || !ReferenceEquals(session.Value.Value?.Db, database))
+                    continue;
+                if (key != null)
+                    return null;
+                key = session.Key;
+            }
+            return key;
+        }
+
+        internal bool IsEmptySession(string key) =>
+            sessions.TryGetValue(key, out var entry) && entry.IsValueCreated && entry.Value == null;
 
         public bool ContainsKey(string key) => sessions.ContainsKey(key);
         public bool Remove(string key) => sessions.Remove(key);
@@ -52,7 +87,11 @@ namespace Microi.net
         public bool TryGetValue(string key, out DbSession value)
         {
             value = null;
-            if (!sessions.TryGetValue(key, out var session)) return false;
+            if (!sessions.TryGetValue(key, out var session))
+            {
+                V8ExternalDatabaseDiagnostics.ObserveMissingLookup(this, key);
+                return false;
+            }
             value = session.Value;
             return true;
         }

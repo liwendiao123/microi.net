@@ -21,6 +21,7 @@ using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +50,11 @@ namespace Dos.ORM
         private static string MySqlHostCacheRepairConnectionString => null;
         private static readonly ConcurrentDictionary<string, SemaphoreSlim> ConnectionOpenSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
         private static readonly ConcurrentDictionary<string, DateTime> MySqlHostCacheRepairCooldownUntil = new ConcurrentDictionary<string, DateTime>();
+
+        // 保存实际建连失败的来源，供宿主区分连接失败与后续查询错误。
+        // 弱引用表不修改原异常，也不把数据库或连接串放入 Exception.Data。
+        private static readonly ConditionalWeakTable<Exception, Database> ConnectionOpenFailures =
+            new ConditionalWeakTable<Exception, Database>();
 
         public static event Action<string, string, string> OnConnectionGuardEvent;
 
@@ -407,6 +413,19 @@ namespace Dos.ORM
 
         internal void OpenConnectionWithGuard(DbConnection connection)
         {
+            try
+            {
+                OpenConnection(connection);
+            }
+            catch (Exception error) when (!(error is OperationCanceledException) && !(error is OutOfMemoryException))
+            {
+                ConnectionOpenFailures.GetValue(error, _ => this);
+                throw;
+            }
+        }
+
+        private void OpenConnection(DbConnection connection)
+        {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
             Check.Require(connection, "connection", Check.NotNull);
             if (IsolatedConnections.Value) { connection.Open(); return; }
@@ -453,6 +472,23 @@ namespace Dos.ORM
         }
 
         internal async Task OpenConnectionWithGuardAsync(DbConnection connection, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await OpenConnectionAsync(connection, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested
+                && !(error is OperationCanceledException) && !(error is OutOfMemoryException))
+            {
+                ConnectionOpenFailures.GetValue(error, _ => this);
+                throw;
+            }
+        }
+
+        internal static bool TryGetConnectionOpenFailure(Exception error, out Database database) =>
+            ConnectionOpenFailures.TryGetValue(error, out database);
+
+        private async Task OpenConnectionAsync(DbConnection connection, CancellationToken cancellationToken)
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
             Check.Require(connection, "connection", Check.NotNull);

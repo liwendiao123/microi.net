@@ -1525,6 +1525,16 @@ var count = V8.Db.FromSql("select count(1) from sys_user where Status = @p0")
 
 安装或更新应用商城中的“数据库扩展”后，`microi_database` 的后端提交后事件会调用 `V8.Method.RefreshExtensionDatabases()`。事件在事务提交后递增按 `OsClient` 隔离的 Redis 版本，因此新增、修改、停用或删除连接后，各 API 节点下一次访问 `V8.Dbs` 即可看到新配置，无需重启；短 TTL 仅作为旧版本节点的兼容兜底。
 
+后端 V8 在确认错误来自扩展数据库时，会在 `Msg` 中显示数据库别名和中文原因，能定位时还会给出脚本及行列号。接口响应的 `DataAppend.V8Database` 提供以下诊断编码，系统日志也可以按编码搜索。
+
+| 编码 | 排查方向 |
+| --- | --- |
+| `V8_DB_NOT_CONFIGURED` | 核对当前租户中该 `DbKey` 是否已配置并启用。 |
+| `V8_DB_CONFIGURATION_INVALID` | 核对该条记录的数据库类型与连接配置。 |
+| `V8_DB_CONNECTION_FAILED` | 根据中文提示检查网络、凭据、证书、数据库服务或连接池。 |
+
+运行目录只加载启用且未删除的连接，所以此处统一提示“未配置或已停用”。管理员可在数据库管理中核对实际状态。`typeof V8.Dbs.OracleDB1` 和 `V8.Dbs.OracleDB1?.FromSql(...)` 仍可用于可选连接。异步调用或间接引用无法可靠定位时，响应会省略无法确定的坐标。扩展库的连接串、密码和 SQL 不作为上述诊断的内容。
+
 Oracle 原生日期格式化使用 `TO_CHAR(日期值, 'YYYY-MM-DD')`，不要交换值与格式的顺序。
 `ToArray()` / `ToList()` 才会执行并读取查询，因此错误堆栈停在该方法不等于集合转换失败。
 若出现 `ORA-01722`，应核对最终 SQL、参数类型及账号筛选条件，分别验证计数和列表查询，
