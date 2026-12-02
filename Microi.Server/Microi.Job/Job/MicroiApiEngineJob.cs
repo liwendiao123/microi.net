@@ -22,14 +22,7 @@ namespace Microi.net
     {
         public async Task Execute(IJobExecutionContext context)
         {
-            // SaaS多租户：从JobDataMap读取OsClient，确定租户上下文
-            var osClient = context.JobDetail.JobDataMap.ContainsKey(MicroiJobConst.OsClient)
-                ? context.JobDetail.JobDataMap.GetString(MicroiJobConst.OsClient)
-                : OsClientDefault.OsClient;
-            if (string.IsNullOrWhiteSpace(osClient))
-            {
-                osClient = OsClientDefault.OsClient;
-            }
+            var osClient = MicroiTaskSchedulingPolicy.GetTenant(context.JobDetail);
 
             using var trace = MicroiTraceContext.StartActivity("Microi.Job");
             using var observation = ExecutionObservation.Enter("Job", context.JobDetail.Key.Name, osClient, eventName: "ScheduledJob");
@@ -69,21 +62,12 @@ namespace Microi.net
             catch (Exception ex)
             {
                 observation.Failed();
-                var errorMsg = $"定时任务执行接口引擎出错（{osClient}）: {ex.Message}";
-                if (ex.InnerException != null)
-                {
-                    errorMsg += $"\n内部异常: {ex.InnerException.Message}";
-                }
-                errorMsg += $"\n堆栈跟踪: {ex.StackTrace}";
-                
-                MicroiEngine.QueueSystemLog(osClient, "Job", "ApiEngineJobFailed", "定时任务执行接口引擎失败", errorMsg, 2, false, context.JobDetail.Key.Name);
-                
+                var errorMsg = "定时任务执行接口引擎失败：" + MicroiSchedulingDiagnostics.SafeError(ex);
+                // 本次执行的失败明细由运行日志持久化一次，Quartz 只需收到失败语义。
                 await ScheduleExecutionLog.WriteAsync(osClient, context.JobDetail.Key.Name, logId,
                     "Failed", errorMsg, false, elapsed.Elapsed.TotalMilliseconds, startedAt);
-                // 2026-05-01 健壮性加固：以 JobExecutionException 包装并向 Quartz 抛出，
-                // 让调度器感知失败状态、生成 misfire 记录，并支持 @DisallowConcurrentExecution 的串行控制。
-                // refireImmediately=false：不立即重试，等待下一次正常调度，避免错误风暴。
-                throw new JobExecutionException(errorMsg, ex, refireImmediately: false);
+                // Quartz 自身也会记录异常。只传摘要，避免再次打印原始异常链及可能含有的参数。
+                throw new JobExecutionException(errorMsg) { RefireImmediately = false };
             }
             //2025-12-12 注释 by anderson
             // await Task.CompletedTask;

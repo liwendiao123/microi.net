@@ -31,6 +31,14 @@
 
 管理员可通过 MCP `microi_query_job_runtime` 查询 `Diagnostics`、`Logs`、`HistoryLogs`，或调用 `platform-schedule-job` 对应动作。日志查询传 `JobName`、`SearchMonth=yyyyMM`；返回的 `HasMore/BeforeLogTime/BeforeLogId` 用于继续翻页。诊断同时显示当前节点启动状态、执行数、领取进展和设置读取失败，不能把元数据“正常”或 Quartz 已启动当作任务执行成功。
 
+接口引擎任务与定制 .NET Job 的执行结果都走这条写入路径。执行结果超过 16,384 字符或 JSON 深度超过 32 层时，运行日志用 `LogContentSuppressed` 标明内容省略，仍保存结果状态、执行时间和耗时。MongoDB 和关系库都写入失败时，每个节点每分钟最多向控制台输出一次存储告警。
+
+## 历史任务提示找不到 `JobParam`
+
+`JobParam` 是可选参数。旧后端读取任务明细时，可能因历史任务未保存这个键而抛出 `Key JobParam not found`。每分钟刷新任务时间也曾走同一详情入口，所以多条任务会同时报错。升级调度后端后，详情将缺省参数按空值返回，周期刷新只读取 Quartz 触发器时间。已有参数继续按原值读取。
+
+如果运行触发器尚未登记，时间刷新保留已有时间，每个租户每轮最多记录一条同步异常摘要。该摘要属于调度诊断，查询系统日志中的 `ScheduleTimeSyncIncomplete`。对应任务是否真正运行，可用当前节点执行计数、`LastTime` 和 MongoDB 中 `TargetType=ScheduledJob` 的记录交叉验证。
+
 ## 运行时间刷新不生成配置版本
 
 更新包含此修复的后端后，Quartz 每分钟刷新 `LastTime/NextTime` 时，只在时间确实变化时向当前租户主库条件更新这两列。并行节点或暂停、删除、重命名后的旧观测不会覆盖新状态。运行时间刷新不再触发通用表单更新、配置版本和数据日志；用户修改任务配置时，原有事件和版本追溯继续生效，历史版本也不会被删除。

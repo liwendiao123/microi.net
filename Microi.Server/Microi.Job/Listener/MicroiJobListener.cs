@@ -1,12 +1,7 @@
-﻿using Microi.net;
-using Newtonsoft.Json.Linq;
-using Quartz;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+﻿using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Quartz;
 
 namespace Microi.net
 {
@@ -20,13 +15,11 @@ namespace Microi.net
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
         /// <exception cref="NotImplementedException"></exception>
-        public async Task JobExecutionVetoed(IJobExecutionContext context, CancellationToken cancellationToken = default)
+        public Task JobExecutionVetoed(IJobExecutionContext context, CancellationToken cancellationToken = default)
         {
-            var osClient = context.JobDetail.JobDataMap.ContainsKey(MicroiJobConst.OsClient)
-                ? context.JobDetail.JobDataMap.GetString(MicroiJobConst.OsClient)
-                : OsClientDefault.OsClient;
+            var osClient = MicroiTaskSchedulingPolicy.GetTenant(context.JobDetail);
             MicroiEngine.QueueSystemLog(osClient, "Job", "ExecutionVetoed", "定时任务执行被否决", "Quartz监听器拒绝了本次执行。", 2, false, context.JobDetail.Key.Name);
-            await Task.CompletedTask;
+            return Task.CompletedTask;
         }
 
         /// <summary>
@@ -36,28 +29,7 @@ namespace Microi.net
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
         /// <exception cref="NotImplementedException"></exception>
-        public async Task JobToBeExecuted(IJobExecutionContext context, CancellationToken cancellationToken = default)
-        {
-            string message = $"{context.JobDetail.Key.Name}作业即将被执行";
-            // try
-            // {
-            //     await MicroiEngine.FormEngine.AddFormDataAsync(new
-            //     {
-            //         FormEngineKey = MicroiJobConst.logTable,
-            //         _RowModel = new Dictionary<string, string>()
-            //         {
-            //             { "JobName", context.JobDetail.Key.Name},
-            //             { "Message", message}
-            //         },
-            //         OsClient = OsClientDefault.OsClient
-            //     });
-            // }
-            // catch (Exception ex)
-            // {
-            //     Console.WriteLine(ex);
-            // }
-            await Task.CompletedTask;
-        }
+        public Task JobToBeExecuted(IJobExecutionContext context, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         /// <summary>
         /// 任务执行后：作业已执行
@@ -69,25 +41,15 @@ namespace Microi.net
         /// <exception cref="NotImplementedException"></exception>
         public async Task JobWasExecuted(IJobExecutionContext context, JobExecutionException jobException, CancellationToken cancellationToken = default)
         {
-            string message = $"{context.JobDetail.Key.Name}作业执行完毕";
-            // try
-            // {
-            //     await MicroiEngine.FormEngine.AddFormDataAsync(new
-            //     {
-            //         FormEngineKey = MicroiJobConst.logTable,
-            //         _RowModel = new Dictionary<string, string>()
-            //         {
-            //             { "JobName", context.JobDetail.Key.Name},
-            //             { "Message", message}
-            //         },
-            //         OsClient = OsClientDefault.OsClient
-            //     });
-            // }
-            // catch (Exception ex)
-            // {
-            //     Console.WriteLine(ex);
-            // }
-            await Task.CompletedTask;
+            // 接口引擎任务能识别业务 Code，已在自身执行点写入日志。定制 .NET 任务由监听器补齐。
+            if (typeof(MicroiApiEngineJob).IsAssignableFrom(context.JobDetail.JobType)) return;
+            var success = jobException == null;
+            var result = success
+                ? context.Result
+                : "定时任务执行失败：" + MicroiSchedulingDiagnostics.SafeError(jobException);
+            await ScheduleExecutionLog.WriteAsync(MicroiTaskSchedulingPolicy.GetTenant(context.JobDetail),
+                context.JobDetail.Key.Name, Guid.NewGuid().ToString("N"), success ? "Completed" : "Failed",
+                result, success, context.JobRunTime.TotalMilliseconds, context.FireTimeUtc.LocalDateTime).ConfigureAwait(false);
         }
     }
 }

@@ -100,6 +100,119 @@ public class ScheduleExecutionLogTests
         finally { locator.SetValue(null, previous); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LargeJobResult_StopsEnumerationAndRecordsOutcomeInTheAvailableStore(bool mongoFails)
+    {
+        var mongo = DispatchProxy.Create<IMongoDB, MongoProxy>();
+        ((MongoProxy)mongo).Fails = mongoFails;
+        var forms = DispatchProxy.Create<IFormEngine, FormProxy>();
+        using var provider = new ServiceCollection().AddSingleton(mongo).AddSingleton(forms).BuildServiceProvider();
+        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = locator.GetValue(null);
+        locator.SetValue(null, provider);
+        try
+        {
+            var observedItems = 0;
+            IEnumerable<string> Rows()
+            {
+                var row = new string('x', 512);
+                for (var i = 0; i < 10000; i++)
+                {
+                    observedItems++;
+                    yield return row;
+                }
+            }
+            var result = new { Code = 1, Msg = "执行完成", Data = Rows() };
+            Assert.True(ScheduleExecutionLog.Success(result));
+            Assert.Equal(0, observedItems);
+
+            Assert.True(await ScheduleExecutionLog.WriteAsync(
+                "tenant", "large-job", "known-event-id", "Completed", result, true, 42, DateTime.Now));
+            Assert.InRange(observedItems, 1, 40);
+            var record = Assert.Single(((MongoProxy)mongo).Records);
+            Assert.Equal("known-event-id", record.EventId);
+            Assert.True(record.Success);
+            Assert.Equal("ResultBudgetExceeded", JObject.Parse(record.Content).Value<string>("Reason"));
+            var form = (FormProxy)forms;
+            Assert.Equal(mongoFails ? 1 : 0, form.Writes);
+            if (mongoFails) Assert.Equal(record.EventId, form.LastPayload!.Value<string>("Id"));
+        }
+        finally { locator.SetValue(null, previous); }
+    }
+
+    [Fact]
+    public async Task JobExecutionException_RecordsOneRedactedResult_AndDoesNotRefire()
+    {
+        var engine = DispatchProxy.Create<IApiEngine, EngineProxy>();
+        ((EngineProxy)engine).Failure = new InvalidOperationException("数据库连接失败 Password=\"test-secret\"");
+        var mongo = DispatchProxy.Create<IMongoDB, MongoProxy>();
+        var queue = new QueueRecorder();
+        using var provider = new ServiceCollection().AddSingleton(engine).AddSingleton(mongo)
+            .AddSingleton<ISysLogQueue>(queue).BuildServiceProvider();
+        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = locator.GetValue(null);
+        locator.SetValue(null, provider);
+        try
+        {
+            var context = DispatchProxy.Create<IJobExecutionContext, ContextProxy>();
+            var error = await Assert.ThrowsAsync<JobExecutionException>(() => new MicroiApiEngineJob().Execute(context));
+            Assert.False(error.RefireImmediately);
+            Assert.Null(error.InnerException);
+            Assert.DoesNotContain("test-secret", error.Message);
+            Assert.Empty(queue.Records);
+            var record = Assert.Single(((MongoProxy)mongo).Records);
+            Assert.Equal("Failed", record.Action);
+            Assert.DoesNotContain("test-secret", record.Content);
+        }
+        finally { locator.SetValue(null, previous); }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    public async Task Listener_LogsNativeJobsWithoutDuplicatingInterfaceEngineLogs(bool apiJob, bool fails, bool mongoFails)
+    {
+        var mongo = DispatchProxy.Create<IMongoDB, MongoProxy>();
+        ((MongoProxy)mongo).Fails = mongoFails;
+        var forms = DispatchProxy.Create<IFormEngine, FormProxy>();
+        using var provider = new ServiceCollection().AddSingleton(mongo).AddSingleton(forms).BuildServiceProvider();
+        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = locator.GetValue(null);
+        locator.SetValue(null, provider);
+        try
+        {
+            var context = DispatchProxy.Create<IJobExecutionContext, ContextProxy>();
+            var fixture = (ContextProxy)context;
+            if (!apiJob)
+            {
+                fixture.Job = JobBuilder.Create<MicroiMyJob>().WithIdentity("native", "group")
+                    .UsingJobData("OsClient", "job-log-test").Build();
+            }
+            var error = fails ? new JobExecutionException("数据库失败 Password=\"test-secret\"") : null;
+            await new MicroiJobListener().JobWasExecuted(context, error, TestContext.Current.CancellationToken);
+            var records = ((MongoProxy)mongo).Records;
+            Assert.Equal(mongoFails ? 1 : 0, ((FormProxy)forms).Writes);
+            if (apiJob)
+            {
+                Assert.Empty(records);
+                return;
+            }
+
+            var record = Assert.Single(records);
+            Assert.Equal(ScheduleExecutionLog.TargetType, record.TargetType);
+            Assert.Equal("native", record.TargetId);
+            Assert.Equal("job-log-test", record.OsClient);
+            Assert.Equal(!fails, record.Success);
+            Assert.Equal(fixture.FireTime.LocalDateTime, record.OccurredAt);
+            Assert.Equal(15, record.DurationMs);
+            Assert.DoesNotContain("test-secret", record.Content);
+        }
+        finally { locator.SetValue(null, previous); }
+    }
+
     [Fact]
     public void OperationalLogStorage_RedactsSecretsAndBoundsLargePayloads()
     {
@@ -160,24 +273,30 @@ public class ScheduleExecutionLogTests
     public class EngineProxy : DispatchProxy
     {
         public int ResultCode, Runs;
+        public Exception? Failure;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if (method!.Name != nameof(IApiEngine.RunAsync)) throw new InvalidOperationException(method.Name);
             Runs++;
             var param = (JObject)args![0]!;
             Assert.Equal("job-log-test", param["OsClient"]!.ToString());
+            if (Failure != null) return Task.FromException<dynamic>(Failure);
             return Task.FromResult<dynamic>(new { Code = ResultCode, Msg = "business result" });
         }
     }
     public class ContextProxy : DispatchProxy
     {
-        private readonly IJobDetail job = JobBuilder.Create<MicroiApiEngineJob>().WithIdentity("minute", "group")
+        public IJobDetail Job = JobBuilder.Create<MicroiApiEngineJob>().WithIdentity("minute", "group")
             .UsingJobData("OsClient", "job-log-test").UsingJobData("ApiEngineKey", "test-engine").Build();
+        public readonly DateTimeOffset FireTime = DateTimeOffset.UtcNow;
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
         {
-            "get_JobDetail" => job,
+            "get_JobDetail" => Job,
             "get_FireInstanceId" => "run-id",
-            "get_ScheduledFireTimeUtc" => (DateTimeOffset?)DateTimeOffset.UtcNow,
+            "get_ScheduledFireTimeUtc" => (DateTimeOffset?)FireTime,
+            "get_FireTimeUtc" => FireTime,
+            "get_JobRunTime" => TimeSpan.FromMilliseconds(15),
+            "get_Result" => new { Code = 1, Msg = "native result" },
             _ => throw new InvalidOperationException(method.Name)
         };
     }

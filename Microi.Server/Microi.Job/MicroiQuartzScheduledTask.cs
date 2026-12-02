@@ -4,6 +4,7 @@ using Quartz.Impl;
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -69,9 +70,7 @@ namespace Microi.net
         private static bool JobBelongsToTenant(IJobDetail job, string osClient)
         {
             if (job == null) return false;
-            var actual = job.JobDataMap.ContainsKey(MicroiJobConst.OsClient)
-                ? job.JobDataMap.GetString(MicroiJobConst.OsClient)
-                : OsClientDefault.OsClient;
+            var actual = MicroiTaskSchedulingPolicy.GetTenant(job);
             return string.Equals(
                 NormalizeJobTenant(actual),
                 NormalizeJobTenant(osClient),
@@ -91,6 +90,14 @@ namespace Microi.net
             var legacyJob = await _scheduler.GetJobDetail(legacyKey);
             return JobBelongsToTenant(legacyJob, osClient) ? legacyKey : tenantKey;
         }
+
+        private async Task<IJobDetail> ReadTenantJob(string jobName, string osClient)
+        {
+            var job = await _scheduler.GetJobDetail(new JobKey(jobName, GetTenantGroup(osClient)));
+            job ??= await _scheduler.GetJobDetail(new JobKey(jobName, LegacyGroup));
+            return JobBelongsToTenant(job, osClient) ? job : null;
+        }
+
         private static void WriteJobLog(string osClient, string action, string title, string content, int level = 2, string targetId = null, bool? success = false)
         {
             MicroiEngine.QueueSystemLog(osClient, "Job", action, title, content, level, success, targetId);
@@ -179,6 +186,7 @@ namespace Microi.net
 
                     // 添加监听器
                     _scheduler.ListenerManager.AddJobListener(new MicroiJobListener());
+                    _scheduler.ListenerManager.AddSchedulerListener(new MicroiSchedulerListener());
 
                     // 启动新的 Scheduler
                     await _scheduler.Start();
@@ -214,40 +222,25 @@ namespace Microi.net
         {
             try
             {
-                List<JobDetailImpl> allJobList = new List<JobDetailImpl>();
-                List<MicroiJobModel> jobs = new List<MicroiJobModel>();
-
-                //第一步：获取所有的job信息
-                var jobKeySet = await _scheduler.GetJobKeys(GroupMatcher<JobKey>.AnyGroup());
-                foreach (var jobKey in jobKeySet)
+                var tenantJobs = new List<IJobDetail>();
+                // 只读本租户组及历史共享组，避免每次分页逐个读取其它租户的任务。
+                foreach (var group in new[] { GetTenantGroup(jobModel.OsClient), LegacyGroup })
                 {
-                    var jobDetail = await _scheduler.GetJobDetail(jobKey);
-                    if (jobDetail != null)
+                    var keys = await _scheduler.GetJobKeys(GroupMatcher<JobKey>.GroupEquals(group));
+                    foreach (var key in keys)
                     {
-                        allJobList.Add((JobDetailImpl)jobDetail);
+                        var job = await _scheduler.GetJobDetail(key);
+                        if (JobBelongsToTenant(job, jobModel.OsClient))
+                            tenantJobs.Add(job);
                     }
                 }
-                var tenantJobs = allJobList
-                    .Where(x => JobBelongsToTenant(x, jobModel?.OsClient))
-                    .ToList();
-                List<JobDetailImpl> jobList = null;
-                if (!string.IsNullOrEmpty(jobModel._Key))
-                {
-                    jobList = tenantJobs.Where(x => x.Name.Contains(jobModel._Key))
-                                        .OrderBy(c => c.Group)
-                                        .Skip((jobModel._PageIndex - 1) * jobModel._PageSize)
-                                        .Take(jobModel._PageSize).ToList();
-                }
-                else
-                {
-                    jobList = tenantJobs.OrderBy(c => c.Group).Skip((jobModel._PageIndex - 1) * jobModel._PageSize).Take(jobModel._PageSize).ToList();
-                }
-                foreach (JobDetailImpl job in jobList)
-                {
-                    var model = await PackageJob(job);
-                    jobs.Add(model);
-                }
-                ;
+                var jobList = tenantJobs.Where(job => string.IsNullOrEmpty(jobModel._Key) || job.Key.Name.Contains(jobModel._Key))
+                    .OrderBy(job => job.Key.Group)
+                    .Skip((jobModel._PageIndex - 1) * jobModel._PageSize)
+                    .Take(jobModel._PageSize);
+                var jobs = new List<MicroiJobModel>();
+                foreach (var job in jobList)
+                    jobs.Add(await PackageJob(job));
                 return new MicroiJobResult()
                 {
                     Code = 1,
@@ -257,10 +250,12 @@ namespace Microi.net
             }
             catch (Exception ex)
             {
-                WriteJobLog(jobModel?.OsClient, "QueryJobsFailed", "获取全部定时任务失败", ex.ToString(), 2);
+                var error = MicroiSchedulingDiagnostics.SafeError(ex);
+                WriteJobLog(jobModel?.OsClient, "QueryJobsFailed", "获取全部定时任务失败", error);
                 return new MicroiJobResult()
                 {
                     Code = 0,
+                    Msg = error,
                     DataCount = 0
                 };
             }
@@ -275,10 +270,9 @@ namespace Microi.net
                 foreach (var jobName in jobNameArr ?? new List<string>())
                 {
                     if (jobName.IsNullOrWhiteSpace() || !seen.Add(jobName)) continue;
-                    var jobKey = await ResolveJobKey(jobName, osClient);
-                    var job = await _scheduler.GetJobDetail(jobKey);
-                    if (job != null && JobBelongsToTenant(job, osClient))
-                        jobs.Add(await PackageJob((JobDetailImpl)job));
+                    var job = await ReadTenantJob(jobName, osClient);
+                    if (job != null)
+                        jobs.Add(await PackageJob(job));
                 }
                 return new MicroiJobResult()
                 {
@@ -292,11 +286,12 @@ namespace Microi.net
             }
             catch (Exception ex)
             {
-                WriteJobLog(osClient, "QueryJobsByNamesFailed", "按名称获取定时任务失败", ex.ToString(), 2);
+                var error = MicroiSchedulingDiagnostics.SafeError(ex);
+                WriteJobLog(osClient, "QueryJobsByNamesFailed", "按名称获取定时任务失败", error);
                 return new MicroiJobResult()
                 {
                     Code = 0,
-                    Msg = MicroiSchedulingDiagnostics.SafeError(ex),
+                    Msg = error,
                     DataCount = 0
                 };
             }
@@ -306,14 +301,12 @@ namespace Microi.net
         {
             try
             {
-                var jobKey = await ResolveJobKey(jobModel.Name, jobModel?.OsClient);
-                var jobDetail = await _scheduler.GetJobDetail(jobKey);
+                var jobDetail = await ReadTenantJob(jobModel.Name, jobModel.OsClient);
                 if (jobDetail == null)
                 {
                     return new MicroiJobResult(0, "job不存在：" + jobModel.Name);
                 }
-                JobDetailImpl jobDetailImpl = (JobDetailImpl)jobDetail;
-                var result = await PackageJob(jobDetailImpl);
+                var result = await PackageJob(jobDetail);
                 return new MicroiJobResult()
                 {
                     Code = 1,
@@ -323,10 +316,12 @@ namespace Microi.net
             }
             catch (Exception ex)
             {
-                WriteJobLog(jobModel?.OsClient, "QueryJobFailed", "获取定时任务详情失败", ex.ToString(), 2, jobModel?.Name);
+                var error = MicroiSchedulingDiagnostics.SafeError(ex);
+                WriteJobLog(jobModel?.OsClient, "QueryJobFailed", "获取定时任务详情失败", error, targetId: jobModel?.Name);
                 return new MicroiJobResult()
                 {
                     Code = 0,
+                    Msg = error,
                     DataCount = 0
                 };
             }
@@ -715,44 +710,44 @@ namespace Microi.net
         /// </summary>
         /// <param name="job"></param>
         /// <returns></returns>
-        private async Task<MicroiJobModel> PackageJob(JobDetailImpl job)
+        private async Task<MicroiJobModel> PackageJob(IJobDetail job)
         {
-            string jobParamStr = "";
-
-            bool contains = job.JobDataMap.Keys.Contains("JobParam");
-            if (contains)
-            {
-                jobParamStr = job.JobDataMap.GetString(MicroiJobConst.JobParam);
-            }
+            // 空参数是旧 Quartz 记录的合法状态。一次非抛出读取即可保留既有字符串值。
+            var map = job.JobDataMap;
+            map.TryGetValue(MicroiJobConst.JobParam, out var jobParam);
+            map.TryGetValue(MicroiJobConst.Id, out var jobId);
+            map.TryGetValue(MicroiJobConst.JobType, out var jobType);
+            map.TryGetValue(MicroiJobConst.TimeZoneId, out var timeZoneId);
             MicroiJobModel model = new MicroiJobModel()
             {
-                JobName = job.Name,
-                Group = job.Group,
+                JobName = job.Key.Name,
+                Group = job.Key.Group,
                 JobDesc = job.Description,
-                Id = job.JobDataMap.GetString(MicroiJobConst.Id),
-                JobParam = jobParamStr,
+                Id = jobId as string ?? job.Key.Name,
+                JobParam = jobParam as string ?? "",
                 Status = "未调度",
-                JobType = job.JobDataMap.GetString(MicroiJobConst.JobType),
-                TimeZoneId = job.JobDataMap.ContainsKey(MicroiJobConst.TimeZoneId)
-                    ? job.JobDataMap.GetString(MicroiJobConst.TimeZoneId)
-                    : null,
-                OsClient = job.JobDataMap.ContainsKey(MicroiJobConst.OsClient) ? job.JobDataMap.GetString(MicroiJobConst.OsClient) : OsClientDefault.OsClient,
+                JobType = jobType as string ?? (job.JobType == typeof(MicroiApiEngineJob)
+                    ? MicroiJobConst.JobTypeApiEngineKey : MicroiJobConst.JobTypeDevelopment),
+                TimeZoneId = timeZoneId as string,
+                OsClient = MicroiTaskSchedulingPolicy.GetTenant(job),
             };
-            var triggerModelCollection = await _scheduler.GetTriggersOfJob(new JobKey(job.Name, job.Group));
-            if (triggerModelCollection != null && triggerModelCollection.Count > 0)
+            var trigger = (await _scheduler.GetTriggersOfJob(job.Key)).FirstOrDefault();
+            if (trigger != null)
             {
-                var triggerModel = triggerModelCollection.FirstOrDefault();
-                TriggerState state = await _scheduler.GetTriggerState(triggerModel.Key);
-                Quartz.Impl.Triggers.CronTriggerImpl cronTriggerModel = triggerModel as Quartz.Impl.Triggers.CronTriggerImpl;
+                var state = await _scheduler.GetTriggerState(trigger.Key);
+                var cronTriggerModel = trigger as ICronTrigger;
                 model.TimeZoneId = cronTriggerModel?.TimeZone?.Id ?? model.TimeZoneId;
                 model.Status = GetTriggerState(state);
-                model.LastTime = triggerModel.GetPreviousFireTimeUtc() == null ? "" : triggerModel.GetPreviousFireTimeUtc().Value.AddHours(8).ToString("yyyy-MM-dd HH:mm:ss");
-                model.NextTime = triggerModel.GetNextFireTimeUtc() == null ? "" : triggerModel.GetNextFireTimeUtc().Value.AddHours(8).ToString("yyyy-MM-dd HH:mm:ss");
-                model.CronDesc = triggerModel.Description;
+                model.LastTime = FormatFireTime(trigger.GetPreviousFireTimeUtc());
+                model.NextTime = FormatFireTime(trigger.GetNextFireTimeUtc());
+                model.CronDesc = trigger.Description;
                 model.CronExpression = cronTriggerModel?.CronExpressionString;
             }
             return model;
         }
+
+        private static string FormatFireTime(DateTimeOffset? time) =>
+            time?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
 
         private async Task<object> GetSchedulerDiagnostics(string osClient)
         {
@@ -828,13 +823,13 @@ namespace Microi.net
                             }
                             catch (Exception ex)
                             {
-                                WriteJobLog(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败", ex.ToString(), 2);
+                                WriteJobLog(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败", MicroiSchedulingDiagnostics.SafeError(ex));
                             }
                         }
                     }
                     catch (Exception ex)
                     {
-                        WriteJobLog(OsClientDefault.OsClient, "ScheduleSyncLoopFailed", "任务调度后台同步循环异常", ex.ToString(), 2);
+                        WriteJobLog(OsClientDefault.OsClient, "ScheduleSyncLoopFailed", "任务调度后台同步循环异常", MicroiSchedulingDiagnostics.SafeError(ex));
                     }
                 }
                 WriteJobLog(OsClientDefault.OsClient, "ScheduleSyncStopped", "任务调度后台同步已停止", "后台同步任务已正常停止。", 1, success: true);
@@ -858,40 +853,48 @@ namespace Microi.net
                 },
             };
             DosResultList<dynamic> result = await MicroiEngine.FormEngine.GetTableDataAsync(param);
-            if (result.Code == 1 && result.Data != null)
+            if (result.Code != 1)
             {
-                foreach (dynamic data in result.Data)
+                WriteJobLog(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败",
+                    OperationalLogStorage.SanitizeContent(result.Msg, 1000));
+                return;
+            }
+            if (result.Data == null) return;
+
+            var missingTriggers = 0;
+            var failures = 0;
+            string firstError = null;
+            foreach (object data in result.Data)
+            {
+                try
                 {
-                    try
+                    var observed = data as JObject ?? JObject.FromObject(data);
+                    var jobName = observed.Value<string>("JobName");
+                    var job = await ReadTenantJob(jobName, osClient);
+                    // 周期刷新只关心触发时间，不读取 JobParam，也不经过管理详情的序列化与异常日志。
+                    var trigger = job == null ? null : (await _scheduler.GetTriggersOfJob(job.Key)).FirstOrDefault();
+                    if (trigger == null)
                     {
-                        MicroiSearchJobModel model = new MicroiSearchJobModel()
-                        {
-                            Name = data.JobName,
-                            // 同名任务属于不同租户分组，查询运行态必须和后续写回使用同一租户。
-                            OsClient = osClient
-                        };
-                        var detailResult = await GetJobDetail(model);
-                        if (detailResult.Code == 1)
-                        {
-                            string str = JsonHelper.Serialize(detailResult.Data);
-                            MicroiJobModel jobModel = JsonHelper.Deserialize<MicroiJobModel>(str);
-                            // 保留用户配置的版本追溯；运行时间用主库 CAS 独立写回，
-                            // 避免每分钟为未变化的任务生成版本及触发配置更新副作用。
-                            var observed = data as JObject ?? JObject.FromObject((object)data);
-                            if (ScheduleRuntimeTimeWriter.HasChanged(observed, jobModel.LastTime, jobModel.NextTime))
-                                await _writeRuntimeTimes(osClient, observed, jobModel.LastTime, jobModel.NextTime);
-                        }
-                        else
-                        {
-                            WriteJobLog(osClient, "ScheduleDetailSyncFailed", "定时任务状态同步失败", detailResult.Msg, 2, Convert.ToString(data.Id));
-                        }
+                        missingTriggers++;
+                        continue;
                     }
-                    catch (Exception ex)
-                    {
-                        WriteJobLog(osClient, "ScheduleDetailSyncException", "定时任务状态同步异常", ex.ToString(), 2, Convert.ToString(data.Id));
-                    }
+
+                    var lastTime = FormatFireTime(trigger.GetPreviousFireTimeUtc());
+                    var nextTime = FormatFireTime(trigger.GetNextFireTimeUtc());
+                    if (ScheduleRuntimeTimeWriter.HasChanged(observed, lastTime, nextTime))
+                        await _writeRuntimeTimes(osClient, observed, lastTime, nextTime);
+                }
+                catch (Exception ex)
+                {
+                    failures++;
+                    firstError ??= MicroiSchedulingDiagnostics.SafeError(ex);
                 }
             }
+
+            // 共享库切换时允许任务尚未注册；保留历史时间，并且每个租户每轮只入队一条摘要。
+            if (missingTriggers > 0 || failures > 0)
+                WriteJobLog(osClient, "ScheduleTimeSyncIncomplete", "定时任务时间同步未全部完成",
+                    $"无运行触发器 {missingTriggers} 个，读取或写回失败 {failures} 个。{firstError}");
         }
         
         /// <summary>

@@ -15,6 +15,61 @@ namespace Microi.Tests.Common;
 public class MicroiJobRuntimeTests
 {
     [Fact]
+    public async Task QuartzLookup_AcceptsLegacyJobsWithoutParametersAndKeepsTenantScope()
+    {
+        var factory = new StdSchedulerFactory(new NameValueCollection
+        {
+            ["quartz.scheduler.instanceName"] = "LegacyJobLookup-" + Guid.NewGuid().ToString("N"),
+            ["quartz.threadPool.threadCount"] = "1",
+            ["quartz.jobStore.type"] = "Quartz.Simpl.RAMJobStore, Quartz"
+        });
+        var ct = TestContext.Current.CancellationToken;
+        var scheduler = await factory.GetScheduler(ct);
+        var service = new MicroiQuartzScheduledTask(factory);
+        try
+        {
+            var legacy = JobBuilder.Create<MicroiApiEngineJob>()
+                .WithIdentity("legacy-job", "default_group")
+                .StoreDurably()
+                .UsingJobData("OsClient", "tenantA")
+                .Build();
+            await scheduler.AddJob(legacy, false, ct);
+
+            // 重现旧读取器对合法空参数任务的实际 Quartz 异常。
+            Assert.Throws<KeyNotFoundException>(() => legacy.JobDataMap.GetString("JobParam"));
+            var saved = await service.AddJob(new MicroiAddJobModel
+            {
+                OsClient = "tenantA", JobName = "modern-job", JobType = "1", ApiEngineKey = "unused",
+                CronExpression = "0 0 0 1 1 ? 2099", JobParam = """{"filter":"保持原值"}"""
+            });
+            Assert.Equal(1, saved.Code);
+
+            var detail = await service.GetJobDetail(new MicroiSearchJobModel { OsClient = "tenantA", Name = "legacy-job" });
+            Assert.Equal(1, detail.Code);
+            var projected = Assert.IsType<MicroiJobModel>(detail.Data);
+            Assert.Equal("", projected.JobParam);
+            Assert.Equal("legacy-job", projected.Id);
+            Assert.Equal("1", projected.JobType);
+            Assert.Equal("未调度", projected.Status);
+
+            var byName = await service.GetJobByName(["legacy-job", "modern-job"], "tenantA");
+            Assert.Equal(1, byName.Code);
+            var jobs = Assert.IsType<List<MicroiJobModel>>(byName.Data);
+            Assert.Equal("", jobs[0].JobParam);
+            Assert.Equal("""{"filter":"保持原值"}""", jobs[1].JobParam);
+            var all = await service.GetAllJob(new MicroiSearchJobModel { OsClient = "tenantA", _PageIndex = 1, _PageSize = 10 });
+            Assert.Equal(1, all.Code);
+            Assert.Equal(2, all.DataCount);
+            Assert.Equal(0, (await service.GetJobByName(["legacy-job", "modern-job"], "tenantB")).DataCount);
+            Assert.Equal(0, (await service.GetJobDetail(new MicroiSearchJobModel { OsClient = "tenantB", Name = "legacy-job" })).Code);
+        }
+        finally
+        {
+            await scheduler.Shutdown(false, ct);
+        }
+    }
+
+    [Fact]
     public void ProductionRegistration_UsesDistinctClusterNodeIds()
     {
         var services = new ServiceCollection();
@@ -126,10 +181,77 @@ public class MicroiJobRuntimeTests
         }
     }
 
+    [Fact]
+    public async Task BackgroundTimeSync_UpdatesHealthyTriggerAndSummarizesMissingJobsOnce()
+    {
+        var factory = new StdSchedulerFactory(new NameValueCollection
+        {
+            ["quartz.scheduler.instanceName"] = "MissingJobTimeSync-" + Guid.NewGuid().ToString("N"),
+            ["quartz.threadPool.threadCount"] = "1",
+            ["quartz.jobStore.type"] = "Quartz.Simpl.RAMJobStore, Quartz"
+        });
+        var ct = TestContext.Current.CancellationToken;
+        var scheduler = await factory.GetScheduler(ct);
+        var writes = new List<string>();
+        var service = new MicroiQuartzScheduledTask(factory, (tenant, row, _, _) =>
+        {
+            Assert.Equal("tenantA", tenant);
+            writes.Add(row.Value<string>("JobName")!);
+            return Task.FromResult(1);
+        });
+        var formEngine = DispatchProxy.Create<IFormEngine, RecordingScheduleFormEngine>();
+        ((RecordingScheduleFormEngine)formEngine).JobNames =
+            Enumerable.Range(0, 60).Select(index => $"missing{index}").Append("healthy").ToArray();
+        var logQueue = new ScheduleLogQueue();
+        using var provider = new ServiceCollection().AddSingleton(formEngine)
+            .AddSingleton<ISysLogQueue>(logQueue).BuildServiceProvider();
+        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = locator.GetValue(null);
+        locator.SetValue(null, provider);
+        try
+        {
+            var added = await service.AddJob(new MicroiAddJobModel
+            {
+                OsClient = "tenantA", JobName = "healthy", JobType = "1", ApiEngineKey = "unused",
+                CronExpression = "0 0 0 1 1 ? 2099"
+            });
+            Assert.Equal(1, added.Code);
+            var sync = typeof(MicroiQuartzScheduledTask).GetMethod("SyncTenantTaskTime", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)sync.Invoke(service, new object[] { "tenantA" })!;
+
+            Assert.Equal("healthy", Assert.Single(writes));
+            var log = Assert.Single(logQueue.Records);
+            Assert.Equal("tenantA", log.OsClient);
+            Assert.Equal("ScheduleTimeSyncIncomplete", log.Action);
+            Assert.Contains("无运行触发器 60 个", log.Content);
+            Assert.Contains("读取或写回失败 0 个", log.Content);
+        }
+        finally
+        {
+            locator.SetValue(null, previous);
+            await scheduler.Shutdown(false, ct);
+        }
+    }
+
+    private sealed class ScheduleLogQueue : ISysLogQueue
+    {
+        public List<SysLogParam> Records { get; } = new();
+
+        public bool Enqueue(SysLogParam log)
+        {
+            Records.Add(log);
+            return true;
+        }
+
+        public SysLogQueueHealth GetHealth() => new();
+        public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
     public class RecordingScheduleFormEngine : DispatchProxy
     {
         public List<string> ReadTenants { get; } = new();
         public List<JObject> Updates { get; } = new();
+        public string[] JobNames { get; set; } = ["sameName"];
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             var request = JObject.FromObject(args![0]!);
@@ -140,7 +262,10 @@ public class MicroiJobRuntimeTests
                 return Task.FromResult(new DosResultList<dynamic>
                 {
                     Code = 1,
-                    Data = new List<dynamic> { new JObject { ["Id"] = tenant + "-row", ["JobName"] = "sameName" } }
+                    Data = JobNames.Select(jobName => (dynamic)new JObject
+                    {
+                        ["Id"] = tenant + "-row", ["JobName"] = jobName
+                    }).ToList()
                 });
             }
             if (targetMethod.Name == nameof(IFormEngine.UptFormDataAsync))
