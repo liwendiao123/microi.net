@@ -64,9 +64,11 @@ test('the publication control and the installer agree on DDL identities, includi
   const installer = read('import-package.js');
   const control = read('official-resource-api.js');
   const { readDeclarativePackageDdl, validateOfficialIndexTableDependencies } = indexTableContract;
-  assert.ok(installer.includes(readDeclarativePackageDdl.toString()));
-  assert.ok(control.includes(readDeclarativePackageDdl.toString()));
-  assert.ok(control.includes(validateOfficialIndexTableDependencies.toString()));
+  // 函数源码来自实际检出的 CJS。与两个发行脚本使用相同的换行口径，逐字符核对正文。
+  const ddl = readDeclarativePackageDdl.toString().replace(/\r\n/g, '\n');
+  assert.ok(installer.includes(ddl));
+  assert.ok(control.includes(ddl));
+  assert.ok(control.includes(validateOfficialIndexTableDependencies.toString().replace(/\r\n/g, '\n')));
   const validateAt = control.indexOf('validateOfficialIndexTableDependencies(itemName, candidate.PackageModel)');
   const writeAt = control.indexOf('applyPublishResource(prepared[');
   assert.ok(validateAt > 0 && validateAt < writeAt);

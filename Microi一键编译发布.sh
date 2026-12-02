@@ -1388,6 +1388,12 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUN
         || print_fail "本机发行配置预检失败。隔离工作树请将 MICROI_PLATFORM_RELEASE_PROFILE 指向主工作区已授权的私有 profile.json。"
 fi
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+    node microi.mcp/scripts/generate-form-component-catalog.mjs --check \
+        || print_fail "控件目录依赖指纹与当前源码不一致。"
+    node --test --test-name-pattern='生成器configure-platform-auth-resource.mjs|the publication control and the installer agree on DDL identities' \
+        Microi.Server/OfficialApplications/Resource/official-api-source-contract.test.mjs \
+        Microi.Server/OfficialApplications/Resource/official-package-install-contract.test.mjs \
+        || print_fail "独立制包夹具或 DDL 函数一致性检查失败。"
     # 本轮真实依赖回归会创建临时测试数据，先验证其归属与退出清理契约。
     node --test --test-name-pattern='shared Mongo memory fixture uses parent-owned nonces' Microi.Server/Microi.Tests/ReleaseGate/sqlserver-exemption.test.mjs \
         || print_fail "Mongo 测试夹具归属或退出清理契约未通过，已停止本轮依赖测试。"
