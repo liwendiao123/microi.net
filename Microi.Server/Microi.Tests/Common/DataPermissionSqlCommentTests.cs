@@ -79,13 +79,22 @@ A.DepartmentId = '$CurrentUser.DeptId$'";
             Assert.Equal(source, normalized.Replace("\r\n", "\n"));
         }
 
-        private static string Normalize(string sql)
+        [Fact]
+        public void Normalize_SkipsOnlyTheExactJoinAlreadyStoredInTheJoinField()
+        {
+            const string join = "LEFT JOIN product_language B ON A.ProductNo = B.ProductNo";
+            const string marker = "-- MICROI_DATA_PERMISSION_CONFIG:{\"scopeMode\":\"custom\"}\n";
+            Assert.Equal("", Normalize(marker + join, join));
+            Assert.Equal("A.Status = 1", Normalize(marker + "A.Status = 1", join));
+        }
+
+        private static string Normalize(string sql, string sqlJoin = null)
         {
             var method = typeof(FormEngine).GetMethod(
                 "NormalizeDataPermissionSqlWhereForExecution",
                 BindingFlags.NonPublic | BindingFlags.Static);
             Assert.NotNull(method);
-            return (string)method.Invoke(null, new object[] { sql });
+            return (string)method.Invoke(null, new object[] { sql, sqlJoin });
         }
     }
 }

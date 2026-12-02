@@ -842,7 +842,8 @@ function importRawValues(showTip = true) {
     preservesCustomJoin.value = hasCustomJoinSql(raw.sqlJoin, buildSqlJoin(next.joins));
     Object.assign(config, next);
     const clearGeneratedDefaultDeny = shouldClearGeneratedDefaultDenySql(raw.sqlWhere, markerState);
-    const storedSqlBody = stripDataPermissionMarker(raw.sqlWhere);
+    const stored = stripDataPermissionMarker(raw.sqlWhere);
+    const storedSqlBody = raw.sqlJoin.trim() && stored === raw.sqlJoin.trim() ? "" : stored;
     finalSql.value = clearGeneratedDefaultDeny ? "" : (storedSqlBody || buildAnnotatedSqlWhere(buildSnapshot()));
     if (clearGeneratedDefaultDeny) {
         raw.sqlWhere = "";
@@ -945,7 +946,7 @@ async function autoSyncToForm(requestId, regenerateSql) {
         if (requestId !== syncRequestId) return false;
         const snapshot = buildSnapshot();
         if (regenerateSql) finalSql.value = buildAnnotatedSqlWhere(snapshot);
-        const sqlWhere = composeDataPermissionSql(snapshot, finalSql.value);
+        const sqlWhere = composeDataPermissionSql(snapshot, finalSql.value, raw.sqlJoin);
         raw.sqlWhere = sqlWhere;
         if (regenerateSql && !preservesCustomJoin.value) {
             const sqlJoin = buildSqlJoin(snapshot.joins);

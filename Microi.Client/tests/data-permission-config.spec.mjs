@@ -12,6 +12,12 @@ import {
     stripDataPermissionMarker
 } from "../src/utils/data-permission-config.js";
 
+test("an exact duplicate of saved join SQL is not written as a predicate", () => {
+    const join = "LEFT JOIN product_language B ON A.ProductNo = B.ProductNo AND B.Locale = '$Query.Lang$'";
+    assert.equal(composeDataPermissionSql({ scopeMode: "custom" }, join, join), "");
+    assert.match(composeDataPermissionSql({ scopeMode: "custom" }, "B.Locale = 'vi_vn'", join), /B\.Locale = 'vi_vn'/);
+});
+
 const defaultSnapshot = {
     superAdminAll: true,
     superAdminLevel: 9999,

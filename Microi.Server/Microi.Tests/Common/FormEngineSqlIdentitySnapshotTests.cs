@@ -240,6 +240,27 @@ public sealed class FormEngineSqlIdentitySnapshotTests
             "SELECT $CurrentUser.Level$", param));
     }
 
+    [Theory]
+    [InlineData("vi-VN", "vi_vn")]
+    [InlineData("vi", "vi_vn")]
+    [InlineData("zh_CN", "zh_cn")]
+    [InlineData("en", "en")]
+    [InlineData("vi-VN' OR 'a'='a", "zh_cn")]
+    [InlineData(null, "zh_cn")]
+    public async Task DisplayJoinUsesRequestLocaleWithoutChangingSessionOrRowScope(string? requestLanguage, string expected)
+    {
+        using var scope = V8TenantContext.Enter("tenant-a", "sql-identity-tests");
+        var user = OldSession(false);
+        user["Lang"] = "zh_cn";
+        var param = new DiyTableRowParam { OsClient = "tenant-a", _CurrentUser = user, _Lang = requestLanguage };
+        Production.Value.Bind(param, Snapshot(new[] { "reader" }, 1));
+        const string source = "B.Locale = '$Query.Lang$' AND B.Preferred = '$CurrentUser.Lang$'";
+        Assert.Equal($"B.Locale = '{expected}' AND B.Preferred = 'zh_cn'", await Production.Value.Run(1, source, param));
+        Assert.Equal($"B.Locale = '{expected}' AND B.Preferred = 'zh_cn'", await Production.Value.Run(3, source, param));
+        Assert.Equal("B.Locale = '$Query.Lang$' AND B.Preferred = 'zh_cn'", await Production.Value.Run(2, source, param));
+        Assert.Equal("zh_cn", user["Lang"]!.Value<string>());
+    }
+
     private static JObject OldSession(bool objects) => new() {
         ["Id"] = "user-1", ["Level"] = 9999, ["DeptId"] = "dept-compat", ["Name"] = "旧会话姓名",
         ["RoleIds"] = objects ? "[{\"Id\":\"role-finance\",\"Name\":\"已撤销角色\"},{\"Id\":\"role-sales\"}]"
@@ -286,7 +307,7 @@ public sealed class FormEngineSqlIdentitySnapshotTests
         var trees = Files.Select(file => CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(directory, file)),
             cancellationToken: TestContext.Current.CancellationToken).GetRoot()).ToArray();
         var names = new HashSet<string> { "BuildCurrentUserSqlList", "ReplaceCurrentUserSqlLists",
-            "ReplaceCurrentUser", "ReplaceAuthorizedCurrentUserAsync", "CreateAuthorizedSqlUser",
+            "ReplaceCurrentUser", "ReplaceAuthorizedCurrentUserAsync", "NormalizeJoinLanguage", "CreateAuthorizedSqlUser",
             "BindAuthorizationSnapshot", "IsAuthorizationSnapshotBound", "GetAuthorizationSnapshotScope" };
         var fields = new HashSet<string> { "NeedReplaceType", "CurrentUserParenthesizedListRegex", "CurrentUserBareListRegex", "SqlIdentityBindings" };
         var source = new StringBuilder("using System; using System.Linq; using System.Collections.Generic; using System.Threading.Tasks; using System.Text.RegularExpressions; using Dos.Common; using Microi.net; using Newtonsoft.Json; using Newtonsoft.Json.Linq; public class SqlIdentityProductionProbe {");
@@ -307,7 +328,7 @@ public sealed class FormEngineSqlIdentitySnapshotTests
         {
             var invocations = tree.DescendantNodes().OfType<InvocationExpressionSyntax>().Where(i =>
                 i.Expression is IdentifierNameSyntax n && (n.Identifier.Text == "ReplaceCurrentUser" || n.Identifier.Text == "ReplaceAuthorizedCurrentUserAsync")
-                && i.ArgumentList.Arguments.Count == 2
+                && i.ArgumentList.Arguments.Count >= 2
                 && new[] { "param", "param._CurrentUser" }.Contains(i.ArgumentList.Arguments[1].ToString())).ToArray();
             Assert.Equal(2, invocations.Length);
             foreach (var invocation in invocations)

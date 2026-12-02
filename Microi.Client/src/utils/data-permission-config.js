@@ -49,8 +49,11 @@ export function createDataPermissionMarker(snapshot) {
     return `-- MICROI_DATA_PERMISSION_CONFIG:${JSON.stringify(compactDataPermissionConfig(snapshot))}`;
 }
 
-export function composeDataPermissionSql(snapshot, sqlBody) {
+export function composeDataPermissionSql(snapshot, sqlBody, sqlJoin) {
     const body = stripDataPermissionMarker(sqlBody);
+    // 历史配置把同一段关联复制到两个字段时，只保留在 SqlJoin 中。
+    // 精确比较整段，不能将带其它筛选条件的手写 SQL 当成重复项丢弃。
+    if (sqlJoin && body === String(sqlJoin).trim()) return "";
     // 空权限必须保持真正的空 SqlWhere。只保存配置标记会让后端仍收到一段
     // SQL 文本，也会在重新打开设计器时把“无条件”误还原成默认图形规则。
     if (!body) return "";
