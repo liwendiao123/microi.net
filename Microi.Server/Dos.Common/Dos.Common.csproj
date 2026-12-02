@@ -4,9 +4,9 @@
     <!-- dotnet build -c Release -->
     <!-- 若升级此类库版本号，必须同时升级Microi.net版本号 -->
     <TargetFrameworks>netstandard2.1;net11.0</TargetFrameworks>
-    <Version>9.3.6</Version>
-    <AssemblyVersion>9.3.6</AssemblyVersion>
-    <FileVersion>9.3.6</FileVersion>
+    <Version>9.3.7</Version>
+    <AssemblyVersion>9.3.7</AssemblyVersion>
+    <FileVersion>9.3.7</FileVersion>
     <Authors>iTdos</Authors>
     <Company>www.itdos.com</Company>
     <Product>Dos.Common</Product>
