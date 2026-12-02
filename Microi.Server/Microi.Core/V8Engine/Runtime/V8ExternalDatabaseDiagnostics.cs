@@ -163,9 +163,8 @@ namespace Microi.net
             if (databases == null) return null;
             for (var cause = exception; cause != null; cause = cause.InnerException)
             {
-                if (databases.FindConnectionFailureKey(cause) is { } dbKey)
+                if (databases.TryGetConnectionFailure(cause, out var dbKey, out var evidence))
                 {
-                    var evidence = DatabaseConnectionFailureEvidence.FromException(cause, DateTime.UtcNow, TimeSpan.Zero);
                     var reason = evidence.Reason switch
                     {
                         "AuthenticationRejected" => "连接被拒绝，请检查账号凭据和数据库授权。",

@@ -164,7 +164,7 @@ public sealed class V8ExternalDatabaseDiagnosticsTests
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => session.Db.CreateConnectionAsync(cancellation.Token));
 
-        Assert.False(session.Db.IsConnectionOpenFailure(error));
+        Assert.Null(session.Db.GetConnectionOpenFailure(error));
         Assert.Null(V8ExternalDatabaseDiagnostics.Resolve(error, databases, null, null, 0));
     }
 
