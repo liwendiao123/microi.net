@@ -19,11 +19,11 @@
 
 <script>
 import { Search } from "@element-plus/icons-vue";
-import Fuse from "fuse.js";
+import { createMenuSearchIndex } from "./menu-search-index.mjs";
 // 使用浏览器兼容的 path 工具
 import path from "@/utils/path";
 import i18n from "@/lang";
-import { computed } from "vue";
+import { computed, markRaw } from "vue";
 import { usePermissionStore, useAppStore, useSettingsStore } from "@/pinia";
 
 export default {
@@ -61,13 +61,8 @@ export default {
         routes() {
             this.searchPool = this.generateRoutes(this.routes);
         },
-        searchPool(list) {
-            // Support pinyin search
-            if (this.lang === "zh-CN" && this.supportPinyinSearch) {
-                this.addPinyinField(list);
-            }
-            this.initFuse(list);
-        },
+        searchPool: "invalidateSearch",
+        supportPinyinSearch: "invalidateSearch",
         show(value) {
             if (value) {
                 document.body.addEventListener("click", this.close);
@@ -85,20 +80,10 @@ export default {
         window.removeEventListener("microi:close-global-overlays", this.close);
     },
     methods: {
-        async addPinyinField(list) {
-            const { menuPinyin } = await import("@/utils/menu-pinyin.mjs");
-            if (Array.isArray(list)) {
-                list.forEach((element) => {
-                    const title = element.title;
-                    if (Array.isArray(title)) {
-                        title.forEach((v) => {
-                            v = menuPinyin(v).join("");
-                            element.pinyinTitle = v;
-                        });
-                    }
-                });
-                return list;
-            }
+        invalidateSearch() {
+            // 菜单权限、译名或拼音设置变化后，先清掉旧结果，下次输入时再建索引。
+            this.fuse = undefined;
+            this.options = [];
         },
         click() {
             this.show = !this.show;
@@ -133,30 +118,6 @@ export default {
             this.options = [];
             this.$nextTick(() => {
                 this.show = false;
-            });
-        },
-        initFuse(list) {
-            this.fuse = new Fuse(list, {
-                shouldSort: true,
-                threshold: 0.4,
-                location: 0,
-                distance: 100,
-                maxPatternLength: 32,
-                minMatchCharLength: 1,
-                keys: [
-                    {
-                        name: "title",
-                        weight: 0.7
-                    },
-                    {
-                        name: "pinyinTitle",
-                        weight: 0.3
-                    },
-                    {
-                        name: "path",
-                        weight: 0.3
-                    }
-                ]
             });
         },
         // Filter out the routes that can be displayed in the sidebar
@@ -194,6 +155,10 @@ export default {
         },
         querySearch(query) {
             if (query !== "") {
+                if (!this.fuse) {
+                    // 只在用户真正搜索时构建；Fuse 的内部索引不参与 Vue 的深层响应式跟踪。
+                    this.fuse = markRaw(createMenuSearchIndex(this.searchPool, this.lang === "zh-CN" && this.supportPinyinSearch));
+                }
                 // Fuse.js 返回的结果格式是 [{item: {...}, refIndex: 0}, ...]
                 // 需要提取 item 属性
                 const searchResults = this.fuse.search(query);
