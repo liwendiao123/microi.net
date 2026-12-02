@@ -35,7 +35,7 @@ description: 每次 Microi 任务开始前必读的基础规范。用于识别�
 
 每次发布遇到的故障都按部署 Skill 的固定流程修复或沉淀。新版本按吾码规则进位一次，官网日志使用原发布会话的北京时间并精确到秒。
 
-复用隔离发布工作树时，冻结前以该工作树为目标执行 `node Microi.Server/tools/platform-release-runtime.mjs dry-preflight <发行工作树绝对路径> <已授权的私有profile.json绝对路径>`。发行进程的 `MICROI_PLATFORM_RELEASE_PROFILE` 指向通过校验的同一文件。这样可以在编译和申请发布锁前发现隔离工作树缺少私有配置，沿用既有测试依赖和端口。
+复用隔离发布工作树时，发行进程的 `MICROI_PLATFORM_RELEASE_PROFILE` 指向主工作区已授权的私有 `profile.json`。完整入口在申请产品锁前执行 `profile-preflight`，检查配置、归属和私有文件权限。原生转发就绪后再检查数据库中的归属记录；单独运行 `dry-preflight` 也需要已有的数据库转发可达。
 
 用户要求“发布吾码/完整正式发布/一键发布”时，读取 [普通吾码发布固定流程（30 分钟）](../microi-deployment/SKILL.md#普通吾码发布固定流程30-分钟)，执行 `Microi一键编译发布.sh --platform-release`（默认完整选项）。默认版本 +1 一次，发布 NuGet、API/PC Docker 和官方网站文档/Docker；官网不是可选追加项。`PlatformRelease` 执行常规 Microi.Tests（平台单元/组件，不自动追加 Full 专项）、吾码前端通用 Node 测试、真实接口检查与最终加密产物启动/运行冒烟；扩展浏览器验收仅在显式传入 `--platform-frontend-tests` 时追加。真实付费 AI、鸿地/JUNCHI、XJY 等指定客户数据专项和 SQL Server 等独立提供商专项默认不纳入，不再逐次询问；只有用户另行明确要求专项时才执行，回执逐项列为“不适用/未执行”，不能冒充通过。以 1800 秒为耗时目标，超过时告警、记录瓶颈及累计耗时并继续完成；真实错误、取消及安全门禁仍有效。只有用户明确要求局部发布时才缩小渠道；独立商城应用、OpenClaw 等应用源码专项由各自入口执行，不作为平台发布前置；平台 SDK、商城协议、安装器、SaaS 与工作流通用回归继续保留。不混入 Microi Code/Agent 独立产品测试，不新建租户或安装聊天应用。
 

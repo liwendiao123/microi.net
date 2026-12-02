@@ -1382,6 +1382,12 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     print_info "发布会话（续发沿用版本、渠道和累计起点）: $MICROI_RELEASE_SESSION"
 fi
 
+# 隔离工作树复用显式指定的私有测试配置，先核验路径与归属，再占用 API、PC 和官网发行锁。
+if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ]; then
+    node Microi.Server/tools/platform-release-runtime.mjs profile-preflight "$PWD" "${MICROI_PLATFORM_RELEASE_PROFILE:-}" \
+        || print_fail "本机发行配置预检失败。隔离工作树请将 MICROI_PLATFORM_RELEASE_PROFILE 指向主工作区已授权的私有 profile.json。"
+fi
+
 # 按所选产品取得锁；Full 构建使用本次结果目录隔离，服务保持运行供业务回归。
 RELEASE_COORDINATION_CHANNELS=()
 if [ "$PUSH_NUGET" = true ] || [ ${#SELECTED_API_PLANS[@]} -gt 0 ]; then RELEASE_COORDINATION_CHANNELS+=(api); fi

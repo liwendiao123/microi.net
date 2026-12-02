@@ -8,6 +8,14 @@ import {validateProfile,profileEnvironment,runProfileCommand,waitForRuntime,stop
 import {validateCommand,rewriteScopedCommand,readRequest} from '../../tools/platform-release-bridges.mjs';
 const root=path.resolve(import.meta.dirname,'../../..');
 const source=fs.readFileSync(path.join(root,'Microi一键编译发布.sh'),'utf8');
+test('隔离发行配置在产品锁前预检，缺失时拒绝且不会启动依赖转发',()=>{
+ const check=source.indexOf('runtime.mjs profile-preflight "$PWD"');
+ assert.ok(check>=0 && check<source.indexOf('print_phase "取得所选范围发布独占权"'));
+ const file=path.join(root,'Microi.Server/tools/platform-release-runtime.mjs');
+ const missing=spawnSync(process.execPath,[file,'profile-preflight',root,path.join(root,'.microi-e2e','missing-profile-preflight.json')],{encoding:'utf8',windowsHide:true});
+ assert.equal(missing.status,1);
+ assert.equal(missing.stdout,'');
+});
 const gitExec=process.platform==='win32'?execFileSync('git',['--exec-path'],{encoding:'utf8'}).trim():'';
 const bash=process.platform==='win32'?path.resolve(gitExec,'../../..','bin/bash.exe'):'bash';
 const profile={schemaVersion:1,ownerTask:'owned-existing-fixture',authorization:'explicit-human-scope',nodeExecutable:process.execPath,pythonExecutable:'python',environmentFile:'env.json',apiSettings:'api.json',bridgeScopeFile:'scope.json',nativeMysqlConfig:'ddl.json',richTextConfig:'rich.json',ports:{api:63971,peerApi:63972,frontend:63970,smoke:63973,bridges:{mysql:63960,mongo:63963,redis:63962,scheduleRedis:63964}},paths:{nodeExecutable:process.execPath,pythonExecutable:'private/python',apiSettings:'private/api.json',nativeMysqlConfig:'private/ddl.json',richTextConfig:'private/rich.json'},workspace:root};

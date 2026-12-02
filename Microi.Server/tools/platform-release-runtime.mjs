@@ -188,6 +188,11 @@ if(process.argv[1]&&path.resolve(process.argv[1])===self){
   else if(action==='stop')await stopRuntime(args[0]);
   else if(action==='run-tests')process.exitCode=runProfileCommand(args[0],args.slice(1).filter((arg,i)=>!(i===0&&arg==='--')));
   else if(action==='info'){const {profile}=binding(args[0]);const values={smokeConfig:profile.paths.apiSettings,smokePort:profile.ports.smoke,nodeHome:path.dirname(profile.paths.nodeExecutable)};check(Object.hasOwn(values,args[1]),'Unknown public runtime binding.');console.log(values[args[1]]);}
+  else if(action==='profile-preflight'){
+   // 静态归属和 ACL 可在取得发布锁前验证。数据库内的所有权仍由监督进程在本轮转发就绪后实查。
+   loadProfile(args[0],args[1]);
+   console.log(JSON.stringify({profileConfigured:true,privateAclVerified:true,openedPorts:0}));
+  }
   else if(action==='dry-preflight'){const profile=loadProfile(args[0],args[1]),env=profileEnvironment(profile,profile.source,'dry-preflight');prepareBrowserFixtureConfig(profile.workspace,profile.workspace,env);console.log(JSON.stringify({profileConfigured:true,privateAclVerified:true,existingOwnerVerified:true,createdContainers:0,createdTenants:0,openedPorts:0}));}
   else throw Error('Unknown platform runtime action.');
  }catch{
