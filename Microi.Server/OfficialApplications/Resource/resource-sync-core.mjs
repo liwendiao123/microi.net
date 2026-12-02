@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { assertLicenseLayoutPhysicalClosure } from './configure-license-layout-resource.mjs';
+import indexTableContract from './official-index-table-contract.cjs';
 
 const MISSING = Symbol('missing');
 const identityFields = [
@@ -366,6 +367,7 @@ export function validateOfficialPackageInstallContracts(name, content) {
     throw new Error(`${name} 不是有效 JSON，无法校验安装合同`, { cause: error });
   }
 
+  indexTableContract.validateOfficialIndexTableDependencies(name, packageModel);
   if (name === 'app.microi.saas-engine.json') assertLicenseLayoutPhysicalClosure(packageModel);
   if (name === 'app.microi.saas-engine.json' || name === 'app.microi.sys_user.json') {
     const isUserTable = value => String(value || '').toLowerCase() === 'sys_user';

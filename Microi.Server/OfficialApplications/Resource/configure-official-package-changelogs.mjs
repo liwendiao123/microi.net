@@ -48,22 +48,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.3.5",
+  "version": "v9.3.6",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.57 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
-  "releaseTime": "2026-12-01 19:42:41"
+  "title": "官方平台包发布前校验索引依赖",
+  "changeType": "Fix",
+  "content": "官方平台应用发布时逐条核对索引与建表声明。应用包漏带依赖表、重复声明建表或声明与实际表名不匹配时，在变更商城版本前指出问题。",
+  "releaseTime": "2026-12-02 11:50:51"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.54",
+  "version": "v8.8.55",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.57 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
-  "releaseTime": "2026-12-01 19:42:41"
+  "title": "修复缺少历史任务日志表的租户安装",
+  "changeType": "Fix",
+  "content": "SaaS 引擎随包交付历史任务日志表的建表语句和查询索引。缺表的子租户可直接执行全部平台应用更新，已有日志的租户复用原表和索引。",
+  "releaseTime": "2026-12-02 11:31:36"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

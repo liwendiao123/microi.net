@@ -4,7 +4,7 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { validateOfficialPackageChangeLog } from './resource-sync-core.mjs';
+import { validateOfficialPackageChangeLog, validateOfficialPackageInstallContracts } from './resource-sync-core.mjs';
 
 const officialApiBaseUrl = 'https://api.microi.net';
 // 两个固定官方HTTPS别名；显式选择既有MCP连接时保留原加密凭据，不接受任意主机或跳过TLS。
@@ -372,6 +372,7 @@ function validatePublishChanges(changes) {
       throw new Error(`MCP 发布资源内容为空：${item.name}`);
     }
     validateOfficialPackageChangeLog(item.name, item.content);
+    validateOfficialPackageInstallContracts(item.name, item.content);
     if (!/^[a-f0-9]{64}$/i.test(String(item.expectedRemoteSha256 || ''))) {
       throw new Error(`MCP 发布资源缺少有效的官网 SHA-256：${item.name}`);
     }
