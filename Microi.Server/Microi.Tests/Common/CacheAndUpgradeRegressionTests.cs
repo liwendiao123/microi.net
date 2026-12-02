@@ -1138,7 +1138,7 @@ public class CacheAndUpgradeRegressionTests
             var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
             var recorder = (PartitionedMongoProxy)(object)mongo;
             File.WriteAllText(Path.Combine(spool.FullName, "legacy.json"),
-                "[{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"badTenant\"}]");
+                "[{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"goodTenant\"},{\"OsClient\":\"badTenant\",\"Content\":\"保留正文\",\"_OrderBys\":null,\"_Search\":{\"kind\":\"legacy\"}}]");
             using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
                 new BoundedQueueHostEnvironment(), new SysLogQueueOptions { SpoolDirectory = spool.FullName, PersistenceConfigured = _ => true });
             await service.FlushAsync(TestContext.Current.CancellationToken);
@@ -1149,12 +1149,43 @@ public class CacheAndUpgradeRegressionTests
             var expectedId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                 System.Text.Encoding.UTF8.GetBytes("legacy.json/2")), 0, 16).ToLowerInvariant();
             Assert.Equal(expectedId, residual.Value<string>("EventId"));
+            Assert.Equal("保留正文", residual.Value<string>("Content"));
+            Assert.Equal(JTokenType.Null, residual["_OrderBys"]!.Type);
+            Assert.Equal("legacy", residual["_Search"]!.Value<string>("kind"));
             recorder.FailBadTenant = false;
             await service.FlushAsync(TestContext.Current.CancellationToken);
             Assert.Equal(3, recorder.Events.Count);
             Assert.Equal(3, recorder.Events.Distinct().Count());
             Assert.Equal(expectedId, recorder.Events[2]);
             Assert.Empty(Directory.GetFiles(spool.FullName));
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_KnownUnavailablePartitionNeedsOneProbePerPageAndRecoversOnNextPass()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-probe-");
+        try
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                var rows = Enumerable.Range(0, 16).Select(j => new { OsClient = "badTenant", EventId = $"{i}-{j}", OccurredAt = "2026-12-01" });
+                File.WriteAllText(Path.Combine(spool.FullName, $"{i}.json"), Newtonsoft.Json.JsonConvert.SerializeObject(rows));
+            }
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(),
+                new SysLogQueueOptions { SpoolDirectory = spool.FullName, BatchSize = 16, PersistenceConfigured = _ => true });
+            await service.FlushAsync(TestContext.Current.CancellationToken);
+            var coldCalls = recorder.TenantCalls.Count;
+            await service.FlushAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(1, recorder.TenantCalls.Count - coldCalls);
+            Assert.Equal(8, spool.GetFiles().Length);
+            recorder.FailBadTenant = false;
+            await service.FlushAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(128, recorder.Events.Distinct().Count());
+            Assert.Empty(spool.GetFiles());
         }
         finally { spool.Delete(true); }
     }
@@ -1221,6 +1252,13 @@ public class CacheAndUpgradeRegressionTests
             var rows = Newtonsoft.Json.JsonConvert.DeserializeObject<List<SysLogParam>>(File.ReadAllText(remainder.FullName))!;
             Assert.Equal(12, rows.Count);
             Assert.All(rows, row => { Assert.Equal("badTenant", row.OsClient); Assert.NotEmpty(row.EventId); Assert.NotNull(row.OccurredAt); });
+            var jsonRows = JArray.Parse(File.ReadAllText(remainder.FullName)).Children<JObject>();
+            Assert.All(jsonRows, row =>
+            {
+                Assert.Null(row.Property("Content"));
+                Assert.Null(row.Property("_OrderBys"));
+                Assert.Null(row.Property("_Search"));
+            });
             recorder.FailBadTenant = false;
             using var restarted = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(), options);
             Assert.True(restarted.Enqueue(new SysLogParam { OsClient = "goodTenant", EventId = "live" }));
