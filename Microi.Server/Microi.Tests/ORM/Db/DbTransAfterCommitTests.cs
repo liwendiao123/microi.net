@@ -19,6 +19,7 @@ public sealed class DbTransAfterCommitTests
         Assert.Equal(1, callbackCount);
         Assert.Equal(1, providerTransaction.CommitCount);
         Assert.Equal(ConnectionState.Closed, providerTransaction.FakeConnection.State);
+        Assert.Equal(DbTransactionCompletion.Committed, transaction.Completion);
     }
 
     [Fact]
@@ -33,6 +34,7 @@ public sealed class DbTransAfterCommitTests
 
         Assert.Equal(0, callbackCount);
         Assert.Equal(1, providerTransaction.RollbackCount);
+        Assert.Equal(DbTransactionCompletion.RolledBack, transaction.Completion);
     }
 
     [Fact]
