@@ -3116,6 +3116,78 @@ namespace Microi.net
             }
         }
 
+        // 全库冷载超预算时，登录页只申请 Msg.。限制 SQL 返回行数、单列长度和总字符数，
+        // 独立前缀结果不写入全量字典，不能让菜单误判整租户的语言缓存已经装载。
+        private sealed class LoginMessagePage
+        {
+            internal readonly string Tenant, Field;
+            internal readonly DateTime Expires;
+            internal readonly Lazy<Task<DosResult>> Load;
+            internal LoginMessagePage(string tenant, string field, string lang)
+            {
+                Tenant = tenant; Field = field; Expires = DateTime.UtcNow.AddSeconds(30);
+                Load = new Lazy<Task<DosResult>>(() => QueryLoginMessageBundleAsync(tenant, field, lang));
+            }
+        }
+        private static readonly LoginMessagePage[] LoginPages = new LoginMessagePage[32];
+        internal static void InvalidateLoginMessages(string tenant)
+        {
+            lock (LoginPages)
+                for (int i = 0; i < LoginPages.Length; i++)
+                    if (string.IsNullOrWhiteSpace(tenant) || string.Equals(LoginPages[i]?.Tenant, tenant, StringComparison.OrdinalIgnoreCase))
+                        LoginPages[i] = null;
+        }
+
+        internal static async Task<DosResult> ReadLoginMessageBundleAsync(string osClient, string lang)
+        {
+            var field = DiyMessage.NormalizeLangField(lang ?? "cn");
+            int slot = (StringComparer.OrdinalIgnoreCase.GetHashCode(osClient + "|" + field) & int.MaxValue) % LoginPages.Length;
+            LoginMessagePage page;
+            lock (LoginPages)
+            {
+                page = LoginPages[slot];
+                if (page == null || page.Tenant != osClient || page.Field != field || page.Expires <= DateTime.UtcNow)
+                    LoginPages[slot] = page = new LoginMessagePage(osClient, field, lang);
+            }
+            var result = await page.Load.Value.ConfigureAwait(false);
+            // 返回副本，避免 Jint 或其它调用方修改共享词条；缓存有界且按租户和语言复核。
+            return result.Code == 1 && result.Data is JObject data ? new DosResult(1, data.DeepClone()) : result;
+        }
+
+        private static async Task<DosResult> QueryLoginMessageBundleAsync(string osClient, string field, string lang)
+        {
+            var db = OsClientExtend.GetClient(osClient)?.Db;
+            if (db == null) return new DosResult(0, null, "租户语言数据库暂不可用。");
+            var columns = GetPhysicalColumnNames(db, osClient, "diy_lang");
+            if (columns == null || !columns.Contains("Id") || !columns.Contains("Key"))
+                return new DosResult(0, null, "无法确认租户语言表结构。");
+            var hasField = SupportedDiyLangFields.Any(f => f.Field == field) && columns.Contains(field);
+            var valueColumn = hasField ? $", LEFT(`{field}`, {DiyLangTextColumnLength}) AS `{field}`" : "";
+            var active = columns.Contains("IsDeleted") ? " AND (`IsDeleted`<>1 OR `IsDeleted` IS NULL)" : "";
+            const int rowLimit = 2048;
+            var records = await RunDiyLangDbOperationAsync(osClient, () =>
+            {
+                var command = db.FromSql($"SELECT LEFT(`Key`, {DiyLangRuntimeCacheKeyLength}) AS `Key`{valueColumn} " +
+                    $"FROM `diy_lang` WHERE `Key` LIKE @prefix{active} ORDER BY `Id` LIMIT {rowLimit + 1}");
+                command.AddInParameter("@prefix", "Msg.%");
+                command.SetCommandTimeout(10);
+                return Task.FromResult(command.ToList<dynamic>());
+            }).ConfigureAwait(false);
+            if (records.Count > rowLimit) return new DosResult(0, null, "登录词条前缀超过行数预算。");
+            var rows = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+            var characters = 0;
+            foreach (object record in records)
+            {
+                var row = ToJObjectSafe(record);
+                var key = TokenString(row, "Key");
+                if (IsBlank(key) || !key.StartsWith("Msg.", StringComparison.OrdinalIgnoreCase)) continue;
+                characters += key.Length + (hasField ? (TokenString(row, field)?.Length ?? 0) : 0);
+                if (characters > 262144) return new DosResult(0, null, "登录词条前缀超过字符预算。");
+                rows[key] = row;
+            }
+            return new DosResult(1, DiyMessage.ProjectLangBundle(rows, lang, "Msg."));
+        }
+
         private static string LimitDiyLangRuntimeText(string value, int maxLength)
         {
             if (IsBlank(value))

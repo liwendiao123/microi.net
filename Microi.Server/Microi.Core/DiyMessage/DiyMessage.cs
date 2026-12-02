@@ -101,17 +101,22 @@ namespace Microi.net
 
         public static JObject GetLangBundle(string osClient, string lang = "cn", string prefix = "")
         {
-            var result = new JObject();
             if (osClient.DosIsNullOrWhiteSpace())
             {
                 osClient = DiyToken.GetCurrentOsClient();
             }
+            Dictionary<string, JObject> clientMsg = null;
+            if (!osClient.DosIsNullOrWhiteSpace()) Msg.TryGetValue(osClient, out clientMsg);
+            return ProjectLangBundle(clientMsg, lang, prefix);
+        }
+
+        internal static JObject ProjectLangBundle(IDictionary<string, JObject> clientMsg, string lang, string prefix)
+        {
+            var result = new JObject();
             lang = (lang ?? Lang).ToLower();
             try
             {
-                if (!osClient.DosIsNullOrWhiteSpace()
-                    && Msg.TryGetValue(osClient, out var clientMsg)
-                    && clientMsg != null)
+                if (clientMsg != null)
                 {
                     foreach (var item in clientMsg)
                     {
@@ -229,6 +234,7 @@ namespace Microi.net
 
         public static void ClearSourceTextCache(string osClient = "")
         {
+            FormEngineExtend.InvalidateLoginMessages(osClient);
             if (osClient.DosIsNullOrWhiteSpace())
             {
                 SourceTextLangCache.Clear();

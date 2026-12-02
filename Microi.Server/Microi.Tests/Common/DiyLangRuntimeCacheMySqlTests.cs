@@ -59,6 +59,16 @@ public class DiyLangRuntimeCacheMySqlTests
                 Assert.Equal(0, result.Code);
                 Assert.Contains("安全预算", result.Msg);
                 Assert.Equal("词条10508", DiyMessage.GetLang(tenant, "key-10508"));
+                db.FromSql("INSERT INTO diy_lang (Id,`Key`,ZhCN,En,IsDeleted) VALUES ('test-msg','Msg.Regression','词条','Message',0),('test-deleted','Msg.Deleted','已删除','Deleted',1)").ExecuteNonQuery();
+                var bundle = FormEngineExtend.ReadLoginMessageBundleAsync(tenant, "en").GetAwaiter().GetResult();
+                var values = Assert.IsType<JObject>((object)bundle.Data);
+                Assert.Equal(1, bundle.Code);
+                Assert.Equal("Message", values.Value<string>("Msg.Regression"));
+                Assert.Null(values["Msg.Deleted"]);
+                Assert.Null(values["key-10508"]);
+                values["Msg.Regression"] = "changed by caller";
+                var repeat = FormEngineExtend.ReadLoginMessageBundleAsync(tenant, "en").GetAwaiter().GetResult();
+                Assert.Equal("Message", ((JObject)repeat.Data).Value<string>("Msg.Regression"));
             });
             SaaSRuntimeConfigurationScope.Run(new JObject(), () =>
             {

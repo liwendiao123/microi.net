@@ -202,7 +202,11 @@ namespace Microi.net
                 if (normalizedPrefix.Length > 100)
                     return new DosResult(0, null, "Prefix长度不能超过100。");
                 if (!await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(osClient).ConfigureAwait(false))
+                {
+                    if (string.Equals(normalizedPrefix, "Msg.", StringComparison.OrdinalIgnoreCase))
+                        return await FormEngineExtend.ReadLoginMessageBundleAsync(osClient, lang).ConfigureAwait(false);
                     return new DosResult(0, null, "语言词条正在加载，请稍后重试。");
+                }
                 return new DosResult(1, DiyMessage.GetLangBundle(osClient, lang, normalizedPrefix));
             }
             catch (Exception)
