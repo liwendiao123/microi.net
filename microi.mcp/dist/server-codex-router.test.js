@@ -68,7 +68,8 @@ test('普通 MCP 宿主初始化也收到跨模型的版本与自动更新基础
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     try {
         assert.match(client.getInstructions() || '', /任何 AI 模型强制读取/);
-        assert.match(client.getInstructions() || '', /Microi吾码开发工具版本/);
+        assert.match(client.getInstructions() || '', /版本与进度播报按当前对话选定并核验的 MCP 连接/);
+        assert.match(client.getInstructions() || '', /握手成功只能证明入口可用/);
         assert.match(client.getInstructions() || '', /microi update --background/);
         assert.match(client.getInstructions() || '', /microi-system-delivery\/SKILL\.md/);
         assert.match(client.getInstructions() || '', /microi-system-delivery\/references\/progressive-01-标准工作流\.md/);
@@ -113,7 +114,7 @@ test('microi_codex discovers and invokes existing tools through one entry point'
         const instructions = client.getInstructions() || '';
         assert.match(instructions, /workspace-conventions\/SKILL\.md/);
         assert.match(instructions, /microi update --background/);
-        assert.match(instructions, /Microi吾码开发工具版本/);
+        assert.match(instructions, /首次报告对应 CLI 的实际版本/);
         const tools = await client.listTools();
         assert.equal(tools.tools.length, 1);
         assert.ok(tools.tools.some(tool => tool.name === 'microi_codex'));
