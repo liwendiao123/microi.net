@@ -60,6 +60,9 @@ namespace Microi.net
 
         public List<OsClientDataBase> DataBases { get; set; } //ConcurrentDictionary
 
+        // 仅保留停用记录的别名供 V8 诊断，避免把停用配置或凭据交给脚本。
+        internal IReadOnlySet<string> DisabledExtensionDatabaseKeys { get; set; }
+
         /// <summary>
         /// 当前进程是否已经完成扩展数据库列表初始化。
         /// DataBases 为空列表表示“已加载且没有扩展库”，不能与尚未加载混为一谈，

@@ -37,7 +37,7 @@
 
 `JobParam` 是可选参数。旧后端读取任务明细时，可能因历史任务未保存这个键而抛出 `Key JobParam not found`。每分钟刷新任务时间也曾走同一详情入口，所以多条任务会同时报错。升级调度后端后，详情将缺省参数按空值返回，周期刷新只读取 Quartz 触发器时间。已有参数继续按原值读取。
 
-如果运行触发器尚未登记，时间刷新保留已有时间，每个租户每轮最多记录一条同步异常摘要。该摘要属于调度诊断，查询系统日志中的 `ScheduleTimeSyncIncomplete`。对应任务是否真正运行，可用当前节点执行计数、`LastTime` 和 MongoDB 中 `TargetType=ScheduledJob` 的记录交叉验证。
+如果运行触发器尚未登记，时间刷新保留已有时间。故障摘要变化时立即记录，相同摘要在每个 15 分钟窗口最多入队一次。共用日志库的节点以相同事件 ID 合并记录。通过系统日志中的 `ScheduleTimeSyncIncomplete` 查看这类诊断。对应任务是否真正运行，可用当前节点执行计数、`LastTime` 和 MongoDB 中 `TargetType=ScheduledJob` 的记录交叉验证。
 
 ## 运行时间刷新不生成配置版本
 

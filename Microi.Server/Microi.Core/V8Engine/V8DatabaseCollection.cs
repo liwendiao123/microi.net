@@ -18,6 +18,7 @@ namespace Microi.net
         // 未配置完成的扩展库阻断主库 CRUD、登录和平台升级；错误仍在实际使用时抛出。
         private readonly Dictionary<string, Lazy<DbSession>> sessions = new Dictionary<string, Lazy<DbSession>>(StringComparer.OrdinalIgnoreCase);
         private readonly ConditionalWeakTable<Exception, string> initializationFailures = new();
+        private readonly IReadOnlySet<string> disabledKeys;
         private static readonly HashSet<string> ReservedKeys = new HashSet<string>(
             new[] { "Open", "Count", "Keys", "Values", "Comparer", "Add", "AddLazy", "Remove", "Clear", "ContainsKey", "TryGetValue" },
             StringComparer.OrdinalIgnoreCase);
@@ -25,6 +26,16 @@ namespace Microi.net
         public V8DatabaseCollection()
         {
         }
+
+        internal V8DatabaseCollection(IReadOnlySet<string> disabledKeys, bool catalogUnavailable)
+        {
+            this.disabledKeys = disabledKeys;
+            CatalogUnavailable = catalogUnavailable;
+        }
+
+        internal bool CatalogUnavailable { get; }
+
+        internal bool IsDisabled(string key) => disabledKeys?.Contains(key) == true;
 
         public DbSession this[string key]
         {

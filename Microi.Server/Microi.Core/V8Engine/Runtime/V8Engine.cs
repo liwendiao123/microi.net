@@ -740,11 +740,17 @@ namespace Microi.net
         /// </summary>
         public async Task<DosResult<V8EngineParam>> Run(V8EngineParam param)
         {
+            // V8 参数会暴露给业务脚本。诊断始终使用执行前的租户和脚本标识，避免写入另一租户或归因到其它资源。
+            var diagnosticTenant = param?.OsClient;
+            var diagnosticApiKey = param?.ApiEngineKey;
+            var diagnosticEvent = param?.EventName;
+            var diagnosticScript = param?.DiagnosticResourceKey ?? diagnosticApiKey ?? diagnosticEvent;
+            var diagnosticDatabases = param?.Dbs;
             string observationTable = "";
             try { observationTable = DynamicHelper.GetDynamicStringValue(param?.TableModel, "Name"); } catch { }
             using var observationActivity = MicroiTraceContext.StartActivity("Microi.V8");
-            using var observation = ExecutionObservation.Enter("V8", param?.DiagnosticResourceKey ?? param?.ApiEngineKey ?? param?.EventName,
-                param?.OsClient, observationTable, param?.EventName, param?.V8Code);
+            using var observation = ExecutionObservation.Enter("V8", diagnosticScript,
+                diagnosticTenant, observationTable, diagnosticEvent, param?.V8Code);
             Engine engine = null;
             bool isNewEngine = false;
             V8ExecutionLease executionLease = null;
@@ -859,7 +865,7 @@ namespace Microi.net
 
                 engine.SetValue("V8", param);
                 var tenantExecution = V8TenantContext.Current;
-                tenantExecution.ExternalDatabases = param.Dbs;
+                tenantExecution.ExternalDatabases = diagnosticDatabases;
                 tenantExecution.ScriptEngine = engine;
 
                 // 注入所有已注册的扩展对象（Alipay、WeChat 等）
@@ -931,7 +937,7 @@ namespace Microi.net
                     ? $"，脚本位置=[行:{lineNumber},列:{columnNumber}]"
                     : "";
                 var contextText =
-                    $"OsClient=[{param?.OsClient ?? "-"}]，ApiEngineKey=[{param?.ApiEngineKey ?? "-"}]，EventName=[{param?.EventName ?? "-"}]";
+                    $"OsClient=[{diagnosticTenant ?? "-"}]，ApiEngineKey=[{diagnosticApiKey ?? "-"}]，EventName=[{diagnosticEvent ?? "-"}]";
                 var innerMostException = ex;
                 while (innerMostException.InnerException != null)
                 {
@@ -955,10 +961,11 @@ namespace Microi.net
                     throw new OperationCanceledException("V8执行已由请求方、后台任务或节点停止信号取消。", ex, cancellationToken);
                 }
 
-                var databaseFailure = V8ExternalDatabaseDiagnostics.Resolve(ex, param, executingScript, scriptLineOffset);
+                var databaseFailure = V8ExternalDatabaseDiagnostics.Resolve(ex, diagnosticDatabases, diagnosticScript,
+                    executingScript, scriptLineOffset);
                 if (databaseFailure != null)
                 {
-                    MicroiEngine.QueueSystemLog(param?.OsClient, "V8", databaseFailure.Code,
+                    MicroiEngine.QueueSystemLog(diagnosticTenant, "V8", databaseFailure.Code,
                         "V8 扩展数据库执行失败", $"{contextText}，{databaseFailure.Message}", 3, false,
                         databaseFailure.Script);
                     return new DosResult<V8EngineParam>(0, null, databaseFailure.Message, new
@@ -978,7 +985,7 @@ namespace Microi.net
                 var limitDiagnostic = BuildLimitDiagnostic(param, ex, effectiveMessage);
 
                 MicroiEngine.QueueSystemLog(
-                    param?.OsClient,
+                    diagnosticTenant,
                     "V8",
                     limitDiagnostic == null ? "ExecutionFailed" : limitDiagnostic.Code,
                     limitDiagnostic == null ? "V8Engine.Run 执行异常" : "V8执行触发资源预算",
@@ -988,7 +995,7 @@ namespace Microi.net
                         : $"，限制类型=[{limitDiagnostic.LimitType}]，限制值=[{limitDiagnostic.Limit} {limitDiagnostic.Unit}]，调用深度=[{limitDiagnostic.CurrentDepth}]"),
                     3,
                     false,
-                    !string.IsNullOrWhiteSpace(param?.ApiEngineKey) ? param.ApiEngineKey : param?.EventName,
+                    diagnosticScript,
                     ex.StackTrace?.Length > 2000 ? ex.StackTrace.Substring(0, 2000) : ex.StackTrace);
 
                 var errorDetails = new

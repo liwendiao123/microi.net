@@ -90,11 +90,12 @@ namespace Microi.net
                 string.Equals(previous, key, StringComparison.OrdinalIgnoreCase) ? previous : string.Empty);
         }
 
-        internal static Failure Resolve(Exception exception, V8EngineParam param, Script script, int lineOffset)
+        internal static Failure Resolve(Exception exception, V8DatabaseCollection databases, string scriptKey,
+            Script script, int lineOffset)
         {
             try
             {
-                return ResolveCore(exception, param, script, lineOffset);
+                return ResolveCore(exception, databases, scriptKey, script, lineOffset);
             }
             catch (Exception error) when (IsDiagnosticFailure(error))
             {
@@ -103,10 +104,10 @@ namespace Microi.net
             }
         }
 
-        private static Failure ResolveCore(Exception exception, V8EngineParam param, Script script, int lineOffset)
+        private static Failure ResolveCore(Exception exception, V8DatabaseCollection databases, string scriptKey,
+            Script script, int lineOffset)
         {
             var execution = V8TenantContext.Current;
-            var databases = execution?.ExternalDatabases ?? param?.Dbs;
             var error = exception switch
             {
                 JavaScriptException js => js.Error,
@@ -136,11 +137,12 @@ namespace Microi.net
             }
 
             if (failure == null) return null;
-            var scriptKey = param?.DiagnosticResourceKey ?? param?.ApiEngineKey ?? param?.EventName;
+            int? line = failure.Line > lineOffset ? failure.Line - lineOffset : null;
             return failure with
             {
                 Script = string.IsNullOrWhiteSpace(scriptKey) ? null : GetSafeLabel(scriptKey, "当前 V8 脚本"),
-                Line = failure.Line > lineOffset ? failure.Line - lineOffset : null
+                Line = line,
+                Column = line.HasValue ? failure.Column : null
             };
         }
 
@@ -242,8 +244,12 @@ namespace Microi.net
             var label = GetSafeLabel(key, "未知别名");
             if (match.Groups["value"].Value == "undefined" && !databases.ContainsKey(key))
             {
-                return new Failure("V8_DB_NOT_CONFIGURED", label, "MissingOrDisabled",
-                    "未配置或已停用，请在当前租户的数据库管理中检查该库。", Line: property.Line, Column: property.Column + 1);
+                var (code, reason, detail) = databases.CatalogUnavailable
+                    ? ("V8_DB_CATALOG_UNAVAILABLE", "CatalogUnavailable", "所属租户的扩展数据库目录读取失败，请检查主库和数据库管理配置。")
+                    : databases.IsDisabled(key)
+                        ? ("V8_DB_DISABLED", "Disabled", "已停用，请在当前租户的数据库管理中检查该库。")
+                        : ("V8_DB_NOT_CONFIGURED", "Missing", "未配置，请在当前租户的数据库管理中检查该库。");
+                return new Failure(code, label, reason, detail, Line: property.Line, Column: property.Column + 1);
             }
             if (databases.IsEmptySession(key))
             {

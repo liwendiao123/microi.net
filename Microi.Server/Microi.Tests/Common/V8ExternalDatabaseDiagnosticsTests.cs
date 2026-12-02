@@ -26,7 +26,7 @@ public sealed class V8ExternalDatabaseDiagnosticsTests
         Assert.Equal("Fixture.BomLookup", failure.Script);
         Assert.Equal(line, failure.Line);
         Assert.Equal(column, failure.Column);
-        Assert.Contains("未配置或已停用", failure.Message);
+        Assert.Contains("未配置", failure.Message);
     }
 
     [Theory]
@@ -56,16 +56,48 @@ public sealed class V8ExternalDatabaseDiagnosticsTests
     }
 
     [Fact]
-    public async Task DisabledAliasDoesNotReuseAnOldSession()
+    public async Task ReloadedCatalogReportsMissingDisabledAndUnavailableSeparately()
     {
-        var databases = new V8DatabaseCollection();
-        databases.AddLazy("Tiptop", () => throw new InvalidOperationException("Disabled factory must not run"));
-        Assert.True(databases.Remove("Tiptop"));
+        using var fixture = new PasswordSqliteFixture();
+        var client = OsClientExtend.ClientList[fixture.Tenant];
+        Assert.Null(OsClientExtend.InitOsClientDataBases(fixture.Db, client));
+        Assert.False(client.DataBasesInitialized);
+        var unavailable = await RunScript("V8.Dbs.tiptop.FromSql('SELECT 1')", OsClient.GetAllClientDataBase(client));
+        Assert.Equal("V8_DB_CATALOG_UNAVAILABLE", unavailable.Failure?.Code);
+        Assert.Equal(1, unavailable.Failure?.Line);
 
-        var failure = (await RunScript("V8.Dbs.tiptop.FromSql('SELECT 1')", databases)).Failure;
+        fixture.Run("""
+            CREATE TABLE microi_database(Id TEXT PRIMARY KEY, DbName TEXT, DbKey TEXT, IsEnable INTEGER, IsDeleted INTEGER);
+            """);
+        fixture.Run("INSERT INTO microi_database VALUES('live','Live','Tiptop',1,0),('gone','Gone','Gone',0,1),('off','Fallback','',NULL,0)");
+        Assert.Same(client, OsClientExtend.InitOsClientDataBases(fixture.Db, client));
+        Assert.True(OsClient.GetAllClientDataBase(client).ContainsKey("Tiptop"));
 
-        Assert.NotNull(failure);
-        Assert.Equal("V8_DB_NOT_CONFIGURED", failure.Code);
+        fixture.Run("UPDATE microi_database SET IsEnable=0 WHERE Id='live'");
+        Assert.Same(client, OsClientExtend.InitOsClientDataBases(fixture.Db, client));
+        var catalog = OsClient.GetAllClientDataBase(client);
+        Assert.Empty(catalog.Keys);
+        var disabled = await RunScript("V8.Dbs.tiptop.FromSql('SELECT 1')", catalog);
+        Assert.Equal("V8_DB_DISABLED", disabled.Failure?.Code);
+        var fallback = await RunScript("V8.Dbs.Fallback.FromSql('SELECT 1')", catalog);
+        Assert.Equal("V8_DB_DISABLED", fallback.Failure?.Code);
+        var missing = await RunScript("V8.Dbs.Gone.FromSql('SELECT 1')", catalog);
+        Assert.Equal("V8_DB_NOT_CONFIGURED", missing.Failure?.Code);
+        var optional = await RunScript("typeof V8.Dbs.tiptop === 'undefined'", catalog);
+        Assert.True(optional.Value.AsBoolean());
+    }
+
+    [Fact]
+    public async Task DiagnosticKeepsTheScriptIdentityCapturedBeforeEvaluation()
+    {
+        var result = await RunScript("""
+            V8.ApiEngineKey = 'Other.Resource';
+            V8.EventName = 'Other.Event';
+            V8.Dbs.Tiptop.FromSql('SELECT 1');
+            """);
+
+        Assert.Equal("Fixture.BomLookup", result.Failure?.Script);
+        Assert.Equal(3, result.Failure?.Line);
     }
 
     [Theory]
@@ -133,7 +165,7 @@ public sealed class V8ExternalDatabaseDiagnosticsTests
             () => session.Db.CreateConnectionAsync(cancellation.Token));
 
         Assert.False(Database.TryGetConnectionOpenFailure(error, out _));
-        Assert.Null(V8ExternalDatabaseDiagnostics.Resolve(error, new V8EngineParam { Dbs = databases }, null, 0));
+        Assert.Null(V8ExternalDatabaseDiagnostics.Resolve(error, databases, null, null, 0));
     }
 
     private static async Task<(JsValue Value, Exception? Error, V8ExternalDatabaseDiagnostics.Failure? Failure)> RunScript(
@@ -141,7 +173,8 @@ public sealed class V8ExternalDatabaseDiagnosticsTests
     {
         var runtime = new V8Engine();
         var engine = runtime.CreateEngine();
-        var param = new V8EngineParam { Dbs = databases ?? new V8DatabaseCollection(), DiagnosticResourceKey = "Fixture.BomLookup" };
+        var param = new V8EngineParam { Dbs = databases ?? new V8DatabaseCollection(), ApiEngineKey = "Fixture.BomLookup" };
+        var scriptKey = param.ApiEngineKey;
         using var scope = V8TenantContext.Enter("diagnostic_fixture");
         var execution = V8TenantContext.Current;
         execution.ExternalDatabases = param.Dbs;
@@ -155,7 +188,8 @@ public sealed class V8ExternalDatabaseDiagnosticsTests
         }
         catch (Exception error)
         {
-            return (JsValue.Undefined, error, V8ExternalDatabaseDiagnostics.Resolve(error, param, prepared.Program, lineOffset));
+            return (JsValue.Undefined, error, V8ExternalDatabaseDiagnostics.Resolve(error, execution.ExternalDatabases,
+                scriptKey, prepared.Program, lineOffset));
         }
         finally
         {

@@ -173,6 +173,7 @@ namespace Microi.net
                     lock (client)
                     {
                         client.DataBases = null;
+                        client.DisabledExtensionDatabaseKeys = null;
                         client.DataBasesInitialized = false;
                         client.DataBasesLoadedAtUtc = default(DateTime);
                         client.DataBasesVersion = version - 1;
@@ -184,9 +185,13 @@ namespace Microi.net
             {
                 if (ClientList.TryGetValue(osClient, out var client) && client != null)
                 {
-                    client.DataBases = null;
-                    client.DataBasesInitialized = false;
-                    client.DataBasesLoadedAtUtc = default(DateTime);
+                    lock (client)
+                    {
+                        client.DataBases = null;
+                        client.DisabledExtensionDatabaseKeys = null;
+                        client.DataBasesInitialized = false;
+                        client.DataBasesLoadedAtUtc = default(DateTime);
+                    }
                 }
                 return new DosResult(0, null, "扩展数据库共享缓存刷新失败：" + ex.Message);
             }
@@ -1308,52 +1313,56 @@ namespace Microi.net
         /// <returns></returns>
         public static OsClientSecret InitOsClientDataBases(DbSession db, OsClientSecret secret)
         {
-
-            try
+            lock (secret)
             {
-                TryGetExtensionDatabaseVersion(secret.OsClient, out var versionBefore);
-                List<OsClientDataBase> microiDatabaseList = null;
-                var stableVersion = versionBefore;
-                for (var attempt = 0; attempt < 2; attempt++)
+                try
                 {
+                    TryGetExtensionDatabaseVersion(secret.OsClient, out var versionBefore);
+                    List<OsClientDataBase> rows = null;
+                    var loadedVersion = versionBefore;
                     var left = db.Db.DbProvider.LeftToken;
                     var right = db.Db.DbProvider.RightToken;
                     var sql = $"select * from {left}microi_database{right} " +
-                              $"where {left}IsEnable{right}=1 and {left}IsDeleted{right}=0";
-                    microiDatabaseList = db.FromSql(sql)
-                        .ToList<OsClientDataBase>();
-                    if (!TryGetExtensionDatabaseVersion(secret.OsClient, out var versionAfter)
-                        || versionAfter == versionBefore)
+                              $"where {left}IsDeleted{right}=0";
+                    for (var attempt = 0; attempt < 2; attempt++)
                     {
-                        stableVersion = versionAfter;
-                        break;
+                        loadedVersion = versionBefore;
+                        rows = db.FromSql(sql).ToList<OsClientDataBase>();
+                        if (!TryGetExtensionDatabaseVersion(secret.OsClient, out var versionAfter)
+                            || versionAfter == versionBefore)
+                            break;
+                        versionBefore = versionAfter;
                     }
-                    versionBefore = versionAfter;
-                    stableVersion = versionAfter;
-                }
-                if (microiDatabaseList.Any())
-                {
-                    secret.DataBases = microiDatabaseList;
-                    foreach (var item in secret.DataBases)
-                    {
 
+                    // 从同一份目录区分未配置与停用。旧代码使用 select * 兼容缺少可选列的旧表。
+                    // IsEnable 未明确启用的记录只保留别名，不会进入连接工厂。
+                    var enabled = new List<OsClientDataBase>();
+                    var disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var row in rows)
+                    {
+                        if (row.IsEnable == "1")
+                            enabled.Add(row);
+                        else
+                        {
+                            var key = row.DbKey.DosIsNullOrWhiteSpace() ? row.DbName : row.DbKey;
+                            if (!key.DosIsNullOrWhiteSpace()) disabled.Add(key);
+                        }
                     }
+                    secret.DataBases = enabled;
+                    secret.DisabledExtensionDatabaseKeys = disabled;
+                    secret.DataBasesInitialized = true;
+                    secret.DataBasesLoadedAtUtc = DateTime.UtcNow;
+                    secret.DataBasesVersion = loadedVersion;
+                    return secret;
                 }
-                else
+                catch (Exception error) when (error is not (OperationCanceledException or OutOfMemoryException))
                 {
                     secret.DataBases = new List<OsClientDataBase>();
+                    secret.DisabledExtensionDatabaseKeys = null;
+                    secret.DataBasesInitialized = false;
+                    secret.DataBasesLoadedAtUtc = default(DateTime);
+                    return null;
                 }
-                secret.DataBasesInitialized = true;
-                secret.DataBasesLoadedAtUtc = DateTime.UtcNow;
-                secret.DataBasesVersion = stableVersion;
-                return secret;
-            }
-            catch (Exception ex)
-            {
-                secret.DataBases = new List<OsClientDataBase>();
-                secret.DataBasesInitialized = false;
-                secret.DataBasesLoadedAtUtc = default(DateTime);
-                return null;
             }
         }
         /// <summary>

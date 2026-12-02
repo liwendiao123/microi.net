@@ -42,7 +42,7 @@ Quartz 管理能力包含查询、添加、更新、暂停、恢复、删除任�
 - Quartz 周期同步 `LastTime/NextTime` 是运行状态投影，不能调用通用 `UptFormData` 生成配置版本或数据日志；用户保存名称、Cron、代码等配置仍走原表单事件和版本链路。
 - 只读取 Id、任务名和两个时间列；时间未变化时不写入。变化时由可信调度内核向同一租户主库执行固定两列参数化 CAS，匹配原时间、任务名、正常状态与未删除条件；并发/陈旧结果命中 0 行时不重放。
 - 编辑 Cron 重建触发器后，Quartz 的 PreviousFireTime 可能为空；同步时不得因此清空数据库已有的 `LastTime`，新的 `NextTime` 仍应更新。验收需覆盖“已执行任务改到当天已过时间，下一次排到次日”的场景，并分别核对新旧执行日志。
-- `Key JobParam not found` 对应旧后端详情将可选参数按必填键读取。新版详情兼容历史缺键，时间刷新只读同租户的触发器，未登记或无触发器时保留已保存的时间。读写异常按租户、每轮汇总为一条 `ScheduleTimeSyncIncomplete` 系统诊断；它不能代替 MongoDB 中实际的 `ScheduledJob` 执行记录。
+- `Key JobParam not found` 对应旧后端详情将可选参数按必填键读取。新版详情兼容历史缺键，时间刷新只读同租户的触发器，未登记或无触发器时保留已保存的时间。`ScheduleTimeSyncIncomplete` 按租户合并故障，摘要变化立即记录，相同摘要在每个 15 分钟窗口最多入队一次。共用日志库的节点以相同事件 ID 合并记录。核查任务执行时另查 MongoDB 中的 `ScheduledJob` 记录。
 - 历史版本保留不自动删除。持续高 CPU 时核对 `mic_data_version` 实际物理索引，不以应用包已声明索引推断旧库已安装；用 MCP 回读 `(TableId,TableRowId,CreateTime)`，并比较 MySQL digest 两次采样的执行数、扫描行数与耗时差值。
 - 此修复要求更新调度后端；既有 `platform-schedule-job`、任务元数据及 MCP 查询/保存协议保持兼容。验收覆盖两租户同名任务、两连接竞争、未变化、暂停/软删除/重命名后陈旧写入、主库选择和配置字段不变。
 

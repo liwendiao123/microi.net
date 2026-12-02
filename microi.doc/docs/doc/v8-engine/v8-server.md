@@ -1529,7 +1529,9 @@ var count = V8.Db.FromSql("select count(1) from sys_user where Status = @p0")
 
 | 编码 | 排查方向 |
 | --- | --- |
-| `V8_DB_NOT_CONFIGURED` | 核对当前租户中该 `DbKey` 是否已配置并启用。 |
+| `V8_DB_NOT_CONFIGURED` | 当前租户的数据库管理中没有这个 `DbKey`。核对别名和环境。 |
+| `V8_DB_DISABLED` | 找到了记录，但未启用。按业务和数据库权限确认能否启用。 |
+| `V8_DB_CATALOG_UNAVAILABLE` | 读取租户的扩展库目录失败。检查主库和数据库管理配置。 |
 | `V8_DB_CONFIGURATION_INVALID` | 核对该条记录的数据库类型与连接配置。 |
 | `V8_DB_CONNECTION_FAILED` | 根据中文提示检查网络、凭据、证书、数据库服务或连接池。 |
 
