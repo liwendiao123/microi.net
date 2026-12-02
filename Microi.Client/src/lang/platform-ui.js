@@ -603,30 +603,50 @@ Object.assign(appearanceEn, {
 const presentationZhCn = {
     pageField: "本页{label}", fieldTotal: "{label}合计", filteredResults: "筛选结果",
     pageRecords: "本页展示", recordUnit: "条", defaultDescription: "{label}的业务数据、进度与关键指标",
-    recordDetails: "记录详情", relatedDetails: "关联明细", relatedCount: "{label}数量", dateRangeSeparator: "至"
+    recordDetails: "记录详情", relatedDetails: "关联明细", relatedCount: "{label}数量", dateRangeSeparator: "至",
+    formSection: "表单分组", formInformation: "表单信息", sections: "表单分组", itemCount: "{count} 项",
+    requiredCount: "{count} 必填项", searchFields: "搜索字段", matchingFields: "{count} 项匹配",
+    switchRecord: "搜索并切换记录", totalRecords: "共 {count} 条", statusCompleted: "完成"
 };
 const presentationZhTw = {
     pageField: "本頁{label}", fieldTotal: "{label}合計", filteredResults: "篩選結果",
     pageRecords: "本頁顯示", recordUnit: "筆", defaultDescription: "{label}的業務資料、進度與關鍵指標",
-    recordDetails: "記錄詳情", relatedDetails: "關聯明細", relatedCount: "{label}數量", dateRangeSeparator: "至"
+    recordDetails: "記錄詳情", relatedDetails: "關聯明細", relatedCount: "{label}數量", dateRangeSeparator: "至",
+    formSection: "表單分組", formInformation: "表單資訊", sections: "表單分組", itemCount: "{count} 項",
+    requiredCount: "{count} 必填項", searchFields: "搜尋欄位", matchingFields: "{count} 項相符",
+    switchRecord: "搜尋並切換記錄", totalRecords: "共 {count} 筆", statusCompleted: "完成"
 };
 const presentationEn = {
     pageField: "{label} on this page", fieldTotal: "Total {label}", filteredResults: "Filtered results",
     pageRecords: "Records on this page", recordUnit: " records", defaultDescription: "Data, progress and key metrics for {label}",
-    recordDetails: "Record details", relatedDetails: "Related records", relatedCount: "Count of {label}", dateRangeSeparator: "to"
+    recordDetails: "Record details", relatedDetails: "Related records", relatedCount: "Count of {label}", dateRangeSeparator: "to",
+    formSection: "Form section", formInformation: "Form information", sections: "Form sections", itemCount: "{count} items",
+    requiredCount: "{count} required", searchFields: "Search fields", matchingFields: "{count} matches",
+    switchRecord: "Find and switch records", totalRecords: "{count} records", statusCompleted: "Completed"
 };
 const presentationVi = {
     pageField: "{label} trên trang này", fieldTotal: "Tổng {label}", filteredResults: "Kết quả lọc",
     pageRecords: "Số bản ghi trên trang", recordUnit: " bản ghi", defaultDescription: "Dữ liệu, tiến độ và chỉ số chính của {label}",
-    recordDetails: "Chi tiết bản ghi", relatedDetails: "Bản ghi liên quan", relatedCount: "Số lượng {label}", dateRangeSeparator: "đến"
+    recordDetails: "Chi tiết bản ghi", relatedDetails: "Bản ghi liên quan", relatedCount: "Số lượng {label}", dateRangeSeparator: "đến",
+    formSection: "Nhóm biểu mẫu", formInformation: "Thông tin biểu mẫu", sections: "Các nhóm biểu mẫu", itemCount: "{count} mục",
+    requiredCount: "{count} mục bắt buộc", searchFields: "Tìm trường", matchingFields: "{count} kết quả khớp",
+    switchRecord: "Tìm và chuyển bản ghi", totalRecords: "Tổng {count} bản ghi", statusCompleted: "Hoàn thành"
+};
+
+const frameworkLabels = {
+    "zh-CN": { navigation: "顶部导航", memory: "内存", systemDisk: "系统盘", dataDisk: "数据盘", gpuMemory: "显存", temperature: "温度", status: "运行状态", used: "{label}已用" },
+    "zh-TW": { navigation: "頂部導覽", memory: "記憶體", systemDisk: "系統磁碟", dataDisk: "資料磁碟", gpuMemory: "顯示記憶體", temperature: "溫度", status: "運行狀態", used: "{label}已使用" },
+    en: { navigation: "Top navigation", memory: "Memory", systemDisk: "System disk", dataDisk: "Data disk", gpuMemory: "GPU memory", temperature: "Temperature", status: "System status", used: "{label} usage" },
+    vi: { navigation: "Điều hướng trên cùng", memory: "Bộ nhớ", systemDisk: "Ổ hệ thống", dataDisk: "Ổ dữ liệu", gpuMemory: "Bộ nhớ GPU", temperature: "Nhiệt độ", status: "Trạng thái hệ thống", used: "{label} đã dùng" }
 };
 
 export const platformUiMessages = {
-    "zh-CN": { Msg: { FrameworkAppearance: appearanceZhCn, Mobile: mobileZhCn, PageEngine: pageEngineZhCn, PrintEngine: printEngineZhCn, FormPresentation: presentationZhCn } },
-    "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw, FormPresentation: presentationZhTw } },
-    en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn, FormPresentation: presentationEn } },
+    "zh-CN": { Msg: { FrameworkAppearance: appearanceZhCn, Mobile: mobileZhCn, PageEngine: pageEngineZhCn, PrintEngine: printEngineZhCn, FormPresentation: presentationZhCn, FrameworkLabels: frameworkLabels["zh-CN"] } },
+    "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw, FormPresentation: presentationZhTw, FrameworkLabels: frameworkLabels["zh-TW"] } },
+    en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn, FormPresentation: presentationEn, FrameworkLabels: frameworkLabels.en } },
     vi: { Msg: {
         SerialNo: "STT",
-        FormPresentation: presentationVi
+        FormPresentation: presentationVi,
+        FrameworkLabels: frameworkLabels.vi
     } }
 };

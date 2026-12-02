@@ -1481,6 +1481,10 @@ namespace Microi.net
                 row["Name"] = GetMetadataLang(osClient, LangKeySysMenu(TokenString(row, "Id")), name, lang);
             }
             TranslateSysMenuButtonFields(row, osClient, lang);
+            if (!DiyMessage.IsDefaultLang(lang))
+            {
+                LocalizeSysMenuColumnTitles(row, (key, sourceText) => GetMetadataLang(osClient, key, sourceText, lang));
+            }
             TranslateChildMenus(row, osClient, lang);
             return row;
         }
@@ -2575,6 +2579,7 @@ namespace Microi.net
                         .ToList();
                     return Task.FromResult(data);
                 });
+                 var originalFieldLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                  if (fieldRows != null)
                  {
                      var fieldProgressCurrent = 0;
@@ -2600,6 +2605,8 @@ namespace Microi.net
                         }
                         if (!IsBlank(label))
                         {
+                            var fieldId = TokenString(row, "Id");
+                            if (!IsBlank(fieldId)) originalFieldLabels[fieldId] = label;
                             await EnsureDiyLangMetadataAsync(osClient, LangKeyDiyField(tableName, fieldName), label, null, true, langConfigs);
                         }
                         await SyncDiyFieldTabLangRows(osClient, tableName, fieldName, row, langConfigs);
@@ -2616,7 +2623,7 @@ namespace Microi.net
                 var menuRows = await RunDiyLangDbOperationAsync(osClient, () =>
                 {
                     var db = OsClientExtend.GetClient(osClient).Db;
-                    var data = db.FromSql(@"SELECT `Id`, `Name`, `MoreBtns`, `FormBtns`, `BatchSelectMoreBtns`, `PageTabs`, `ExportMoreBtns`, `PageBtns`
+                    var data = db.FromSql(@"SELECT `Id`, `Name`, `SelectFields`, `MoreBtns`, `FormBtns`, `BatchSelectMoreBtns`, `PageTabs`, `ExportMoreBtns`, `PageBtns`
                             FROM `sys_menu`
                             WHERE `IsDeleted` <> 1 OR `IsDeleted` IS NULL
                             LIMIT 100000")
@@ -2645,6 +2652,10 @@ namespace Microi.net
                         }
                         await EnsureDiyLangMetadataAsync(osClient, LangKeySysMenu(menuId), name, null, true, langConfigs);
                         await SyncSysMenuButtonLangRows(osClient, row, langConfigs);
+                        foreach (var column in GetSysMenuColumnTitles(row, originalFieldLabels))
+                        {
+                            await EnsureDiyLangMetadataAsync(osClient, column.Key, column.SourceText, null, true, langConfigs);
+                        }
                         IncJObjectInt(stats, "Menus");
                         if (stats.Value<int>("Menus") % 25 == 0)
                         {
@@ -4512,6 +4523,73 @@ namespace Microi.net
                 {
                     row[fieldName] = buttons.ToString(Newtonsoft.Json.Formatting.None);
                 }
+            }
+        }
+
+        private static string GetSysMenuColumnTitleKey(string menuId, JObject column, string sourceText)
+        {
+            // 同一字段可能以多个 JOIN 别名显示，且历史菜单标题可以与字段名不同。
+            // 原文纳入稳定键，改标题后不会沿用旧含义的词条。
+            var fieldKey = TokenString(column, "Id");
+            if (IsBlank(fieldKey))
+            {
+                fieldKey = TokenString(column, "Name");
+            }
+            var hash = BuildDiyLangKeyHash($"{fieldKey}\n{TokenString(column, "AsName")}\n{sourceText}");
+            return $"sys_menu:{menuId}:SelectFields:{hash}:Label";
+        }
+
+        internal static IEnumerable<(string Key, string SourceText)> GetSysMenuColumnTitles(
+            JObject menu, IReadOnlyDictionary<string, string> originalFieldLabels)
+        {
+            var menuId = TokenString(menu, "Id");
+            var columns = ParseJArrayFlexible(menu?["SelectFields"]);
+            if (IsBlank(menuId) || columns == null)
+            {
+                yield break;
+            }
+            foreach (var column in columns.OfType<JObject>())
+            {
+                var label = TokenString(column, "Label");
+                var fieldId = TokenString(column, "Id");
+                if (IsBlank(label)) continue;
+                // 全量同步已预读字段原文，旧快照沿用字段词条，避免逐列取库或重复写入。
+                if (!IsBlank(fieldId) && originalFieldLabels.TryGetValue(fieldId, out var originalLabel)
+                    && string.Equals(label, originalLabel, StringComparison.Ordinal)) continue;
+                yield return (GetSysMenuColumnTitleKey(menuId, column, label), label);
+            }
+        }
+
+        internal static void LocalizeSysMenuColumnTitles(JObject menu, Func<string, string, string> translate)
+        {
+            var menuId = TokenString(menu, "Id");
+            var original = menu?["SelectFields"];
+            var columns = ParseJArrayFlexible(original);
+            if (IsBlank(menuId) || columns == null)
+            {
+                return;
+            }
+            var changed = false;
+            foreach (var column in columns.OfType<JObject>())
+            {
+                // 每次输出从原文与当前语言重新生成，防止上游回传的展示值串到别的语言。
+                changed |= column.Remove("_DisplayLabel");
+                var label = TokenString(column, "Label");
+                if (IsBlank(label))
+                {
+                    continue;
+                }
+                var translated = translate(GetSysMenuColumnTitleKey(menuId, column, label), label);
+                if (!IsBlank(translated) && !string.Equals(translated, label, StringComparison.Ordinal))
+                {
+                    // 仅增加展示专用译文。设计器保存、比较字段快照和组装查询仍使用原来的 Label。
+                    column["_DisplayLabel"] = translated;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                menu["SelectFields"] = original is JArray ? columns : (JToken)columns.ToString(Newtonsoft.Json.Formatting.None);
             }
         }
 

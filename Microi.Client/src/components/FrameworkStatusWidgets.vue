@@ -10,7 +10,7 @@
           </button>
           <button v-else class="mci-framework-status__sidebar" type="button" :aria-expanded="opened" :aria-controls="panelId" aria-haspopup="dialog" :aria-label="sidebarLabel" @click="clickOpen">
             <svg v-if="collapsed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
-            <template v-else><span v-for="metric in sidebarMetrics" :key="metric.id" class="mci-framework-status__sidebar-row" :title="visual(metric).label+' '+visual(metric).value"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPath(metric)"/></svg><span>{{shortLabel(metric)}}</span><strong>{{visual(metric).value}}</strong></span></template>
+            <template v-else><span v-for="metric in sidebarMetrics" :key="metric.id" class="mci-framework-status__sidebar-row" :title="metricSummary(metric)"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="iconPath(metric)"/></svg><span>{{shortLabel(metric)}}</span><strong>{{visual(metric).value}}</strong></span></template>
           </button>
         </div>
       </template>
@@ -36,12 +36,14 @@
 </template>
 <script setup>
 import{computed,nextTick,onBeforeUnmount,onMounted,ref,shallowRef,useId,watch}from'vue';
+import{useI18n}from'vue-i18n';
 import{useDiyStore}from'@/pinia';import{DiyCommon}from'@/utils/diy.common.js';
 import{getFrameworkStatusRuntime}from'@/utils/framework-status-runtime.mjs';
 import{statusConnectionLabel}from'@/utils/framework-status-client.mjs';
 import{metricVisual,metricIcon,metricShortLabel,sectionGauges,ROTATION_INTERVAL_MS}from'@/utils/framework-status-presentation.mjs';
 import{isFrameworkStatusHidden}from'@/utils/framework-functions.mjs';
 const props=defineProps({placement:{type:String,default:'top',validator:v=>['top','sidebar'].includes(v)},collapsed:{type:Boolean,default:false}});
+const {t}=useI18n({useScope:'global'});
 const store=useDiyStore(),runtime=getFrameworkStatusRuntime(store,{DiyCommon,watch}),state=shallowRef(runtime.read()),opened=ref(false),reference=ref(null),panel=ref(null),pageVisible=ref(typeof document==='undefined'||document.hidden!==true),rotationIndex=ref(0),panelId='mci-framework-status-'+useId();
 let release=null,closeTimer=null,rotationTimer=null,pinned=false,returnFocus=null,pendingFocus=false;
 const area=computed(()=>state.value.config?.[props.placement]),shown=computed(()=>!isFrameworkStatusHidden(store.SysConfig,props.placement)&&state.value.phase!=='disabled'&&state.value.config?.enabled!==false&&state.value.config?.widgets.length!==0&&area.value?.enabled!==false);
@@ -52,10 +54,29 @@ const slots=ids=>ids.map(id=>find(id)||placeholder(id));
 const topMetrics=computed(()=>{const configured=slots(state.value.config?.top.metricIds??['memory.usedPercent','cpu.usedPercent','disk.availablePercent']);const available=configured.filter(m=>m.value!==null&&m.status!=='unavailable');return available.length?available:configured.slice(0,1);}),sidebarMetrics=computed(()=>slots((state.value.config?.sidebar.metricIds??['memory.usedPercent','disk.availablePercent']).slice(0,state.value.config?.sidebar.maxRows||3)));
 const activeMetric=computed(()=>topMetrics.value[rotationIndex.value%Math.max(1,topMetrics.value.length)]);
 const activeVisual=computed(()=>metricVisual(activeMetric.value,state.value.observedNow,state.value.snapshot?.staleAfterMs));
-const orbLabel=computed(()=>[activeVisual.value.label,activeVisual.value.value,activeVisual.value.detail,connectionLabel.value].filter(Boolean).join('，'));
-const sidebarLabel=computed(()=>'运行状态，'+sidebarMetrics.value.map(metric=>{const value=metricVisual(metric,state.value.observedNow,state.value.snapshot?.staleAfterMs);return value.label+' '+value.value;}).join('，'));
-const shortLabel=metricShortLabel,iconPath=metricIcon;
-const sections=computed(()=>(state.value.snapshot?.sections||[]).map(s=>({...s,metrics:sectionGauges(s.metricIds.map(find).filter(Boolean),state.value.observedNow,state.value.snapshot?.staleAfterMs)})).filter(s=>s.metrics.length));
+const shortLabel=metric=>metricShortLabel(metric,key=>t(`Msg.FrameworkLabels.${key}`)),iconPath=metricIcon;
+const localizedUsageMetrics = new Set(["memory.usedPercent", "disk.usedPercent", "disk.availablePercent"]);
+// 系统盘新旧协议分别可发出占用或剩余比例，展示层将两者都转换成占用率。
+const displayMetricLabel = (metric, fallback) => localizedUsageMetrics.has(metric?.id)
+    ? t("Msg.FrameworkLabels.used", { label: shortLabel(metric) })
+    : fallback;
+const orbLabel=computed(()=>[displayMetricLabel(activeMetric.value,activeVisual.value.label),activeVisual.value.value,activeVisual.value.detail,connectionLabel.value].filter(Boolean).join('，'));
+const metricSummary=metric=>{
+  const value=visual(metric);
+  const label=displayMetricLabel(metric,value.label);
+  return `${label} ${value.value}`;
+};
+const sidebarLabel=computed(()=>[t('Msg.FrameworkLabels.status'),...sidebarMetrics.value.map(metricSummary)].join('，'));
+const sections = computed(() => (state.value.snapshot?.sections || []).map(section => {
+    const metrics = sectionGauges(section.metricIds.map(find).filter(Boolean), state.value.observedNow, state.value.snapshot?.staleAfterMs);
+    return {
+        ...section,
+        metrics: metrics.map(metric => ({
+            ...metric,
+            visual: { ...metric.visual, label: displayMetricLabel(metric, metric.visual.label) }
+        }))
+    };
+}).filter(section => section.metrics.length));
 const connectionLabel=computed(()=>statusConnectionLabel(state.value));
 const emptyHelp=computed(()=>({'not-installed':'安装配套组件后可重新读取，也会定期检查安装状态。','auth-required':'请重新登录后再读取。','permission-denied':'请使用具有相应权限的账号。','upgrade-required':'升级配套后端后可重新读取。'})[state.value.reasonCode]||'可稍后手动重新读取。');
 const visual=m=>metricVisual(m,state.value.observedNow,state.value.snapshot?.staleAfterMs);

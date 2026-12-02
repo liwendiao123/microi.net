@@ -2,15 +2,19 @@ import { metricDisplay } from './framework-status-client.mjs';
 
 export const ROTATION_INTERVAL_MS = 6000;
 
-export function metricShortLabel(metric) {
+export function metricShortLabel(metric, text = (_key, fallback) => fallback) {
   const segments=(metric?.id||'').split('.'),gpuIndex=segments.indexOf('gpu');
-  if(metric?.unit==='celsius')return /(^|\.)gpu\./.test(metric.id||'')?'GPU温度':segments.includes('cpu')?'CPU温度':'温度';
+  if(metric?.unit==='celsius') {
+    const hardware = gpuIndex>=0?'GPU':segments.includes('cpu')?'CPU':'';
+    const temperature = text('temperature','温度');
+    return hardware ? `${hardware} ${temperature}` : temperature;
+  }
   // provider可带租户命名空间，按完整语义段识别；GPU内存优先于通用内存，避免重复拼接“可用已用”。
-  if(gpuIndex>=0&&segments.slice(gpuIndex+1).includes('memory'))return '显存';
+  if(gpuIndex>=0&&segments.slice(gpuIndex+1).includes('memory'))return text('gpuMemory','显存');
   if(segments.includes('cpu'))return 'CPU';
-  if(segments.includes('memory'))return '内存';
-  if(segments.includes('disk'))return '系统盘';
-  if(segments.includes('data'))return '数据盘';
+  if(segments.includes('memory'))return text('memory','内存');
+  if(segments.includes('disk'))return text('systemDisk','系统盘');
+  if(segments.includes('data'))return text('dataDisk','数据盘');
   if(gpuIndex>=0)return 'GPU';
   return metric?.label||'运行状态';
 }

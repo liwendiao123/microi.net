@@ -1,11 +1,11 @@
 <template>
-    <nav class="mci-top-navigation" aria-label="顶部导航">
+    <nav class="mci-top-navigation" :aria-label="$t('Msg.FrameworkLabels.navigation')">
         <router-link class="mci-top-brand" to="/" :aria-label="brandTitle">
             <img v-if="logo && !logoFailed" :src="logo" alt="" @error="logoFailed = true" />
             <span v-else class="mci-top-brand-fallback">{{ brandTitle.slice(0, 1) }}</span>
             <strong>{{ brandTitle }}</strong>
         </router-link>
-        <el-menu class="mci-top-menu" mode="horizontal" :popper-offset="0" popper-class="mci-top-navigation-popup" :default-active="activeMenu" :ellipsis="true" :ellipsis-icon="MoreFilled" :close-on-click-outside="true">
+        <el-menu :key="menuContentKey" class="mci-top-menu" mode="horizontal" :popper-offset="0" popper-class="mci-top-navigation-popup" :default-active="activeMenu" :ellipsis="true" :ellipsis-icon="MoreFilled" :close-on-click-outside="true">
             <top-navigation-item v-for="route in routes" :key="route.path || route.meta?.Id" :route="route" :first-level-only="hybrid" @select-root="$emit('select-root', $event)" />
         </el-menu>
     </nav>
@@ -26,6 +26,20 @@ const permissions = usePermissionStore();
 const route = useRoute();
 const routes = computed(() => permissions.routes.filter(route => route.Display !== 0 && route.Display !== '0' && !route.hidden && route.meta));
 const activeMenu = computed(() => props.hybrid ? props.activeRoot : route.meta?.activeMenu || route.path);
+// 语言或批量菜单元数据变化时，用完整菜单重新计算更多项。Element Plus 的 ResizeObserver
+// 只监听菜单外框，语言切换通常只改变子项宽度，外框尺寸相同也必须重算。
+const menuContentKey = computed(() => JSON.stringify([
+    diyStore.Lang,
+    props.hybrid,
+    routes.value.map(route => [
+        route.path,
+        route.meta?.title,
+        route.alwaysShow,
+        ...(props.hybrid ? [] : (route.children || []).map(child => [
+            child.path, child.hidden, child.Display, child.meta?.title, child.children?.length
+        ]))
+    ])
+]));
 const brandTitle = computed(() => diyStore.SysConfig?.SysShortTitle || diyStore.ShortTitle || diyStore.WebTitle || '工作台');
 const logoFailed = ref(false);
 const logo = computed(() => resolveSidebarSystemLogoUrl(diyStore.SysConfig?.SysLogo, diyStore.OsClient, value => DiyCommon.GetServerPath(value), '/static/img/logo/itdos.svg'));
@@ -33,13 +47,14 @@ watch(logo, () => { logoFailed.value = false; });
 </script>
 
 <style lang="scss">
-.mci-top-navigation { display:flex;align-items:center;flex:1;min-width:0;height:var(--mci-ui-topbar-height,50px);gap:12px;padding-inline:16px;box-sizing:border-box; }
-.mci-top-brand { display:flex;align-items:center;gap:8px;flex:0 0 auto;color:var(--sidebar-text-color);max-width:200px; }
+.mci-top-navigation { display:flex;align-items:center;flex:1;min-width:0;height:var(--mci-ui-topbar-height,50px);gap:12px;padding-inline:16px;box-sizing:border-box;overflow:clip; }
+.mci-top-brand { display:flex;align-items:center;gap:8px;flex:0 1 auto;min-width:0;color:var(--sidebar-text-color);max-width:200px; }
 .mci-top-brand img,.mci-top-brand-fallback { width:28px;height:28px;object-fit:contain;border-radius:var(--mci-radius-sm,6px); }
 .mci-top-brand-fallback { display:grid;place-items:center;background:var(--mci-color-primary);color:var(--mci-text-on-primary); }
 .mci-top-brand strong { font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.mci-top-menu.el-menu--horizontal { flex:1;min-width:0;height:100%;box-sizing:border-box;padding:0;border:0 !important;--el-menu-horizontal-height:var(--mci-ui-topbar-height,50px);--el-menu-text-color:var(--sidebar-text-color);--el-menu-active-color:var(--sidebar-active-text-color);--el-menu-hover-bg-color:var(--sidebar-hover-bg);background:transparent; }
-.mci-top-menu > a { flex:0 0 auto;display:flex;height:100%; }
+.mci-top-menu.el-menu--horizontal { flex:1;min-width:0;height:100%;box-sizing:border-box;overflow:clip;padding:0;border:0 !important;--el-menu-horizontal-height:var(--mci-ui-topbar-height,50px);--el-menu-text-color:var(--sidebar-text-color);--el-menu-active-color:var(--sidebar-active-text-color);--el-menu-hover-bg-color:var(--sidebar-hover-bg);background:transparent; }
+.mci-top-menu > a,.mci-top-menu > .el-menu-item,.mci-top-menu > .el-sub-menu { flex:0 0 auto; }
+.mci-top-menu > a { display:flex;height:100%; }
 // 一级项与整条导航等高，不能沿用普通菜单行高让选中底线悬在半空。
 .mci-top-menu > .el-menu-item,.mci-top-menu > a > .el-menu-item,.mci-top-menu > .el-sub-menu,.mci-top-menu > .el-sub-menu > .el-sub-menu__title { height:100% !important;margin-block:0 !important;border-bottom:0 !important;box-sizing:border-box; }
 // 主题背景即时变化时，菜单前景也即时切换，避免颜色过渡产生短暂低对比文字。

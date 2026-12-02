@@ -1,10 +1,63 @@
 using System.Reflection;
 using Microi.net;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Microi.Tests.Common;
 
 public sealed class DiyLangBackgroundTaskTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MenuColumnTitles_TranslatePerAliasAndKeepStoredConfiguration(bool serialized)
+    {
+        var original = JArray.Parse("""
+            [
+              {"Id":"field","Name":"Amount","Label":"计划数量","AsName":"Planned"},
+              {"Id":"field","Name":"Amount","Label":"计划数量","AsName":"Other"},
+              {"Id":"field","Name":"Amount","Label":"工单数量"},
+              "old-field-id"
+            ]
+            """);
+        var menu = new JObject
+        {
+            ["Id"] = "test-menu",
+            ["SelectFields"] = serialized ? (JToken)original.ToString(Formatting.None) : original
+        };
+        var columnTitles = FormEngineExtend.GetSysMenuColumnTitles(menu,
+            new Dictionary<string, string> { ["field"] = "工单数量" }).ToList();
+        Assert.Equal(2, columnTitles.Count);
+        Assert.NotEqual(columnTitles[0].Key, columnTitles[1].Key);
+        Assert.All(columnTitles, column => Assert.Equal("计划数量", column.SourceText));
+
+        FormEngineExtend.LocalizeSysMenuColumnTitles(menu, (key, text) =>
+            key == columnTitles[0].Key ? "Số lượng kế hoạch" : text);
+        var localized = menu["SelectFields"] as JArray ?? JArray.Parse(menu["SelectFields"]!.ToString());
+        Assert.Equal(serialized, menu["SelectFields"]!.Type == JTokenType.String);
+        Assert.Equal("Số lượng kế hoạch", localized[0]["_DisplayLabel"]?.ToString());
+        Assert.Equal("计划数量", localized[0]["Label"]?.ToString());
+        Assert.Equal("Planned", localized[0]["AsName"]?.ToString());
+        Assert.Null(localized[1]["_DisplayLabel"]);
+        Assert.Null(original[0]["_DisplayLabel"]);
+        Assert.Equal("old-field-id", localized[3].ToString());
+
+        SysMenuConfigurationNormalizer.NormalizeNotShowFieldsForWrite("sys_menu", menu);
+        var stored = menu["SelectFields"] as JArray ?? JArray.Parse(menu["SelectFields"]!.ToString());
+        Assert.True(JToken.DeepEquals(original, stored));
+    }
+
+    [Fact]
+    public void MenuColumnTitles_RepeatedReadsDiscardPreviousLanguageWhenThereIsNoCurrentTranslation()
+    {
+        var menu = JObject.Parse("""
+            {"Id":"test-menu","SelectFields":[{"Id":"field","Label":"仓库编号","_DisplayLabel":"Mã kho"}]}
+            """);
+        FormEngineExtend.LocalizeSysMenuColumnTitles(menu, (_, text) => text);
+        Assert.Equal("仓库编号", menu["SelectFields"]![0]!["Label"]?.ToString());
+        Assert.Null(menu["SelectFields"]![0]!["_DisplayLabel"]);
+    }
+
     [Fact]
     public void ClientLangSeeds_UseCompactFormRightPanelLabels()
     {

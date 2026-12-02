@@ -1,12 +1,13 @@
 <template>
     <el-input
         v-if="field.Component == 'Text' || field.Component == 'Guid' || field.Component == 'Password'"
-        v-model="ModelValue"
+        :model-value="DisplayModelValue"
         :type="field.Component == 'Password' || field.Config.TextShowPassword ? 'password' : 'text'"
         :clearable="TableInEdit ? false : true"
         :disabled="GetFieldReadOnly(field)"
         :placeholder="GetFieldPlaceholder(field)"
         :show-password="DiyCommon.IsNull(field.Config.TextShowPassword) ? false : field.Config.TextShowPassword"
+        @update:model-value="ModelValue = $event"
         @focus="SelectField(field)"
         @change="
             (item) => {
@@ -188,6 +189,7 @@
 <script>
 import _ from "underscore";
 import { Edit } from '@element-plus/icons-vue';
+import { localizeCompletedStatus } from "../form-view-blocks/module-presentation-runtime.js";
 export default {
     name: "diy-input",
     inheritAttrs: false,
@@ -292,7 +294,12 @@ export default {
         Edit
     },
 
-    computed: {},
+    computed: {
+        DisplayModelValue() {
+            if (this.FormMode !== "View" || this.field.Component !== "Text" || this.field.Config?.TextShowPassword) return this.ModelValue;
+            return localizeCompletedStatus(this.field, this.ModelValue, key => this.$t(`Msg.FormPresentation.${key}`));
+        }
+    },
 
     //注意：表单打开一次后，再次打开，这个不会第二次执行，导致值不会变
     mounted() {

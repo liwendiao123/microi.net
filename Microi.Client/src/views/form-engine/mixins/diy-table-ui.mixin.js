@@ -1,6 +1,7 @@
 import _u from "underscore";
 import { hasFieldReference } from "./table-field-data-source.js";
 import { buildIdBackedTreeFilterOptions, isIdBackedTreeFilterField } from "./column-filter-options.js";
+import { localizeTableTemplateValue } from "../form-view-blocks/module-presentation-runtime.js";
 import { projectCredentialFormPayload } from "../credential-form-payload.mjs";
 import {
     USER_TABLE_COLUMN_PREFERENCE_ENGINE,
@@ -1688,6 +1689,9 @@ LoadFabPosition() {
         isMuban(field, scope) {
             // 把 !DiyCommon.IsNull(field.V8TmpEngineTable) && scope.row[field.Name + '_TmpEngineResult'] !== undefined 做成计算属性
             return !this.DiyCommon.IsNull(field.V8TmpEngineTable) && scope.row[field.Name + "_TmpEngineResult"] !== undefined;
+        },
+        GetTableTemplateDisplayValue(row, field) {
+            return localizeTableTemplateValue(field, row, key => this.$t(`Msg.FormPresentation.${key}`));
         },
     }
 };

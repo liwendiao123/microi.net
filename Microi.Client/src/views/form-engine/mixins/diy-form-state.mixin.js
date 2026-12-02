@@ -5,8 +5,8 @@ import { hasFormBannerConfig } from "../field-display-value.js";
 import {
     buildFormPresentationSections,
     collectFormSectionBadgeApiGroups,
-    formatPresentationText,
     getFormSectionBadgeRefreshSeconds,
+    localizeDefaultFormPresentationText,
     resolveFormPresentationConfig,
     resolveFormSectionBadgeValue
 } from "../form-presentation-runtime.js";
@@ -221,7 +221,8 @@ export default {
                 groupedFields: this.DiyFieldListGrouped,
                 table: this.DiyTableModel,
                 config: this.EffectivePresentationConfig,
-                statValues: this.PresentationSectionStatValues
+                statValues: this.PresentationSectionStatValues,
+                translate: (key, params) => this.$t(`Msg.FormPresentation.${key}`, params)
             }).map((section) => ({
                 ...section,
                 NavigationDescriptionHtml: sanitizeHtml(section.NavigationDescriptionHtml).trim(),
@@ -234,9 +235,11 @@ export default {
             return this.PresentationSections.find((section) => section.Key === this.FieldActiveTab)
                 || this.PresentationSections[0]
                 || {
-                    Key: '', Title: '表单信息', SectionTitle: '表单信息', SectionEyebrow: 'FORM SECTION',
+                    Key: '', Title: this.$t('Msg.FormPresentation.formInformation'), SectionTitle: this.$t('Msg.FormPresentation.formInformation'),
+                    SectionEyebrow: this.$t('Msg.FormPresentation.formSection'),
                     SectionSubtitleHtml: '', FooterTitle: '', FooterDescriptionHtml: '', Icon: '',
-                    FieldCount: 0, RequiredCount: 0, DisplayValue: 0, CountLabel: '0 项', RequiredLabel: '', Index: 0
+                    FieldCount: 0, RequiredCount: 0, DisplayValue: 0,
+                    CountLabel: this.$t('Msg.FormPresentation.itemCount', { count: 0 }), RequiredLabel: '', Index: 0
                 };
         },
         ShowActivePresentationSectionHint() {
@@ -245,11 +248,14 @@ export default {
                 && !!this.ActivePresentationSection.SectionSubtitleHtml;
         },
         PresentationNavigationTitle() {
-            return String(this.EffectivePresentationConfig.Navigation?.Title || '表单分组');
+            const title = this.EffectivePresentationConfig.Navigation?.Title || '表单分组';
+            return localizeDefaultFormPresentationText(title, 'sections', key => this.$t(`Msg.FormPresentation.${key}`));
         },
         PresentationNavigationCountText() {
-            return formatPresentationText(
+            return localizeDefaultFormPresentationText(
                 this.EffectivePresentationConfig.Navigation?.CountText || '{count} 项',
+                'itemCount',
+                (key, params) => this.$t(`Msg.FormPresentation.${key}`, params),
                 { count: this.PresentationSections.length, value: this.PresentationSections.length }
             );
         },

@@ -73,6 +73,19 @@ namespace Microi.net
         {
             if (!IsSysMenuTable(tableName)) return;
             NormalizeNotShowFieldsInRow(row);
+            var selectFields = row?.GetValue("SelectFields", StringComparison.OrdinalIgnoreCase);
+            if (selectFields != null && selectFields.ToString().Contains("_DisplayLabel"))
+            {
+                // 运行时译文不会随模块配置保存，否则同一菜单会携带上一种语言。
+                var columns = ParseArray(selectFields);
+                var removed = false;
+                foreach (var column in columns.OfType<JObject>())
+                {
+                    removed |= column.Remove("_DisplayLabel");
+                }
+                if (removed && selectFields is not JArray)
+                    selectFields.Replace((JToken)columns.ToString(Formatting.None));
+            }
             var permission = row?.Properties().FirstOrDefault(x => string.Equals(x.Name, "FieldPermissions", StringComparison.OrdinalIgnoreCase));
             if (permission != null) ModuleFieldPermission.Validate(permission.Value.Type == JTokenType.String ? (string)permission.Value : permission.Value.ToString(Formatting.None));
         }

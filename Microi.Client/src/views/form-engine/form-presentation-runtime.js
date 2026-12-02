@@ -2,6 +2,21 @@ import { normalizeLayoutDescriptionMode } from "./utils/layout-description.js";
 
 const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 
+export const DEFAULT_FORM_PRESENTATION_TEXT = {
+    sections: "表单分组",
+    formInformation: "表单信息",
+    formSection: "FORM SECTION",
+    itemCount: "{count} 项",
+    requiredCount: "{count} 必填项"
+};
+
+// 旧配置已保存的框架默认值也按当前语言显示，自定义标题和计量单位仍使用原配置。
+export function localizeDefaultFormPresentationText(value, key, translate, params = {}) {
+    const fallback = DEFAULT_FORM_PRESENTATION_TEXT[key];
+    if (value !== fallback || !translate) return formatPresentationText(value, params);
+    return translate(key, params);
+}
+
 const LAYOUT_COMPONENTS = new Set([
     "CollapseGroup",
     "Tabs",
@@ -247,13 +262,12 @@ function normalizeCountSuffix(value) {
     return String(value);
 }
 
-function normalizeSectionTitle(value, table) {
-    const text = String(value === undefined || value === null ? "" : value).trim();
-    const placeholder = text.toLowerCase().replace(/，/g, ",").replace(/\s+/g, " ");
+function normalizeSectionTitle(value, table, fallback, original = value) {
+    const placeholder = String(original ?? "").trim().toLowerCase().replace(/，/g, ",").replace(/\s+/g, " ");
     if (["", "none", "info", "no, none", "no,none", "无", "无分组"].includes(placeholder)) {
-        return String((table && table.Description) || "表单信息");
+        return String((table && table.Description) || fallback);
     }
-    return text;
+    return String(value ?? "").trim();
 }
 
 function getOwnValue(source, key) {
@@ -346,6 +360,7 @@ export function buildFormPresentationSections(options) {
     const config = isRecord(settings.config) ? settings.config : {};
     const statValues = isRecord(settings.statValues) ? settings.statValues : {};
     const sections = Array.isArray(config.Sections) ? config.Sections : [];
+    const text = (value, key, params) => localizeDefaultFormPresentationText(value, key, settings.translate, params);
 
     return tabs.filter((tab) => tab && tab.Display !== false).map((tab, index) => {
         const key = String(tab.Id || tab.Name || `section-${index}`);
@@ -371,16 +386,20 @@ export function buildFormPresentationSections(options) {
             fieldCount: counts.FieldCount,
             requiredCount: counts.RequiredCount
         };
-        const countLabel = formatSectionCount(displayValue, countSuffix, countContext);
+        const countLabel = countSuffix === "项"
+            ? text(DEFAULT_FORM_PRESENTATION_TEXT.itemCount, "itemCount", countContext)
+            : formatSectionCount(displayValue, countSuffix, countContext);
         const requiredTemplate = firstDefined(meta.RequiredCountText, config.RequiredCountText, "{count} 必填项");
-        const requiredLabel = formatPresentationText(requiredTemplate, {
+        const requiredLabel = text(requiredTemplate, "requiredCount", {
             value: counts.RequiredCount,
             count: counts.RequiredCount,
             fieldCount: counts.FieldCount,
             requiredCount: counts.RequiredCount
         });
-        const fallbackTitle = normalizeSectionTitle(tab.Name, table);
-        const title = normalizeSectionTitle(firstDefined(meta.Title, meta.Label, fallbackTitle), table);
+        // 翻译后的“无分组”可能不是可识别的占位词，检查原始 Tab 名后以当前表说明兜底。
+        const defaultTitle = text(DEFAULT_FORM_PRESENTATION_TEXT.formInformation, "formInformation");
+        const fallbackTitle = normalizeSectionTitle(tab.Name, table, defaultTitle, tab._RawName ?? tab.Name);
+        const title = normalizeSectionTitle(firstDefined(meta.Title, meta.Label, fallbackTitle), table, defaultTitle);
         const descriptionHtml = String(firstDefined(meta.DescriptionHtml, meta.Description, "") || "").trim();
         const formSubtitleHtml = tabs.length <= 1
             ? String(firstDefined(config.SectionSubtitleHtml, config.WorkbenchDescription, "") || "")
@@ -401,7 +420,7 @@ export function buildFormPresentationSections(options) {
             DescriptionMode: normalizeLayoutDescriptionMode(meta.DescriptionMode, normalizeLayoutDescriptionMode(config.SectionDescriptionMode)),
             NavigationDescriptionHtml: navigationDescriptionHtml,
             NavigationSubtitleHtml: String(navigationSubtitleHtml || ""),
-            SectionEyebrow: String(firstDefined(meta.SectionEyebrow, config.SectionEyebrow, "FORM SECTION") || ""),
+            SectionEyebrow: text(firstDefined(meta.SectionEyebrow, config.SectionEyebrow, "FORM SECTION"), "formSection"),
             SectionTitle: String(firstDefined(meta.SectionTitle, meta.ContentTitle, title) || title),
             SectionSubtitleHtml: String(firstDefined(
                 meta.SectionSubtitleHtml || undefined,

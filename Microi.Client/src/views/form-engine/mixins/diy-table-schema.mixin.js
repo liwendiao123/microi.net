@@ -6,6 +6,7 @@ import { tableAuditPreferenceKey, tableFieldPreferenceKey } from "../utils/user-
 import { normalizeNotShowFields } from "../utils/not-show-fields.js";
 import { resolveDevComponentRenderSource } from "@/utils/framework-presentation.js";
 import { hasSwitchNullValueEnabled, normalizeFormSwitchValue } from "@/utils/form-switch-value.js";
+import { localizeCompletedStatus } from "../form-view-blocks/module-presentation-runtime.js";
 
 export default {
     methods: {
@@ -722,7 +723,7 @@ export default {
                 }
             }
 
-            result = self._DisplayValueToString(displayValue); //self.DiyCommon.IsNull(scope.row[field.Name]) ? '' : scope.row[field.Name];
+            result = localizeCompletedStatus(field, self._DisplayValueToString(displayValue), key => self.$t(`Msg.FormPresentation.${key}`));
             // return result + fuheWZ;
             result = result + fuheWZ;
             if (result == "[]") {

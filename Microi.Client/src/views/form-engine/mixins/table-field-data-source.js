@@ -52,14 +52,14 @@ export function hasFieldReference(value, fieldId) {
 
 export function mergeTableColumnMetadata(field, selection) {
     const selected = selection && typeof selection === "object" ? selection : {};
-    // 旧版模块会保存字段标签的快照。只有不同于原始标签的菜单级标题才是显式覆盖。
+    // 旧版配置中的原字段快照继续使用字段词条，菜单自定义标题使用自己的词条。
     const label = selected.Label;
     return {
         ...field,
         ...selected,
         AsName: selected.AsName || "",
         Label: typeof label === "string" && label.trim() && label !== field._RawLabel
-            ? label
+            ? selected._DisplayLabel || label
             : field.Label
     };
 }

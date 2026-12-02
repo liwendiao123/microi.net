@@ -8,6 +8,8 @@ import {
     collectBadgeApiGroups,
     formatBadgeValue,
     getValueByPath,
+    localizeCompletedStatus,
+    localizeTableTemplateValue,
     normalizeButtonBadge,
     normalizeMenuBadgeConfig,
     resolveButtonBadgeValue,
@@ -256,10 +258,49 @@ test("presentation designer wide rows declare one grid track per control", () =>
 });
 test("legacy selection labels cannot override the current field language", () => {
     const viField = { Id: "product", Name: "Product", _RawLabel: "产品名称", Label: "Tên sản phẩm" };
-    assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "产品名称" }).Label, "Tên sản phẩm");
+    assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "产品名称", _DisplayLabel: "词条重复" }).Label, "Tên sản phẩm");
     assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "", AsName: "Item" }).AsName, "Item");
     assert.equal(mergeTableColumnMetadata(viField, { Id: "product", Label: "专用标题" }).Label, "专用标题");
+    const selection = { Id: "product", Label: "专用标题", _DisplayLabel: "Tên mặt hàng", AsName: "Item" };
+    const localized = mergeTableColumnMetadata(viField, selection);
+    assert.equal(localized.Label, "Tên mặt hàng");
+    assert.equal(localized.AsName, "Item");
+    assert.equal(selection.Label, "专用标题");
     assert.equal(viField.Label, "Tên sản phẩm");
+    const originalField = { ...viField, Label: viField._RawLabel };
+    const originalSelection = { Id: "product", Label: "专用标题", AsName: "Item" };
+    for (let iteration = 0; iteration < 3; iteration++) {
+        assert.equal(mergeTableColumnMetadata(viField, selection).Label, "Tên mặt hàng");
+        assert.equal(mergeTableColumnMetadata(originalField, originalSelection).Label, "专用标题");
+    }
+});
+
+test("status translations apply to plain text, legacy V8 badges and banner counts without rewriting the row", () => {
+    const field = { Name: "DanjuLX", _RawLabel: "单据状态", Label: "Loại chứng từ", Component: "Text" };
+    const row = Object.freeze({ DanjuLX: "完成", DanjuLX_TmpEngineResult: '<span style="color:green">完成</span>' });
+    const words = platformUiMessages.vi.Msg.FormPresentation;
+    const vietnamese = key => words[key];
+    assert.equal(localizeCompletedStatus(field, row.DanjuLX, vietnamese), "Hoàn thành");
+    assert.equal(localizeTableTemplateValue(field, row, vietnamese), '<span style="color:green">Hoàn thành</span>');
+    assert.equal(localizeTableTemplateValue(field, row, () => "完成"), row.DanjuLX_TmpEngineResult);
+    assert.equal(localizeTableTemplateValue(field, row, () => "<img>"), '<span style="color:green">&lt;img&gt;</span>');
+    assert.equal(localizeTableTemplateValue(field, { DanjuLX: "已取消", DanjuLX_TmpEngineResult: "完成" }, vietnamese), "完成");
+    assert.equal(localizeTableTemplateValue(field, { ...row, DanjuLX_TmpEngineResult: "<span><b>完成</b></span>" }, vietnamese), "<span><b>完成</b></span>");
+    assert.equal(localizeCompletedStatus({ Name: "Product", _RawLabel: "品名" }, "完成", vietnamese), "完成");
+    const metrics = buildAutomaticPresentationMetrics({
+        fields: [field],
+        rows: [row, row],
+        presentationText: (key, fallback, params) => (words[key] || fallback).replace("{label}", params?.label || "")
+    });
+    const metric = metrics.find(({ Key }) => Key.startsWith("AutoCategory:"));
+    assert.equal(metric.Label, "Hoàn thành trên trang này");
+    assert.equal(metric.Key, "AutoCategory:DanjuLX:完成");
+    assert.equal(metric.DefaultValue, 2);
+    for (let iteration = 0; iteration < 3; iteration++) {
+        assert.equal(localizeTableTemplateValue(field, row, vietnamese), '<span style="color:green">Hoàn thành</span>');
+        assert.equal(localizeTableTemplateValue(field, row, () => "完成"), row.DanjuLX_TmpEngineResult);
+    }
+    assert.equal(row.DanjuLX, "完成");
 });
 
 test("Vietnamese list banner composes labels without promoting audit flags", () => {

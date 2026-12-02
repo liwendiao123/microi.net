@@ -59,7 +59,7 @@
                     filterable
                     :loading="WorkspaceRecordSwitching"
                     :placeholder="WorkspaceRecordSelectorPlaceholder"
-                    aria-label="搜索并切换记录"
+                    :aria-label="$t('Msg.FormPresentation.switchRecord')"
                     @change="SwitchWorkspaceRecord"
                 >
                     <el-option
@@ -69,7 +69,7 @@
                         :value="GetWorkspaceRecordId(record)"
                     />
                 </el-select>
-                <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
+                <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
             </div>
 
             <div>
@@ -142,7 +142,7 @@
                                 filterable
                                 :loading="WorkspaceRecordSwitching"
                                 :placeholder="WorkspaceRecordSelectorPlaceholder"
-                                aria-label="搜索并切换记录"
+                                :aria-label="$t('Msg.FormPresentation.switchRecord')"
                                 size="small"
                                 @change="SwitchWorkspaceRecord"
                             >
@@ -153,20 +153,20 @@
                                     :value="GetWorkspaceRecordId(record)"
                                 />
                             </el-select>
-                            <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
+                            <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
                         </div>
                         <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
                             <el-autocomplete
                                 v-model="FormFieldSearchQuery"
                                 clearable
                                 :prefix-icon="Search"
-                                placeholder="搜索字段"
-                                aria-label="搜索当前表单字段"
+                                :placeholder="$t('Msg.FormPresentation.searchFields')"
+                                :aria-label="$t('Msg.FormPresentation.searchFields')"
                                 size="small"
                              :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
                             <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
                         </el-autocomplete>
-                            <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
+                            <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                         </div>
                         <el-button v-if="FormMode == 'View' && ShowUpdateBtn && !IsWorkflowReviewContext" size="small" :loading="SaveDiyTableCommonLoding" type="primary" :icon="Edit" @click="GotoEdit()">
                             {{ $t("Msg.Edit") }}
@@ -224,12 +224,12 @@
                                 v-model="FormFieldSearchQuery"
                                 clearable
                                 :prefix-icon="Search"
-                                placeholder="搜索字段"
-                                aria-label="搜索当前表单字段"
+                                :placeholder="$t('Msg.FormPresentation.searchFields')"
+                                :aria-label="$t('Msg.FormPresentation.searchFields')"
                              :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
                             <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
                         </el-autocomplete>
-                            <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
+                            <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                         </div>
                         <DiyForm
                             v-if="TableId && TableRowId"
@@ -578,7 +578,7 @@
                             filterable
                             :loading="WorkspaceRecordSwitching"
                             :placeholder="WorkspaceRecordSelectorPlaceholder"
-                            aria-label="搜索并切换记录"
+                            :aria-label="$t('Msg.FormPresentation.switchRecord')"
                             size="small"
                             @change="SwitchWorkspaceRecord"
                         >
@@ -589,20 +589,20 @@
                                 :value="GetWorkspaceRecordId(record)"
                             />
                         </el-select>
-                        <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
+                        <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
                     </div>
                     <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
                         <el-autocomplete
                             v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
-                            placeholder="搜索字段"
-                            aria-label="搜索当前表单字段"
+                            :placeholder="$t('Msg.FormPresentation.searchFields')"
+                            :aria-label="$t('Msg.FormPresentation.searchFields')"
                             size="small"
                          :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
                             <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
                         </el-autocomplete>
-                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                     </div>
                     <el-button
                         v-if="UseViewSchemaDetail && ShowFormRight() && !diyStore.IsPhoneView"
@@ -636,12 +636,12 @@
                             v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
-                            placeholder="搜索字段"
-                            aria-label="搜索当前表单字段"
+                            :placeholder="$t('Msg.FormPresentation.searchFields')"
+                            :aria-label="$t('Msg.FormPresentation.searchFields')"
                          :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
                             <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
                         </el-autocomplete>
-                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                     </div>
                     <DiyForm
                         v-show="!UseViewSchemaDetail"
@@ -1006,7 +1006,7 @@
                             filterable
                             :loading="WorkspaceRecordSwitching"
                             :placeholder="WorkspaceRecordSelectorPlaceholder"
-                            aria-label="搜索并切换记录"
+                            :aria-label="$t('Msg.FormPresentation.switchRecord')"
                             size="small"
                             @change="SwitchWorkspaceRecord"
                         >
@@ -1017,20 +1017,20 @@
                                 :value="GetWorkspaceRecordId(record)"
                             />
                         </el-select>
-                        <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">共 {{ WorkspaceRecordCount }} 条</span>
+                        <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
                     </div>
                     <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
                         <el-autocomplete
                             v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
-                            placeholder="搜索字段"
-                            aria-label="搜索当前表单字段"
+                            :placeholder="$t('Msg.FormPresentation.searchFields')"
+                            :aria-label="$t('Msg.FormPresentation.searchFields')"
                             size="small"
                          :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
                             <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
                         </el-autocomplete>
-                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项</span>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                     </div>
                     <el-button
                         v-if="UseViewSchemaDetail && ShowFormRight() && !diyStore.IsPhoneView"
@@ -1065,12 +1065,12 @@
                             v-model="FormFieldSearchQuery"
                             clearable
                             :prefix-icon="Search"
-                            placeholder="搜索字段"
-                            aria-label="搜索当前表单字段"
+                            :placeholder="$t('Msg.FormPresentation.searchFields')"
+                            :aria-label="$t('Msg.FormPresentation.searchFields')"
                          :fetch-suggestions="QueryFormFieldSuggestions" :trigger-on-focus="true" popper-class="mci-form-field-suggestions" @select="SelectFormFieldSuggestion">
                             <template #default="{ item }"><div class="mci-form-field-suggestion"><span>{{ item.value }}</span><small>{{ item.name }}</small></div></template>
                         </el-autocomplete>
-                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ FormFieldSearchMatchCount }} 项匹配</span>
+                        <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                     </div>
                     <DiyForm
                         v-show="!UseViewSchemaDetail"
@@ -1536,7 +1536,7 @@ export default {
             return String(
                 this.EffectiveRecordNavigator.Placeholder
                 || presentation?.RecordSelector?.Placeholder
-                || "搜索并切换记录"
+                || this.$t('Msg.FormPresentation.switchRecord')
             );
         },
         ShowWorkspaceRecordSelector() {

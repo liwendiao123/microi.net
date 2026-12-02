@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
 import {pathToFileURL,fileURLToPath} from 'node:url';
+import {createI18n} from 'vue-i18n';
+import {platformUiMessages} from '../src/lang/platform-ui.js';
 const here=path.dirname(fileURLToPath(import.meta.url)),require=createRequire(new URL('../package.json',import.meta.url));
 const vueUrl=pathToFileURL(path.join(path.dirname(require.resolve('vue/package.json')),'index.mjs')).href,Vue=await import(vueUrl);
 const {parse,compileScript}=await import(pathToFileURL(require.resolve('@vue/compiler-sfc')).href);
@@ -11,6 +13,7 @@ const postcss=(await import(pathToFileURL(require.resolve('postcss')).href)).def
 const raw=fs.readFileSync(path.resolve(here,'../src/components/FrameworkStatusWidgets.vue'),'utf8'),descriptor=parse(raw).descriptor,css=descriptor.styles[0].content;
 const data=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
 let code=compileScript(descriptor,{id:'mci-status-orb',inlineTemplate:true}).content.replace(/from\s*['"]vue['"]/g,'from '+JSON.stringify(vueUrl));
+code=code.replace(/from\s*['"]vue-i18n['"]/g,'from '+JSON.stringify(import.meta.resolve('vue-i18n')));
 for(const[k,u]of Object.entries({
   '@/pinia':data('export const useDiyStore=()=>globalThis.__statusWidget.store;'),
   '@/utils/diy.common.js':data('export const DiyCommon={};'),
@@ -37,8 +40,10 @@ async function mount(props,run){
   f.runtime={read:()=>f.state,retry(){f.retries++;},acquire(fn){f.subscribers.add(fn);fn(f.state);return()=>{f.released++;f.subscribers.delete(fn);}}};
   f.change=value=>{f.state=value;for(const fn of f.subscribers)fn(value);};
   const container=new Node('root'),app=renderer.createApp({render:()=>Vue.h(Component,props)});app.component('el-popover',Popover);app.config.errorHandler=e=>{throw e;};
+  const i18n=createI18n({legacy:true,locale:'zh-CN',messages:platformUiMessages});
+  app.use(i18n);
   const tick=async()=>{for(const timer of [...intervals.values()]){assert.equal(timer.ms,6000);timer.fn();}await flush();};
-  try{app.mount(container);await flush();await run({container,f,doc,intervals,docListeners,tick});}
+  try{app.mount(container);await flush();await run({container,f,doc,intervals,docListeners,tick,i18n});}
   finally{app.unmount();await flush();assert.equal(f.subscribers.size,0);assert.equal(intervals.size,0);assert.equal(docListeners.size,0);globalThis.document=before.doc;globalThis.window=before.window;globalThis.setInterval=before.setInterval;globalThis.clearInterval=before.clearInterval;delete globalThis.__statusWidget;}
 }
 const orb=container=>all(container,n=>has(n,'mci-framework-status__orb'))[0];
@@ -84,6 +89,40 @@ test('侧栏摘要不创建轮播时钟，磁盘显示占用且折叠仅保留�
 }));
 test('侧栏折叠入口保留44px命中与正常状态名称',()=>mount({placement:'sidebar',collapsed:true},({container})=>{
   const b=all(container,n=>has(n,'mci-framework-status__sidebar'))[0];assert.equal(all(b,n=>has(n,'mci-framework-status__sidebar-row')).length,0);assert.match(b.props['aria-label'],/运行状态，内存已用.*0%.*系统盘已用.*32%/);assert.doesNotMatch(b.props['aria-label'],/WS|HTTP/);assert.equal(all(b,n=>n.tag==='svg').length,1);assert.match(css,/is-collapsed[^}]*min-height:44px/s);
+}));
+test('侧栏摘要即时切换可见标签和读屏文案，原采样保持一致',()=>mount({placement:'sidebar'},async({container,f,i18n})=>{
+  const button=all(container,n=>has(n,'mci-framework-status__sidebar'))[0];
+  const vietnamese=['vi','Bộ nhớ','Ổ hệ thống'],chinese=['zh-CN','内存','系统盘'];
+  for(const [locale,memory,disk] of [vietnamese,chinese,vietnamese,chinese,['en','Memory','System disk'],vietnamese,chinese]){
+    i18n.global.locale=locale;
+    await flush();
+    const [memoryRow,diskRow]=all(button,n=>has(n,'mci-framework-status__sidebar-row'));
+    assert.equal(text(memoryRow),memory+'0%');
+    assert.equal(text(diskRow),disk+'32%');
+    assert.ok(diskRow.props.title.includes(disk));
+    assert.ok(button.props['aria-label'].includes(memory));
+    assert.ok(button.props['aria-label'].includes(disk));
+    assert.equal(f.state.snapshot.metrics[2].value,68);
+  }
+}));
+test('标准磁盘占用指标随语言同步更新侧栏工具提示和详情仪表',()=>mount({placement:'sidebar'},async({container,f,i18n})=>{
+  const state=snapshot();
+  state.snapshot.metrics[2]=metric('disk.usedPercent','系统盘占用',32);
+  state.config.sidebar.metricIds=['memory.usedPercent','disk.usedPercent'];
+  state.snapshot.sections[0].metricIds=['memory.usedPercent','disk.usedPercent'];
+  f.change(state);
+  await flush();
+  const button=all(container,n=>has(n,'mci-framework-status__sidebar'))[0];
+  button.props.onClick({currentTarget:button});
+  for(const [locale,label] of [['vi','Ổ hệ thống đã dùng'],['zh-CN','系统盘已用'],['vi','Ổ hệ thống đã dùng']]){
+    i18n.global.locale=locale;
+    await flush();
+    const diskRow=all(button,n=>has(n,'mci-framework-status__sidebar-row'))[1];
+    assert.equal(diskRow.props.title,`${label} 32%`);
+    assert.ok(button.props['aria-label'].includes(label));
+    const disk=all(container,n=>n.props.role==='meter').find(n=>n.props['aria-label']===label);
+    assert.equal(disk.props['aria-valuenow'],32);
+  }
 }));
 test('未知和过期不涂健康色，旧值真实保留且可显式重新读取',()=>mount({placement:'top'},async({container,f,tick})=>{
   const s=snapshot();s.phase='stale';s.observedNow=now+40000;s.snapshot.metrics[1]=metric('cpu.usedPercent','CPU占用',null);f.change(s);await flush();assert(has(orb(container),'is-level-0'));await tick();assert.equal(orb(container).props['data-metric-id'],'disk.availablePercent');assert(has(orb(container),'is-level-0'));

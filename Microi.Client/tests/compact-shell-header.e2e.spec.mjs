@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parse, compileStyle, babelParse as parseJavaScript } from '@vue/compiler-sfc';
+import { parse, compileScript, compileStyle, compileTemplate, babelParse as parseJavaScript } from '@vue/compiler-sfc';
 import { compileString } from 'sass';
 import { build } from 'esbuild';
 
@@ -30,8 +30,11 @@ const css = readFileSync(path.join(client, 'node_modules/element-plus/dist/index
     + compile(read('views/form-engine/styles/diy-form-full.global.scss'), 'views/form-engine/styles/diy-form-full.global.scss')
     + compile(read('styles/ui-density.scss'), 'styles/ui-density.scss');
 const script = (await build({ stdin: { resolveDir: client, loader: 'js', contents: `
-import {createApp,nextTick} from 'vue/dist/vue.esm-bundler.js';
-import {ElButton,ElInput,ElSelect,ElOption,ElDropdown,ElDropdownMenu,ElDropdownItem} from 'element-plus';
+import {createApp,nextTick,reactive,ref} from 'vue/dist/vue.esm-bundler.js';
+import {ElButton,ElInput,ElSelect,ElOption,ElDropdown,ElDropdownMenu,ElDropdownItem,ElMenu,ElMenuItem,ElSubMenu,ElIcon} from 'element-plus';
+import {createMemoryHistory,createRouter} from 'vue-router';
+import TopNavigation from './src/layout/components/TopNavigation.vue';
+import {platformUiMessages} from './src/lang/platform-ui.js';
 import {applyUiDensity} from './src/utils/ui-density.js';
 const shellOffsets={${offsetMethods}};
 window.mountCompact = async density => {
@@ -46,7 +49,61 @@ window.mountCompact = async density => {
   <section class="diy-standard-form-banner has-metrics"><div class="diy-standard-form-banner__content"><header class="diy-standard-form-banner__header"><div class="diy-standard-form-banner__identity"><div class="diy-standard-form-banner__avatar">▤</div><div class="diy-standard-form-banner__copy"><h2>项目基本资料</h2><p>真实业务副标题保持可见</p></div></div><div class="diy-standard-form-banner__tags"><span class="diy-standard-form-banner__tag">启用</span></div></header><div class="diy-standard-form-banner__metrics"><div v-for="n in 3" class="diy-standard-form-banner__metric"><span class="diy-standard-form-banner__metric-icon">≡</span><div class="diy-standard-form-banner__metric-copy"><strong>128</strong><small>相关明细数量</small></div></div></div></div></section>
  </main>\`});
  const instance=app.mount('#fixture');applyUiDensity(density,{persist:false});await nextTick();document.querySelectorAll('#fixture *').forEach(e=>e.setAttribute('data-v-compact',''));const state={isHybridNavigation:true,ShowClassicTop:1,showSidebar:false,hideShellForAnonymous:false};Object.assign(document.querySelector('#offset-probe-side').style,shellOffsets.GetMenuBg.call(state));Object.assign(document.querySelector('#offset-probe-main').style,shellOffsets.GetMainContainerMicroiStyle.call(state));window.compactApp=app;window.setCompactDensity=value=>applyUiDensity(value,{persist:false});window.compactClicked=()=>instance.clicked;window.destroyCompact=()=>app.unmount();
-};` }, bundle: true, write: false, format: 'iife', logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' } })).outputFiles[0].text;
+};
+window.mountTopNavigation = async (routes, hybrid, tools) => {
+ const diy = reactive({Lang:'zh-CN', SysConfig:{SysShortTitle:'工作台'}});
+ const permissions = reactive({routes});
+ const active = ref('');
+ const router = createRouter({history:createMemoryHistory(), routes:[{path:'/:pathMatch(.*)*',component:{render:()=>null}}]});
+ window.topNavigationFixture = {diy, permissions, active};
+ const app = createApp({
+  components:{TopNavigation},
+  setup:()=>({active,hybrid,tools,toolClicks:ref(0)}),
+  template:\`<div class="navbar-microi" data-v-compact>
+   <TopNavigation :hybrid="hybrid" :active-root="active" @select-root="active=$event.path" />
+   <div class="right-menu" data-v-compact>
+    <button v-for="item in tools" :key="item" type="button" class="right-menu-item" data-v-compact @click="toolClicks++">⚙</button>
+    <output>{{toolClicks}}</output>
+   </div>
+  </div>\`
+ });
+ for(const component of [ElMenu,ElMenuItem,ElSubMenu,ElIcon]) app.component(component.name,component);
+ app.config.globalProperties.$t=key=>key==='Msg.Home'
+  ? (diy.Lang==='vi'?'Nhà':'首页')
+  : platformUiMessages[diy.Lang].Msg.FrameworkLabels.navigation;
+ app.config.globalProperties.$te=()=>false;
+ app.config.errorHandler=error=>{throw error;};
+ app.use(router);
+ await router.isReady();
+ app.mount('#fixture');
+ window.destroyCompact=()=>app.unmount();
+};` },
+    bundle: true, write: false, format: 'iife', logLevel: 'silent',
+    alias: { '@': path.join(client, 'src') },
+    define: { 'process.env.NODE_ENV': '"production"', __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false' },
+    plugins: [{ name: 'shell-components', setup(builder) {
+        builder.onResolve({ filter: /^@\/pinia$|^@\/utils\/(?:microi\.net\.import|diy\.common)$/ }, args => ({ path: args.path, namespace: 'shell-boundary' }));
+        builder.onLoad({ filter: /.*/, namespace: 'shell-boundary' }, args => ({
+            contents: args.path === '@/pinia'
+                ? 'export const useDiyStore=()=>window.topNavigationFixture.diy; export const usePermissionStore=()=>window.topNavigationFixture.permissions;'
+                : 'export const DiyCommon={GetServerPath:()=>""};'
+        }));
+        builder.onLoad({ filter: /\.vue$/ }, args => {
+            const descriptor = parse(readFileSync(args.path, 'utf8'), { filename: args.path }).descriptor;
+            const compiled = compileScript(descriptor, { id: 'compact', inlineTemplate: true, genDefaultAs: '__component' });
+            let contents = compiled.content;
+            if (!descriptor.scriptSetup) {
+                const result = compileTemplate({
+                    source: descriptor.template.content, filename: args.path, id: 'compact',
+                    compilerOptions: { bindingMetadata: compiled.bindings }
+                });
+                if (result.errors.length) throw result.errors[0];
+                contents += '\n' + result.code + '\n__component.render = render;';
+            }
+            return { contents: contents + '\nexport default __component;', loader: 'js', resolveDir: path.dirname(args.path) };
+        });
+    } }]
+})).outputFiles[0].text;
 async function mount(page, density = 90, width = 1440) {
     await page.setViewportSize({ width, height: 900 });
     await page.setContent(`<style>${css}</style><style>body{margin:0;font-family:Arial,sans-serif}main{padding:12px}.nav-hit{height:100%;padding:0 12px;border:0;background:transparent}.diy-form-page-header{width:100%;}.diy-form-dialog-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}.diy-form-dialog-title{min-width:0!important}.diy-standard-form-banner{margin-top:8px}#offset-probe-side,#offset-probe-main{position:fixed;width:1px;visibility:hidden;pointer-events:none}</style><div id="fixture"></div>`);
@@ -114,3 +171,72 @@ test('窄表单标题与操作自然换行，移动操作仍44px可命中', asyn
     await header.getByRole('button', { name: '关闭', exact: true }).click();
     expect(await page.evaluate(() => [...window.compactClicked()])).toEqual(['保存', '关闭']);
 });
+
+for (const [hybrid, viewportWidth, tools] of [[true, 1920, 12], [false, 1920, 12], [true, 1024, 5], [false, 1024, 5]]) {
+    test(`顶部导航${hybrid ? '混合' : '全顶部'}在${viewportWidth}px切换越南语后重新收纳，工具栏和末项可操作`, async ({ page }, info) => {
+        await page.setViewportSize({ width: viewportWidth, height: 900 });
+        await page.setContent(`<style>${css}</style><style>body{margin:0;font-family:Arial,sans-serif}</style><div id="fixture"></div>`);
+        await page.addScriptTag({ content: script });
+        const menuRoutes = titles => titles.map((title, index) => ({ path: `/section-${index}`, meta: { Id: `section-${index}`, title } }));
+        const menuCount = viewportWidth === 1920 ? 13 : 9;
+        const chinese = menuRoutes(['首页', ...Array.from({ length: menuCount - 1 }, (_, i) => `${i + 1}`)]);
+        const vietnameseTitles = [
+            '首页', 'Quản lý chất lượng', 'Quản lý nhân viên', 'Quản lý nhà kho',
+            'Thông tin cơ bản', 'Quản lý sản xuất', 'Công việc của tôi',
+            'Công cụ hệ thống', 'Thu thập dữ liệu IoT', 'Trình diễn dữ liệu',
+            'Quản lý mua hàng', 'Quản lý hệ thống', 'Trình quản lý từ điển dịch'
+        ];
+        const vietnamese = menuRoutes(vietnameseTitles.slice(0, menuCount));
+        await page.evaluate(({ chinese, hybrid, tools }) => window.mountTopNavigation(chinese, hybrid, tools), { chinese, hybrid, tools });
+        const overflow = page.locator('.mci-top-menu > .el-sub-menu__hide-arrow');
+        const toolbarButton = page.locator('.right-menu button').first();
+        const menu = page.locator('.mci-top-menu');
+        const shortLast = menu.getByText(chinese.at(-1).meta.title, { exact: true });
+        await expect(shortLast).toBeVisible();
+        await expect(overflow).toHaveCount(0);
+        const width = (await menu.boundingBox()).width;
+        const geometry = [];
+        for (let iteration = 1; iteration <= 3; iteration++) {
+            // 本地词条先更新，服务端菜单翻译随后返回。两次更新均发生在同一个菜单外框宽度内。
+            await page.evaluate(() => { window.topNavigationFixture.diy.Lang = 'vi'; });
+            await expect(menu.getByText('Nhà', { exact: true })).toBeVisible();
+            await page.evaluate(routes => { window.topNavigationFixture.permissions.routes = routes; }, vietnamese);
+            await expect(overflow).toBeVisible();
+            expect((await menu.boundingBox()).width).toBeCloseTo(width, 0);
+            const boxes = await menu.evaluate(node => ({
+                toolbarLeft: document.querySelector('.right-menu').getBoundingClientRect().left,
+                menuRight: Math.max(...Array.from(node.children, child => child.getBoundingClientRect().right))
+            }));
+            geometry.push({ iteration, viewportWidth, ...boxes });
+            expect(boxes.menuRight).toBeLessThanOrEqual(boxes.toolbarLeft + 1);
+            if (iteration < 3) {
+                await page.evaluate(routes => {
+                    window.topNavigationFixture.diy.Lang = 'zh-CN';
+                    window.topNavigationFixture.permissions.routes = routes;
+                }, chinese);
+                await expect(overflow).toHaveCount(0);
+                await expect(shortLast).toBeVisible();
+            }
+        }
+        await info.attach('navigation-toolbar-geometry', { body: JSON.stringify(geometry), contentType: 'application/json' });
+        await toolbarButton.press('Enter');
+        await expect(page.locator('.right-menu output')).toHaveText('1');
+
+        await overflow.hover();
+        const last = page.getByText(vietnamese.at(-1).meta.title, { exact: true });
+        await expect(last).toBeVisible();
+        await last.click();
+        if (hybrid) {
+            expect(await page.evaluate(() => window.topNavigationFixture.active.value)).toBe(vietnamese.at(-1).path);
+        } else {
+            await expect(page.locator(`a[href="${vietnamese.at(-1).path}"] .el-menu-item`)).toHaveClass(/is-active/);
+        }
+        await page.mouse.move(0, 120);
+        await page.evaluate(routes => {
+            window.topNavigationFixture.diy.Lang = 'zh-CN';
+            window.topNavigationFixture.permissions.routes = routes;
+        }, chinese);
+        await expect(overflow).toHaveCount(0);
+        await expect(shortLast).toBeVisible();
+    });
+}

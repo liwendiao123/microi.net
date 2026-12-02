@@ -55,6 +55,8 @@ const AUTO_STATUS_WORDS = [
     "status", "state", "type", "category", "stage", "level", "状态", "类型", "分类", "阶段", "等级"
 ];
 
+const STATUS_WORDS = ["status", "state", "状态"];
+
 function fieldName(field) {
     return cleanText(field?.AsName || field?.Name || field?.Id);
 }
@@ -66,6 +68,23 @@ function fieldText(field) {
 
 function containsAny(text, words) {
     return words.some((word) => text.includes(word));
+}
+
+export function localizeCompletedStatus(field, value, translate) {
+    // 旧 Text 字段的状态值也是工作流/查询条件。只翻译已知状态词的展示，保留原数据。
+    if (value !== "完成" || !translate || !containsAny(fieldText(field), STATUS_WORDS)) return value;
+    return translate("statusCompleted") || value;
+}
+
+export function localizeTableTemplateValue(field, row, translate) {
+    const markup = row?.[`${field.Name}_TmpEngineResult`];
+    const raw = row?.[field.AsName || field.Name];
+    const display = localizeCompletedStatus(field, raw, translate);
+    if (display === raw || typeof markup !== "string") return markup;
+    // 兼容旧的单色状态标签。只替换完整状态文本，复杂模板继续由其 V8 决定，净化仍走 v-safe-html。
+    const safeText = display.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    if (markup === raw) return safeText;
+    return markup.replace(/^(<span(?:\s[^<>]*)?>\s*)完成(\s*<\/span>)$/i, (_, start, end) => start + safeText + end);
 }
 
 function isNumericPresentationField(field) {
@@ -179,9 +198,10 @@ export function buildAutomaticPresentationMetrics(options = {}) {
     if (result.length < 3) {
         const category = topCurrentPageCategory(fields, rows);
         if (category) {
+            const label = localizeCompletedStatus(category.field, category.label, key => text(key, category.label));
             result.push({
                 Key: `AutoCategory:${fieldName(category.field)}:${category.label}`,
-                Label: text("pageField", `本页${category.label}`, { label: category.label }),
+                Label: text("pageField", `本页${label}`, { label }),
                 Source: "Runtime",
                 DefaultValue: category.value,
                 Suffix: text("recordUnit", "条"),
