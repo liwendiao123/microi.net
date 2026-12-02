@@ -358,6 +358,8 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 优先采用实测峰值；顺序阶段分别计算，不叠加峰值，也不得再用固定 20% 随机器容量放大门槛。
 资源不足时改做定向测试/构建，不并行启动多个全量任务；其余任务全机占用达到95%时暂停或终止本轮启动的重任务树。
 
+Windows 发布还要核对 `Win32_PerfFormattedData_PerfOS_Memory` 的 `CommitLimit - CommittedBytes`。固定分页文件可能使提交余量先于物理内存耗尽。Node 或 MCP 子进程在资源准备阶段异常退出时，用 System 日志的 `Microsoft-Windows-Resource-Exhaustion-Detector` 事件 2004 对照退出时间，区分构建机容量不足和远端资源错误。确认下一阶段的物理和提交余量均已恢复后，使用原发布会话续跑。
+
 ## Windows 多 AI 本地服务与 Release 文件锁
 
 Microi.net.Api 和平台项目使用 .NET 11 SDK（`11.0.100` 起），API 运行镜像使用 ASP.NET Core 11。`Dos.Common` 和 `Dos.ORM` 保持 `netstandard2.1;net11.0` 双目标，打包后应检查两个 `lib/` 目录。源码联调切换 API 前先验证构建产物的 `runtimeconfig.json`，并核验共享进程归属和 API/PC 发布锁。

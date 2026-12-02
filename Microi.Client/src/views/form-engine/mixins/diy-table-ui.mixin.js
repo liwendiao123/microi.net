@@ -1,7 +1,7 @@
 import _u from "underscore";
 import { hasFieldReference } from "./table-field-data-source.js";
 import { buildIdBackedTreeFilterOptions, isIdBackedTreeFilterField } from "./column-filter-options.js";
-import { localizeTableTemplateValue } from "../form-view-blocks/module-presentation-runtime.js";
+import { formatTableReportValue, localizeTableTemplateValue } from "../form-view-blocks/module-presentation-runtime.js";
 import { projectCredentialFormPayload } from "../credential-form-payload.mjs";
 import {
     USER_TABLE_COLUMN_PREFERENCE_ENGINE,
@@ -1595,30 +1595,7 @@ LoadFabPosition() {
             }
         },
         FormatTableReportValue(value) {
-            if (value === null || value === undefined || value === '') return '';
-            if (typeof value === 'string') {
-                var trimmed = value.trim();
-                if (trimmed === '') return '';
-                var numericString = trimmed.replace(/,/g, '');
-                if (!/^[-+]?\d+(\.\d+)?$/.test(numericString)) {
-                    return value;
-                }
-                value = Number(numericString);
-            }
-            if (typeof value !== 'number' || isNaN(value)) return value;
-            var absValue = Math.abs(value);
-            var formatNumber = function (num, maximumFractionDigits) {
-                return Number(num.toFixed(maximumFractionDigits)).toLocaleString('zh-CN', {
-                    maximumFractionDigits: maximumFractionDigits
-                });
-            };
-            if (absValue >= 100000000) {
-                return formatNumber(value / 100000000, 2) + '亿';
-            }
-            if (absValue >= 10000) {
-                return formatNumber(value / 10000, 2) + '万';
-            }
-            return value.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+            return formatTableReportValue(value, this.$i18n?.locale);
         },
         // ========== 卡片模式辅助方法 END ==========
 

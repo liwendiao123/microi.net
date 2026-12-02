@@ -226,9 +226,11 @@ export function buildAutomaticPresentationMetrics(options = {}) {
 }
 
 function defaultHeroDescription(menu, table, title, presentationText) {
+    // 旧模块常把原菜单名重复存进说明字段。菜单名翻译后仍需按原名去重。
+    const rawMenuName = cleanText(menu?._RawName);
     const candidates = [menu?.Description, menu?.Remark, table?.Description, table?.Remark]
         .map(cleanText)
-        .filter((value) => value && value !== title);
+        .filter((value) => value && value !== title && value !== rawMenuName);
     if (candidates.length) return candidates[0];
     if (!title) return "";
     return presentationText
@@ -277,6 +279,31 @@ export function resolveListPresentationHeader(options = {}) {
         Visible: isPhoneView ? Boolean(presentationEligible && metrics.length) : (configuredContent || defaultEligible),
         IsDefault: !configuredContent && defaultEligible
     };
+}
+
+export function formatTableReportValue(value, locale = "zh-CN") {
+    if (value === null || value === undefined || value === "") return "";
+    if (typeof value === "string") {
+        const input = value.trim();
+        if (!input) return "";
+        const numericInput = input.replace(/,/g, "");
+        if (!/^[-+]?\d+(\.\d+)?$/.test(numericInput)) return value;
+        value = Number(numericInput);
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) return value;
+
+    // 中文沿用万／亿的分段，其他语言用当前界面的数字分组和对应缩写。
+    const absolute = Math.abs(value);
+    const precision = { maximumFractionDigits: 2 };
+    if (absolute < 10000) return value.toLocaleString(locale, precision);
+    const traditionalChinese = locale === "zh-TW";
+    if (locale === "zh-CN" || traditionalChinese) {
+        const large = absolute >= 100000000;
+        const unit = large ? (traditionalChinese ? "億" : "亿") : (traditionalChinese ? "萬" : "万");
+        const scaled = Number((value / (large ? 100000000 : 10000)).toFixed(2));
+        return scaled.toLocaleString(locale, precision) + unit;
+    }
+    return value.toLocaleString(locale, { ...precision, notation: "compact" });
 }
 
 export function getValueByPath(source, path, fallback) {

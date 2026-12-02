@@ -7,6 +7,7 @@ import {
     buildAutomaticPresentationMetrics,
     collectBadgeApiGroups,
     formatBadgeValue,
+    formatTableReportValue,
     getValueByPath,
     localizeCompletedStatus,
     localizeTableTemplateValue,
@@ -104,6 +105,37 @@ test("configured list presentation overrides the default title and mobile receiv
     });
     assert.equal(titleOnlyMobile.Visible, true);
     assert.deepEqual(titleOnlyMobile.Metrics.map((metric) => metric.Source), ["DataCount", "PageCount"]);
+});
+
+test("default banner descriptions skip the untranslated copy of a localized menu title", () => {
+    const rawName = "生产入库单";
+    const viName = "Phiếu nhập kho sản xuất";
+    const buildHeader = (name, locale, description = rawName) => resolveListPresentationHeader({
+        menu: { Name: name, _RawName: rawName, Description: description },
+        table: { Description: name },
+        presentationText: (key, _fallback, { label } = {}) =>
+            platformUiMessages[locale].Msg.FormPresentation[key].replace("{label}", label ?? "")
+    });
+    for (const locale of ["vi", "zh-CN", "vi"]) {
+        const header = buildHeader(locale === "vi" ? viName : rawName, locale);
+        assert.equal(header.Description, locale === "vi"
+            ? `Dữ liệu, tiến độ và chỉ số chính của ${viName}`
+            : `${rawName}的业务数据、进度与关键指标`);
+    }
+    assert.equal(buildHeader(viName, "vi", "只包含已过账记录").Description, "只包含已过账记录");
+});
+
+test("report numbers follow the selected language and preserve text and Chinese compact units", () => {
+    assert.equal(formatTableReportValue("20,834,487", "zh-CN"), "2,083.45万");
+    assert.equal(formatTableReportValue(211948, "vi").replace(/\s+/g, " "), "211,95 N");
+    assert.equal(formatTableReportValue(211948, "en"), "211.95K");
+    assert.equal(formatTableReportValue(211948, "zh-CN"), "21.19万");
+    assert.equal(formatTableReportValue(20834487, "vi").replace(/\s+/g, " "), "20,83 Tr");
+    assert.equal(formatTableReportValue(100000000, "zh-TW"), "1億");
+    assert.equal(formatTableReportValue(10050, "zh-CN"), "1万");
+    assert.equal(formatTableReportValue(-1214.5, "vi"), "-1.214,5");
+    assert.equal(formatTableReportValue("已完成", "vi"), "已完成");
+    assert.equal(formatTableReportValue(null, "vi"), "");
 });
 
 test("menu badge configuration is disabled unless both switch and ApiEngine are configured", () => {
