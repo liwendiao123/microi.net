@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { isPlatformServiceSourceControlFile } from "./platform-service-source-control.mjs";
+import { isPlatformServiceSourceControlFile, platformServiceSourceExcludedDirectories } from "./platform-service-source-control.mjs";
 
 const directory = import.meta.dirname;
 const repositoryRoot = path.resolve(directory, "../../..");
@@ -174,7 +174,7 @@ test("两个官方基线包携带同一份可离线启动的数据库运行产�
 test("所有共享运行包的源码清单必须与唯一源码根的实际字节一致", async () => {
   const contract = await readJson("platform-service-release.json");
   const sourceRoot = path.resolve(repositoryRoot, contract.SourceRoot);
-  const files = (await collectFiles(sourceRoot, new Set(["dist", "node_modules"])))
+  const files = (await collectFiles(sourceRoot, new Set(platformServiceSourceExcludedDirectories)))
     .filter(file => !isPlatformServiceSourceControlFile(path.basename(file)));
   assert.ok(files.length > 0);
   const fingerprint = [];

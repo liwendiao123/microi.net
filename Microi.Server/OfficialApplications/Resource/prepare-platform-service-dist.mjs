@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isPlatformServiceSourceControlFile } from './platform-service-source-control.mjs';
+import { isPlatformServiceSourceControlFile, platformServiceSourceExcludedDirectories } from './platform-service-source-control.mjs';
 
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const normalized = value => value.replaceAll('\\', '/');
@@ -74,7 +74,7 @@ export async function preparePlatformServiceDist(repositoryRoot) {
   }
   const sourceRoot = path.resolve(repositoryRoot, sourcePath);
   if (!(await lstat(sourceRoot)).isDirectory()) throw new Error('Canonical source root must be a real directory');
-  const sourceHash = await fingerprint(sourceRoot, new Set(['dist', 'node_modules']), true);
+  const sourceHash = await fingerprint(sourceRoot, new Set(platformServiceSourceExcludedDirectories), true);
   const sourcePackage = await readJson(path.join(sourceRoot, 'package.json'));
   let reference;
   for (const target of expectedTargets) {

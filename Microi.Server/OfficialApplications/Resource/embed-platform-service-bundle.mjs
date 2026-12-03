@@ -7,7 +7,7 @@ import { basename, dirname, extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensurePlatformServiceRuntimeFields } from './platform-service-runtime-fields.mjs';
 import { buildPlatformServiceRouteSnapshots } from './platform-service-route-snapshot.mjs';
-import { isPlatformServiceSourceControlFile } from './platform-service-source-control.mjs';
+import { isPlatformServiceSourceControlFile, platformServiceSourceExcludedDirectories } from './platform-service-source-control.mjs';
 import { platformPackageDirectories } from './platform-package-directories.mjs';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
@@ -299,7 +299,7 @@ if (buildAssets.length > maxAssetCount) throw new Error(`微服务构建文件�
 const totalSize = buildAssets.reduce((sum, asset) => sum + asset.Size, 0);
 if (totalSize > maxTotalBytes) throw new Error(`微服务构建大小 ${totalSize} 超过 ${maxTotalBytes} 字节`);
 
-const sourceFiles = await collectFiles(applicationRoot, new Set(['dist', 'node_modules', '.microi-source-edit']), true);
+const sourceFiles = await collectFiles(applicationRoot, new Set(platformServiceSourceExcludedDirectories), true);
 const sourceFingerprint = [];
 for (const fullPath of sourceFiles) {
   const bytes = await readFile(fullPath);
