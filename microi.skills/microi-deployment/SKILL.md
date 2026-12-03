@@ -112,6 +112,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 完整发行会在整套编译前运行 `mcp-library-boundary.test.mjs` 和 `home-header.test.mjs`。隔离工作树缺少 `Microi.Anderson.sln` 时，从同一主工作区核对并取用实际内部解决方案，保留公开根仓隔离。为 `microi.uniapp` 验证安装清单及 Vue 导入。复用已有目录联接时先核对候选 `package.json` 和锁文件，避免通过联接运行安装命令。
 
+Windows 隔离候选的发布准备进程也要使用其自身端口。按私有发布配置核对 API 和前端的端口与进程归属，再把对应值传入 `MICROI_RELEASE_BACKEND_PORT` 和 `MICROI_RELEASE_FRONTEND_PORT`。若脚本因默认 61501/61500 属于主工作区而终止，在纠正这两个发布进程变量后沿原会话续发，保留已经核验的测试回执与共享服务。
+
 测试失败后修复源码，且原会话尚无任何成功阶段/渠道时，可显式使用同一入口
 `--resume=<原会话绝对路径> --refreeze-unaccepted-candidate`。原生检查确认旧候选证据
 未改动、没有已封存测试/构建或已接受上传后，保留旧候选和原始 TRX/TAP，归档候选
