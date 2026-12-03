@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using Dos.Common;
+using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.Tokens;
 using Newtonsoft.Json.Linq;
 
@@ -27,6 +28,41 @@ namespace Microi.net
         public const string TokenIssuedAtClaimType = "MicroiTokenIssuedAt";
         public const string CurrentAuthVersion = "2026-07-09-official-security-v2";
         public static readonly TimeSpan TokenRotationGracePeriod = TimeSpan.FromMinutes(2);
+        private static readonly object RequestJwtSyntaxKey = new();
+
+        private sealed class RequestJwtSyntax
+        {
+            internal string Value;
+            internal JwtSecurityToken Jwt;
+            internal string Failure;
+            internal bool FailureReported;
+        }
+
+        internal static JwtSecurityToken ReadRequestJwtSyntax(HttpContext context, string token, bool reportFailure,
+            out string failureToReport)
+        {
+            failureToReport = null;
+            if (string.IsNullOrWhiteSpace(token)) return null;
+            lock (context)
+            {
+                if (!context.Items.TryGetValue(RequestJwtSyntaxKey, out var state)
+                    || state is not RequestJwtSyntax parsed || !string.Equals(parsed.Value, token, StringComparison.Ordinal))
+                {
+                    parsed = new RequestJwtSyntax { Value = token };
+                    try { parsed.Jwt = new JwtSecurityTokenHandler().ReadJwtToken(token); }
+                    catch (Exception error) { parsed.Failure = error.GetType().Name; }
+                    context.Items[RequestJwtSyntaxKey] = parsed;
+                }
+                if (reportFailure && parsed.Failure != null && !parsed.FailureReported)
+                {
+                    parsed.FailureReported = true;
+                    failureToReport = parsed.Failure;
+                }
+                // This cache contains the syntax result only. Session validation,
+                // tenant binding and revocation still go through their existing checks.
+                return parsed.Jwt;
+            }
+        }
 
         // 浏览器导出的开发会话由 CLI 和多个 MCP 进程共享。请求端标识可能分别
         // 是 CLI:/VSCode:/MCP:；已有签名 DID 属于该会话，不能每次刷新都迁移。
@@ -494,15 +530,11 @@ namespace Microi.net
                 token = token.DosTrim().DosReplace("Bearer ", "");
                 if (!token.DosIsNullOrWhiteSpace())
                 {
-                    try
-                    {
-                        claims = new JwtSecurityTokenHandler().ReadJwtToken(token)?.Claims?.ToList();
-                    }
-                    catch (System.Exception ex)
-                    {
-                        // 2026-05-01 安全审计：记录 JWT 解析失败（可能是伪造、篡改或格式错误的 Token）
-                        MicroiEngine.QueueSystemLog(osClient, "Security", "JwtParseFailed", "JWT 解析失败", ex.ToString(), 3);
-                    }
+                    var parsed = ReadRequestJwtSyntax(context, token, reportFailure: true, out var errorType);
+                    if (parsed != null) claims = parsed.Claims.ToList();
+                    if (errorType != null)
+                        MicroiEngine.QueueSystemLog(osClient, "Security", "JwtParseFailed", "JWT 解析失败",
+                            "ExceptionType=" + errorType, 3);
                 }
                 var tokenOsClient = claims?.FirstOrDefault(d => d.Type == "OsClient")?.Value;
 
@@ -1024,15 +1056,8 @@ namespace Microi.net
                 token = token.DosTrim().DosReplace("Bearer ", "");
                 if (!token.DosIsNullOrWhiteSpace())
                 {
-                    try
-                    {
-                        jwtToken = new JwtSecurityTokenHandler().ReadJwtToken(token);
-                        claims = jwtToken?.Claims?.ToList();
-                    }
-                    catch (System.Exception)
-                    {
-
-                    }
+                    jwtToken = ReadRequestJwtSyntax(context, token, reportFailure: false, out _);
+                    if (jwtToken != null) claims = jwtToken.Claims.ToList();
                 }
                 if (IsJwtExpired(jwtToken, DateTime.UtcNow))
                 {
