@@ -16,6 +16,7 @@ description: Microi 系统日志/监控查询、诊断与治理规范。用于�
 - 上线按 API、SaaS 引擎、系统日志/监控验收。客户主租户安装对应 SaaS 引擎包后查询 `CollectionPolicy`。官方商城发布源使用母版维护工具。出现 `Unknown column 'ObservabilityPolicy'` 时，先回读 `diy_table` 和 `diy_field`，再用 MCP 将已发布包中的同名可空、隐藏、只读字段补齐并回读。最后从原菜单验证默认全开、永久保留和设备采样。使用已授权的隔离测试数据验证有限留存。
 - `NodeIo(kind=Network|Disk,device?)` 读取当前节点五秒采样和近五分钟有界趋势；`NodeIoProcesses` 读取已采样的进程总 I/O。Linux 网络范围是当前网络命名空间，物理盘汇总避免与 RAID、device-mapper 重复累计。首次、设备重置及停采为缺值。浏览器刷新只读已有样本，不新增网卡、磁盘或进程采集循环。
 - 源码或运行发布引起接口失联时，把目标应用版本、上传阶段、Trace、网关和节点采样按同一时间窗对齐。受控复测同时探测 `/api/Diagnostics/health` 和 `/apiengine/platform-sys-config`，记录每个阶段、请求延迟和连续失败区间。私有源码和无需解析的 v3 编译资产从 HDFS 用有界流验签。HTML 入口保留完整性验证，历史摘要兼容只用于已存在的历史路径。
+- 正式发布前查询目标 CDN 帐号的文件和目录刷新剩余额度。v3 已提交的版本停在 `RepairRequired` 时，按版本行主键回读 `LastError`。若返回 `QuotaExceeded.Refresh`，保留原 `RequestId` 和已验运行资产，等额度恢复后回读后台投影结果。分别核对固定 URL 内容摘要与版本登记的 `Completed` 状态。
 
 ## 受信规则安装诊断
 
