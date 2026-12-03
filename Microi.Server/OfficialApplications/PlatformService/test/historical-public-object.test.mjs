@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { configureFileResourceCandidate } from '../../Resource/configure-file-resource-candidate.mjs';
+import { officialPackageChangeLogDefinitions } from '../../Resource/configure-official-package-changelogs.mjs';
 import resourceManifest from '../file-resource-manifest.mjs';
 
 const read = relative => fs.readFileSync(new URL(relative,import.meta.url),'utf8');
@@ -34,7 +35,10 @@ test('local sys-log body has monotonic versions and actual backend prerequisite'
   const [major, minor, patch] = version.slice(1).map(Number);
   assert.ok(major > 8 || major === 8 && (minor > 6 || minor === 6 && patch >= 14), 'historical resource contract requires sys-log v8.6.14 or newer');
   assert.equal(pkg.PackageInfo.ChangeLog.Version, pkg.PackageInfo.Version);
-  assert.equal(pkg.PackageInfo.ServerMinVersion,resourceManifest.minimumNativeServerVersion);
+  const declaredFloor = officialPackageChangeLogDefinitions['app.microi.sys-log.json'].serverMinVersion;
+  assert.equal(pkg.PackageInfo.ServerMinVersion, declaredFloor);
+  assert.ok(declaredFloor.localeCompare(resourceManifest.minimumNativeServerVersion, 'en', {numeric:true}) >= 0,
+    'the full system log package must retain the historical native prerequisite');
   const versions=['mci-file-resource-runtime','mci-file-resource-public-url'];
   for(const key of versions){
     const engine=pkg.SysApiEngines.find(x=>x.ApiEngineKey===key),version=engine.ApiV8Code.match(/Version:\s*(v\d+\.\d+\.\d+)/)?.[1];assert.ok(version);assert.equal(engine.Version,version);

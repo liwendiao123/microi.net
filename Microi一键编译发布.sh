@@ -1554,10 +1554,11 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
     # 五个共享包在本地三方合并后已确定。先只读核对可重复生成，再启动耗时的 C# 回归。
     node Microi.Server/OfficialApplications/Resource/configure-official-package-changelogs.mjs --check-runtime-packages \
         || print_fail "共享运行包的最低版本或更新日志不能原样再生成，请修复责任生成器并复验。"
-    # 发布器和合并后的帐号包一起验证，避免在整套编译后才发现历史下载、发布或 CAS 行为漂移。
+    # 包和内置微服务的行为门禁都在 C# 编译前验证，能提前发现最低后端或资源版本漂移。
     run_release_command node --test Microi.Server/OfficialApplications/Resource/actual-refresh-widgets.test.mjs \
         Microi.Server/OfficialApplications/Resource/sys-user-card-package.test.mjs \
-        || print_fail "商城发布器历史兼容或系统帐号包校验失败，请修复后续发。"
+        Microi.Server/Microi.Tests/Common/platform-service-source.test.mjs \
+        || print_fail "商城、系统帐号包或共享微服务行为预检失败，请修复后续发。"
 fi
 # 常规发行验证基础 Microi.Tests、前端 Node、接口及启动运行；浏览器仅显式追加，不新建租户、不安装聊天应用、不运行独立 Code/Agent 产品测试。
 # 真实付费 AI、JUNCHI/XJY 客户数据、SQL Server 及独立应用源码验收属于独立专项，不进入默认平台发布。
