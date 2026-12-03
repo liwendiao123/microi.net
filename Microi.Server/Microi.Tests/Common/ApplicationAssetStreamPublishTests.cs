@@ -223,6 +223,25 @@ public class ApplicationAssetStreamPublishTests
     }
 
     [Fact]
+    public void VersionedApplicationAssetReadPreservesExactTenantBoundObjectKey()
+    {
+        var client = new OsClientSecret { OsClient = "iTdos", OsClientModel = new JObject() };
+        var identity = new V8McpLogic.ApplicationAssetV3ReleaseIdentity
+        {
+            Tenant = "itdos", Kind = "runtime", AppKey = "asset-console",
+            Version = "v1.0.1", RequestFingerprint = new string('a', 64)
+        };
+        var key = V8McpLogic.BuildApplicationAssetV3ReleaseEntryPath(identity, "assets/图表.js");
+        var request = V8McpLogic.BuildVersionedApplicationAssetReadParam(client, "iTdos", key, true);
+        Assert.Equal(key, request.FileFullPath);
+        Assert.Same(client, request.ClientModel);
+        Assert.Equal(false, request.Limit);
+        Assert.Equal(true, request.NetworkIsInternet);
+        Assert.Throws<ArgumentException>(() => V8McpLogic.BuildVersionedApplicationAssetReadParam(client, "another", key, false));
+        Assert.Throws<ArgumentException>(() => V8McpLogic.BuildVersionedApplicationAssetReadParam(client, "itdos", key + "/../index.html", false));
+    }
+
+    [Fact]
     public void ApplicationStorageCoordinateFingerprint_DetectsLegacyStorageWithoutIncludingCredentials()
     {
         var current = new OsClientSecret
