@@ -94,7 +94,11 @@ public static class PanelCatalog
             case "oracle": env["ORACLE_PWD"] = request.Password!; break;
             case "mongodb": env["MONGO_INITDB_ROOT_USERNAME"] = request.Username!; env["MONGO_INITDB_ROOT_PASSWORD"] = request.Password!; command = ["mongod", "--setParameter", "enableDetailedConnectionHealthMetricLogLines=true"]; break;
             case "minio": env["MINIO_ROOT_USER"] = request.Username!; env["MINIO_ROOT_PASSWORD"] = request.Password!; command = ["server", "/data", "--console-address", ":9001"]; break;
-            case "redis": command = ["redis-server", "--appendonly", "yes", "--requirepass", request.Password!]; env["REDISCLI_AUTH"] = request.Password!; break;
+            case "redis":
+                // 与一键安装一致：AOF 负责重启恢复，避免按写入次数反复执行全量 RDB。
+                command = ["redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec", "--requirepass", request.Password!];
+                env["REDISCLI_AUTH"] = request.Password!;
+                break;
             case "translate": env["LT_LOAD_ONLY"] = "zh,en"; env["LT_UPDATE_MODELS"] = "true"; env["LT_THREADS"] = "1"; break;
         }
         return new() { Id = request.Name, OwnerId = owner, PluginId = plugin.Id, Version = version.Id, Image = version.Image,

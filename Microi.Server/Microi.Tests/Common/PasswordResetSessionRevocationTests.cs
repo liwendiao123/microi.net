@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using Dos.Common;
 using Microi.net;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -191,18 +192,146 @@ public sealed class PasswordResetSessionRevocationTests
         Assert.Null(await scope.Cache.GetAsync<CurrentToken>(key));
     }
 
+    [Fact]
+    public async Task Activity_CoalescesHttpRequestsAcrossNodesAndRetainsTheNewestHeartbeatOnRead()
+    {
+        using var scope = new SessionScope(registerTenant: true);
+        var clock = new ActivityClock();
+        using var nodeOne = new OnlineTerminalService.ActivityWindow(clock);
+        using var nodeTwo = new OnlineTerminalService.ActivityWindow(clock);
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var model = (await scope.Cache.GetAsync<CurrentToken>(key))!;
+        model.Tokens[0].UpdateTime = DateTime.Now.AddMinutes(-1);
+        await scope.Cache.SetAsync(key, model);
+        var cache = (MemoryCache)scope.Cache;
+        var context = new DefaultHttpContext();
+        context.Request.Headers["User-Agent"] = "fixture-browser";
+        Task Track(OnlineTerminalService.ActivityWindow node) =>
+            OnlineTerminalService.TrackTokenActivityAsync(scope.Tenant, model, context, null, model.Token, node);
+
+        await Task.WhenAll(Enumerable.Range(0, 256).Select(i => Task.Run(() => Track(i % 2 == 0 ? nodeOne : nodeTwo))));
+        Assert.Equal(2, cache.ProjectionWrites);
+        Assert.Equal(2, scope.Locks.Keys.Count);
+        var initial = cache.ProjectionBytes;
+        Assert.True(initial > 0);
+
+        var detail = JObject.FromObject(OnlineTerminalService.GetUserTerminals(scope.Tenant, scope.UserId));
+        var terminal = Assert.Single((JArray)detail["Terminals"]!);
+        Assert.Equal("fixture-browser", terminal["UserAgent"]!.Value<string>());
+        Assert.Equal(clock.GetLocalNow().LocalDateTime, terminal["LastActiveTime"]!.Value<DateTime>());
+        Assert.Single(OnlineTerminalService.ListOnlineUsers(scope.Tenant));
+        Assert.Equal(initial, cache.ProjectionBytes);
+        Assert.Equal(2, scope.Locks.Keys.Count);
+
+        clock.Advance(OnlineTerminalService.ActivityRefreshInterval);
+        await Track(nodeTwo);
+        await Track(nodeOne);
+        Assert.Equal(4, cache.ProjectionWrites);
+        Assert.InRange(cache.ProjectionBytes, 2 * initial - 64, 2 * initial + 64);
+    }
+
+    [Fact]
+    public async Task Activity_BacksOffOnLockFailureAndDoesNotProjectARevokedSession()
+    {
+        using var scope = new SessionScope(registerTenant: true);
+        var clock = new ActivityClock();
+        using var window = new OnlineTerminalService.ActivityWindow(clock);
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var model = (await scope.Cache.GetAsync<CurrentToken>(key))!;
+        var cache = (MemoryCache)scope.Cache;
+        Task Track() => OnlineTerminalService.TrackTokenActivityAsync(scope.Tenant, model, null, null, model.Token, window);
+
+        scope.Locks.Reject = true;
+        await Track();
+        await Track();
+        Assert.Single(scope.Locks.Keys);
+        Assert.Equal(0, cache.ProjectionWrites);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        scope.Locks.Reject = false;
+        await Track();
+        Assert.Equal(2, cache.ProjectionWrites);
+        Assert.Equal(1, (await OnlineTerminalService.RevokeUserSessionsFromTrustedHostAsync(scope.Tenant, scope.UserId)).Code);
+
+        clock.Advance(OnlineTerminalService.ActivityRefreshInterval);
+        await Track();
+        Assert.Null(await scope.Cache.GetAsync<CurrentToken>(key));
+        Assert.Equal(2, cache.ProjectionWrites);
+        Assert.Empty((JArray)JObject.FromObject(OnlineTerminalService.GetUserTerminals(scope.Tenant, scope.UserId))["Terminals"]!);
+    }
+
+    [Fact]
+    public async Task Activity_FirstRequestOnSecondTerminalAddsItsOwnActivityWithoutMovingTheFirstBack()
+    {
+        using var scope = new SessionScope(registerTenant: true);
+        var clock = new ActivityClock();
+        using var window = new OnlineTerminalService.ActivityWindow(clock);
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var model = (await scope.Cache.GetAsync<CurrentToken>(key))!;
+        model.Tokens[0].UpdateTime = DateTime.Now.AddMinutes(-5);
+        model.Tokens.Add(new TokensModel
+        {
+            Token = "second-device-token", AuthVersion = DiyToken.CurrentAuthVersion, ClientType = "VSCode",
+            Did = "fixture-cli", CreateTime = DateTime.Now, UpdateTime = DateTime.Now
+        });
+        await scope.Cache.SetAsync(key, model);
+        var firstSample = clock.GetLocalNow().LocalDateTime;
+
+        await OnlineTerminalService.TrackTokenActivityAsync(scope.Tenant, model, null, null, model.Token, window);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var secondContext = new DefaultHttpContext();
+        secondContext.Request.Headers["User-Agent"] = "fixture-cli-client";
+        await OnlineTerminalService.TrackTokenActivityAsync(scope.Tenant, model, secondContext, null, model.Tokens[1].Token, window);
+
+        var detail = JObject.FromObject(OnlineTerminalService.GetUserTerminals(scope.Tenant, scope.UserId));
+        var terminals = (JArray)detail["Terminals"]!;
+        Assert.Equal(2, terminals.Count);
+        Assert.Equal("fixture-cli-client", terminals[0]["UserAgent"]!.Value<string>());
+        Assert.Equal(firstSample, terminals[1]["LastActiveTime"]!.Value<DateTime>());
+    }
+
+    [Fact]
+    public async Task TokenOnlyTerminal_CanBeListedAndKickedBeforeTheFirstHeartbeat()
+    {
+        using var scope = new SessionScope(registerTenant: true);
+        var key = LoginSessionCacheKeys.User(scope.Tenant, scope.UserId);
+        var model = (await scope.Cache.GetAsync<CurrentToken>(key))!;
+        var cache = (MemoryCache)scope.Cache;
+
+        var detail = JObject.FromObject(OnlineTerminalService.GetUserTerminals(scope.Tenant, scope.UserId));
+        var connectionId = Assert.Single((JArray)detail["Terminals"]!)["ConnectionId"]!.Value<string>();
+        Assert.Equal(0, cache.ProjectionWrites);
+        Assert.Empty(scope.Locks.Keys);
+
+        var result = await OnlineTerminalService.KickTerminalAsync(scope.Tenant, model.CurrentUser, scope.UserId, connectionId);
+        Assert.Equal(1, result.Code);
+        Assert.Null(await scope.Cache.GetAsync<CurrentToken>(key));
+        Assert.Equal(0, cache.ProjectionWrites);
+    }
+
+    private sealed class ActivityClock : TimeProvider
+    {
+        private DateTimeOffset now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => now;
+        public override long GetTimestamp() => now.UtcTicks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public void Advance(TimeSpan duration) => now += duration;
+    }
+
     private sealed class SessionScope : IDisposable
     {
         private readonly FieldInfo providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
         private readonly object? previousProvider;
         private readonly ServiceProvider provider;
+        private readonly LegacySessionCredentialFixture? tenantConfig;
         internal string Tenant { get; } = "session-revoke-fixture";
         internal string UserId { get; } = "fixture-user";
         internal IMicroiCache Cache { get; } = DispatchProxy.Create<IMicroiCache, MemoryCache>();
         internal BarrierLock Locks { get; } = new();
 
-        internal SessionScope()
+        internal SessionScope(bool registerTenant = false)
         {
+            if (registerTenant) tenantConfig = new LegacySessionCredentialFixture(Tenant, UserId);
             ((MemoryCache)Cache).Values[LoginSessionCacheKeys.User(Tenant, UserId)] = JsonConvert.SerializeObject(new CurrentToken
             {
                 OsClient = Tenant, Token = "fixture-token", AuthVersion = DiyToken.CurrentAuthVersion,
@@ -219,6 +348,7 @@ public sealed class PasswordResetSessionRevocationTests
         {
             providerField.SetValue(null, previousProvider);
             provider.Dispose();
+            tenantConfig?.Dispose();
         }
     }
 
@@ -253,6 +383,11 @@ public sealed class PasswordResetSessionRevocationTests
     public class MemoryCache : DispatchProxy
     {
         public ConcurrentDictionary<string, string> Values { get; } = new();
+        private readonly ConcurrentDictionary<(string Key, string Field), string> hashes = new();
+        private int projectionWrites;
+        private long projectionBytes;
+        public int ProjectionWrites => Volatile.Read(ref projectionWrites);
+        public long ProjectionBytes => Interlocked.Read(ref projectionBytes);
         public Action<string>? AfterRead { get; set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
@@ -263,20 +398,43 @@ public sealed class PasswordResetSessionRevocationTests
                 case "Get" when method.IsGenericMethod:
                     return GetType().GetMethod(nameof(ReadSync))!.MakeGenericMethod(method.GetGenericArguments()).Invoke(this, [args![0]]);
                 case "SetAsync":
-                    Values[(string)args![0]!] = JsonConvert.SerializeObject(args[1]);
+                    Save((string)args![0]!, args[1]);
                     return Task.FromResult(true);
                 case "Set":
-                    Values[(string)args![0]!] = JsonConvert.SerializeObject(args[1]);
+                    Save((string)args![0]!, args[1]);
                     return true;
                 case "RemoveAsync":
                     return Task.FromResult(Values.TryRemove((string)args![0]!, out _));
                 case "Remove": return Values.TryRemove((string)args![0]!, out _);
-                case "HashGet": return null;
-                case "HashDelete": return true;
-                case "HashGetAllValues": return new List<ClientInfo>();
+                case "GetIDatabase": return null;
+                case "HashGet":
+                    return hashes.TryGetValue(((string)args![0]!, (string)args[1]!), out var raw)
+                        ? JsonConvert.DeserializeObject<ClientInfo>(raw) : null;
+                case "HashSet":
+                    var serialized = JsonConvert.SerializeObject(args![2]);
+                    RecordProjection(serialized);
+                    hashes[((string)args[0]!, (string)args[1]!)] = serialized;
+                    return true;
+                case "HashDelete": return hashes.TryRemove(((string)args![0]!, (string)args[1]!), out _);
+                case "HashGetAllValues":
+                    return hashes.Where(d => d.Key.Key == (string)args![0]!)
+                        .Select(d => JsonConvert.DeserializeObject<ClientInfo>(d.Value)).ToList();
                 default: throw new NotSupportedException(method.Name);
             }
         }
+        private void Save(string key, object? value)
+        {
+            var serialized = JsonConvert.SerializeObject(value);
+            if (value is ClientInfo) RecordProjection(serialized);
+            Values[key] = serialized;
+        }
+
+        private void RecordProjection(string serialized)
+        {
+            Interlocked.Increment(ref projectionWrites);
+            Interlocked.Add(ref projectionBytes, System.Text.Encoding.UTF8.GetByteCount(serialized));
+        }
+
         public Task<T?> Read<T>(string key)
         {
             var snapshot = ReadSync<T>(key);

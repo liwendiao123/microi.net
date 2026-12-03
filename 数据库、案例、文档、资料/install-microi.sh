@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-11-24 18:59:51
+# 版本：v2026-12-03 12:52:11
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -1348,7 +1348,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-11-24 18:59:51"
+SCRIPT_VERSION="v2026-12-03 12:52:11"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -7351,6 +7351,7 @@ INSTALL_CURRENT_STAGE="步骤7/11 部署 Redis"
 REDIS_DIR="${COMPOSE_BASE_DIR}/microi-install-redis"
 
 # Redis 本体、碎片与 RDB/AOF fork 共用容器硬帽；数据上限至多占一半。
+# AOF 每秒刷盘负责重启恢复。关闭按写入次数触发的全量快照，避免与 AOF 争抢宿主磁盘。
 REDIS_MAXMEMORY="${MICROI_REDIS_MAXMEMORY_MB}mb"
 
 echo "Microi：Redis 端口: ${REDIS_PORT}, 密码: ${REDIS_PASSWORD}, maxmemory: ${REDIS_MAXMEMORY}"
@@ -7392,11 +7393,7 @@ ${COMPOSE_SERVICE_NETWORK}
       - "--databases"
       - "16"
       - "--save"
-      - "900 1"
-      - "--save"
-      - "300 10"
-      - "--save"
-      - "60 10000"
+      - ""
       - "--appendonly"
       - "yes"
       - "--appendfsync"

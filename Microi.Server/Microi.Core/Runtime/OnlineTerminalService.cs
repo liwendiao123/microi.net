@@ -4,9 +4,11 @@ using System.Linq;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Dos.Common;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Caching.Memory;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
@@ -14,6 +16,10 @@ namespace Microi.net
     public static class OnlineTerminalService
     {
         private const string TokenConnectionPrefix = "token:";
+        internal static readonly TimeSpan ActivityRefreshInterval = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan ActivityRetryInterval = TimeSpan.FromSeconds(5);
+        private static readonly ActivityWindow RequestActivity = new(TimeProvider.System);
+
         public static async Task TrackConnectedAsync(
             string osClient,
             JObject currentUser,
@@ -142,134 +148,141 @@ namespace Microi.net
             await NotifyOnlineChangedAsync(osClient, userId).ConfigureAwait(false);
         }
 
-        public static async Task TrackTokenActiveAsync(
+        public static Task TrackTokenActiveAsync(
             string osClient,
             CurrentToken tokenModel,
             TokensModel activeTokenEntry,
             HttpContext httpContext,
             IEnumerable<Claim> claims,
-            string requestToken)
+            string requestToken) =>
+            TrackTokenActivityAsync(osClient, tokenModel, httpContext, claims, requestToken, RequestActivity);
+
+        internal static async Task TrackTokenActivityAsync(
+            string osClient,
+            CurrentToken tokenModel,
+            HttpContext httpContext,
+            IEnumerable<Claim> claims,
+            string requestToken,
+            ActivityWindow window)
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.OnlineTerminal);
-            if (osClient.DosIsNullOrWhiteSpace() || tokenModel?.CurrentUser == null)
+            var userId = tokenModel?.CurrentUser?["Id"]?.Val<string>();
+            if (osClient.DosIsNullOrWhiteSpace() || userId.DosIsNullOrWhiteSpace() || requestToken.DosIsNullOrWhiteSpace())
             {
                 return;
             }
 
-            var currentUser = tokenModel.CurrentUser;
-            var userId = currentUser["Id"]?.Val<string>() ?? "";
-            if (userId.DosIsNullOrWhiteSpace())
+            requestToken = requestToken.Trim();
+            if (requestToken.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                requestToken = requestToken.Substring(7).Trim();
             }
+            // jti 来自请求已经验签的令牌。旧令牌可用摘要去重，本机窗口不保存原始令牌。
+            var tokenId = claims?.FirstOrDefault(d => d.Type == "jti")?.Value;
+            if (tokenId.DosIsNullOrWhiteSpace()) tokenId = HashToken(requestToken);
+            if (tokenId.DosIsNullOrWhiteSpace()) return;
+            var activity = window.TryStart((osClient, userId, tokenId));
+            if (activity == null) return;
 
-            var cache = MicroiEngine.CacheTenant.Cache(osClient);
-            var clientModel = OsClientExtend.GetClient(osClient);
-            // 鉴权快照可能早于另一个浏览器登录、CLI 签发或吊销。清理只操作
-            // 轮换锁内重读的最新会话，绝不能把该请求的旧 Tokens 写回 Redis。
-            await PruneExpiredLoginTokensAsync(osClient, userId, tokenModel, clientModel).ConfigureAwait(false);
-            var latestTokenModel = await cache.GetAsync<CurrentToken>(GetLoginTokenKey(osClient, userId)).ConfigureAwait(false);
-            var tokenEntries = GetActiveTokenEntries(latestTokenModel, clientModel);
-            if (tokenEntries.Count == 0)
+            var completed = false;
+            var nextDelay = ActivityRefreshInterval;
+            try
             {
-                return;
-            }
-            var onlineKey = GetOnlineHashKey(osClient);
-            var chatKey = GetChatOnlineKey(osClient, userId);
-            var clientInfo = await cache.GetAsync<ClientInfo>(chatKey).ConfigureAwait(false)
-                             ?? cache.HashGet<ClientInfo>(onlineKey, userId)
-                             ?? new ClientInfo
-                             {
-                                 UserId = userId,
-                                 ConnectedTime = DateTime.Now,
-                             };
-
-            var name = currentUser["Name"]?.Val<string>() ?? "";
-            var account = currentUser["Account"]?.Val<string>() ?? "";
-            var avatar = currentUser["Avatar"]?.Val<string>() ?? "";
-            var level = currentUser["Level"]?.Val<int>() ?? 0;
-            var requestTokenHash = HashToken(requestToken.DosTrim().DosReplace("Bearer ", ""));
-            var requestIp = httpContext?.Connection?.RemoteIpAddress?.ToString();
-            var requestUserAgent = httpContext?.Request?.Headers["User-Agent"].ToString() ?? "";
-            var requestDid = httpContext?.Request?.Headers["did"].ToString();
-            var claimDid = claims?.FirstOrDefault(d => d.Type == "Did")?.Value;
-            var claimIp = claims?.FirstOrDefault(d => d.Type == "IP")?.Value;
-            var claimClientType = claims?.FirstOrDefault(d => d.Type == "ClientType")?.Value;
-
-            clientInfo.UserId = userId;
-            clientInfo.UserName = name.DosIsNullOrWhiteSpace() ? account : name;
-            clientInfo.Account = account;
-            clientInfo.Level = level;
-            clientInfo.UserAvatar = avatar;
-            clientInfo.Ip = requestIp.DosIsNullOrWhiteSpace(claimIp);
-            clientInfo.Terminals ??= new List<ClientTerminalInfo>();
-            RemoveNullTerminals(clientInfo);
-
-            var activeHashes = tokenEntries
-                .Select(d => HashToken(d.Token))
-                .Where(d => !d.DosIsNullOrWhiteSpace())
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            clientInfo.Terminals.RemoveAll(d =>
-                IsTokenConnectionId(d.ConnectionId)
-                && !d.TokenHash.DosIsNullOrWhiteSpace()
-                && !activeHashes.Contains(d.TokenHash));
-
-            foreach (var tokenEntry in tokenEntries)
-            {
-                var tokenHash = HashToken(tokenEntry.Token);
-                if (tokenHash.DosIsNullOrWhiteSpace())
+                var clientModel = OsClientExtend.GetClient(osClient);
+                // 窗口只减少本机尝试。实际写入与续签、吊销用同一把锁，并重读共享会话和最后活动时间。
+                var result = await WithLoginSessionLockAsync(osClient, userId, async (cache, key) =>
                 {
-                    continue;
-                }
+                    var latest = await cache.GetAsync<CurrentToken>(key).ConfigureAwait(false);
+                    var activeTokens = GetActiveTokenEntries(latest, clientModel);
+                    PersistPrunedLoginTokens(cache, osClient, key, latest, activeTokens);
+                    var current = activeTokens.Find(d => string.Equals(d.Token, requestToken, StringComparison.Ordinal));
+                    if (current == null || latest.CurrentUser == null) return;
 
-                var isCurrentRequest = string.Equals(tokenHash, requestTokenHash, StringComparison.OrdinalIgnoreCase);
-                var clientType = tokenEntry.ClientType.DosIsNullOrWhiteSpace(claimClientType.DosIsNullOrWhiteSpace("PC"));
-                var did = tokenEntry.Did.DosIsNullOrWhiteSpace(
-                    (isCurrentRequest ? requestDid : "").DosIsNullOrWhiteSpace(claimDid.DosIsNullOrWhiteSpace("Empty")));
-                var ip = tokenEntry.IP.DosIsNullOrWhiteSpace(isCurrentRequest ? requestIp.DosIsNullOrWhiteSpace(claimIp) : "");
-                var lastActiveTime = isCurrentRequest ? DateTime.Now : (tokenEntry.UpdateTime == default ? tokenEntry.CreateTime : tokenEntry.UpdateTime);
-                var liveTerminal = clientInfo.Terminals.FirstOrDefault(d =>
-                    !IsTokenConnectionId(d.ConnectionId)
-                    && string.Equals(d.TokenHash, tokenHash, StringComparison.OrdinalIgnoreCase));
-
-                if (liveTerminal != null)
-                {
-                    liveTerminal.DeviceClientId = liveTerminal.DeviceClientId.DosIsNullOrWhiteSpace(did);
-                    liveTerminal.ClientType = clientType;
-                    liveTerminal.Did = did;
-                    liveTerminal.Ip = ip.DosIsNullOrWhiteSpace(liveTerminal.Ip);
-                    if (isCurrentRequest && !requestUserAgent.DosIsNullOrWhiteSpace())
+                    var chatKey = GetChatOnlineKey(osClient, userId);
+                    var clientInfo = await cache.GetAsync<ClientInfo>(chatKey).ConfigureAwait(false)
+                                     ?? cache.HashGet<ClientInfo>(GetOnlineHashKey(osClient), userId);
+                    var now = window.GetLocalNow();
+                    var tokenHash = HashToken(requestToken);
+                    var lastSample = clientInfo?.Terminals?.Find(d => d?.TokenHash == tokenHash)?.LastHttpActivityTime ?? default;
+                    var age = now - lastSample;
+                    if (age >= TimeSpan.Zero && age < ActivityRefreshInterval)
                     {
-                        liveTerminal.UserAgent = requestUserAgent;
+                        nextDelay = ActivityRefreshInterval - age;
+                        return;
                     }
-                    liveTerminal.LastActiveTime = lastActiveTime;
-                    continue;
-                }
 
-                var tokenConnectionId = GetTokenConnectionId(tokenHash);
-                var tokenTerminal = clientInfo.Terminals.FirstOrDefault(d => d.ConnectionId == tokenConnectionId);
-                if (tokenTerminal == null)
-                {
-                    tokenTerminal = new ClientTerminalInfo
-                    {
-                        ConnectionId = tokenConnectionId,
-                        ConnectedTime = tokenEntry.CreateTime == default ? DateTime.Now : tokenEntry.CreateTime,
-                    };
-                    clientInfo.Terminals.Insert(0, tokenTerminal);
-                }
+                    clientInfo = MergeTokenModelIntoClientInfo(clientInfo, latest, activeTokens);
+                    var terminal = clientInfo?.Terminals?.Find(d => d?.TokenHash == tokenHash);
+                    if (terminal == null) return;
 
-                tokenTerminal.DeviceClientId = IsMeaningfulDid(did) ? did : tokenTerminal.DeviceClientId;
-                tokenTerminal.ClientType = clientType;
-                tokenTerminal.Did = did;
-                tokenTerminal.Ip = ip;
-                tokenTerminal.UserAgent = isCurrentRequest ? requestUserAgent : tokenTerminal.UserAgent;
-                tokenTerminal.TokenHash = tokenHash;
-                tokenTerminal.LastActiveTime = lastActiveTime;
+                    var claimIp = claims?.FirstOrDefault(d => d.Type == "IP")?.Value;
+                    var requestIp = httpContext?.Connection?.RemoteIpAddress?.ToString().DosIsNullOrWhiteSpace(claimIp) ?? claimIp;
+                    var requestDid = httpContext?.Request?.Headers["did"].ToString();
+                    var claimDid = claims?.FirstOrDefault(d => d.Type == "Did")?.Value;
+                    var userAgent = httpContext?.Request?.Headers["User-Agent"].ToString();
+                    var did = current.Did.DosIsNullOrWhiteSpace(requestDid.DosIsNullOrWhiteSpace(claimDid.DosIsNullOrWhiteSpace("Empty")));
+                    clientInfo.Level = latest.CurrentUser["Level"]?.Val<int>() ?? 0;
+                    clientInfo.Ip = requestIp;
+                    terminal.ClientType = current.ClientType.DosIsNullOrWhiteSpace(
+                        claims?.FirstOrDefault(d => d.Type == "ClientType")?.Value.DosIsNullOrWhiteSpace("PC") ?? "PC");
+                    terminal.Did = did;
+                    terminal.DeviceClientId = terminal.DeviceClientId.DosIsNullOrWhiteSpace(IsMeaningfulDid(did) ? did : "");
+                    terminal.Ip = current.IP.DosIsNullOrWhiteSpace(requestIp.DosIsNullOrWhiteSpace(terminal.Ip));
+                    terminal.UserAgent = userAgent.DosIsNullOrWhiteSpace(terminal.UserAgent);
+                    if (now > terminal.LastActiveTime) terminal.LastActiveTime = now;
+                    terminal.LastHttpActivityTime = now;
+                    NormalizeTerminalList(clientInfo, clientModel);
+                    await SaveClientInfoAsync(cache, osClient, clientInfo).ConfigureAwait(false);
+                }, bestEffort: true).ConfigureAwait(false);
+                completed = result.Code == 1;
+            }
+            finally
+            {
+                window.Finish(activity, completed ? nextDelay : ActivityRetryInterval);
+            }
+        }
+
+        internal sealed class ActivityWindow(TimeProvider timeProvider) : IDisposable
+        {
+            private const int Capacity = 16384;
+            private readonly object sync = new();
+            private readonly MemoryCache attempts = new(new MemoryCacheOptions
+            {
+                SizeLimit = Capacity,
+                ExpirationScanFrequency = ActivityRefreshInterval
+            });
+
+            internal sealed class Attempt
+            {
+                public long NextTimestamp = long.MaxValue;
             }
 
-            NormalizeTerminalList(clientInfo, clientModel);
+            internal Attempt TryStart((string Tenant, string User, string TokenId) key)
+            {
+                lock (sync)
+                {
+                    if (attempts.TryGetValue<Attempt>(key, out var prior)
+                        && timeProvider.GetTimestamp() < Volatile.Read(ref prior.NextTimestamp)) return null;
 
-            await SaveClientInfoAsync(cache, osClient, clientInfo).ConfigureAwait(false);
+                    // 容量用尽时仅跳过本次在线心跳，列表仍从共享登录会话生成。
+                    if (prior == null && attempts.Count >= Capacity) return null;
+                    var attempt = new Attempt();
+                    attempts.Set(key, attempt, new MemoryCacheEntryOptions
+                    {
+                        Size = 1,
+                        AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1)
+                    });
+                    return attempts.TryGetValue<Attempt>(key, out _) ? attempt : null;
+                }
+            }
+
+            internal DateTime GetLocalNow() => timeProvider.GetLocalNow().LocalDateTime;
+
+            internal void Finish(Attempt attempt, TimeSpan delay) =>
+                Volatile.Write(ref attempt.NextTimestamp,
+                    timeProvider.GetTimestamp() + (long)(delay.TotalSeconds * timeProvider.TimestampFrequency));
+
+            public void Dispose() => attempts.Dispose();
         }
 
         public static async Task PruneExpiredLoginTokensAsync(
@@ -290,9 +303,10 @@ namespace Microi.net
             // 才加锁并从 Redis 重读，避免把快速读取变成每次请求的串行写入。
             if (tokenModel?.Tokens == null
                 || GetActiveTokenEntries(tokenModel, clientModel).Count == tokenModel.Tokens.Count) return;
-            await WithLoginSessionLockAsync(osClient, userId, (lockedCache, _) =>
+            await WithLoginSessionLockAsync(osClient, userId, (lockedCache, key) =>
             {
-                PruneExpiredLoginTokensCore(lockedCache, osClient, userId, clientModel);
+                var latest = lockedCache.Get<CurrentToken>(key);
+                PersistPrunedLoginTokens(lockedCache, osClient, key, latest, GetActiveTokenEntries(latest, clientModel));
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
         }
@@ -307,12 +321,20 @@ namespace Microi.net
             var cache = MicroiEngine.CacheTenant.Cache(osClient);
             var clientModel = OsClientExtend.GetClient(osClient);
             var users = BuildOnlineUserMap(cache, osClient);
-            MergeLoginTokenUsers(cache, osClient, clientModel, users);
-            foreach (var clientInfo in users.Values.ToList())
+            var indexedUsers = new HashSet<string>(users.Keys, StringComparer.OrdinalIgnoreCase);
+            foreach (var key in ScanLoginTokenKeys(cache, osClient))
             {
-                PruneExpiredLoginTokens(cache, osClient, clientInfo?.UserId, clientModel, clientInfo);
-                NormalizeTerminalList(clientInfo, clientModel);
-                SaveClientInfo(cache, osClient, clientInfo);
+                var userId = ExtractUserIdFromLoginTokenKey(osClient, key);
+                if (userId.DosIsNullOrWhiteSpace()) continue;
+                indexedUsers.Remove(userId);
+                users.TryGetValue(userId, out var cached);
+                users[userId] = GetOnlineUserProjection(osClient, userId, clientModel, cached, cache.Get<CurrentToken>(key));
+            }
+            // 扫描中途失败或历史数据仅有在线索引时，仍以该用户的共享登录会话裁决终端。
+            foreach (var userId in indexedUsers)
+            {
+                users[userId] = GetOnlineUserProjection(
+                    osClient, userId, clientModel, users[userId], cache.Get<CurrentToken>(GetLoginTokenKey(osClient, userId)));
             }
             return users.Values
                 .Where(d => d != null && !d.UserId.DosIsNullOrWhiteSpace() && (d.ConnectionIds?.Count > 0 || d.Terminals?.Count > 0))
@@ -333,21 +355,7 @@ namespace Microi.net
             var clientInfo = cache.Get<ClientInfo>(GetChatOnlineKey(osClient, userId))
                              ?? cache.HashGet<ClientInfo>(GetOnlineHashKey(osClient), userId);
             var tokenModel = cache.Get<CurrentToken>(GetLoginTokenKey(osClient, userId));
-            var activeTokens = GetActiveTokenEntries(tokenModel, clientModel);
-            if (activeTokens.Count > 0)
-            {
-                clientInfo = MergeTokenModelIntoClientInfo(clientInfo, tokenModel, activeTokens, clientModel);
-            }
-            else if (tokenModel?.Tokens?.Count > 0)
-            {
-                PruneExpiredLoginTokens(cache, osClient, userId, clientModel);
-            }
-            if (clientInfo != null)
-            {
-                PruneExpiredLoginTokens(cache, osClient, userId, clientModel, clientInfo);
-                NormalizeTerminalList(clientInfo, clientModel);
-                SaveClientInfo(cache, osClient, clientInfo);
-            }
+            clientInfo = GetOnlineUserProjection(osClient, userId, clientModel, clientInfo, tokenModel);
             return clientInfo == null
                 ? new { Terminals = new List<object>() }
                 : ToUserView(clientInfo);
@@ -368,38 +376,35 @@ namespace Microi.net
             return result;
         }
 
-        private static void MergeLoginTokenUsers(
-            IMicroiCache cache,
+        private static ClientInfo GetOnlineUserProjection(
             string osClient,
+            string userId,
             OsClientSecret clientModel,
-            Dictionary<string, ClientInfo> users)
+            ClientInfo clientInfo,
+            CurrentToken tokenModel)
         {
-            if (cache == null || users == null || osClient.DosIsNullOrWhiteSpace())
+            var activeTokens = GetActiveTokenEntries(tokenModel, clientModel);
+            var projectionChanged = RemoveInactiveTerminals(clientInfo, activeTokens, clientModel);
+            if (projectionChanged || (tokenModel?.Tokens?.Count ?? 0) != activeTokens.Count)
             {
-                return;
+                // 读取接口不发布新投影。只有发现过期项才加锁复核，避免保存过时投影或清掉并发建立的终端。
+                WithLoginSessionLockAsync(osClient, userId, (lockedCache, key) =>
+                {
+                    tokenModel = lockedCache.Get<CurrentToken>(key);
+                    activeTokens = GetActiveTokenEntries(tokenModel, clientModel);
+                    PersistPrunedLoginTokens(lockedCache, osClient, key, tokenModel, activeTokens);
+                    var stored = lockedCache.Get<ClientInfo>(GetChatOnlineKey(osClient, userId))
+                                 ?? lockedCache.HashGet<ClientInfo>(GetOnlineHashKey(osClient), userId);
+                    if (RemoveInactiveTerminals(stored, activeTokens, clientModel))
+                        SaveClientInfo(lockedCache, osClient, stored);
+                    clientInfo = stored;
+                    return Task.CompletedTask;
+                }, bestEffort: true).GetAwaiter().GetResult();
             }
 
-            foreach (var key in ScanLoginTokenKeys(cache, osClient))
-            {
-                var tokenModel = cache.Get<CurrentToken>(key);
-                var userId = tokenModel?.CurrentUser?["Id"]?.Val<string>() ?? ExtractUserIdFromLoginTokenKey(osClient, key);
-                if (tokenModel?.CurrentUser == null || userId.DosIsNullOrWhiteSpace())
-                {
-                    if (!userId.DosIsNullOrWhiteSpace()) PruneExpiredLoginTokens(cache, osClient, userId, clientModel);
-                    continue;
-                }
-
-                var activeTokens = GetActiveTokenEntries(tokenModel, clientModel);
-                if (activeTokens.Count == 0)
-                {
-                    PruneExpiredLoginTokens(cache, osClient, userId, clientModel);
-                    users.Remove(userId);
-                    continue;
-                }
-
-                users.TryGetValue(userId, out var clientInfo);
-                users[userId] = MergeTokenModelIntoClientInfo(clientInfo, tokenModel, activeTokens, clientModel);
-            }
+            clientInfo = MergeTokenModelIntoClientInfo(clientInfo, tokenModel, activeTokens);
+            NormalizeTerminalList(clientInfo, clientModel);
+            return clientInfo;
         }
 
         private static IEnumerable<string> ScanLoginTokenKeys(IMicroiCache cache, string osClient)
@@ -463,8 +468,7 @@ namespace Microi.net
         private static ClientInfo MergeTokenModelIntoClientInfo(
             ClientInfo clientInfo,
             CurrentToken tokenModel,
-            List<TokensModel> activeTokens,
-            OsClientSecret clientModel)
+            List<TokensModel> activeTokens)
         {
             if (tokenModel?.CurrentUser == null || activeTokens == null || activeTokens.Count == 0)
             {
@@ -505,7 +509,6 @@ namespace Microi.net
                 UpsertTokenTerminal(clientInfo, tokenEntry);
             }
 
-            NormalizeTerminalList(clientInfo, clientModel);
             return clientInfo;
         }
 
@@ -536,7 +539,7 @@ namespace Microi.net
                 liveTerminal.Did = did;
                 liveTerminal.Ip = ip.DosIsNullOrWhiteSpace(liveTerminal.Ip);
                 liveTerminal.TokenHash = tokenHash;
-                liveTerminal.LastActiveTime = lastActiveTime;
+                if (lastActiveTime > liveTerminal.LastActiveTime) liveTerminal.LastActiveTime = lastActiveTime;
                 return;
             }
 
@@ -557,7 +560,7 @@ namespace Microi.net
             tokenTerminal.Did = did;
             tokenTerminal.Ip = ip;
             tokenTerminal.TokenHash = tokenHash;
-            tokenTerminal.LastActiveTime = lastActiveTime;
+            if (lastActiveTime > tokenTerminal.LastActiveTime) tokenTerminal.LastActiveTime = lastActiveTime;
         }
 
         public static async Task<DosResult> KickTerminalAsync(string osClient, JObject operatorUser, string targetUserId, string connectionId)
@@ -584,40 +587,40 @@ namespace Microi.net
             var cache = MicroiEngine.CacheTenant.Cache(osClient);
             var clientInfo = await cache.GetAsync<ClientInfo>(GetChatOnlineKey(osClient, targetUserId)).ConfigureAwait(false)
                              ?? cache.HashGet<ClientInfo>(GetOnlineHashKey(osClient), targetUserId);
-            if (clientInfo == null)
+            var targetTerminal = clientInfo?.Terminals?.Find(d => d?.ConnectionId == connectionId);
+            var wasProjected = targetTerminal != null;
+            var isTokenConnection = IsTokenConnectionId(connectionId);
+            if (isTokenConnection && targetTerminal == null && connectionId.Length == TokenConnectionPrefix.Length + 64)
             {
-                return new DosResult(0, null, "该终端已离线");
+                // 登录后的首个 HTTP 请求可能还未建立在线投影。下线使用共享令牌，不依赖列表先写缓存。
+                targetTerminal = new ClientTerminalInfo
+                {
+                    ConnectionId = connectionId,
+                    TokenHash = connectionId.Substring(TokenConnectionPrefix.Length)
+                };
             }
-
-            clientInfo.ConnectionIds ??= new List<string>();
-            clientInfo.Terminals ??= new List<ClientTerminalInfo>();
-            RemoveNullTerminals(clientInfo);
-            var targetTerminal = clientInfo.Terminals.FirstOrDefault(d => d.ConnectionId == connectionId);
-            if (targetTerminal == null && !clientInfo.ConnectionIds.Contains(connectionId))
+            if (targetTerminal == null && clientInfo?.ConnectionIds?.Contains(connectionId) != true)
             {
                 return new DosResult(0, null, "未找到该终端连接");
             }
 
-            await RemoveLoginTokenAsync(cache, osClient, targetUserId, targetTerminal).ConfigureAwait(false);
-            if (!IsTokenConnectionId(connectionId))
+            if (targetTerminal?.TokenHash.DosIsNullOrWhiteSpace() == false)
+            {
+                var removed = await RemoveLoginTokenAsync(osClient, targetUserId, targetTerminal.TokenHash).ConfigureAwait(false);
+                if (!removed && isTokenConnection && !wasProjected)
+                    return new DosResult(0, null, "该终端已离线");
+            }
+            if (!isTokenConnection)
             {
                 await SendForceLogoutAsync(connectionId, "该终端已被管理员下线，请重新登录。").ConfigureAwait(false);
             }
 
-            clientInfo.ConnectionIds.Remove(connectionId);
-            clientInfo.Terminals.RemoveAll(d => d.ConnectionId == connectionId);
-            if (clientInfo.LastConnectionId == connectionId)
+            if (clientInfo != null)
             {
-                clientInfo.LastConnectionId = clientInfo.ConnectionIds.FirstOrDefault();
-            }
-
-            if (clientInfo.ConnectionIds.Count == 0 && clientInfo.Terminals.Count == 0)
-            {
-                await cache.RemoveAsync(GetChatOnlineKey(osClient, targetUserId)).ConfigureAwait(false);
-                cache.HashDelete(GetOnlineHashKey(osClient), targetUserId);
-            }
-            else
-            {
+                clientInfo.ConnectionIds?.Remove(connectionId);
+                clientInfo.Terminals?.RemoveAll(d => d?.ConnectionId == connectionId);
+                if (clientInfo.LastConnectionId == connectionId)
+                    clientInfo.LastConnectionId = clientInfo.ConnectionIds?.FirstOrDefault();
                 await SaveClientInfoAsync(cache, osClient, clientInfo).ConfigureAwait(false);
             }
 
@@ -801,11 +804,6 @@ namespace Microi.net
             }, "用户所有终端登录信息已清除");
         }
 
-        private static void NormalizeTerminalList(ClientInfo clientInfo)
-        {
-            NormalizeTerminalList(clientInfo, null);
-        }
-
         private static void NormalizeTerminalList(ClientInfo clientInfo, OsClientSecret clientModel)
         {
             if (clientInfo?.Terminals == null)
@@ -839,27 +837,11 @@ namespace Microi.net
                 .ToList();
         }
 
-        private static bool PruneExpiredLoginTokens(
-            IMicroiCache cache,
-            string osClient,
-            string userId,
-            OsClientSecret clientModel,
-            ClientInfo clientInfo = null,
-            CurrentToken tokenModel = null)
-        {
-            var changed = false;
-            WithLoginSessionLockAsync(osClient, userId, (lockedCache, _) =>
-            {
-                changed = PruneExpiredLoginTokensCore(lockedCache, osClient, userId, clientModel, clientInfo);
-                return Task.CompletedTask;
-            }).GetAwaiter().GetResult();
-            return changed;
-        }
-
         private static Task<DosResult> WithLoginSessionLockAsync(
             string osClient,
             string userId,
-            Func<IMicroiCache, string, Task> action)
+            Func<IMicroiCache, string, Task> action,
+            bool bestEffort = false)
         {
             if (osClient.DosIsNullOrWhiteSpace() || userId.DosIsNullOrWhiteSpace())
                 return Task.FromResult(new DosResult(0, null, "登录身份不完整"));
@@ -867,34 +849,24 @@ namespace Microi.net
             return MicroiEngine.Lock.ActionLockAsync(new MicroiLockParam
             {
                 Key = key + ":Rotate", OsClient = osClient,
+                // 心跳是次要更新。持锁的登录/退出仍按原等待策略完成，心跳在下个窗口补采。
+                MaxRetryCount = bestEffort ? 1 : 0,
                 Expiry = TimeSpan.FromSeconds(10), RetryIntervalMs = 10,
                 UseExponentialBackoff = true
             }, () => action(MicroiEngine.CacheTenant.Cache(osClient), key));
         }
 
-        private static bool PruneExpiredLoginTokensCore(
+        private static void PersistPrunedLoginTokens(
             IMicroiCache cache,
             string osClient,
-            string userId,
-            OsClientSecret clientModel,
-            ClientInfo clientInfo = null)
+            string key,
+            CurrentToken tokenModel,
+            List<TokensModel> activeTokens)
         {
-            if (cache == null || osClient.DosIsNullOrWhiteSpace() || userId.DosIsNullOrWhiteSpace())
-            {
-                return false;
-            }
-
-            var key = GetLoginTokenKey(osClient, userId);
-            var tokenModel = cache.Get<CurrentToken>(key);
             var before = tokenModel?.Tokens?.Count ?? 0;
-            var activeTokens = tokenModel?.Tokens?
-                .Where(d => d != null
-                            && string.Equals(d.AuthVersion, DiyToken.CurrentAuthVersion, StringComparison.Ordinal)
-                            && !d.Token.DosIsNullOrWhiteSpace()
-                            && IsTokenEntryStillActive(d, clientModel))
-                .ToList() ?? new List<TokensModel>();
+            if (before == activeTokens.Count) return;
 
-            if (before > 0 && tokenModel?.CurrentUser != null)
+            if (tokenModel.CurrentUser != null)
             {
                 foreach (var expired in tokenModel.Tokens.Where(d => d != null && !d.RetiredTime.HasValue && !activeTokens.Contains(d)))
                 {
@@ -916,37 +888,28 @@ namespace Microi.net
                 }
             }
 
-            if (before > 0 && activeTokens.Count != before)
+            if (activeTokens.Count == 0)
             {
-                if (activeTokens.Count == 0)
-                {
-                    cache.Remove(key);
-                }
-                else
-                {
-                    tokenModel.Tokens = activeTokens;
-                    tokenModel.Token = activeTokens[0].Token;
-                    tokenModel.UpdateTime = DateTime.Now;
-                    cache.Set(key, tokenModel);
-                }
+                cache.Remove(key);
             }
-
-            if (clientInfo?.Terminals != null)
+            else
             {
-                var activeHashes = activeTokens
-                    .Select(d => HashToken(d.Token))
-                    .Where(d => !d.DosIsNullOrWhiteSpace())
-                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-                clientInfo.Terminals.RemoveAll(d =>
-                    d == null
-                    || IsAnonymousTerminal(d)
-                    || IsTerminalExpired(d, clientModel)
-                    || (!d.TokenHash.DosIsNullOrWhiteSpace()
-                        && (activeHashes.Count == 0 || !activeHashes.Contains(d.TokenHash))));
+                tokenModel.Tokens = activeTokens;
+                tokenModel.Token = activeTokens[0].Token;
+                tokenModel.UpdateTime = DateTime.Now;
+                cache.Set(key, tokenModel);
             }
+        }
 
-            return activeTokens.Count != before;
+        private static bool RemoveInactiveTerminals(ClientInfo clientInfo, List<TokensModel> activeTokens, OsClientSecret clientModel)
+        {
+            if (clientInfo?.Terminals?.Count is not > 0) return false;
+            var activeHashes = activeTokens.Select(d => HashToken(d.Token)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return clientInfo.Terminals.RemoveAll(d =>
+                d == null
+                || IsAnonymousTerminal(d)
+                || IsTerminalExpired(d, clientModel)
+                || (!d.TokenHash.DosIsNullOrWhiteSpace() && !activeHashes.Contains(d.TokenHash))) > 0;
         }
 
         internal static string GetTerminalIdentity(ClientTerminalInfo terminal)
@@ -1062,8 +1025,9 @@ namespace Microi.net
             cache.HashSet(GetOnlineHashKey(osClient), clientInfo.UserId, clientInfo);
         }
 
-        private static async Task RemoveLoginTokenAsync(IMicroiCache cache, string osClient, string userId, ClientTerminalInfo terminal)
+        private static async Task<bool> RemoveLoginTokenAsync(string osClient, string userId, string tokenHash)
         {
+            var removed = false;
             var lockResult = await WithLoginSessionLockAsync(osClient, userId, async (lockedCache, key) =>
             {
                 var tokenModel = await lockedCache.GetAsync<CurrentToken>(key).ConfigureAwait(false);
@@ -1073,14 +1037,14 @@ namespace Microi.net
                 }
 
                 var before = tokenModel.Tokens.Count;
-                var matchingToken = tokenModel.Tokens.FirstOrDefault(d => d != null && terminal != null
-                    && !terminal.TokenHash.DosIsNullOrWhiteSpace()
-                    && string.Equals(HashToken(d.Token), terminal.TokenHash, StringComparison.OrdinalIgnoreCase));
+                var matchingToken = tokenModel.Tokens.FirstOrDefault(d =>
+                    d != null && string.Equals(HashToken(d.Token), tokenHash, StringComparison.OrdinalIgnoreCase));
                 if (matchingToken != null)
                     tokenModel.Tokens = DiyToken.WithoutLoginSession(tokenModel.Tokens, matchingToken.Token);
 
                 if (tokenModel.Tokens.Count != before)
                 {
+                    removed = true;
                     tokenModel.UpdateTime = DateTime.Now;
                     if (tokenModel.Tokens.Count > 0)
                     {
@@ -1094,6 +1058,7 @@ namespace Microi.net
                 }
             }).ConfigureAwait(false);
             if (lockResult.Code != 1) throw new InvalidOperationException("终端会话锁不可用，未修改登录状态。");
+            return removed;
         }
 
         private static async Task NotifyOnlineChangedAsync(string osClient, string changedUserId)
@@ -1157,10 +1122,7 @@ namespace Microi.net
 
         private static object ToUserView(ClientInfo clientInfo)
         {
-            NormalizeTerminalList(clientInfo);
-            var terminals = (clientInfo.Terminals ?? new List<ClientTerminalInfo>())
-                .OrderByDescending(d => d.LastActiveTime == default ? d.ConnectedTime : d.LastActiveTime)
-                .ToList();
+            var terminals = clientInfo.Terminals ?? new List<ClientTerminalInfo>();
             var terminalCount = terminals.Count;
             var connectionCount = clientInfo.ConnectionIds?.Count ?? 0;
             var lastActiveTime = GetClientLastActiveTime(clientInfo);
@@ -1232,8 +1194,7 @@ namespace Microi.net
             {
                 return "";
             }
-            using var sha = SHA256.Create();
-            return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(token))).Replace("-", "");
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
         }
     }
 }

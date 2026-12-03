@@ -101,5 +101,8 @@ namespace Microi.net
         public string TokenHash { get; set; }
         public DateTime ConnectedTime { get; set; }
         public DateTime LastActiveTime { get; set; }
+
+        /// <summary>共享 HTTP 心跳时间。存量投影缺少此字段时，由首次认证请求补齐。</summary>
+        public DateTime LastHttpActivityTime { get; set; }
     }
 }

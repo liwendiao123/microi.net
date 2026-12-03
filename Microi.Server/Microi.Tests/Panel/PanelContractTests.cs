@@ -54,6 +54,18 @@ public sealed class PanelContractTests
         Assert.DoesNotContain("docker.sock", config.ToJsonString());
     }
 
+    [Theory]
+    [InlineData("7.4.11")]
+    [InlineData("8.10.1")]
+    public void RedisKeepsTheEmptySaveArgumentAndEverySecondAofInItsDockerCommand(string version)
+    {
+        var plan = PanelCatalog.Prepare(new() { PluginId = "redis", Version = version, Name = "cache", Password = "Test-Strong-Password-48" }, "panel-a");
+        var config = PanelDockerConfig.Create(plan, "sha256:" + new string('a', 64));
+        var command = config["Cmd"]!.AsArray().Select(item => item!.GetValue<string>()).ToArray();
+        Assert.Equal(new[] { "redis-server", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec" }, command[..7]);
+        Assert.Contains("/data", config["HostConfig"]!["Mounts"]!.ToJsonString());
+    }
+
     [Fact]
     public async Task InstallationLedgerDeduplicatesConcurrentRequestsAndSurvivesRestart()
     {
