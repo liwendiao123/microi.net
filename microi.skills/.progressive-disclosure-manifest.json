@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-02T03:42:41.021Z",
+  "generatedAt": "2026-12-03T10:56:49.429Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "da77ad867e94d0ccc4644ee461f027afd3afc6e7750a587dcc1fcc035779e47e",
-      "originalLines": 800,
-      "prefixSha256": "0fe2dab8fc408a0eccaef7ffcef9862890066bec99fe85553c9a7d06dd3b66a3",
-      "prefixBytes": 31000,
-      "entryLines": 239,
+      "originalSha256": "9df51249abbaf490f9fc3c774aab22ab8f055f34211851de10c08596d2056fac",
+      "originalLines": 806,
+      "prefixSha256": "9331de10574a178e0f3d6423d451ae37ff289e05b34ae9fba0592e3236611fc1",
+      "prefixBytes": 31801,
+      "entryLines": 245,
       "chunks": [
         {
           "id": "workspace-conventions-000",

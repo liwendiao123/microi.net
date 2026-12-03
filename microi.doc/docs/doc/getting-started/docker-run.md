@@ -1876,6 +1876,8 @@ default_authentication_plugin = mysql_native_password
 
 一键安装、吾码面板新装及下方手动编排均关闭自动 RDB 定时快照，使用 AOF 每秒刷盘并由 `/data` 持久卷恢复。AOF 文件仍会自动重写。需要独立备份的环境应按维护窗口制定备份和恢复验证计划。
 
+平台 API 和 Web 镜像升级会保留已有 Redis 编排。若升级后仍出现大量磁盘写入，请分别核对 API 的版本以及运行中 Redis 的 RDB 快照计数和 AOF 状态。
+
 已有 Redis 应先核对 `CONFIG GET save appendonly appendfsync`、`INFO persistence` 和 `/data` 的挂载。只有 AOF 已启用且最近写入状态正常时，才可用 `CONFIG SET save ""` 在线关闭自动快照。再将 `--save ""` 保存到实际启动 Redis 的编排或配置，避免重建后恢复旧策略。切换前保存原配置和 `save` 值，切换后核对新配置、AOF 写入状态与正常业务请求。使用独立备份策略的实例继续按原恢复要求执行。
 
 <details>
