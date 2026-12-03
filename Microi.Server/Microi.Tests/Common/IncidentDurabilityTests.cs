@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using Microi.net;
@@ -9,6 +10,23 @@ namespace Microi.Tests.Common;
 [Collection("TenantContextGlobal")]
 public sealed class IncidentDurabilityTests
 {
+    [Fact]
+    public void CheckpointWritesAreCoalescedButAnIncidentBoundaryWritesImmediately()
+    {
+        long? previousAttempt = null;
+        var writtenAt = new List<int>();
+        for (var second = 0; second <= 62; second += 2)
+        {
+            var now = second * Stopwatch.Frequency;
+            var incidentBoundary = second is 4 or 22;
+            if (!MemoryDiagnosticsService.IsCheckpointDue(previousAttempt, now, incidentBoundary)) continue;
+            writtenAt.Add(second);
+            previousAttempt = now;
+        }
+
+        Assert.Equal(new[] { 0, 4, 14, 22, 32, 42, 52, 62 }, writtenAt);
+    }
+
     [Fact]
     public void DiagnosticCheckpointCountsUtf8BytesAndPreservesLastCommitOnOverflow()
     {

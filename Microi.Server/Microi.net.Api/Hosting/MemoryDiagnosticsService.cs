@@ -32,12 +32,15 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private DateTime _recoveryAnalyzerStarted;
     private FileStream? _hostLease;
     private DateTime _lastCollectorAttempt, _lastIncidentWrite, _lastTrigger;
+    private long? _lastCheckpointAttempt;
     private int _collectorFailures, _iteration;
     private string _collectorError = "Starting", _storageError = "", _sharedError = "NotYetSynced";
     private int _pending, _replayCursor;
     private long _replayed;
     private string _samplerStage = "Starting";
     private readonly Dictionary<string, (int Pid, DateTime Started, long SampleTick, double CpuMs)> _helperSamples = new();
+    private const int SampleIntervalSeconds = 2;
+    private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TenantRefreshInterval = TimeSpan.FromMinutes(1);
     private const int TenantRefreshLimit = 8;
 
@@ -88,21 +91,37 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                     if ((waits["Groups"] as JArray)?.Any(g => g.Value<long>("LongestMs") >= 10000 && g.Value<string>("Stage") != "Executing") == true)
                         triggers.Add("ObservedLongRequestWait");
                     if (triggers.Count > 0) _lastTrigger = metrics.AtUtc;
-                    if (_incident == null && triggers.Count > 0)
+                    var incidentStarted = _incident == null && triggers.Count > 0;
+                    if (incidentStarted)
                     {
                         _incident = NewIncident(Guid.NewGuid().ToString("N"), _boot, metrics.AtUtc, string.Join(",", triggers));
                         _lastIncidentWrite = DateTime.MinValue;
                     }
-                    _samplerStage = "Checkpoint";
-                    var checkpoint = BuildCheckpoint(metrics, history, executions);
-                    checkpoint["RequestWaits"] = waits;
-                    TryLocal(() => _store.Write(Path.Combine(_directory, "checkpoint.json"), checkpoint));
+                    var incidentEnded = _incident != null && ((metrics.AtUtc - _lastTrigger).TotalSeconds > 60
+                        || (metrics.AtUtc - _incident.Value<DateTime>("OccurredAtUtc")).TotalMinutes > 5);
+                    var checkpointTick = Stopwatch.GetTimestamp();
+                    var checkpointDue = IsCheckpointDue(_lastCheckpointAttempt, checkpointTick, incidentStarted || incidentEnded);
+                    if (checkpointDue || _incident != null)
+                    {
+                        _samplerStage = "Checkpoint";
+                        var checkpoint = BuildCheckpoint(metrics, history, executions);
+                        checkpoint["RequestWaits"] = waits;
+                        if (checkpointDue)
+                        {
+                            // 同一批历史不随每个 2 秒样本重新刷盘。写入失败也遵守间隔，事故首末仍立即留证。
+                            _lastCheckpointAttempt = checkpointTick;
+                            TryLocal(() => _store.Write(Path.Combine(_directory, "checkpoint.json"), checkpoint));
+                        }
+                        if (_incident != null)
+                        {
+                            _samplerStage = "MergeIncident";
+                            MergeIncident(_incident, checkpoint);
+                        }
+                    }
                     if (_incident != null)
                     {
-                        _samplerStage = "MergeIncident";
-                        MergeIncident(_incident, checkpoint);
                         // 终态直接写最终版本，避免同一采样时间先向全部存储写一份 Capturing 再写 Recorded。
-                        if ((metrics.AtUtc - _lastTrigger).TotalSeconds > 60 || (metrics.AtUtc - _incident.Value<DateTime>("OccurredAtUtc")).TotalMinutes > 5)
+                        if (incidentEnded)
                         {
                             _incident["Status"] = "Recorded";
                             PersistTenants(_incident); _incident = null;
@@ -122,7 +141,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                 }
                 catch (Exception ex) { _storageError = ex.GetType().Name; }
                 _samplerStage = "BetweenSamples";
-                if (stoppingToken.WaitHandle.WaitOne(2000)) break;
+                if (stoppingToken.WaitHandle.WaitOne(TimeSpan.FromSeconds(SampleIntervalSeconds))) break;
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
@@ -142,6 +161,9 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
             _hostLease?.Dispose();
         }
     }
+
+    internal static bool IsCheckpointDue(long? lastAttempt, long now, bool incidentBoundary) =>
+        incidentBoundary || !lastAttempt.HasValue || Stopwatch.GetElapsedTime(lastAttempt.Value, now) >= CheckpointInterval;
 
     private void TryLocal(Action action)
     {
@@ -284,7 +306,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                 catch (IOException) { continue; }
             }
             using var heldRecoveryLease = recoveryLease;
-            // 活跃节点每两秒替换检查点。先确认节点租约，避免每轮恢复都读取并反序列化其它存活节点的完整历史。
+            // 先确认节点租约，避免每轮恢复都读取并反序列化其它存活节点的检查点。
             var checkpoint = MemoryDiagnosticsStore.Read(Path.Combine(directory, "checkpoint.json"));
             if (checkpoint == null || checkpoint.Value<bool>("GracefulStop")) continue;
             if (recoveryLease == null && (checkpoint.Value<string>("NodeId") != _node ||
@@ -533,7 +555,8 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
 
     private JObject Evidence() => new()
     {
-        ["EnabledByDefault"] = true, ["IndependentOfV8Limits"] = true, ["CheckpointIntervalSeconds"] = 2,
+        ["EnabledByDefault"] = true, ["IndependentOfV8Limits"] = true, ["SampleIntervalSeconds"] = SampleIntervalSeconds,
+        ["CheckpointIntervalSeconds"] = (int)CheckpointInterval.TotalSeconds,
         ["TenantIncidentRefreshIntervalSeconds"] = (int)TenantRefreshInterval.TotalSeconds,
         ["TenantIncidentRefreshesPerPass"] = TenantRefreshLimit,
         ["RetentionDays"] = 14, ["LocalBudgetBytes"] = 256L * 1024 * 1024, ["PendingUploads"] = _pending,
@@ -544,7 +567,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
         ["SamplerStage"] = _samplerStage, ["LastProcessSampleAtUtc"] = _current?.AtUtc,
         ["PersistedVolumePurpose"] = "原始分配栈和未上传完整事故；MySQL 已确认关键证据不依赖此卷。",
         ["AllocationBoundary"] = "累计分配、分配采样与存活内存不同；不能把最高分配者自动判为唯一根因。线程累计分配在执行边界结算，长循环实时分配请看独立采样；后台身份刷新不代表业务已取得进展。",
-        ["CrashBoundary"] = "正常采样间隔 2 秒，调度阻塞、磁盘满/丢失、进程早期崩溃会扩大缺口；不承诺零丢失。"
+        ["CrashBoundary"] = "常态每 2 秒采样、每 10 秒持久化完整检查点，事故首末立即写入。调度阻塞、磁盘满/丢失或早期崩溃会扩大缺口。"
     };
 
     private JObject CollectorHealth(JObject? collector)
@@ -558,6 +581,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
         {
             ["Status"] = mismatch ? "Degraded" : collector?.Value<string>("Status") ?? "Unavailable", ["Fresh"] = fresh,
             ["SampledAtUtc"] = at, ["Error"] = mismatch ? "IdentityProtocolMismatch: update API and diagnostics helper together" : collector?.Value<string>("Error") ?? _collectorError,
+            ["PublishIntervalSeconds"] = collector?.Value<int?>("PublishIntervalSeconds"),
             ["LastCaptureError"] = collector?.Value<string>("LastCaptureError") ?? "",
             ["CaptureMode"] = collector?.Value<string>("CaptureMode"),
             ["RawPeriodicIntervalSeconds"] = collector?.Value<int?>("RawPeriodicIntervalSeconds"),

@@ -106,6 +106,10 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 复用已有 Windows 发行工作树时，在整套回归前检查 `microi.doc/node_modules` 的目录联接目标和 `.modules.yaml` 的 `virtualStoreDir`。pnpm 若提示清空共享依赖，停止本轮安装，核对联接和主目录后仅移开工作树的联接。按官网锁定的 pnpm 版本在工作树实体目录执行 `install --offline --frozen-lockfile`，本机 store 缺包时再按同一锁文件联网安装。回读主目录清单及新虚拟存储路径后继续原会话。
 
+为隔离候选准备依赖时，从 `platform-service-release.json` 读取内置微服务 `SourceRoot`，按其锁文件在实际候选目录完成 `npm ci --offline`，缺少缓存时按同一锁文件安装。前移验证 PC 能导入 `@babel/parser`、Vite 和 Vue，内置微服务能导入 Vue、`@vue/compiler-sfc`、`js-sha256` 和 `tldts`，并执行其 `platform-service-source.test.mjs`。已有自有依赖复制进程时先核对退出码和安装清单，再做导入验证。目录已出现或清单哈希一致时仍可能有包尚未复制完成。优先按锁文件在候选目录复用包管理器缓存，避免跨盘复制整个 PC 依赖树。
+
+隔离候选使用 `MICROI_UPGRADE_RESOURCE_MCP_CONFIG` 指向主工作区已授权的 MCP 配置，必要时通过 `MICROI_UPGRADE_RESOURCE_MCP_NAME` 唯一选择官方 iTdos 连接。启动前用 `findItDosMcpServer` 校验租户、官方 API 和实际启动入口。配置与认证留在主工作区。若失败发生在正式会话创建前，使用原起点和版本重新启动。已有会话时按原 JSON 续发。
+
 测试失败后修复源码，且原会话尚无任何成功阶段/渠道时，可显式使用同一入口
 `--resume=<原会话绝对路径> --refreeze-unaccepted-candidate`。原生检查确认旧候选证据
 未改动、没有已封存测试/构建或已接受上传后，保留旧候选和原始 TRX/TAP，归档候选

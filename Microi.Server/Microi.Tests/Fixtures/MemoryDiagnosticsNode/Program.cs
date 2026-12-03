@@ -131,6 +131,19 @@ void Check(string name, Action test)
     test(); results.Add(new { Name = name, Passed = true, ElapsedMs = timer.ElapsedMilliseconds });
 }
 void Assert(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+Check("Live allocation summaries coalesce multiple samples into each disk write", () =>
+{
+    TimeSpan? lastAttempt = null;
+    var writeCount = 0;
+    for (var seconds = 0; seconds < 60; seconds += 2)
+    {
+        var sample = TimeSpan.FromSeconds(seconds);
+        if (!Microi.MemoryDiagnostics.AllocationCollector.IsAllocationPublishDue(lastAttempt, sample)) continue;
+        writeCount++;
+        lastAttempt = sample;
+    }
+    Assert(writeCount == 8, "one minute of two-second samples should write eight allocation summaries");
+});
 Check("Raw trace budget survives idle periods, repeated incidents and helper restarts", () =>
 {
     var rule = new Microi.MemoryDiagnostics.RawTraceSchedule();

@@ -121,7 +121,9 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 | MongoDB 驻留内存、WiredTiger 缓存、日志库存储 | Mongo 进程 RAM、缓存和磁盘空间分别多大 | 日志库 22 GB 磁盘占用不等于 Mongo 进程用了 22 GB 内存 |
 | 事故检查点和重启恢复 | 重启前尚在运行的执行、最后压力与分配栈 | “未正常退出”不能单独证明 OOM；需结合 cgroup/内核退出证据 |
 
-默认每 2 秒保留一次检查点，实时压力窗口约 2 分钟。宿主余量不足、cgroup 达到 80%、RSS 快速增长、高分配率、OOM kill 计数变化或磁盘空间不足会产生诊断事故。独立采集器在 `Collector.CaptureMode=LiveSummary` 时直接从 EventPipe 统计分配类型和执行归属。启动及每 5 分钟保留一次原始栈片段，新事故可以提前取证，事故重采至少间隔 1 分钟。每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。
+默认每 2 秒采样，实时压力窗口约 2 分钟。节点每 10 秒持久化完整检查点，事故开始、结束时立即写入。独立采集器每 8 秒批量持久化分配摘要，保留其中各个 2 秒窗口。`Evidence.SampleIntervalSeconds`、`Evidence.CheckpointIntervalSeconds` 和 `Collector.PublishIntervalSeconds` 分别报告实际间隔。进程突然退出时，常规检查点可能滞后一个持久化周期。
+
+宿主余量不足、cgroup 达到 80%、RSS 快速增长、高分配率、OOM kill 计数变化或磁盘空间不足会产生诊断事故。独立采集器在 `Collector.CaptureMode=LiveSummary` 时直接从 EventPipe 统计分配类型和执行归属。启动及每 5 分钟保留一次原始栈片段，新事故可以提前取证，事故重采至少间隔 1 分钟。每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。
 
 新参与租户立即留取首份事故快照，主租户继续每 10 秒更新节点现场。其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次独立快照，`LastTenantEvidenceAtUtc` 标明它的证据时间。重启恢复的 `Stacks.CaptureWindows` 逐段给出实际采样区间，两段之间可能有空档。
 

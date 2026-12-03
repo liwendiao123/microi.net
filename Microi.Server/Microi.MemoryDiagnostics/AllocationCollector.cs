@@ -7,7 +7,7 @@ using Microsoft.Diagnostics.Tracing;
 namespace Microi.MemoryDiagnostics;
 
 /// <summary>
-/// 在 API 之外采集，每两秒保存分配样本并保留有界原始片段。
+/// 在 API 之外采集，每两秒聚合分配样本并保留有界原始片段。
 /// GC 分配事件表示估计的累计分配，不能当成存活内存或完整归属证据。
 /// </summary>
 public sealed class AllocationCollector(int pid, long startedTicks, string bootId, string directory)
@@ -28,7 +28,9 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly RawTraceSchedule _schedule = new();
     private volatile string _captureMode = "Starting";
+    private TimeSpan? _lastPublishAttempt;
     private long _completedRawBytes, _completedRawSegments, _lastRawEndTicks;
+    internal static readonly TimeSpan PublishInterval = TimeSpan.FromSeconds(8);
     internal const long RawSegmentLimit = 64L * 1024 * 1024;
     // 完整平台已测得约 35 MiB rundown。为收尾留出空间，且仍保持固定硬上限。
     private const long RawSegmentRotationThreshold = RawSegmentLimit / 4;
@@ -65,7 +67,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
                 {
                     _status = "Degraded";
                     _error = ex.GetType().Name; // 不输出连接细节或任意异常正文。
-                    Flush();
+                    Flush(publishImmediately: true);
                     if (!ParentAlive()) break;
                     await Task.Delay(5000).ConfigureAwait(false);
                 }
@@ -92,7 +94,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         {
             shutdown.Cancel();
             try { await heartbeat.ConfigureAwait(false); } catch (OperationCanceledException) { }
-            Flush();
+            Flush(publishImmediately: true);
         }
     }
 
@@ -202,7 +204,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         Interlocked.Add(ref _completedRawBytes, tee.WrittenBytes);
         Interlocked.Exchange(ref _lastRawEndTicks, DateTime.UtcNow.Ticks);
         if (tee.Truncated) Interlocked.Increment(ref _truncatedSegments);
-        Flush();
+        Flush(publishImmediately: true);
         // 采样中途出现的事故可以复用本段。事故栈文件是回执，不删除共享请求，以免覆盖新的事故编号。
         captureId ??= ReadPendingCapture();
         if (captureId != null || !ParentAlive())
@@ -228,7 +230,10 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             File.Delete(old);
     }
 
-    private void Flush()
+    internal static bool IsAllocationPublishDue(TimeSpan? lastAttempt, TimeSpan now) =>
+        !lastAttempt.HasValue || now - lastAttempt.Value >= PublishInterval;
+
+    private void Flush(bool publishImmediately = false)
     {
         if (Interlocked.Exchange(ref _flushing, 1) != 0) return;
         try
@@ -248,6 +253,10 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
                 _allocations.Clear();
                 _windows.Enqueue(window);
                 while (_windows.Count > 20) _windows.Dequeue();
+                // 保留两秒分辨率和原有内存上限，避免把相同历史窗口反复序列化并刷盘。
+                var elapsed = _clock.Elapsed;
+                if (!publishImmediately && !IsAllocationPublishDue(_lastPublishAttempt, elapsed)) return;
+                _lastPublishAttempt = elapsed;
                 windows = _windows.ToArray(); samples = _samples; unknown = _unattributed; overflow = _overflow + _threads.OverflowCount;
                 refreshes = _threads.BackgroundRefreshCount; stale = _threads.RejectedStaleCount; protocol = _threads.ObservedProtocolVersion;
             }
@@ -255,7 +264,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             WriteJson(Path.Combine(directory, "collector.json"), new
             {
                 BootId = bootId, ProcessId = pid, ParentStartedTicks = startedTicks,
-                SampledAtUtc = DateTime.UtcNow, Status = _status,
+                SampledAtUtc = DateTime.UtcNow, Status = _status, PublishIntervalSeconds = (int)PublishInterval.TotalSeconds,
                 Error = _error.Length > 0 ? _error : Interlocked.Read(ref _truncatedSegments) > 0
                     ? "RawSegmentSizeLimit: truncated raw segments=" + Interlocked.Read(ref _truncatedSegments) + "; live samples retained, stacks may be incomplete" : "",
                 RawTruncatedSegments = Interlocked.Read(ref _truncatedSegments),
