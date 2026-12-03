@@ -110,6 +110,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 隔离候选使用 `MICROI_UPGRADE_RESOURCE_MCP_CONFIG` 指向主工作区已授权的 MCP 配置，必要时通过 `MICROI_UPGRADE_RESOURCE_MCP_NAME` 唯一选择官方 iTdos 连接。启动前用 `findItDosMcpServer` 校验租户、官方 API 和实际启动入口。配置与认证留在主工作区。若失败发生在正式会话创建前，使用原起点和版本重新启动。已有会话时按原 JSON 续发。
 
+完整发行会在整套编译前运行 `mcp-library-boundary.test.mjs` 和 `home-header.test.mjs`。隔离工作树缺少 `Microi.Anderson.sln` 时，从同一主工作区核对并取用实际内部解决方案，保留公开根仓隔离。为 `microi.uniapp` 验证安装清单及 Vue 导入。复用已有目录联接时先核对候选 `package.json` 和锁文件，避免通过联接运行安装命令。
+
 测试失败后修复源码，且原会话尚无任何成功阶段/渠道时，可显式使用同一入口
 `--resume=<原会话绝对路径> --refreeze-unaccepted-candidate`。原生检查确认旧候选证据
 未改动、没有已封存测试/构建或已接受上传后，保留旧候选和原始 TRX/TAP，归档候选

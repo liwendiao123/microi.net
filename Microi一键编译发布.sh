@@ -1547,6 +1547,10 @@ fi
 
 # 选定版本已准备；在官方资源写入、NuGet/Docker 推送之前执行平台自动化回归。
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-}" ]; then
+    # 隔离工作树可能没有内部解决方案或 UniApp 本地依赖。先复用真实回归用例检查发布输入。
+    run_release_command node --test Microi.Server/Microi.Tests/Mcp/mcp-library-boundary.test.mjs \
+        Microi.Server/Microi.Tests/V8/home-header.test.mjs \
+        || print_fail "内部解决方案或 UniApp 运行依赖预检失败，请核对隔离工作树的输入后续发。"
     # 平台测试只加载宿主目标，先编译 NuGet 的兼容目标以发现语言版本和 API 差异。
     run_release_command dotnet build Microi.Server/Dos.ORM/Dos.ORM.csproj -c Release -f netstandard2.1 \
         -p:GeneratePackageOnBuild=false -m:1 --nologo -v:q \
