@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-system-observability-action
- * Version: v1.0.2
+ * Version: v1.0.3
  * Function:
  * - 系统日志与运行监控的授权管理操作入口。
  */
@@ -35,6 +35,14 @@ var beforeHook = V8.ApiEngine.Run("platform-runtime-custom-hook", {
     Action: action
 });
 if (!beforeHook || beforeHook.Code != 1) return beforeHook || { Code: 0, Msg: "系统治理个性化 Hook 未返回结果。" };
+
+if (action === "SaveCollectionPolicy") return V8.Method.ManageSystemObservability({
+    Action: action,
+    ExpectedRevision: p.ExpectedRevision,
+    DisabledCollectors: p.DisabledCollectors,
+    RetentionDays: p.RetentionDays,
+    ConfirmRetention: p.ConfirmRetention === true
+});
 
 var result = V8.Method.ManageSystemObservability(p);
 var afterHook = V8.ApiEngine.Run("platform-runtime-custom-hook", {

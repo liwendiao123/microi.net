@@ -41,12 +41,14 @@ namespace Microi.net
             // 同一批仅写最后一个 latest；历史桶每 30 秒留一个真实样本，不重复保存六份慢设备数组。
             var newest = values.Last();
             await ReplaceResourceAsync(latest, ResourceDocument(tenant, newest, false), budget.Token).ConfigureAwait(false);
-            var writes = values.GroupBy(x => ResourceSlot(FrameworkResourceTelemetry.ParseUtc(x.Value<string>("observedAtUtc"))))
+            var writes = values.Where(x => x["capabilities"].Value<bool?>("historyWriteDue") != false)
+                .GroupBy(x => ResourceSlot(FrameworkResourceTelemetry.ParseUtc(x.Value<string>("observedAtUtc"))))
                 .Select(group => group.Last()).Select(value =>
                 {
                     var doc = ResourceDocument(tenant, value, true);
                     return (WriteModel<BsonDocument>)new ReplaceOneModel<BsonDocument>(Builders<BsonDocument>.Filter.Eq("_id", doc["_id"]) & Builders<BsonDocument>.Filter.Lte("ObservedAtUtc", doc["ObservedAtUtc"]), doc) { IsUpsert = true };
                 }).ToArray();
+            if (writes.Length == 0) return;
             try { await history.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, budget.Token).ConfigureAwait(false); }
             catch (MongoBulkWriteException<BsonDocument> error) when (error.WriteErrors.Count > 0 && error.WriteErrors.All(x => x.Category == ServerErrorCategory.DuplicateKey) && error.WriteConcernError == null)
             { /* 较旧历史重放也不得覆盖更新的桶样本；只有全部明确重复键才视为幂等成功。 */ }

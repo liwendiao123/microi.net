@@ -9,6 +9,12 @@ description: Microi 系统日志/监控查询、诊断与治理规范。用于�
 
 本 Skill 用于读取、解释、扩展和验收 Microi 的统一【系统日志/监控】能力。它不授权查看其它租户、绕过菜单/平台管理员权限，或把当前节点样本扩写成全局结论。
 
+## 采集开关、日志留存与设备采样
+
+- 通过 `microi_query_system_observability` 调用 `CollectionPolicy` 读取主租户策略。写入用既有 `mci-system-observability-action` 的 `SaveCollectionPolicy`，提交回读的 `ExpectedRevision`、`DisabledCollectors` 和 `RetentionDays`。有限保留期限变化须经用户确认再传 `ConfirmRetention=true`。写入未知先回读版本和配置。
+- `sys_osclients.ObservabilityPolicy` 是主租户唯一配置源，缺省采集全开，`RetentionDays=0` 为永久保留。清理只处理主租户 MongoDB 系统日志，在共享租约下复查持久策略，以固定 UTC 截止日分批执行。后台启用、运行、采样开关和数据库历史效果分别验收。
+- `NodeIo(kind=Network|Disk,device?)` 读取当前节点五秒采样和近五分钟有界趋势；`NodeIoProcesses` 读取已采样的进程总 I/O。Linux 网络范围是当前网络命名空间，物理盘汇总避免与 RAID、device-mapper 重复累计。首次、设备重置及停采为缺值。浏览器刷新只读已有样本，不新增网卡、磁盘或进程采集循环。
+- 源码或运行发布引起接口失联时，把目标应用版本、上传阶段、Trace、网关和节点采样按同一时间窗对齐。受控复测同时探测 `/api/Diagnostics/health` 和 `/apiengine/platform-sys-config`，记录每个阶段、请求延迟和连续失败区间。私有源码和无需解析的 v3 编译资产从 HDFS 用有界流验签。HTML 入口保留完整性验证，历史摘要兼容只用于已存在的历史路径。
 
 ## 受信规则安装诊断
 

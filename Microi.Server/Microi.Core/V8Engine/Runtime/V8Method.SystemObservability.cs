@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Dos.Common;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
@@ -51,6 +52,22 @@ namespace Microi.net
                         return GetObservabilityApiRank(request, osClient);
                     case "applogs":
                         return GetObservabilityAppLogs(request);
+                    case "nodeio":
+                        if (!FrameworkResourceTelemetry.CanReadHost(osClient, OsClientDefault.OsClient, true))
+                            return new DosResult(0, null, "只有当前 API 的主租户管理员可查看节点设备采样。");
+                        var kind = GetJsonString(request, "Kind");
+                        var device = GetJsonString(request, "Device");
+                        if ((kind != "Network" && kind != "Disk") || device.Length > 100 || device.Any(char.IsControl))
+                            return new DosResult(0, null, "节点采样需要 Network 或 Disk，以及可选的有效设备名称。");
+                        return new DosResult(1, FrameworkRuntimeDiagnostics.ReadIoTrend(kind == "Network", device));
+                    case "nodeioprocesses":
+                        if (!FrameworkResourceTelemetry.CanReadHost(osClient, OsClientDefault.OsClient, true))
+                            return new DosResult(0, null, "只有当前 API 的主租户管理员可查看节点进程 I/O。");
+                        return new DosResult(1, ProcessResourceSampler.ReadIoSummary());
+                    case "collectionpolicy":
+                        if (!FrameworkResourceTelemetry.CanReadHost(osClient, OsClientDefault.OsClient, true))
+                            return new DosResult(0, null, "只有当前 API 的主租户管理员可管理监控配置。");
+                        return new DosResult(1, ReadObservabilityPolicy(osClient));
                     case "resourcenodes":
                     case "resourcehistory":
                         return GetResourceHistory(request, osClient, action.Equals("ResourceNodes", StringComparison.OrdinalIgnoreCase));
@@ -111,6 +128,12 @@ namespace Microi.net
                 if (denied != null) return denied;
 
                 var action = GetJsonString(request, "Action").Trim();
+                if (action == "SaveCollectionPolicy")
+                {
+                    if (!FrameworkResourceTelemetry.CanReadHost(osClient, OsClientDefault.OsClient, true))
+                        return new DosResult(0, null, "只有当前 API 的主租户管理员可管理监控配置。");
+                    return SaveObservabilityPolicy(request, osClient, currentUser);
+                }
                 var ip = NormalizeManagedIp(GetJsonString(request, "Ip", "IP"));
                 if (ip == null) return new DosResult(0, null, "IP 地址无效，且不允许封禁本机、未指定或组播地址。");
                 var userId = currentUser["Id"].Val<string>();
@@ -165,6 +188,56 @@ namespace Microi.net
             {
                 return new DosResult(0, null, "执行系统日志/监控安全操作失败：" + ex.Message);
             }
+        }
+
+        private static JObject ReadObservabilityPolicy(string tenant)
+        {
+            var raw = ObservabilityCollectionPolicy.ReadPersistedAsync(tenant).GetAwaiter().GetResult();
+            var state = ObservabilityCollectionPolicy.ParseStored(raw).ToJson();
+            state["Revision"] = ObservabilityCollectionPolicy.Revision(raw);
+            state["MaxRetentionDays"] = ObservabilityCollectionPolicy.MaxRetentionDays;
+            return state;
+        }
+
+        private static DosResult SaveObservabilityPolicy(JObject request, string tenant, JObject user)
+        {
+            var policy = ObservabilityCollectionPolicy.Parse(request);
+            var expected = GetJsonString(request, "ExpectedRevision");
+            DosResult result = null;
+            bool changed = false;
+            var locked = MicroiEngine.Lock.ActionLockAsync(ObservabilityCollectionPolicy.MutationLock(tenant, CancellationToken.None), async lease =>
+            {
+                var before = await ObservabilityCollectionPolicy.ReadPersistedAsync(tenant).ConfigureAwait(false);
+                if (ObservabilityCollectionPolicy.Revision(before) != expected)
+                {
+                    result = new DosResult(0, null, "监控配置已经变化，请重新读取再保存。");
+                    return;
+                }
+                var next = policy.ToJson().ToString(Formatting.None);
+                if (policy.RetentionDays > 0 && policy.RetentionDays != ObservabilityCollectionPolicy.ParseStored(before).RetentionDays
+                    && request.Value<bool?>("ConfirmRetention") != true)
+                {
+                    result = new DosResult(0, null, "请确认超过保留天数的 MongoDB 系统日志将自动删除。");
+                    return;
+                }
+                await lease.EnsureHeldAsync().ConfigureAwait(false);
+                var stored = before == next
+                    || await ObservabilityCollectionPolicy.WritePersistedAsync(tenant, before, next).ConfigureAwait(false);
+                changed = stored && before != next;
+                result = stored ? new DosResult(1) : new DosResult(0, null, "保存时检测到并行修改，请重新读取。");
+            }).GetAwaiter().GetResult();
+            if (result?.Code != 1) return result ?? new DosResult(0, null, locked?.Msg ?? "暂时无法取得监控配置租约。");
+            if (changed)
+            {
+                UserBehaviorAudit.Track(new BaseParam { OsClient = tenant, _CurrentUser = user },
+                    "Security", "ObservabilityPolicySaved", "系统日志/监控", "SaaS", tenant, "保存监控配置", policy.ToJson(), true,
+                    source: "V8.SystemObservability");
+                var reloaded = MicroiEngine.GetService<IOsClientRuntime>().ReloadSingleOsClient(tenant);
+                if (reloaded.Code != 1)
+                    return new DosResult(1, ReadObservabilityPolicy(tenant), "配置已保存，当前节点的 SaaS 缓存刷新暂未确认。");
+                ObservabilityCollectionPolicy.Refresh();
+            }
+            return new DosResult(1, ReadObservabilityPolicy(tenant));
         }
 
         private static DosResult GetObservabilitySnapshot(JObject request, string osClient)

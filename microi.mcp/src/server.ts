@@ -6308,7 +6308,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     {
       action: z.enum([
         'Capabilities', 'Snapshot', 'Logs', 'LogTypes', 'LogStats', 'Signal', 'Trace',
-        'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'ResourceNodes', 'ResourceHistory', 'DatabasePools', 'DatabasePoolRecovery',
+        'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'ResourceNodes', 'ResourceHistory', 'NodeIo', 'NodeIoProcesses', 'CollectionPolicy', 'DatabasePools', 'DatabasePoolRecovery',
       ]).describe('Read action. Use Capabilities first to discover exact scope and boundaries.'),
       keyword: z.string().max(100).optional().describe('Log/signal/security keyword. The backend applies its own bounded search rules.'),
       type: z.string().max(100).optional().describe('System log Type filter.'),
@@ -6334,7 +6334,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       apiEngineKey: z.string().max(100).optional().describe('ApiRank engine-key filter.'),
       name: z.string().max(100).optional().describe('ApiRank endpoint/name filter.'),
       lines: z.number().int().min(20).max(1000).optional().describe('AppLogs tail lines, 20-1000.'),
-      kind: z.enum(['Access', 'Attack', 'Block']).optional().describe('SecurityData kind.'),
+      kind: z.enum(['Access', 'Attack', 'Block', 'Network', 'Disk']).optional().describe('SecurityData uses Access/Attack/Block. NodeIo uses Network/Disk.'),
+      device: z.string().max(100).regex(/^[^\u0000-\u001f\u007f]*$/u).optional().describe('NodeIo device name from its Devices list. Omit for the aggregate of visible devices.'),
       status: z.string().max(50).optional().describe('SecurityData Block status filter.'),
       dimensionType: z.enum(['Total', 'Endpoint', 'Ip', 'User', 'Tenant', 'ContentType']).optional().describe('TrafficHistory aggregation dimension.'),
       rangeKey: z.enum(['live5', 'today', 'yesterday', '3d', '7d', '15d', '30d', '3m', '6m', '1y']).optional().describe('Unified history range for TrafficHistory/HistoricalDashboard. Default today.'),
@@ -6350,7 +6351,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     async ({
       action, keyword, type, category, source, level, levelMin, searchMonth, pageIndex, pageSize,
       windowMinutes, windowSeconds, top, includeHost, includeDocker, traceId, incidentId, serviceName,
-      apiEngineKey, name, lines, kind, status, dimensionType, rangeKey, hours, observedOsClient,
+      apiEngineKey, name, lines, kind, device, status, dimensionType, rangeKey, hours, observedOsClient,
       transferAction, ip, userId, endpoint, poolTarget, operationId, nodeId, fromUtc, toUtc, take,
     }) => {
       try {
@@ -6365,6 +6366,12 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         }
         if (action === 'ResourceHistory' && (!fromUtc || !toUtc || Date.parse(fromUtc) >= Date.parse(toUtc))) {
           return { content: [{ type: 'text', text: 'ResourceHistory 必须传入有效且递增的 UTC 起止时间。' }], isError: true };
+        }
+        if (action === 'NodeIo' && kind !== 'Disk' && kind !== 'Network') {
+          return { content: [{ type: 'text', text: 'NodeIo 的 kind 必须为 Network 或 Disk。' }], isError: true };
+        }
+        if (action === 'SecurityData' && (kind === 'Disk' || kind === 'Network')) {
+          return { content: [{ type: 'text', text: 'SecurityData 的 kind 只接受 Access、Attack 或 Block。' }], isError: true };
         }
         const result = await client.querySystemObservability({
           Action: action,
@@ -6392,6 +6399,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           ...(name ? { Name: name } : {}),
           ...(lines === undefined ? {} : { Lines: lines }),
           ...(kind ? { Kind: kind } : {}),
+          ...(action === 'NodeIo' && device ? { Device: device } : {}),
           ...(status ? { Status: status } : {}),
           ...(dimensionType ? { DimensionType: dimensionType } : {}),
           ...(rangeKey ? { RangeKey: rangeKey } : {}),

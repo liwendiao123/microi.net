@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { compileFunction } from 'node:vm';
 import { syncAccountButtonPositions, verifyAccountButtonPositions } from './official-account-button-positions.mjs';
 
 const readPackage = name => JSON.parse(fs.readFileSync(new URL(name, import.meta.url), 'utf8'));
@@ -8,6 +9,28 @@ const pkg = readPackage('./app.microi.sys_user.json');
 const menu = pkg.SysMenus.find(item => item.Url === '/mic-sys-user');
 const fieldName = item => typeof item === 'string' ? item : item?.Name;
 const card = JSON.parse(menu.ViewSchema).Views.find(view => view.Scene === 'Card').Layout.Card;
+
+test('系统帐号包的后端提交后事件只为当前租户登记编辑后身份刷新', () => {
+    const table = pkg.DiyTables.find(item => item.Name === 'sys_user');
+    const event = compileFunction(table.SubmitAfterServerV8, ['V8']);
+    const calls = [];
+    const method = {
+        RefreshLoginUser(id, tenant) {
+            calls.push([id, tenant]);
+            return { Code: 1, Data: { ScheduledAfterCommit: true } };
+        },
+    };
+    const run = (action, id, replacement = method) =>
+        event({ FormSubmitAction: action, Form: { Id: id }, OsClient: 'tenant-a', Method: replacement });
+    assert.equal(run('Update', 'user-a').Code, 1);
+    assert.deepEqual(calls, [['user-a', 'tenant-a']]);
+    assert.equal(run('Update', '').Code, 0);
+    assert.equal(run('Add', 'new-user').Code, 1);
+    assert.equal(run('Delete', 'removed-user').Code, 1);
+    assert.equal(calls.length, 1);
+    assert.equal(run('Update', 'user-b', { RefreshLoginUser: () => ({ Code: 0 }) }).Code, 0);
+});
+
 test('系统帐号升级交付更多菜单的位置，母版同步保留按钮身份、脚本与权限', async () => {
     const current = JSON.parse(menu.MoreBtns);
     for (const name of ['清除登录信息', '禁用', '访问密钥']) {

@@ -158,13 +158,13 @@ const engines = [
   },
   {
     key: 'mci-system-observability-query', name: '系统日志与监控统一查询', file: 'mci-system-observability-query.js',
-    id: '019d2a01-9d63-7f91-8c01-000000000015', enableLog: 0, version: 'v1.1.4',
-    history: '2026-11-30 v1.1.4 公开主租户节点目录和 MongoDB 资源历史查询说明。'
+    id: '019d2a01-9d63-7f91-8c01-000000000015', enableLog: 0, version: 'v1.1.5',
+    history: '2026-12-03 v1.1.5 查询节点设备采样、进程磁盘 I/O 和采集留存配置。'
   },
   {
     key: 'mci-system-observability-action', name: '系统日志与监控安全治理', file: 'mci-system-observability-action.js',
-    id: '019d2a01-9d63-7f91-8c01-000000000016', enableLog: 1,
-    history: '2026-08-26 v1.0.0 IP 封禁与解封迁入官方 Managed 接口；可信原子固定管理员、租户和审计字段。'
+    id: '019d2a01-9d63-7f91-8c01-000000000016', enableLog: 1, version: 'v1.0.3',
+    history: '2026-12-03 v1.0.3 主租户管理员用版本校验保存采集开关和日志留存。'
   },
   {
     key: 'platform-data-source-run', name: '平台数据源运行时', file: 'platform-data-source-run.js',
@@ -288,6 +288,48 @@ const engines = [
     history: '2026-08-25 v1.0.0 微信 OAuth 协议归一化后由一次性可信上下文进入 Managed 接口引擎完成用户绑定。'
   }
 ];
+
+function projectObservabilityConfiguration(model) {
+  const name = 'ObservabilityPolicy';
+  const table = model.DiyTables.find(item => item.Name === 'sys_osclients');
+  const ddl = model.DDLStatements.find(item => item.TableName === 'sys_osclients' && /^CREATE TABLE/i.test(item.DDL));
+  if (!table || !ddl) throw new Error('缺少 sys_osclients 配置事实源。');
+  if (!model.DiyFields.some(item => item.TableId === table.Id && item.Name === name)) {
+    model.DiyFields.push({
+      Id:'f263132a-b291-4565-a343-f244707dfaa2', TableId:table.Id, TableName:table.Name, Name:name,
+      Label:'监控采集与系统日志留存', Tab:'平台运行配置', Type:'mediumtext', Component:'Textarea',
+      Readonly:1, Visible:0, AppVisible:0, FormWidth:24, Sort:17300, NameConfirm:1, IsDeleted:0,
+      Description:'由主租户系统日志/监控页面保存。空值表示全部采集，系统日志永久保留。'
+    });
+  }
+  if (!model.PhysicalColumns.some(item => item.TABLE_NAME === table.Name && item.COLUMN_NAME === name)) {
+    model.PhysicalColumns.push({
+      TABLE_NAME:table.Name, COLUMN_NAME:name, COLUMN_TYPE:'mediumtext', DATA_TYPE:'mediumtext', IS_NULLABLE:'YES',
+      ORDINAL_POSITION: Math.max(...model.PhysicalColumns.filter(item => item.TABLE_NAME === table.Name)
+        .map(item => Number(item.ORDINAL_POSITION || 0))) + 1,
+      COLUMN_DEFAULT:null, COLUMN_COMMENT:'监控采集与系统日志留存', COLUMN_KEY:'', EXTRA:''
+    });
+  }
+  if (!ddl.DDL.includes(`\`${name}\``))
+    ddl.DDL = ddl.DDL.replace(/\n\)(?=\s*ENGINE=)/, `,\n  \`${name}\` mediumtext NULL COMMENT '监控采集与系统日志留存'\n)`);
+  if (!ddl.DDL.includes(`\`${name}\``)) throw new Error('sys_osclients CREATE TABLE 无法投影监控配置列。');
+  model.PackageInfo.FieldCount = model.DiyFields.length;
+  model.PackageInfo.PhysicalColumnCount = model.PhysicalColumns.length;
+}
+
+projectObservabilityConfiguration(packageData);
+if (process.argv.includes('--observability-only')) {
+  for (const definition of engines.filter(item => item.key.startsWith('mci-system-observability-'))) {
+    const engine = packageData.SysApiEngines.find(item => item.ApiEngineKey === definition.key);
+    if (!engine || packageData.ResourcePolicies?.ApiEngines?.[definition.key]?.UpgradePolicy !== 'Managed')
+      throw new Error(`缺少既有 Managed 入口 ${definition.key}。`);
+    engine.ApiV8Code = readSource(definition.file);
+    engine.Version = definition.version;
+    engine.ChangeHistory = prependOnce(engine.ChangeHistory, definition.history);
+  }
+  fs.writeFileSync(packagePath, `${JSON.stringify(packageData, null, 2)}\n`, 'utf8');
+  process.exit(0);
+}
 
 const scheduleTable = (packageData.DiyTables || []).find(
   item => String(item.Name || '').toLowerCase() === 'diy_schedule_job');

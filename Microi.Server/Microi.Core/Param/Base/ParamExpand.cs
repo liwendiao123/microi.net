@@ -193,6 +193,8 @@ namespace Microi.net
         public string ArchiveMode { get; set; }
         public string BackgroundTaskId { get; set; }
         public long FencingToken { get; set; }
+        public bool AutomaticRetention { get; set; }
+        public System.Threading.CancellationToken CancellationToken { get; set; }
     }
 
     public sealed class SysLogLifecycleCollectionPlan

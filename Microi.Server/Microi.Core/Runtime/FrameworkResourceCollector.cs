@@ -91,6 +91,7 @@ namespace Microi.net
 
         private JObject ReadFast()
         {
+            FrameworkRuntimeDiagnostics.SampleIo();
             decimal? cpu = null, used = null, total = null;
             var scope = container ? "container" : "host";
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))

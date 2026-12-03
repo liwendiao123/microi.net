@@ -582,9 +582,11 @@ namespace Microi.net
             var info = new JObject();
             try
             {
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && File.Exists("/proc/diskstats"))
+                if (!ObservabilityCollectionPolicy.Current.Enabled("DiskIo"))
+                    return new JObject { ["Status"] = "Disabled" };
+                if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) || RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 {
-                    return DiskIoObservation.Capture();
+                    return FrameworkRuntimeDiagnostics.ReadLatestIo(false);
                 }
                 else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
                 {

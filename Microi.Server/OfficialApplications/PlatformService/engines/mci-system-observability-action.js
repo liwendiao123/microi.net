@@ -99,6 +99,14 @@ if (action == "RetireLegacyMenus") {
     return retireLegacyMenus();
 }
 
+if (action === "SaveCollectionPolicy") return manageObservability({
+    Action: action,
+    ExpectedRevision: p.ExpectedRevision,
+    DisabledCollectors: p.DisabledCollectors,
+    RetentionDays: p.RetentionDays,
+    ConfirmRetention: p.ConfirmRetention === true
+});
+
 if (action != "BlockIp" && action != "UnblockIp") {
     return { Code: 0, Msg: "只允许 BlockIp、UnblockIp 或 RetireLegacyMenus。" };
 }

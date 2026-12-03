@@ -6,6 +6,7 @@ using System.Data.Common;
 using System.Dynamic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -1140,11 +1141,16 @@ namespace Microi.net
                 if (validation != null) return new DosResult<SysLogLifecycleBatch>(0, null, validation);
                 var host = CreateSystemLogHost(param.OsClient, null);
                 var database = MongodbClient<SysLog>.MongodbDatabase(host);
-                var months = await GetLifecycleMonthsAsync(database, param.CutoffTime, param.MaxCollections).ConfigureAwait(false);
+                var token = param.CancellationToken;
                 var startMonth = NormalizeMonth(param.SearchMonth);
-                if (startMonth != null) months = months.Where(month => string.CompareOrdinal(month, startMonth) >= 0).ToList();
+                var eligible = param.AutomaticRetention
+                    ? (await GetSystemLogMonthsAsync(database, token).ConfigureAwait(false))
+                        .Where(month => string.CompareOrdinal(month, param.CutoffTime.ToString("yyyyMM", CultureInfo.InvariantCulture)) <= 0)
+                    : await GetLifecycleMonthsAsync(database, param.CutoffTime, param.MaxCollections).ConfigureAwait(false);
+                if (startMonth != null) eligible = eligible.Where(month => string.CompareOrdinal(month, startMonth) >= 0);
+                var months = eligible.Take(param.MaxCollections + 1).ToList();
                 var batchSize = Math.Max(1, Math.Min(500, param.BatchSize));
-                for (var index = 0; index < months.Count; index++)
+                for (var index = 0; index < Math.Min(months.Count, param.MaxCollections); index++)
                 {
                     var month = months[index];
                     host.Table = "log_" + month;
@@ -1152,7 +1158,7 @@ namespace Microi.net
                     var items = await collection.Find(BuildLifecycleFilter(param))
                         .Sort(Builders<SysLog>.Sort.Ascending(d => d.CreateTime).Ascending(d => d.Id))
                         .Limit(batchSize)
-                        .ToListAsync()
+                        .ToListAsync(token)
                         .ConfigureAwait(false);
                     if (items.Count == 0) continue;
                     var sameMonthHasMore = items.Count >= batchSize;
@@ -1167,6 +1173,9 @@ namespace Microi.net
                         Items = items
                     });
                 }
+                if (months.Count > param.MaxCollections)
+                    return new DosResult<SysLogLifecycleBatch>(1, new SysLogLifecycleBatch
+                    { HasMore = true, NextSearchMonth = months[param.MaxCollections] });
                 return new DosResult<SysLogLifecycleBatch>(1, new SysLogLifecycleBatch
                 {
                     SearchMonth = startMonth,
@@ -1201,11 +1210,12 @@ namespace Microi.net
                     return new DosResult<SysLogLifecycleRunState>(0, null, "归档模式必须提供已回读的ArchivePath。");
 
                 var host = CreateSystemLogHost(param.OsClient, month);
+                var token = param.CancellationToken;
                 var database = MongodbClient<SysLog>.MongodbDatabase(host);
                 var receipts = database.GetCollection<BsonDocument>("_log_lifecycle_receipts");
                 var receiptId = param.RunKey + ":" + param.ArchiveProofHash.ToLowerInvariant();
                 var receiptFilter = Builders<BsonDocument>.Filter.Eq("_id", receiptId);
-                var existing = await receipts.Find(receiptFilter).FirstOrDefaultAsync().ConfigureAwait(false);
+                var existing = await receipts.Find(receiptFilter).FirstOrDefaultAsync(token).ConfigureAwait(false);
                 if (existing != null && existing.GetValue("Status", "").AsString == "Committed")
                     return await GetSystemLogLifecycleRunState(param).ConfigureAwait(false);
 
@@ -1226,14 +1236,14 @@ namespace Microi.net
                     .SetOnInsert("CreateTime", now)
                     .Set("Status", "ArchiveVerified")
                     .Set("UpdateTime", now);
-                await receipts.UpdateOneAsync(receiptFilter, receiptUpdate, new UpdateOptions { IsUpsert = true }).ConfigureAwait(false);
+                await receipts.UpdateOneAsync(receiptFilter, receiptUpdate, new UpdateOptions { IsUpsert = true }, token).ConfigureAwait(false);
 
                 var collection = MongodbClient<SysLog>.MongodbInfoClient(host);
                 var deleteFilter = Builders<SysLog>.Filter.And(
                     BuildLifecycleFilter(param),
                     Builders<SysLog>.Filter.In(d => d.Id, eventIds));
-                await collection.DeleteManyAsync(deleteFilter).ConfigureAwait(false);
-                var remaining = await collection.CountDocumentsAsync(Builders<SysLog>.Filter.In(d => d.Id, eventIds)).ConfigureAwait(false);
+                await collection.DeleteManyAsync(deleteFilter, token).ConfigureAwait(false);
+                var remaining = await collection.CountDocumentsAsync(Builders<SysLog>.Filter.In(d => d.Id, eventIds), cancellationToken: token).ConfigureAwait(false);
                 if (remaining != 0)
                     return new DosResult<SysLogLifecycleRunState>(0, null, "归档后日志条件删除回读失败，保留ArchiveVerified收据供重试。");
 
@@ -1241,7 +1251,9 @@ namespace Microi.net
                     .Set("Status", "Committed")
                     .Set("DeletedCount", eventIds.Count)
                     .Set("CommitTime", DateTime.UtcNow)
-                    .Set("UpdateTime", DateTime.UtcNow)).ConfigureAwait(false);
+                    .Set("UpdateTime", DateTime.UtcNow), cancellationToken: token).ConfigureAwait(false);
+                if (param.AutomaticRetention)
+                    return new DosResult<SysLogLifecycleRunState>(1, new SysLogLifecycleRunState { Deleted = eventIds.Count });
                 return await GetSystemLogLifecycleRunState(param).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -1263,7 +1275,7 @@ namespace Microi.net
                         Builders<BsonDocument>.Filter.Eq("RunKey", param.RunKey),
                         Builders<BsonDocument>.Filter.Eq("Status", "Committed")))
                     .Sort(Builders<BsonDocument>.Sort.Descending("CommitTime"))
-                    .ToListAsync()
+                    .ToListAsync(param.CancellationToken)
                     .ConfigureAwait(false);
                 var state = new SysLogLifecycleRunState();
                 foreach (var row in rows)
@@ -1522,10 +1534,10 @@ namespace Microi.net
                 DateTimeStyles.None, out _) ? month : null;
         }
 
-        private static async Task<List<string>> GetSystemLogMonthsAsync(IMongoDatabase database)
+        private static async Task<List<string>> GetSystemLogMonthsAsync(IMongoDatabase database, CancellationToken cancellationToken = default)
         {
-            using var cursor = await database.ListCollectionNamesAsync().ConfigureAwait(false);
-            var names = await cursor.ToListAsync().ConfigureAwait(false);
+            using var cursor = await database.ListCollectionNamesAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            var names = await cursor.ToListAsync(cancellationToken).ConfigureAwait(false);
             return names.Where(name => name != null && name.StartsWith("log_", StringComparison.Ordinal)
                                                && NormalizeMonth(name.Substring(4)) != null)
                 .Select(name => name.Substring(4))

@@ -1,8 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,9 +14,10 @@ namespace Microi.net
     /// <summary>补充节点历史样本。只采集固定指标及脱敏归因，容量和来源不可知时保留空值。</summary>
     internal sealed class FrameworkRuntimeDiagnostics
     {
-        private readonly DiskIoObservation disk = new DiskIoObservation();
-        private readonly WindowsDiskIoCounters windowsDisk = new WindowsDiskIoCounters();
-        private NetworkReading previousNetwork;
+        private const int LiveSampleCount = 61;
+        private static readonly WindowsDiskIoCounters WindowsDisk = new WindowsDiskIoCounters();
+        private static readonly object IoGate = new object();
+        private static readonly Queue<(DateTime At, JObject Network, JObject Disk)> IoSamples = new();
 
         internal JObject CaptureNode()
         {
@@ -34,61 +35,108 @@ namespace Microi.net
                 ["gen2Collections"] = GC.CollectionCount(2),
                 ["runtimeIntervals"] = JArray.FromObject(RuntimeLatencySampler.GetRecent().TakeLast(5)),
                 ["processes"] = ProcessResourceSampler.GetMemoryEvidenceSnapshot(),
-                ["network"] = CaptureNetwork(),
-                ["diskIo"] = CaptureDisk(),
+                ["network"] = ReadLatestIo(true),
+                ["diskIo"] = ReadLatestIo(false),
                 ["apiEngines"] = JArray.FromObject(ExecutionObservation.ResourceLeaders(now, 4)),
                 ["apiEngineBoundary"] = "CPU 为归属执行线程累计时间，活跃执行在下一个边界更新。分配量为托管分配，I/O 为数据库和外部 HTTP 累计等待。最多保留各维度的高耗用样本。"
             };
         }
 
-        private JObject CaptureDisk()
+        // Only the existing node collector calls this, irrespective of browser count.
+        internal static void SampleIo()
+        {
+            var now = DateTime.UtcNow;
+            var policy = ObservabilityCollectionPolicy.Current;
+            var networkEnabled = policy.Enabled("NetworkInterfaces");
+            var diskEnabled = policy.Enabled("DiskIo");
+            if (networkEnabled) NetworkTrafficObservabilityService.SampleNetworkInterfaces();
+            else NetworkTrafficObservabilityService.ResetInterfaceSamples();
+            var network = NetworkTrafficObservabilityService.ReadInterfaceSample();
+            var disk = diskEnabled ? CaptureDisk() : DisabledDisk();
+            if (diskEnabled && disk["Status"] == null) disk["Status"] = "Observed";
+            lock (IoGate)
+            {
+                IoSamples.Enqueue((now, network, disk));
+                while (IoSamples.Count > LiveSampleCount) IoSamples.Dequeue();
+            }
+        }
+
+        private static JObject DisabledDisk()
+        {
+            DiskIoObservation.Reset();
+            WindowsDisk.Reset();
+            return new JObject { ["Status"] = "Disabled" };
+        }
+
+        internal static JObject ReadLatestIo(bool network)
+        {
+            if (!ObservabilityCollectionPolicy.Current.Enabled(network ? "NetworkInterfaces" : "DiskIo"))
+                return new JObject { ["Status"] = "Disabled" };
+            lock (IoGate)
+            {
+                if (IoSamples.Count == 0) return new JObject { ["Status"] = "Unavailable" };
+                var sample = IoSamples.Last();
+                return (JObject)(network ? sample.Network : sample.Disk).DeepClone();
+            }
+        }
+
+        internal static JObject ReadIoTrend(bool network, string device)
+        {
+            var last = ReadLatestIo(network);
+            var source = last.Value<string>("Status");
+            var devices = last["Devices"] as JArray ?? new JArray();
+            var fields = network
+                ? new[] { "ReceiveBytesPerSecond", "SendBytesPerSecond" }
+                : new[] { "ReadBytesPerSecond", "WriteBytesPerSecond", "ReadIops", "WriteIops", "AwaitMs", "ReadAwaitMs", "WriteAwaitMs",
+                    "MergedReadIops", "MergedWriteIops", "BusyPercent" };
+            var points = new JArray();
+            JObject selected = null;
+            if (source == "Observed")
+            {
+                (DateTime At, JObject Network, JObject Disk)[] samples;
+                lock (IoGate) samples = IoSamples.ToArray();
+                foreach (var sample in samples)
+                {
+                    var root = network ? sample.Network : sample.Disk;
+                    var row = string.IsNullOrEmpty(device)
+                        ? root : (root["Devices"] as JArray)?.OfType<JObject>().FirstOrDefault(x => x.Value<string>("Device") == device);
+                    var point = new JObject { ["AtUtc"] = sample.At };
+                    foreach (var field in fields) point[field] = row?[field]?.DeepClone() ?? JValue.CreateNull();
+                    points.Add(point);
+                }
+                selected = string.IsNullOrEmpty(device) ? last
+                    : devices.OfType<JObject>().FirstOrDefault(x => x.Value<string>("Device") == device);
+            }
+            return new JObject
+            {
+                ["Status"] = source,
+                ["Scope"] = last["Scope"]?.DeepClone(),
+                ["AggregateScope"] = last["AggregateScope"]?.DeepClone(),
+                ["SampledAtUtc"] = last["SampledAtUtc"]?.DeepClone(),
+                ["Devices"] = new JArray(devices.Select(row => row.Value<string>("Device"))),
+                ["Current"] = selected == null ? null
+                    : new JObject(selected.Properties().Where(p => p.Name != "Devices").Select(p => new JProperty(p.Name, p.Value.DeepClone()))),
+                ["Points"] = points,
+                ["SampleIntervalSeconds"] = FrameworkResourceTelemetry.FastIntervalSeconds
+            };
+        }
+
+        private static JObject CaptureDisk()
         {
             try
             {
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return windowsDisk.Capture();
+                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return WindowsDisk.Capture();
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
                 {
-                    var snapshot = disk.CaptureWindow();
+                    var snapshot = DiskIoObservation.Capture();
                     var devices = (JArray)snapshot["Devices"];
-                    snapshot["DevicesTruncated"] = devices.Count > 16;
-                    snapshot["Devices"] = new JArray(devices.Take(16));
+                    snapshot["DevicesTruncated"] = devices.Count > 32;
+                    snapshot["Devices"] = new JArray(devices.Take(32));
                     return snapshot;
                 }
             }
             catch (Exception error) when (!(error is OutOfMemoryException)) { }
-            return new JObject { ["status"] = "Unavailable" };
-        }
-
-        private JObject CaptureNetwork()
-        {
-            try
-            {
-                var interfaces = NetworkInterface.GetAllNetworkInterfaces()
-                    .Where(item => item.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                    .OrderBy(item => item.Id, StringComparer.Ordinal).Take(65).ToArray();
-                if (interfaces.Length == 0) return new JObject { ["status"] = "Unavailable" };
-                var sampled = interfaces.Take(64).Select(item => item.GetIPStatistics()).ToArray();
-                var current = new NetworkReading
-                {
-                    Sent = sampled.Sum(item => item.BytesSent), Received = sampled.Sum(item => item.BytesReceived),
-                    Timestamp = Stopwatch.GetTimestamp(),
-                    InterfaceSet = string.Join("\n", interfaces.Select(item => item.Id))
-                };
-                var previous = previousNetwork;
-                previousNetwork = current;
-                var seconds = previous == null ? 0 : (current.Timestamp - previous.Timestamp) / (double)Stopwatch.Frequency;
-                var canCompare = seconds > 0 && previous.InterfaceSet == current.InterfaceSet
-                    && current.Sent >= previous.Sent && current.Received >= previous.Received;
-                return JObject.FromObject(new
-                {
-                    Scope = "VisibleNonLoopbackInterfaces", InterfaceCount = sampled.Length, Truncated = interfaces.Length > 64,
-                    SentBytes = current.Sent, ReceivedBytes = current.Received,
-                    WindowSeconds = canCompare ? Math.Round(seconds, 3) : (double?)null,
-                    SendBytesPerSecond = canCompare ? Math.Round((current.Sent - previous.Sent) / seconds, 2) : (double?)null,
-                    ReceiveBytesPerSecond = canCompare ? Math.Round((current.Received - previous.Received) / seconds, 2) : (double?)null
-                });
-            }
-            catch (Exception error) when (!(error is OutOfMemoryException)) { return new JObject { ["status"] = "Unavailable" }; }
+            return new JObject { ["Status"] = "Unavailable" };
         }
 
         internal static async Task<JObject> CaptureDatabaseAsync(string primary, CancellationToken cancellationToken)
@@ -149,10 +197,5 @@ namespace Microi.net
             return result;
         }
 
-        private sealed class NetworkReading
-        {
-            internal long Sent, Received, Timestamp;
-            internal string InterfaceSet;
-        }
     }
 }

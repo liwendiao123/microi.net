@@ -26,8 +26,24 @@ public sealed class DiskIoObservationTests
         Assert.Equal(102400, row["WriteBytesPerSecond"]!.Value<double>());
         Assert.Equal(25, row["BusyPercent"]!.Value<double>());
         Assert.Equal(5, row["AwaitMs"]!.Value<double>());
+        Assert.Equal(5, row.Value<double>("ReadAwaitMs"));
+        Assert.Equal(5, row.Value<double>("WriteAwaitMs"));
+        Assert.Equal(2, row.Value<double>("ReadIops"));
+        Assert.Equal(3, row.Value<double>("WriteIops"));
         Assert.Equal(Newtonsoft.Json.Linq.JTokenType.Null, DiskIoObservation.Project(now, null, 2)["ReadBytesPerSecond"]!.Type);
         now.ReadSectors = 1;
         Assert.Equal(Newtonsoft.Json.Linq.JTokenType.Null, DiskIoObservation.Project(now, old, 2)["ReadBytesPerSecond"]!.Type);
+    }
+
+    [Fact]
+    public void IdleDiskReportsZeroRatesAndLeavesAverageLatencyUnknown()
+    {
+        var counters = DiskIoObservation.Parse("8 0 sda 14 3 300 30 26 5 600 50 0 600 8", _ => false, _ => true).Single();
+        var idle = DiskIoObservation.Project(counters, counters, 5);
+        Assert.Equal(0, idle.Value<double>("ReadIops"));
+        Assert.Equal(0, idle.Value<double>("WriteBytesPerSecond"));
+        Assert.Null(idle.Value<double?>("AwaitMs"));
+        Assert.Null(idle.Value<double?>("ReadAwaitMs"));
+        Assert.Null(idle.Value<double?>("WriteAwaitMs"));
     }
 }

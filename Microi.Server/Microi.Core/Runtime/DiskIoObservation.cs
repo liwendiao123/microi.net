@@ -16,6 +16,14 @@ namespace Microi.net
         private long _lastAt;
 
         internal static JObject Capture() => Live.CaptureWindow();
+        internal static void Reset()
+        {
+            lock (Live.gate)
+            {
+                Live._previous.Clear();
+                Live._lastAt = 0;
+            }
+        }
 
         internal JObject CaptureWindow()
         {
@@ -38,12 +46,34 @@ namespace Microi.net
                     ["WriteMBTotal"] = physical.Length == 0 ? JValue.CreateNull() : new JValue(Math.Round(physical.Sum(row => row.WriteSectors / 2048d), 2)),
                     ["ReadSpeedKBps"] = complete ? new JValue(Math.Round(physicalRates.Sum(row => row["ReadBytesPerSecond"].Value<double>()) / 1024d, 2)) : JValue.CreateNull(),
                     ["WriteSpeedKBps"] = complete ? new JValue(Math.Round(physicalRates.Sum(row => row["WriteBytesPerSecond"].Value<double>()) / 1024d, 2)) : JValue.CreateNull(),
+                    ["ReadBytesPerSecond"] = SumRate(physicalRates, "ReadBytesPerSecond", complete),
+                    ["WriteBytesPerSecond"] = SumRate(physicalRates, "WriteBytesPerSecond", complete),
+                    ["ReadIops"] = SumRate(physicalRates, "ReadIops", complete),
+                    ["WriteIops"] = SumRate(physicalRates, "WriteIops", complete),
+                    ["MergedReadIops"] = SumRate(physicalRates, "MergedReadIops", complete),
+                    ["MergedWriteIops"] = SumRate(physicalRates, "MergedWriteIops", complete),
+                    ["ReadAwaitMs"] = WeightedAwait(physicalRates, "ReadIops", "ReadAwaitMs", complete),
+                    ["WriteAwaitMs"] = WeightedAwait(physicalRates, "WriteIops", "WriteAwaitMs", complete),
+                    ["AwaitMs"] = WeightedAwait(physicalRates, "Iops", "AwaitMs", complete),
                     ["Devices"] = new JArray(rows),
                     ["Boundary"] = "包括 SATA/NVMe/RAID/device-mapper；分区按 sysfs 标记识别，不能按名称末尾数字排除。汇总只加物理整盘；映射/RAID 与物理盘不可再次相加。首次/计数重置为 null，I/O busy/await 是内核设备估计。"
                 };
                 _previous = current.ToDictionary(row => row.Key); _lastAt = now;
                 return result;
             }
+        }
+
+        private static JToken SumRate(JObject[] rows, string property, bool complete) =>
+            complete && rows.All(row => row.Value<double?>(property).HasValue)
+                ? new JValue(rows.Sum(row => row.Value<double>(property))) : JValue.CreateNull();
+
+        private static JToken WeightedAwait(JObject[] rows, string rate, string latency, bool complete)
+        {
+            if (!complete) return JValue.CreateNull();
+            var totalOps = rows.Sum(row => row.Value<double>(rate));
+            if (totalOps <= 0) return JValue.CreateNull();
+            return new JValue(Math.Round(rows.Sum(row =>
+                row.Value<double>(rate) * row.Value<double?>(latency).GetValueOrDefault()) / totalOps, 2));
         }
 
         internal static Reading[] Parse(string text, Func<string, bool> isPartition, Func<string, bool> isPhysical)
@@ -61,7 +91,9 @@ namespace Microi.net
                     if (!long.TryParse(fields[index + 3], out values[index]) || values[index] < 0) { valid = false; break; }
                 if (!valid) continue;
                 result.Add(new Reading { Key = fields[0] + ":" + fields[1] + ":" + name, Name = name, Physical = isPhysical(name),
-                    Reads = values[0], ReadSectors = values[2], ReadMs = values[3], Writes = values[4], WriteSectors = values[6], WriteMs = values[7], InFlight = values[8], BusyMs = values[9] });
+                    Reads = values[0], MergedReads = values[1], ReadSectors = values[2], ReadMs = values[3],
+                    Writes = values[4], MergedWrites = values[5], WriteSectors = values[6], WriteMs = values[7],
+                    InFlight = values[8], BusyMs = values[9] });
                 if (result.Count >= 512) break;
             }
             return result.ToArray();
@@ -73,14 +105,23 @@ namespace Microi.net
                 && current.Reads >= previous.Reads && current.Writes >= previous.Writes
                 && current.ReadSectors >= previous.ReadSectors && current.WriteSectors >= previous.WriteSectors
                 && current.ReadMs >= previous.ReadMs && current.WriteMs >= previous.WriteMs && current.BusyMs >= previous.BusyMs;
-            var operations = valid ? current.Reads - previous.Reads + current.Writes - previous.Writes : 0;
+            var reads = valid ? current.Reads - previous.Reads : 0;
+            var writes = valid ? current.Writes - previous.Writes : 0;
+            var operations = (double)reads + writes;
             return JObject.FromObject(new
             {
                 Device = current.Name, current.Physical, current.InFlight,
                 ReadBytesPerSecond = valid ? Math.Round((current.ReadSectors - previous.ReadSectors) * 512d / seconds, 2) : (double?)null,
                 WriteBytesPerSecond = valid ? Math.Round((current.WriteSectors - previous.WriteSectors) * 512d / seconds, 2) : (double?)null,
-                ReadIops = valid ? Math.Round((current.Reads - previous.Reads) / seconds, 2) : (double?)null,
-                WriteIops = valid ? Math.Round((current.Writes - previous.Writes) / seconds, 2) : (double?)null,
+                ReadIops = valid ? Math.Round(reads / seconds, 2) : (double?)null,
+                WriteIops = valid ? Math.Round(writes / seconds, 2) : (double?)null,
+                Iops = valid ? operations / seconds : (double?)null,
+                MergedReadIops = valid && current.MergedReads >= previous.MergedReads
+                    ? Math.Round((current.MergedReads - previous.MergedReads) / seconds, 2) : (double?)null,
+                MergedWriteIops = valid && current.MergedWrites >= previous.MergedWrites
+                    ? Math.Round((current.MergedWrites - previous.MergedWrites) / seconds, 2) : (double?)null,
+                ReadAwaitMs = reads > 0 ? Math.Round(((double)current.ReadMs - previous.ReadMs) / reads, 2) : (double?)null,
+                WriteAwaitMs = writes > 0 ? Math.Round(((double)current.WriteMs - previous.WriteMs) / writes, 2) : (double?)null,
                 BusyPercent = valid ? Math.Round(Math.Min(100, (current.BusyMs - previous.BusyMs) / (seconds * 10)), 2) : (double?)null,
                 AwaitMs = valid && operations > 0 ? Math.Round(((double)current.ReadMs - previous.ReadMs + current.WriteMs - previous.WriteMs) / operations, 2) : (double?)null
             });
@@ -88,7 +129,7 @@ namespace Microi.net
         internal sealed class Reading
         {
             internal string Key; internal string Name; internal bool Physical;
-            internal long Reads, ReadSectors, ReadMs, Writes, WriteSectors, WriteMs, InFlight, BusyMs;
+            internal long Reads, MergedReads, ReadSectors, ReadMs, Writes, MergedWrites, WriteSectors, WriteMs, InFlight, BusyMs;
         }
     }
 }

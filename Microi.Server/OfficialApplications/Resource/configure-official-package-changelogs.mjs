@@ -7,6 +7,8 @@ const webosIconReleaseTime = '2026-09-02 12:05:00';
 const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
+const observabilityReleaseTime = '2026-12-03 13:19:00';
+const observabilityRuntimeContent = '同步平台内置微服务 v2.0.58，交付网卡与磁盘 I/O、采集开关和系统日志留存界面。';
 
 // 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
 export const localMediaReleaseDefinitions = Object.freeze({
@@ -31,13 +33,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.4",
+  "version": "v7.8.5",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
   "title": "表单引擎平台微服务同步",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.57，表单引擎可独立打开物理表加载页面。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
-  "releaseTime": "2026-12-01 19:42:41"
+  "content": `${observabilityRuntimeContent} 表单引擎保留独立物理表加载入口。`,
+  "releaseTime": observabilityReleaseTime
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.12",
@@ -48,22 +50,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.3.6",
+  "version": "v9.3.7",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "官方平台包发布前校验索引依赖",
-  "changeType": "Fix",
-  "content": "官方平台应用发布时逐条核对索引与建表声明。应用包漏带依赖表、重复声明建表或声明与实际表名不匹配时，在变更商城版本前指出问题。",
-  "releaseTime": "2026-12-02 11:50:51"
+  "title": "应用商城平台微服务同步",
+  "changeType": "Update",
+  "content": observabilityRuntimeContent,
+  "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.55",
+  "version": "v8.8.56",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "修复缺少历史任务日志表的租户安装",
-  "changeType": "Fix",
-  "content": "SaaS 引擎随包交付历史任务日志表的建表语句和查询索引。缺表的子租户可直接执行全部平台应用更新，已有日志的租户复用原表和索引。",
-  "releaseTime": "2026-12-02 11:31:36"
+  "title": "SaaS 监控采集与日志留存配置",
+  "changeType": "Feature",
+  "content": `${observabilityRuntimeContent} 主租户采集与留存配置写入 SaaS 权威配置行。`,
+  "releaseTime": observabilityReleaseTime
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -73,13 +75,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.26",
+  "version": "v8.7.27",
   "serverMinVersion": "9.1.18",
   "clientMinVersion": "9.1.18",
-  "title": "系统帐号行按钮与官方菜单同步",
+  "title": "保存系统帐号后刷新已有会话权限",
   "changeType": "Fix",
-  "content": "清除登录信息、禁用和访问密钥随官方菜单收进“更多”。保留原按钮 Id、脚本、排序和授权。",
-  "releaseTime": "2026-12-02 02:49:06"
+  "content": "提交系统帐号的编辑后，从当前租户主库刷新角色、组织、级别和资料到共享登录身份，浏览器刷新即可使用原会话读取最新权限。删除或禁用继续执行帐号停用和撤销会话流程。",
+  "releaseTime": "2026-12-03 12:38:26"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.22",
@@ -91,13 +93,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.14",
+  "version": "v8.8.15",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
-  "releaseTime": "2026-12-01 19:42:41"
+  "content": `${observabilityRuntimeContent} 平台提醒管理继续随包交付。`,
+  "releaseTime": observabilityReleaseTime
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -108,12 +110,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.15",
-  "serverMinVersion": "8.7.12",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.57 的已校验运行产物与个人外观设置。同步商城在线开发入口和企业目录成员维护，并保留既有路由。",
-  "releaseTime": "2026-12-01 19:42:41"
+  "version": "v8.8.16",
+  "serverMinVersion": "9.3.9",
+  "title": "采集与留存设置、网卡与磁盘 I/O",
+  "changeType": "Feature",
+  "content": `${observabilityRuntimeContent} 默认采集开启、日志永久保留。新功能配套 API 9.3.9 和 SaaS 引擎 v8.8.56。`,
+  "releaseTime": observabilityReleaseTime
 })
 });
 

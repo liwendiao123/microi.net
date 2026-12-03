@@ -60,6 +60,24 @@ namespace Microi.net
                 });
         }
 
+        internal static JObject ReadIoSummary()
+        {
+            lock (Gate)
+            {
+                var row = _snapshot == null ? null : JObject.FromObject(_snapshot);
+                return new JObject
+                {
+                    ["Status"] = _snapshot == null ? "WarmingUp" : _available ? "Available" : "Unavailable",
+                    ["Fresh"] = _snapshot != null && (DateTime.UtcNow - _sampledAt).TotalSeconds <= 15,
+                    ["Scope"] = row?["Scope"]?.DeepClone(),
+                    ["SampledAtUtc"] = row?["SampledAtUtc"]?.DeepClone(),
+                    ["IoUnavailableCount"] = row?["IoUnavailableCount"]?.DeepClone(),
+                    ["TopIo"] = row?["TopIo"]?.DeepClone() ?? new JArray(),
+                    ["Boundary"] = "排行覆盖当前可见进程的总磁盘 I/O，无法把同一进程的操作精确归到某一块磁盘。"
+                };
+            }
+        }
+
         private static void Run()
         {
             var previous = new Dictionary<int, ProcessReading>();

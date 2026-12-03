@@ -194,6 +194,7 @@ AI- Project-Temp/
 /payload.json
 /skills-lock.json
 **/.microi-e2e/artifacts/
+**/.microi-source-edit/
 **/.tmp/
 
 # 官网图片由官方 MCP 和内容指纹清单交付；保留小型架构审计 metadata。

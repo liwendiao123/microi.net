@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Microi.net
 {
@@ -50,6 +51,7 @@ namespace Microi.net
 
         public static NetworkTrafficRequestLease Begin(HttpContext context)
         {
+            if (!ObservabilityCollectionPolicy.Current.Enabled("HttpTraffic")) return null;
             if (!ShouldTrack(context)) return null;
             var rawPath = Limit(context.Request.Path.Value ?? "/", 500);
             var route = SystemObservabilityService.NormalizeRoute(rawPath);
@@ -151,11 +153,19 @@ namespace Microi.net
             }
         }
 
+        internal static void ResetInterfaceSamples()
+        {
+            lock (InterfaceSampleLock)
+            {
+                InterfaceSamples.Clear();
+                _lastInterfaceSampleTicks = 0;
+            }
+        }
+
         public static NetworkTrafficSnapshot GetSnapshot(int windowMinutes = 5, int top = 15)
         {
             windowMinutes = Math.Max(1, Math.Min(30, windowMinutes));
             top = Math.Max(5, Math.Min(50, top));
-            SampleNetworkInterfaces();
             var nowUtc = DateTime.UtcNow;
             var firstMinute = MinuteKey(nowUtc) - windowMinutes + 1;
             var buckets = MinuteBuckets
@@ -395,7 +405,8 @@ namespace Microi.net
             Interlocked.Increment(ref _recentCount);
             while (Volatile.Read(ref _recentCount) > RecentLimit && Recent.TryDequeue(out _))
                 Interlocked.Decrement(ref _recentCount);
-            if (totalBytes >= LargeTransferBytes || risk.IsSuspicious || isUpload || isDownload)
+            if (ObservabilityCollectionPolicy.Current.Enabled("TrafficDetails")
+                && (totalBytes >= LargeTransferBytes || risk.IsSuspicious || isUpload || isDownload))
                 QueueTrafficDetail(completed);
             if (Interlocked.Increment(ref _completedSinceCleanup) % 256 == 0) Prune(completedAtUtc);
         }
@@ -607,17 +618,9 @@ namespace Microi.net
 
         private static InterfaceWindow BuildInterfaceWindow(DateTime nowUtc, int windowMinutes)
         {
-            var samples = InterfaceSamples.ToArray().OrderBy(item => item.SampledAtUtc).ToArray();
-            if (samples.Length == 0)
-            {
-                var currentOnly = CaptureInterfaceSample(nowUtc);
-                return new InterfaceWindow
-                {
-                    TotalReceivedBytes = currentOnly.TotalReceivedBytes,
-                    TotalSentBytes = currentOnly.TotalSentBytes,
-                    Interfaces = currentOnly.Interfaces
-                };
-            }
+            if (!ObservabilityCollectionPolicy.Current.Enabled("NetworkInterfaces")) return new InterfaceWindow();
+            var samples = InterfaceSamples.ToArray();
+            if (samples.Length == 0) return new InterfaceWindow();
             var current = samples[^1];
             var target = nowUtc.AddMinutes(-windowMinutes);
             var previous = samples.LastOrDefault(item => item.SampledAtUtc <= target) ?? samples[0];
@@ -637,12 +640,50 @@ namespace Microi.net
             };
         }
 
+        internal static JObject ReadInterfaceSample()
+        {
+            if (!ObservabilityCollectionPolicy.Current.Enabled("NetworkInterfaces"))
+                return new JObject { ["Status"] = "Disabled" };
+            var samples = InterfaceSamples.ToArray();
+            if (samples.Length == 0) return new JObject { ["Status"] = "Unavailable" };
+            var current = samples[^1];
+            var previous = samples.Length > 1 ? samples[^2] : null;
+            var seconds = previous == null ? 0 : (current.SampledAtUtc - previous.SampledAtUtc).TotalSeconds;
+            var previousByName = previous?.Interfaces.ToDictionary(row => row.Name, StringComparer.Ordinal);
+            var rows = current.Interfaces.Select(row =>
+            {
+                NetworkInterfaceMetric old = null;
+                previousByName?.TryGetValue(row.Name, out old);
+                bool valid = seconds > 0 && seconds <= 30 && old != null
+                    && row.ReceivedBytes >= old.ReceivedBytes && row.SentBytes >= old.SentBytes;
+                return JObject.FromObject(new
+                {
+                    Device = row.Name, row.ReceivedBytes, row.SentBytes,
+                    ReceiveBytesPerSecond = valid ? (row.ReceivedBytes - old.ReceivedBytes) / seconds : (double?)null,
+                    SendBytesPerSecond = valid ? (row.SentBytes - old.SentBytes) / seconds : (double?)null
+                });
+            }).ToArray();
+            bool complete = rows.Length > 0 && previousByName?.Count == rows.Length
+                && rows.All(row => row["ReceiveBytesPerSecond"].Type != JTokenType.Null);
+            return JObject.FromObject(new
+            {
+                Status = rows.Length == 0 ? "Unavailable" : "Observed",
+                current.SampledAtUtc, WindowSeconds = seconds,
+                Scope = RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? "NetworkNamespace" : "HostInterfaces",
+                InterfaceCount = rows.Length,
+                ReceivedBytes = current.TotalReceivedBytes, SentBytes = current.TotalSentBytes,
+                ReceiveBytesPerSecond = complete ? rows.Sum(row => row.Value<double>("ReceiveBytesPerSecond")) : (double?)null,
+                SendBytesPerSecond = complete ? rows.Sum(row => row.Value<double>("SendBytesPerSecond")) : (double?)null,
+                Devices = rows
+            });
+        }
+
         private static NetworkInterfaceCounterSample CaptureInterfaceSample(DateTime sampledAtUtc)
         {
             var result = new NetworkInterfaceCounterSample { SampledAtUtc = sampledAtUtc };
             try
             {
-                foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
+                foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces().OrderBy(item => item.Name, StringComparer.Ordinal))
                 {
                     if (networkInterface.OperationalStatus != OperationalStatus.Up
                         || networkInterface.NetworkInterfaceType == NetworkInterfaceType.Loopback
@@ -666,6 +707,7 @@ namespace Microi.net
                         result.Interfaces.Add(item);
                         result.TotalReceivedBytes = SafeAdd(result.TotalReceivedBytes, item.ReceivedBytes);
                         result.TotalSentBytes = SafeAdd(result.TotalSentBytes, item.SentBytes);
+                        if (result.Interfaces.Count >= 32) break;
                     }
                     catch { }
                 }

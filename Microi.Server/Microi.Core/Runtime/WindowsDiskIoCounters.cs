@@ -12,11 +12,19 @@ namespace Microi.net
         {
             ("Disk Read Bytes/sec", "ReadBytesPerSecond"), ("Disk Write Bytes/sec", "WriteBytesPerSecond"),
             ("Disk Reads/sec", "ReadIops"), ("Disk Writes/sec", "WriteIops"),
+            ("Avg. Disk sec/Read", "ReadAwaitMs"), ("Avg. Disk sec/Write", "WriteAwaitMs"),
             ("Avg. Disk sec/Transfer", "AwaitMs"), ("Current Disk Queue Length", "QueueLength")
         };
         private PdhQuery query;
         private readonly IntPtr[] counters = new IntPtr[Metrics.Length];
         private DateTime? previousAt;
+
+        internal void Reset()
+        {
+            query?.Dispose();
+            query = null;
+            previousAt = null;
+        }
 
         internal JObject Capture()
         {
@@ -49,7 +57,7 @@ namespace Microi.net
                 if (previousAt.HasValue && counters[i] != IntPtr.Zero
                     && PdhGetFormattedCounterValue(counters[i], 0x00000200, IntPtr.Zero, out var reading) == 0
                     && reading.Status <= 1 && !double.IsNaN(reading.Value) && !double.IsInfinity(reading.Value) && reading.Value >= 0)
-                    value = Math.Round(reading.Value * (Metrics[i].Name == "AwaitMs" ? 1000 : 1), 3);
+                    value = Math.Round(reading.Value * (Metrics[i].Name.EndsWith("AwaitMs", StringComparison.Ordinal) ? 1000 : 1), 3);
                 result[Metrics[i].Name] = value.HasValue ? new JValue(value.Value) : JValue.CreateNull();
             }
             previousAt = now;

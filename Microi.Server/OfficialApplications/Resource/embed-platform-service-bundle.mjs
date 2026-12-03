@@ -299,7 +299,7 @@ if (buildAssets.length > maxAssetCount) throw new Error(`微服务构建文件�
 const totalSize = buildAssets.reduce((sum, asset) => sum + asset.Size, 0);
 if (totalSize > maxTotalBytes) throw new Error(`微服务构建大小 ${totalSize} 超过 ${maxTotalBytes} 字节`);
 
-const sourceFiles = await collectFiles(applicationRoot, new Set(['dist', 'node_modules']), true);
+const sourceFiles = await collectFiles(applicationRoot, new Set(['dist', 'node_modules', '.microi-source-edit']), true);
 const sourceFingerprint = [];
 for (const fullPath of sourceFiles) {
   const bytes = await readFile(fullPath);

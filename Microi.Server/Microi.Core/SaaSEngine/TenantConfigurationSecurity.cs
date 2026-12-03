@@ -303,9 +303,11 @@ namespace Microi.net
 
             var removed = false;
             var row = param._RowModel;
+            var controlledFields = StableSigningKeyFields.Concat(VideoFlowControlledConfigurationFields)
+                .Append(ObservabilityCollectionPolicy.Field);
             if (row != null)
             {
-                foreach (var field in StableSigningKeyFields.Concat(VideoFlowControlledConfigurationFields))
+                foreach (var field in controlledFields)
                 {
                     var property = row.Properties().FirstOrDefault(item =>
                         string.Equals(item.Name, field, StringComparison.OrdinalIgnoreCase));
@@ -319,7 +321,7 @@ namespace Microi.net
             {
                 param._NotSaveField = new List<string>();
             }
-            foreach (var field in StableSigningKeyFields.Concat(VideoFlowControlledConfigurationFields))
+            foreach (var field in controlledFields)
             {
                 if (!param._NotSaveField.Any(item =>
                         string.Equals(item, field, StringComparison.OrdinalIgnoreCase)))

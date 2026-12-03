@@ -49,7 +49,7 @@ namespace Microi.net
 
         public static RequestObservabilityLease Begin(HttpContext context)
         {
-            if (!ShouldTrack(context)) return null;
+            if (!ObservabilityCollectionPolicy.Current.Enabled("Requests") || !ShouldTrack(context)) return null;
             var startedAtUtc = DateTime.UtcNow;
             var rawPath = Limit(context.Request.Path.Value ?? "/", 500);
             var normalizedRoute = NormalizeRoute(rawPath);
