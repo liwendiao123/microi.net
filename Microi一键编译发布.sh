@@ -1551,6 +1551,9 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
     run_release_command node --test Microi.Server/Microi.Tests/Mcp/mcp-library-boundary.test.mjs \
         Microi.Server/Microi.Tests/V8/home-header.test.mjs \
         || print_fail "内部解决方案或 UniApp 运行依赖预检失败，请核对隔离工作树的输入后续发。"
+    # 版本日志在本阶段已写入。前移官网大纲门禁，避免包和镜像已上传后才发现日志版式错误。
+    run_release_command node --test microi.doc/tests/update-log-scope-banner.test.mjs \
+        || print_fail "官网版本日志预检失败，请修复大纲和时间格式后续发。"
     # 平台测试只加载宿主目标，先编译 NuGet 的兼容目标以发现语言版本和 API 差异。
     run_release_command dotnet build Microi.Server/Dos.ORM/Dos.ORM.csproj -c Release -f netstandard2.1 \
         -p:GeneratePackageOnBuild=false -m:1 --nologo -v:q \

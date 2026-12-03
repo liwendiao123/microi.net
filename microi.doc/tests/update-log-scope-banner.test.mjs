@@ -34,7 +34,8 @@ test('更新日志大纲仅收录版本标题并保留历史日期精度', () =>
   const versionHeading = /^v\d+\.\d+\.\d+(?:（(?:前端|后端)）)?(?: - \(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?\)(?: \{#[^\s}]+\})?| \/ \d{4}-\d{2}-\d{2})$/u
   assert.match(outlineEntries[0], /^v\d+\.\d+\.\d+ - \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\)$/u)
   assert.deepEqual(outlineEntries.filter(entry => !versionHeading.test(entry)), [])
-  assert.doesNotMatch(updateLog, /^#{3,6} |<h2\b/mu)
+  const unexpectedHeading = updateLog.split(/\r?\n/u).find(line => /^#{3,6} |<h2\b/u.test(line))
+  assert.equal(unexpectedHeading, undefined, '更新日志中的正文小标题须使用加粗格式。')
 })
 
 test('更新日志按发布时间倒序排列，并在页面底部保留最早历史', () => {
