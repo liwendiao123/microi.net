@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-03 12:52:11
+# 版本：v2026-12-04 22:55:57
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -1348,7 +1348,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-03 12:52:11"
+SCRIPT_VERSION="v2026-12-04 22:55:57"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -4537,6 +4537,28 @@ verify_container_shared_resource_pool() {
   echo "Microi：${container_name} 父级 ${actual_parent} / 单项硬帽 ${expected_mb}MiB 回读通过 ✓"
 }
 
+# WiredTiger 的数据、索引、日志及套接字共用 nofile。校验创建参数和容器内实际限额，
+# 防止 Docker 继承较低的宿主软上限，部署显示成功后又在自然流量下反复重启。
+verify_mongodb_open_file_limit() {
+  local container="$1" minimum="$2" configured limits
+  if ! configured=$(docker inspect "${container}" \
+    --format '{{range .HostConfig.Ulimits}}{{if eq .Name "nofile"}}{{.Soft}} {{.Hard}}{{end}}{{end}}' 2>/dev/null) ||
+    ! awk -v min="${minimum}" 'NF == 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $1 >= min && $2 >= min { found=1 } END { exit !found }' <<< "${configured}"; then
+    echo "Microi：错误：${container} 的 Docker nofile 软硬上限未达到 ${minimum}。" >&2
+    return 1
+  fi
+  if ! limits=$(docker exec "${container}" cat /proc/1/limits 2>/dev/null) ||
+    ! awk -v min="${minimum}" '
+      function sufficient(value) { return value == "unlimited" || (value ~ /^[0-9]+$/ && value >= min) }
+      $1 == "Max" && $2 == "open" && $3 == "files" && sufficient($4) && sufficient($5) { found=1 }
+      END { exit !found }
+    ' <<< "${limits}"; then
+    echo "Microi：错误：无法确认 ${container} 内 PID 1 的 nofile 软硬上限已达到 ${minimum}。" >&2
+    return 1
+  fi
+  echo "Microi：${container} nofile 软硬上限回读通过（至少 ${minimum}）✓"
+}
+
 # 新装单 API 的业务池与 Quartz 池按最坏两个独立池规划；不改已有客户连接串。
 calculate_mysql_client_pool_plan() {
   local server_max="${1:-}"
@@ -7428,6 +7450,7 @@ echo '------------------------------------------------------------------'
 INSTALL_CURRENT_STAGE="步骤8/11 部署 MongoDB"
 
 MONGO_DIR="${COMPOSE_BASE_DIR}/microi-install-mongodb"
+MONGO_NOFILE_LIMIT=64000
 
 echo "Microi：MongoDB 端口: ${MONGO_PORT}, Root密码: ${MONGO_ROOT_PASSWORD}"
 
@@ -7442,6 +7465,10 @@ ${COMPOSE_SERVICE_NETWORK}
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
     mem_limit: ${MICROI_MONGO_MEMORY_LIMIT_MB}m
     memswap_limit: ${MICROI_MONGO_MEMORY_LIMIT_MB}m
+    ulimits:
+      nofile:
+        soft: ${MONGO_NOFILE_LIMIT}
+        hard: ${MONGO_NOFILE_LIMIT}
     tty: true
     stdin_open: true
     privileged: true
@@ -7464,6 +7491,7 @@ EOF
 echo "Microi：MongoDB 编排文件已生成 ✓"
 
 compose_up "${MONGO_DIR}"
+verify_mongodb_open_file_limit microi-install-mongodb "${MONGO_NOFILE_LIMIT}"
 verify_container_shared_resource_pool microi-install-mongodb
 
 echo ''

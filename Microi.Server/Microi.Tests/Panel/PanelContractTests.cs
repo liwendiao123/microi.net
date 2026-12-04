@@ -67,6 +67,25 @@ public sealed class PanelContractTests
     }
 
     [Fact]
+    public void MongoDbSetsAContainerOpenFileLimitForWiredTiger()
+    {
+        var plugin = PanelCatalog.Get("mongodb");
+        var plan = PanelCatalog.Prepare(new()
+        {
+            PluginId = plugin.Id, Version = plugin.Versions[0].Id, Name = "mongo",
+            Username = "root", Password = "Test-Strong-Password-48",
+        }, "panel-a");
+        var config = PanelDockerConfig.Create(plan, "sha256:" + new string('a', 64));
+        var host = config["HostConfig"]!;
+        var limit = Assert.Single(host["Ulimits"]!.AsArray())!;
+        Assert.Equal("nofile", limit["Name"]!.GetValue<string>());
+        Assert.Equal(64000, limit["Soft"]!.GetValue<int>());
+        Assert.Equal(64000, limit["Hard"]!.GetValue<int>());
+        Assert.Contains("/data/db", host["Mounts"]!.ToJsonString());
+        Assert.False(host["Privileged"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task InstallationLedgerDeduplicatesConcurrentRequestsAndSurvivesRestart()
     {
         using var directory = new PanelTestDirectory(); var root = directory.Root;

@@ -246,6 +246,12 @@ OSS/CDN 高费用、文件下载榜单和 NAS 分流还须读取
 
 ## AI 诊断顺序
 
+### MongoDB 文件描述符耗尽
+
+- WiredTiger 报 `Too many open files` 并反复退出时，对齐 Docker 退出事件、实际 `mongod` 的 `/proc/<PID>/limits`、文件描述符占用和挂载盘的 I/O 压力。分别统计数据与索引文件、日志文件和套接字。`OOMKilled=false` 与 API 健康接口都不能确认数据库可用。
+- 吾码在线、离线和面板新装为 MongoDB 显式设置 `nofile` 软硬上限 `64000`。存量上限不足时，可在归属和 PID 均已核对且现有硬上限足够的情况下，先提高当前进程的软上限。随后在实际编排保存限额，保留原镜像与数据卷，只重建受影响的服务。
+- 回读新进程的有效上限、认证读探针和重启计数。复测窗口同时记录宿主 I/O PSI、磁盘等待、MongoDB 写入和 API 日志确认量与积压。数据库恢复后补写积压可能短时增加 I/O，稳定流量需要另取连续窗口。手动编排示例位于官网安装文档的 MongoDB 小节。
+
 ### 宿主数据库进程高 CPU
 
 - `Host.Processes` 确认 `mysqld` 高 CPU 后，继续用 `microi_query_external_database` 对已授权实例只读查询实际 `performance_schema`/`information_schema`。先核对数据库版本与可用列；使用规范化 `DIGEST_TEXT`，不回传连接串或含业务值的 SQL 正文。

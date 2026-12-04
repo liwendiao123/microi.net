@@ -61,6 +61,15 @@ public static class PanelDockerConfig
             config["Cmd"]=new JsonArray();
         }
         if (spec.PluginId == "nginx") config["HostConfig"]!["ExtraHosts"] = new JsonArray("host.docker.internal:host-gateway");
+        if (spec.PluginId == "mongodb")
+        {
+            // 数据、索引和日志文件共享该进程限额。显式声明可避免继承 Docker 宿主的低软上限。
+            const int openFileLimit = 64_000;
+            config["HostConfig"]!["Ulimits"] = new JsonArray(new JsonObject
+            {
+                ["Name"] = "nofile", ["Soft"] = openFileLimit, ["Hard"] = openFileLimit
+            });
+        }
         if (spec.PluginId == "ocr")
         {
             config["HostConfig"]!["ShmSize"] = 4L * 1024 * 1024 * 1024;

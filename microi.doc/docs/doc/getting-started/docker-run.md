@@ -2015,6 +2015,13 @@ networks:
 ::: warning 注意
 在私有环境文件填写随机强密码；首次初始化后，修改环境变量不会自动修改已有数据库帐号密码。
 :::
+
+MongoDB 的数据文件、索引、日志和连接共享文件描述符上限。若容器反复重启且 WiredTiger 报
+`Too many open files`，先核对实际 `mongod` 进程的 `Max open files`、已打开文件数和重启次数。
+新安装显式设置 `nofile` 的软硬上限为 `64000`。存量部署请备份原编排，在现有 MongoDB 服务上补同样的
+`ulimits`，校验编排后使用原镜像和数据卷只重建该服务。重建后检查 `/proc/1/limits`（`mongod` 为 PID 1
+时）、数据库 `ping`，并在自然业务流量下核对重启计数和日志队列积压。只重启旧容器会沿用旧的上限。
+
 <details>
 <summary>展开4️⃣ MongoDB 编排的代码</summary>
 
@@ -2025,6 +2032,10 @@ services:
     image: registry.cn-hangzhou.aliyuncs.com/microios/mongo:latest
     container_name: microi-mongodb
     restart: always
+    ulimits:
+      nofile:
+        soft: 64000
+        hard: 64000
     tty: true
     stdin_open: true
     ports:
