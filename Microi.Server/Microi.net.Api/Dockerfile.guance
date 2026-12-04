@@ -1,0 +1,72 @@
+# 观测云（DataDog 链路协议）.NET Tracer 派生镜像
+#
+# 用途：给已经上线运行的 API 镜像「加装」观测云 Tracer，业务代码零改动、不重新编译、不换基础镜像。
+# 做法：FROM 现网正在跑的镜像，只加一层 /opt/datadog 和一组环境变量。
+#
+# ── 为什么要单独一个文件 ────────────────────────────────────────────────
+# Dockerfile.runtime 是官方发布链路的构建入口（从源码 publish 后打包），里面会从公网下载 Tracer；
+# 现网镜像里没有 curl/wget，官方发布链路的机器也不一定能连通 GitHub，因此派生镜像走「上下文预置」：
+# 构建前把已按官方 sha512 校验过的 tracer 目录放到构建上下文的 ./tracer/ 即可。
+#
+# ── 构建 ────────────────────────────────────────────────────────────────
+#   1) 取 Tracer（一次性，建议在有网环境做，并校验 sha512）：
+#        curl -fsSL -o dd.tgz \
+#          https://github.com/DataDog/dd-trace-dotnet/releases/download/v3.59.0/datadog-dotnet-apm-3.59.0.tar.gz
+#        echo "<官方 sha512.txt 中的值>  dd.tgz" | sha512sum -c -
+#        mkdir -p tracer && tar xzf dd.tgz -C tracer
+#   2) 构建：
+#        docker build -f Microi.Server/Microi.net.Api/Dockerfile.guance \
+#          --build-arg BASE=<现网镜像 digest> \
+#          --build-arg MICROI_AGENT_HOST=<观测云 Agent 地址> \
+#          -t <registry>/microi-api-guance:<版本> .
+#
+# ── 运行期参数（已内置默认值，可用 -e 覆盖）──────────────────────────────
+#   CORECLR_ENABLE_PROFILING=1
+#   CORECLR_PROFILER={846F5F1C-F9AE-4B07-969E-05C26BC060D8}   ← Tracer 3.x 加载器的 CLSID
+#   CORECLR_PROFILER_PATH_64=/opt/datadog/linux-x64/Datadog.Trace.ClrProfiler.Native.so
+#   CORECLR_PROFILER_PATH_32=                                   ← 必须显式置空
+#   DD_DOTNET_TRACER_HOME=/opt/datadog
+#   DOTNET_EnableDiagnostics=1                                 ← .NET 9+ 默认关闭，必须显式打开
+#   DOTNET_EnableDiagnostics_Profiler=1                         ← 同上
+#   DD_TRACE_AGENT_PORT=9529
+#   DD_AGENT_HOST=<观测云 Agent 地址>
+#   DD_ENV / DD_SERVICE                                         ← 链路标签
+#
+# ── 踩坑记录（.NET 9/10/11 上实测）──────────────────────────────────────
+#   1) CORECLR_PROFILER 必须用 {846F5F1C-F9AE-4B07-969E-05C26BC060D8}。
+#      用旧版 {8465F1C-F9AE-4807-969E-05C268C060D8} 时，运行时既不报错也不加载 Tracer，
+#      表现为「静默失效」，排查成本极高。
+#   2) 只设 CORECLR_PROFILER_PATH 不够，必须用 CORECLR_PROFILER_PATH_64 并把 PATH_32 置空。
+#   3) DOTNET_EnableDiagnostics / DOTNET_EnableDiagnostics_Profiler 必须显式为 1。
+#   4) 容器里的 DD_AGENT_HOST 不能写 localhost：观测云 Agent(datakit) 默认只监听宿主机
+#      127.0.0.1，容器回环不通。需要容器能到达的地址（宿主机 LAN IP 或 docker 网关），
+#      或在宿主机上做一层端口转发。
+#
+# ── 回滚 ────────────────────────────────────────────────────────────────
+#   compose 里把 image 换回原 digest 即可，原镜像不动、不删：
+#     docker compose -p <项目名> -f <compose 文件> up -d --no-deps <服务名>
+#   注意 compose 的项目名默认取「当前目录名」，跨目录执行务必显式 -p，否则会重建出另一个项目。
+
+ARG BASE=registry.cn-hangzhou.aliyuncs.com/microios/microi-api@sha256:bbd4351281266e98a1719b5ecc9209db851896c94c91b3f260cfad7cc0f68c9c
+ARG MICROI_AGENT_HOST=127.0.0.1
+FROM ${BASE}
+# ARG 必须在 stage 内重新声明，否则 ${MICROI_AGENT_HOST} 在 FROM 之后展开为空
+ARG MICROI_AGENT_HOST
+USER root
+COPY tracer/ /opt/datadog/
+RUN test -f /opt/datadog/Datadog.Trace.ClrProfiler.Native.so \
+ && test -f /opt/datadog/linux-x64/Datadog.Trace.ClrProfiler.Native.so \
+ && test -f /opt/datadog/linux-x64/Datadog.Tracer.Native.so \
+ && test -f /opt/datadog/net6.0/Datadog.Trace.dll
+ENV CORECLR_ENABLE_PROFILING=1 \
+    CORECLR_PROFILER={846F5F1C-F9AE-4B07-969E-05C26BC060D8} \
+    CORECLR_PROFILER_PATH_64=/opt/datadog/linux-x64/Datadog.Trace.ClrProfiler.Native.so \
+    CORECLR_PROFILER_PATH_32= \
+    DD_DOTNET_TRACER_HOME=/opt/datadog \
+    DOTNET_EnableDiagnostics=1 \
+    DOTNET_EnableDiagnostics_Profiler=1 \
+    DD_TRACE_AGENT_PORT=9529 \
+    DD_AGENT_HOST=${MICROI_AGENT_HOST} \
+    DD_ENV=prod \
+    DD_SERVICE=microi-api \
+    DD_LOGS_INJECTION=false
