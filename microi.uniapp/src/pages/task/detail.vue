@@ -121,6 +121,8 @@ import { navigateToVisitCheckin } from '@/tenants/xjy/checkin-location.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getUser } from '@/utils/request.js'
 import { canEditMenuRecord } from '@/platform/menu-permission.js'
+import { nativeFieldRoleVisibility } from '@/platform/native-field-visibility.mjs'
+import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 import { getTaskCardActions, taskNativeAction } from '@/tenants/xjy/task-card-actions.mjs'
 import { paymentResultForDisplay } from '@/tenants/xjy/payment-progress.mjs'
 import { callApiEngine, findMenu, formatDateTime, openForm } from '@/platform/business-runtime.js'
@@ -145,7 +147,7 @@ const CUSTOM_DETAIL_FIELDS = new Set([
   'ShouhouFWBH', 'DingdanBH', 'KehuID', 'Leixing', 'ShouhouLX', 'Zhuangtai', 'ShouhouRYID',
   'YujiSHSJ', 'YuyueSJ', 'JiedanSJ', 'ShangmenSJ', 'FinishTime',
   'ShangjiaYSSJ', 'KehuYSSJ', 'PingjiaSJ', 'Pingjia', 'ZhuipingNR', 'ServiceRecordId',
-  'CreateTime', 'UpdateTime', 'CreateUser', 'OsClient'
+  'CreateTime', 'UpdateTime', 'CreateUser', 'OsClient', 'ViewSourceOrder'
 ])
 
 export default {
@@ -173,6 +175,23 @@ export default {
     isAdmin() { return Number(this.currentUser.Level || 0) >= 999 || /管理员/.test(this.currentUser.RoleName || '') },
     canEditTaskRecord() { return canEditMenuRecord(this.taskMenuId, this.currentUser) },
     canOpenCustomerDetail() { return Boolean(this.task.KehuID && this.customerMenuId) },
+    canShowOrderAction() {
+      // 快捷入口沿用后台按钮的角色，AppVisible 只控制该字段在表单里的渲染。
+      const field = this.metadataDefinition?.layoutFields?.find((item) =>
+        item.Name === 'ViewSourceOrder' && item.Component === 'Button'
+      )
+      return Boolean(field && nativeFieldRoleVisibility(field, this.currentUser).visible)
+    },
+    orderChoices() {
+      const directId = String(this.task.DingdanID || '').trim()
+      if (directId) return [{ Id: directId }]
+      try {
+        const references = JSON.parse(this.task.TaskSourceOrders || '[]')
+        return Array.isArray(references) ? references.filter(order => order && order.Id) : []
+      } catch {
+        return []
+      }
+    },
     canReassignSupport() {
       const role = [this.currentUser.RoleName, this.currentUser.RoleIdsString, this.currentUser.RoleIds].filter(Boolean).join(',')
       return !!this.currentUser.TenantId && String(this.currentUser.TenantId) === String(this.task.TenantId || '') &&
@@ -234,8 +253,11 @@ export default {
       if (this.canOpenCustomerDetail) actions.push(
         { key: 'customer', label: '客户详情', icon: '/static/xjy/business/kehu.png', tone: 'blue' }
       )
+      if (this.canShowOrderAction && this.orderChoices.length) actions.push(
+        { key: 'order', label: '查看订单', icon: '/static/xjy/business/dingdan.png', tone: 'blue' }
+      )
       actions.push({ key: 'checkin', label: '现场打卡', icon: '/static/xjy/business/dw.png', tone: 'orange' })
-      if (!['回访', '收款'].includes(this.task.type)) actions.push(
+      if (!['回访', '收款', '档案呈现'].includes(this.task.type)) actions.push(
         { key: 'devices', label: '任务设备', icon: '/static/xjy/business/shebei.png', tone: 'violet' }
       )
       if (this.task.ServiceRecordId) actions.push({ key: 'archive', label: '档案结果', icon: '/static/xjy/business/fwjllb.png', tone: 'green' })
@@ -299,7 +321,7 @@ export default {
       if (!this.id) { this.error = '缺少任务编号'; this.loading = false; return }
       if (showLoading) this.loading = true
       this.currentUser = getUser() || {}
-      // 权限刷新期间先关闭客户入口，防止角色刚被回收时继续沿用旧菜单上下文。
+      // 刷新期间关闭客户入口，防止继续沿用角色调整前的菜单上下文。
       this.customerMenuId = ''
       this.error = ''
       try {
@@ -310,18 +332,14 @@ export default {
           this.capabilityError = (error && error.message) || '请检查网络后重试'
           return { actions: [] }
         })
-        // 客户权限先强制回源，再让任务菜单复用同一份授权树，避免沿用角色调整前的旧缓存。
+        // 客户权限先强制回源，任务菜单复用同一份授权树。
         const menuContextRequest = (async () => {
           const customerMenu = await findMenu(
             ['客户', '客户管理', '我的客户'],
             'Diy_Kehu',
             true
           ).catch(() => null)
-          const taskMenu = await findMenu(
-            ['售后订单', '售后任务', '我的任务'],
-            'Diy_ShouhouDD',
-            false
-          ).catch(() => null)
+          const taskMenu = await findMenu(['售后订单', '售后任务', '我的任务'], 'Diy_ShouhouDD').catch(() => null)
           return { taskMenu, customerMenu }
         })()
         const [taskResult, devices, definition, capabilities, menuContext] = await Promise.all([
@@ -391,6 +409,16 @@ export default {
           return
         }
         return uni.navigateTo({ url: `/pages/business/detail?key=customers&menuId=${encodeURIComponent(this.customerMenuId)}&id=${encodeURIComponent(this.task.KehuID)}` })
+      }
+      if (key === 'order' && this.canShowOrderAction && this.orderChoices.length) {
+        const openOrder = (order) => this.canShowOrderAction && uni.navigateTo({
+          url: `/pages/business/detail?key=orders&id=${encodeURIComponent(order.Id)}`,
+          fail: () => uni.showToast({ title: '订单详情打开失败，请重试', icon: 'none' })
+        })
+        if (this.orderChoices.length === 1) return openOrder(this.orderChoices[0])
+        return showRowActionSheet(this.orderChoices.map((order, index) => ({
+          ...order, label: order.OrderNo || `关联订单 ${index + 1}`
+        })), openOrder)
       }
       if (key === 'checkin') {
         if (!this.isOwner && !this.isAdmin) return uni.showToast({ title: '仅当前服务人员可打卡', icon: 'none' })
