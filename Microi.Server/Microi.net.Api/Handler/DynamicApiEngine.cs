@@ -342,7 +342,8 @@ namespace Microi.net.Api
                 // 当前租户配置的 ApiAddress/ApiRoutes 仍是第一事实源。
 
                 // 提取 OsClient（多来源优先级解析）
-                var osClient = grpcDispatch?.Tenant ?? osClientFromPath;
+                var osClient = httpContext.Features.Get<SaasPortalMountRuntime.RequestIdentity>()?.Tenant
+                    ?? grpcDispatch?.Tenant ?? osClientFromPath;
                 if (osClient.DosIsNullOrWhiteSpace())
                 {
                     osClient = ResolveUniquePathTenant(apiPath);

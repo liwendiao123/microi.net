@@ -16,6 +16,7 @@ import {
     PLATFORM_BOOTSTRAP_REQUEST_TIMEOUT_MS
 } from "@/utils/platform-sys-config.js";
 import { formatPlatformSysConfigFailure } from "@/utils/platform-bootstrap-diagnostics.js";
+import { getPortalFrame } from "@/utils/saas-portal-frame.js";
 
 // 辅助函数：获取 DiyStore
 const getDiyStore = () => useDiyStore(pinia);
@@ -77,7 +78,7 @@ var DiyOsClient = {
         DiyCommon.SetApiBase(apiBase);
 
         // 未显式部署/指定租户时，以域名发现为准，不能复用上次失败写入的默认租户。
-        if (!getRuntimeEndpointQuery().osClient.present && !getRuntimeWindowValue("OsClient")) {
+        if (!getPortalFrame() && !getRuntimeEndpointQuery().osClient.present && !getRuntimeWindowValue("OsClient")) {
             var getOsClientByDomainResult = await postPlatformBootstrapRead(DiyCommon, {
                 url: "/apiengine/platform-os-client-by-domain",
                 data: {
@@ -255,6 +256,7 @@ var DiyOsClient = {
         }
     },
     GetApiBase: function () {
+        if (getPortalFrame()) return getPortalFrame().apiBase;
         // URL 覆盖用于本地源码跨服务器测试，优先于 index.html 和 config.json。
         var runtimeEndpointQuery = getRuntimeEndpointQuery();
         if (runtimeEndpointQuery.apiBase.present) {
@@ -310,6 +312,7 @@ var DiyOsClient = {
         // }
     },
     GetOsClientNotDomain: function () {
+        if (getPortalFrame()) return getPortalFrame().osClient;
         var self = this;
         // ?OsClient=... 是当前页面最高优先级，便于本地自动化精确绑定目标租户。
         var runtimeEndpointQuery = getRuntimeEndpointQuery();

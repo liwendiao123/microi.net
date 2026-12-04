@@ -1,6 +1,8 @@
 // Pinia Store - Permission
 import { defineStore } from "pinia";
 import { asyncRoutes, constantRoutes } from "@/router";
+import { portalNavigationRows, getPortalFrame } from "@/utils/saas-portal-frame.js";
+import { saasPortalRequest } from "@/utils/saas-portal-api.js";
 import { DiyApi, DiyCommon, DiyTable, DiyMyWork, DiyFlowIndex } from "@/utils/microi.net.import";
 import Layout from "@/layout";
 import { DiyOsClient } from "@/utils/itdos.osclient";
@@ -601,18 +603,37 @@ export function filterAsyncRoutes(routes, roles) {
 export const usePermissionStore = defineStore("permission", {
     state: () => ({
         routes: [],
-        addRoutes: []
+        addRoutes: [],
+        portalRoutes: []
     }),
 
     actions: {
         setRoutes(routes) {
             this.addRoutes = routes;
-            this.routes = constantRoutes.concat(routes);
+            this.routes = constantRoutes.concat(routes, this.portalRoutes);
         },
 
         resetRoutes() {
             this.addRoutes = [];
+            this.portalRoutes = [];
             this.routes = constantRoutes;
+        },
+
+        async refreshPortalRoutes(isCurrent = () => true) {
+            if (getPortalFrame() || !DiyCommon.getToken()) return;
+            const source = this.addRoutes;
+            const request = new AbortController();
+            const timeout = setTimeout(() => request.abort(), 5000);
+            try {
+                const systems = await saasPortalRequest("Systems", undefined, request.signal);
+                if (source !== this.addRoutes || !isCurrent()) return;
+                this.portalRoutes = portalNavigationRows(systems);
+                this.routes = constantRoutes.concat(this.addRoutes, this.portalRoutes);
+            } catch {
+                // 默认关闭和滚动升级中的旧 API 都可以运行原菜单，挂载目录无需阻塞主工作台首次加载。
+            } finally {
+                clearTimeout(timeout);
+            }
         },
 
         generateRoutes(roles, { locale, isCurrent = () => true } = {}) {
@@ -686,6 +707,7 @@ export const usePermissionStore = defineStore("permission", {
                                 accessedRoutes = filterAsyncRoutes(mergedAsyncRoutes, roles);
                             }
                             this.setRoutes(accessedRoutes);
+                            void this.refreshPortalRoutes(isCurrent);
                             resolve(accessedRoutes);
                         } else {
                             // 请求失败时，拒绝 Promise，避免无限循环

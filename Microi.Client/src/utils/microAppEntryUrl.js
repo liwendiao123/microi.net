@@ -1,5 +1,12 @@
+import { getPortalFrame } from "./saas-portal-frame.js";
+
 function normalizeBaseUrl(value) {
     return String(value || "").replace(/\/+$/, "");
+}
+
+export function resolveMicroAppAssetBase(apiBase) {
+    const portal = getPortalFrame();
+    return portal && portal.apiBase === apiBase ? portal.assetApiBase : normalizeBaseUrl(apiBase);
 }
 
 function normalizeEntryPath(value) {
@@ -17,7 +24,7 @@ export function appendMicroAppVersionQuery(url, version) {
 
 export function buildMicroAppEntryUrl({ apiBase = "", osClient, appKey, version = "" }) {
     const path = `/micro-app/${encodeURIComponent(String(osClient || "").trim())}/${encodeURIComponent(String(appKey || "").trim())}/${normalizeEntryPath("index.html")}`;
-    return appendMicroAppVersionQuery(`${normalizeBaseUrl(apiBase)}${path}`, version);
+    return appendMicroAppVersionQuery(`${resolveMicroAppAssetBase(apiBase)}${path}`, version);
 }
 
 const BUNDLED_MICRO_APP_PAGES = Object.freeze({

@@ -320,6 +320,8 @@ public static class MicroiApiHostExtensions
         FormEngineGrpcDispatch.Capture(app);
         // 动态路由会访问缓存/数据库；观测必须在路由前进入，否则慢请求会漏算这段时间。
         app.UseSystemObservability();
+        // 网关在选路前建立目标租户，随后复核真实端点并沿用既有授权过滤器。
+        app.UseMiddleware<SaasPortalGatewayMiddleware>();
         app.UseRouting();
         app.Use(FormEngineGrpcDispatch.RequireMappedController);
         // 路由元数据只在 ASP.NET 宿主解析；旧 netstandard 压力中间件消费可信 Items 标记，
@@ -338,6 +340,7 @@ public static class MicroiApiHostExtensions
         {
             branch.UseRequestPressureGuard();
         });
+        app.Use(SaasPortalGatewayMiddleware.RequireAllowedEndpoint);
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapMicroiApiRootPage();

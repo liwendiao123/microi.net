@@ -255,6 +255,8 @@ namespace Microi.net.Api
             }
             //调用方式 Server、Client
             param["_InvokeType"] = InvokeType.Client.ToString();
+            var portalIdentity = DiyHttpContext.Current?.Features.Get<SaasPortalMountRuntime.RequestIdentity>();
+            if (portalIdentity != null) param["OsClient"] = portalIdentity.Tenant;
             // 已在本方法入口实时验证。只交接给此 HTTP 请求的首个引擎执行，JSON 无法携带该授权。
             HttpApiTokenHandoff.Bind(param, DiyHttpContext.Current, currentTokenDynamic);
             return param;
@@ -262,6 +264,11 @@ namespace Microi.net.Api
 
         private static void ApplyRouteOsClient(JObject param, string routeOsClient)
         {
+            if (DiyHttpContext.Current?.Features.Get<SaasPortalMountRuntime.RequestIdentity>() is { } portalIdentity)
+            {
+                param["OsClient"] = portalIdentity.Tenant;
+                return;
+            }
             if (routeOsClient.DosIsNullOrWhiteSpace()) return;
             // ApiEngine's core boundary clears the authenticated identity when this
             // target differs from the token tenant, so only AllowAnonymous engines

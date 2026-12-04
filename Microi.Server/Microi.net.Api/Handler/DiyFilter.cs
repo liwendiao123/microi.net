@@ -714,6 +714,16 @@ namespace Microi.net.Api
         public virtual async Task OnAuthorizationAsync(AuthorizationFilterContext context)//
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.Authorization);
+            var portalIdentity = context.HttpContext.Features.Get<SaasPortalMountRuntime.RequestIdentity>();
+            if (portalIdentity != null)
+            {
+                // 网关已复核主会话、明确的成员及本地账号。保留该目标角色的仅查询限制，
+                // 具体的表、行、按钮与接口权限仍由下面的业务执行管线校验。
+                if (GetUserBaseLimits(portalIdentity.TargetUser).Contains("OnlyGet")
+                    && !AllowsOnlyGetAction(context.ActionDescriptor, context.HttpContext.Request.Path.Value))
+                    context.Result = new JsonResult(new DosResult(0, null, "该账户角色拥有【仅查询】权限。"));
+                return;
+            }
             // 【优化】提前验证 OsClient，避免调试时异常中断
             // 步骤1：获取请求中的 OsClient（不使用默认值）
             var requestOsClient = DiyToken.GetCurrentOsClient(false);

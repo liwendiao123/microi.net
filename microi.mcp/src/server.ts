@@ -16,6 +16,7 @@ import { registerServerPrivateSettingsTools } from './server-private-settings-to
 import { registerLoginConfigurationTools } from './login-configuration-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
 import { registerSaasVideoFlowTools } from './saas-videoflow-tools.js';
+import { registerSaasPortalTools } from './saas-portal-tools.js';
 import { registerSaasLocalMediaTools } from './saas-local-media-tools.js';
 import { registerModuleRestoreTools } from './module-restore-tools.js';
 import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
@@ -9091,6 +9092,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   registerLoginConfigurationTools(server, client, context);
   registerSaasMinioTools(server, client, context.osClient);
   registerSaasVideoFlowTools(server, client, context.osClient);
+  registerSaasPortalTools(server, client, context.osClient);
   registerSaasLocalMediaTools(server, client, context.osClient);
   registerModuleRestoreTools(server, client);
   registerSmsCredentialCopyTool(server, client);

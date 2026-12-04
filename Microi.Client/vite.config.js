@@ -138,6 +138,8 @@ export default defineConfig({
     },
     server: {
         port: 61500,
+        // 静态框架模块也由 opaque-origin 的子系统沙箱加载，业务接口另由 API 网关验证短票据。
+        cors: { origin: [/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/, "null"] },
         // 后端固定使用 61501；前端端口被占用时直接提示，禁止自动顺延并抢占 API 端口。
         strictPort: true,
         open: true,

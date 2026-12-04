@@ -84,6 +84,29 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 离线七选十、SQLite事务、模拟Worker竞争、真实单库HTTP、真实十库和双节点必须分别记证据；
 前三种通过不能称为后两种已实测。真实客户未接入时不得为测试自动纳管其系统。
 
+### 主工作台子系统挂载
+
+- 目标必须是当前部署同一 `OsClientType/OsClientNetwork` 分区内的唯一启用子租户，
+  且企业目录策略为 `Managed`。选择性开启挂载，默认关闭。`DomainName` 继续供独立入口使用。
+- 【SaaS 引擎 → 子系统挂载】维护入口开关和名称；【角色管理 → 企业统一管理】选目标
+  系统维护原有角色和菜单权限。系统成员在企业目录按实际用户、角色和有效期授予。
+- 通过 AI 配置前用 `microi_get_status` 核对主租户和分区，调用
+  `microi_manage_saas_portal_mount({action:"Inspect"})`；只在 `Available=true` 时使用
+  `Save`，传 `key`、`enabled`、`title`、`expectedRevision` 及
+  `confirmExecution:"SAVE_PORTAL_MOUNT:<主租户>:<key>"`。初次配置的版本可能为空字符串。
+  写后独立回读。超时先 Inspect，避免重放已完成的保存。没有对应工具时先更新 MCP，
+  使用已注册的可信入口，不通过通用表工具、V8 直连或临时 SQL 修改挂载。
+- 浏览器主站 `/#/systems/{key}` 保留主 DiyToken，目标页面以隔离 iframe 运行。
+  `V8.SaasPortalSettingsPath` 是当前 PC 框架公布的配置页路径，挂载子页面内为空。
+  独立模式的原域名和会话继续有效。挂载短票据仅限 `/subsystem-api/{key}/`，
+  由主站续期，不放 URL、Cookie、日志或外部服务配置。
+- 网关逐请求确认主会话、选中的挂载版本、有效成员与目标账号。目标 `V8.OsClient` 和
+  `V8.CurrentUser` 属于目标库，角色 ID、表单和文件命名空间也以目标库为准。
+  详情、写入、导出分别按原权限和业务行级规则验收。主站的菜单显示不代替后端授权。
+- 复测两个子系统并行、独立地址登录、同名菜单和表、分区错配、未纳管、未加入、
+  停用再启用、主会话退出、导出和附件。工作流的标准 HTTP 动作继续使用目标接口；
+  单独的长连接、第三方绝对地址以及原生浏览器存储需要各自验证。
+
 ## 官网自助生成 License 文件
 
 官网个人中心 `/profile.html#/license-files` 的独立菜单只依据

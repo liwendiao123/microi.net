@@ -2260,6 +2260,19 @@ export class MicroiClient {
     return this.get(API.GET_ADMINISTRATIVE_CAPABILITIES);
   }
 
+  async inspectSaasPortalMounts(): Promise<ApiResponse> {
+    return this.get('/api/SaasPortal/Inspect');
+  }
+
+  async saveSaasPortalMount(input: {
+    key: string; enabled: boolean; title: string; expectedRevision: string;
+  }): Promise<ApiResponse> {
+    return this.post('/api/SaasPortal/Save', {
+      Key: input.key, Enabled: input.enabled, Title: input.title, ExpectedRevision: input.expectedRevision,
+    }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'Save SaaS portal mount',
+      allowNativeFallback: false, redirect: 'error' });
+  }
+
   async manageSaasMinio(input: { action: 'Inspect' | 'Probe' | 'Save'; expectedRevision?: string;
     confirmExecution?: string; configuration?: Record<string, unknown> }): Promise<ApiResponse> {
     return this.post('/api/V8Engine/ManageSaasMinio', {

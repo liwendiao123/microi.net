@@ -13,6 +13,7 @@ import i18n, { setI18nLocale, normalizeLocale, ensureLocaleMessage } from "@/lan
 import { ElNotification, ElMessageBox, ElMessage } from "element-plus";
 import { getToken, getTokenExpires, removeToken, setToken, setTokenExpires } from "@/utils/auth.js";
 import { DiyApi } from "./api.itdos";
+import { getPortalFrame, notifyPortalParent } from "./saas-portal-frame.js";
 import packageInfo from "../../package.json";
 import $ from "jquery";
 import _ from "underscore";
@@ -731,6 +732,7 @@ var DiyCommon = {
         return DiyCommon.ResolveAppStoreInstallStatus(latestVersion, installedVersion, status);
     },
     GetApiBase: function () {
+        if (getPortalFrame()) return getPortalFrame().apiBase;
         // 本地自动化可以用 ?ApiBase=... 临时覆盖；URL 参数是当前页面的最高优先级。
         var runtimeEndpointQuery = getRuntimeEndpointQuery();
         if (runtimeEndpointQuery.apiBase.present) {
@@ -1274,6 +1276,7 @@ var DiyCommon = {
         });
     },
     GetOsClient() {
+        if (getPortalFrame()) return getPortalFrame().osClient;
         var self = this;
         // 与 ApiBase 一致，?OsClient=... 必须覆盖 index.html、Pinia 与同源缓存。
         var runtimeEndpointQuery = getRuntimeEndpointQuery();
@@ -2158,6 +2161,10 @@ var DiyCommon = {
         }
     },
     OpenLogin: function () {
+        if (getPortalFrame()) {
+            notifyPortalParent("closed");
+            return Promise.resolve(false);
+        }
         if (DiyCommon.IsRedisManagerRoute()) return Promise.resolve(false);
         if (isEmbeddedWebosWindowRuntime()) {
             var embeddedNonce = String(window.name || '').replace(/^microi-webos-window:/, '');
@@ -2384,7 +2391,9 @@ var DiyCommon = {
     UseAxios: function (params) {
         var self = this;
         var { url, param, callback, errorCallback, method, sync, other, resolve, reject, paramType, header } = params;
-        var skipAuthorization = params.skipAuthorization === true;
+        var portal = getPortalFrame();
+        var portalRequest = portal && String(url || "").startsWith(portal.apiBase + "/");
+        var skipAuthorization = portal ? !portalRequest : params.skipAuthorization === true;
         var suppressAuthFailure = params.suppressAuthFailure === true;
         var suppressErrorNotification = params.suppressErrorNotification === true;
         var requestToken = skipAuthorization ? "" : DiyCommon.getToken();
@@ -5428,6 +5437,7 @@ var DiyCommon = {
             // CurrentUser 来自 Pinia getter，必须通过 useDiyStore() 触发，$state 取不到 getter
             V8.CurrentUser = diyStore.GetCurrentUser;
             V8.SysConfig = diyStore.SysConfig;
+            V8.SaasPortalSettingsPath = getPortalFrame() ? "" : "/osclients/portal";
             V8.OsClient = currentOsClient;
             V8.CurrentOsClient = currentOsClient;
             V8.CurrentToken = DiyCommon.getToken ? DiyCommon.getToken() : getToken();
@@ -5935,6 +5945,7 @@ var DiyCommon = {
         return prepareCodeEditorTransport(formData, diyFieldList);
     },
     getToken() {
+        if (getPortalFrame()) return getPortalFrame().grant;
         // 优先从 LocalStorageManager 获取，确保最新值
         const token = LocalStorageManager.get("Token");
         if (token) return token;

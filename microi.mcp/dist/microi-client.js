@@ -1465,6 +1465,15 @@ export class MicroiClient {
     async getAdministrativeCapabilities() {
         return this.get(API.GET_ADMINISTRATIVE_CAPABILITIES);
     }
+    async inspectSaasPortalMounts() {
+        return this.get('/api/SaasPortal/Inspect');
+    }
+    async saveSaasPortalMount(input) {
+        return this.post('/api/SaasPortal/Save', {
+            Key: input.key, Enabled: input.enabled, Title: input.title, ExpectedRevision: input.expectedRevision,
+        }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'Save SaaS portal mount',
+            allowNativeFallback: false, redirect: 'error' });
+    }
     async manageSaasMinio(input) {
         return this.post('/api/V8Engine/ManageSaasMinio', {
             Action: input.action, ExpectedRevision: input.expectedRevision,

@@ -754,7 +754,10 @@ namespace Microi.net.Api
             var tokenOsClient = Convert.ToString(token?.OsClient);
             var publicTrial = SaasPromotionSecurity.IsPublicTrialRoute(osClient, appKey, routePath, OsClientDefault.OsClient)
                 && SaasPromotionSecurity.IsPublicTrialEnabled(osClient);
-            if (!SaasPromotionSecurity.HasAuthenticatedSession(token) && !publicTrial)
+            // 同域网关已建立一次请求范围的目标身份，没有可用于普通站点登录的目标 DiyToken。
+            var mountedIdentity = HttpContext.Features.Get<SaasPortalMountRuntime.RequestIdentity>();
+            if (mountedIdentity != null) publicTrial = false;
+            if (!SaasPromotionSecurity.HasAuthenticatedSession(token) && !publicTrial && mountedIdentity == null)
             {
                 return Ok(new DosResult(1001, null, "登录状态已失效，请重新登录。"));
             }

@@ -51,6 +51,28 @@ export const constantRoutes = [
         meta: { title: "切换业务系统", anonymous: true, keepAlive: false }
     },
     {
+        path: "/systems/:mountKey([a-z0-9_-]{1,50})/:businessPath(.*)*",
+        component: Layout,
+        hidden: true,
+        children: [{
+            path: "",
+            name: "saas_portal_host",
+            component: () => import("@/views/system/saas-portal-host.vue"),
+            meta: { title: "子系统", keepAlive: true }
+        }]
+    },
+    {
+        path: "/osclients/portal",
+        component: Layout,
+        hidden: true,
+        children: [{
+            path: "",
+            name: "saas_portal_settings",
+            component: () => import("@/views/system/saas-portal-settings.vue"),
+            meta: { title: "子系统挂载", keepAlive: false }
+        }]
+    },
+    {
         path: "/mci-redis-manager",
         component: Layout,
         hidden: true,

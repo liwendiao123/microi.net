@@ -356,7 +356,10 @@ export default {
                 self.DiyCommon.Tips(`请先清除${self.ActiveListQueryOption.Label}筛选再导出`, false);
                 return;
             }
-            var url = self.DiyCommon.GetApiBase() + "/api/FormEngine/ExportDiyTableRow";
+            const apiBase = self.DiyCommon.GetApiBase();
+            // 子系统导出沿用本次请求的目标身份，从正文读取条件，无需把委托票据再提交给旧表单鉴权。
+            const exportAction = apiBase.includes("/subsystem-api/") ? "ExportDiyTableRowFromBody" : "ExportDiyTableRow";
+            var url = apiBase + "/api/FormEngine/" + exportAction;
             var paramType = "json";
             if (!self.DiyCommon.IsNull(self.SysMenuModel.ExportApi)) {
                 url = self.DiyCommon.RepalceUrlKey(self.SysMenuModel.ExportApi);

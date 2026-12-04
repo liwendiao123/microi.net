@@ -72,6 +72,7 @@ import { defineAsyncComponent } from "vue";
 import { useDiyStore, useTagsViewStore } from "@/pinia";
 import {
     buildMicroAppEntryUrl,
+    resolveMicroAppAssetBase,
     getBundledMicroAppPageFallback,
     shouldUseBundledMicroAppPageFallback,
     shouldUseMicroAppResolveFallback
@@ -1291,13 +1292,16 @@ export default {
                 }
 
                 if (url.indexOf("$V8.CurrentToken$") > -1) {
+                    if (resolveMicroAppAssetBase(DiyCommon.GetApiBase()) !== DiyCommon.GetApiBase()) {
+                        throw new Error("同域挂载的微服务入口请使用宿主 API 上下文，入口地址不能携带会话票据。");
+                    }
                     url = url.replace(/\$V8\.CurrentToken\$/g, DiyCommon.getToken());
                 }
                 if (url.indexOf("$ApiBase$") > -1 || url.indexOf("$OsClient$") > -1) {
                     url = DiyCommon.RepalceUrlKey(url);
                 }
                 if (url.startsWith("/")) {
-                    url = joinUrl(DiyCommon.GetApiBase(), url);
+                    url = joinUrl(url.startsWith("/micro-app/") ? resolveMicroAppAssetBase(DiyCommon.GetApiBase()) : DiyCommon.GetApiBase(), url);
                 }
 
                 await this.probeEntry(url);

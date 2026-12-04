@@ -445,7 +445,7 @@ export interface MongodbLogWrite {
     result?: string;
     appId?: string;
 }
-export type SystemObservabilityQueryAction = 'Capabilities' | 'Snapshot' | 'Logs' | 'LogTypes' | 'LogStats' | 'Signal' | 'Trace' | 'ApiRank' | 'AppLogs' | 'PlatformStats' | 'SecurityData' | 'TrafficHistory' | 'TrafficDetails' | 'HistoricalDashboard' | 'Memory' | 'MemoryIncidents' | 'MemoryIncident' | 'ResourceNodes' | 'ResourceHistory' | 'DatabasePools' | 'DatabasePoolRecovery';
+export type SystemObservabilityQueryAction = 'Capabilities' | 'Snapshot' | 'Logs' | 'LogTypes' | 'LogStats' | 'Signal' | 'Trace' | 'ApiRank' | 'AppLogs' | 'PlatformStats' | 'SecurityData' | 'TrafficHistory' | 'TrafficDetails' | 'HistoricalDashboard' | 'Memory' | 'MemoryIncidents' | 'MemoryIncident' | 'ResourceNodes' | 'ResourceHistory' | 'NodeIo' | 'NodeIoProcesses' | 'CollectionPolicy' | 'DatabasePools' | 'DatabasePoolRecovery';
 export type SystemObservabilityManageAction = 'BlockIp' | 'UnblockIp' | 'ResetDatabasePools';
 export interface SystemObservabilityQuery extends Record<string, unknown> {
     Action: SystemObservabilityQueryAction;
@@ -666,6 +666,13 @@ export declare class MicroiClient {
     }): Promise<ApiResponse>;
     private checkApplicationPublishGate;
     getAdministrativeCapabilities(): Promise<ApiResponse>;
+    inspectSaasPortalMounts(): Promise<ApiResponse>;
+    saveSaasPortalMount(input: {
+        key: string;
+        enabled: boolean;
+        title: string;
+        expectedRevision: string;
+    }): Promise<ApiResponse>;
     manageSaasMinio(input: {
         action: 'Inspect' | 'Probe' | 'Save';
         expectedRevision?: string;
