@@ -1441,7 +1441,7 @@ import { useDiyStore, useTagsViewStore } from "@/pinia";
 import _ from "underscore";
 import { isFormMaskBlurEnabled } from "@/utils/form-mask-blur.js";
 import { sanitizeHtml } from "@/utils/safe-html.js";
-import { resolveV8ButtonVisibility, runV8ButtonVisibilityCode, runV8ButtonVisibilityCodeAsync } from "@/utils/v8-button-visibility";
+import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCode, runV8ButtonVisibilityCodeAsync } from "@/utils/v8-button-visibility";
 import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
 import { isModuleBannerHidden } from "./utils/module-banner-visibility.js";
 import { getFormRecordDisplayTitle } from "./field-display-value.js";
@@ -2408,39 +2408,12 @@ export default {
                 self.DiyCommon.Tips("执行前端V8引擎代码出现错误：" + error.message, false);
             } finally {
             }
-            var v8Visible = resolveV8ButtonVisibility(V8, v8CodeShowResult);
-            if (v8Visible !== null) {
-                return v8Visible;
-            }
-
-            if (self.GetCurrentUser._IsAdmin === true) {
-                return true;
-            }
-            var roleLimitModel = _.where(self.GetCurrentUser._RoleLimits, {
-                FkId: self.SysMenuId
+            return canShowMenuButton({
+                user: self.GetCurrentUser,
+                menuId: self.SysMenuId,
+                buttonId: btn.Id,
+                visible: resolveV8ButtonVisibility(V8, v8CodeShowResult),
             });
-            if (roleLimitModel.length > 0) {
-                var result = false;
-                roleLimitModel.forEach((element) => {
-                    // 兼容 Permission 为字符串或数组的情况
-                    var permission = element.Permission;
-                    if (typeof permission === 'string') {
-                        try { permission = JSON.parse(permission); } catch(e) { /* 保持原字符串 */ }
-                    }
-                    if (Array.isArray(permission)) {
-                        if (permission.includes(btn.Id)) {
-                            result = true;
-                        }
-                    } else if (typeof permission === 'string') {
-                        if (permission.indexOf(btn.Id) > -1) {
-                            result = true;
-                        }
-                    }
-                });
-                return result;
-            }
-            // 没有配置角色按钮权限时，显示条件未明确返回 false 则默认显示。
-            return true;
         },
 
         // ========== V8引擎相关 ==========
@@ -2751,38 +2724,12 @@ export default {
                 self.DiyCommon.Tips("执行前端V8引擎代码出现错误：" + error.message, false);
                 return false;
             }
-            var v8Visible = resolveV8ButtonVisibility(V8, v8CodeShowResult);
-            if (v8Visible !== null) {
-                return v8Visible;
-            }
-            if (self.GetCurrentUser._IsAdmin === true) {
-                return true;
-            }
-            var roleLimitModel = _.where(self.GetCurrentUser._RoleLimits, {
-                FkId: self.SysMenuId
+            return canShowMenuButton({
+                user: self.GetCurrentUser,
+                menuId: self.SysMenuId,
+                buttonId: btn.Id,
+                visible: resolveV8ButtonVisibility(V8, v8CodeShowResult),
             });
-            if (roleLimitModel.length > 0) {
-                var result = false;
-                roleLimitModel.forEach((element) => {
-                    // 兼容 Permission 为字符串或数组的情况
-                    var permission = element.Permission;
-                    if (typeof permission === 'string') {
-                        try { permission = JSON.parse(permission); } catch(e) { /* 保持原字符串 */ }
-                    }
-                    if (Array.isArray(permission)) {
-                        if (permission.includes(btn.Id)) {
-                            result = true;
-                        }
-                    } else if (typeof permission === 'string') {
-                        if (permission.indexOf(btn.Id) > -1) {
-                            result = true;
-                        }
-                    }
-                });
-                return result;
-            }
-            // 没有配置角色按钮权限时，显示条件未明确返回 false 则默认显示。
-            return true;
         },
 
 }

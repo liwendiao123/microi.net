@@ -7,6 +7,7 @@ import { useTagsViewStore } from "./tagsView";
 import { usePermissionStore } from "./permission";
 import { useDiyStore } from "./diy";
 import { clearMicroAppRuntimeCache } from "@/utils/microAppRuntimeCache.js";
+import { getPortalFrame, notifyPortalParent } from "@/utils/saas-portal-frame.js";
 import {
     hasCurrentUserAuthorizationSnapshot,
     isAuthorizationResponseForActiveIdentity,
@@ -131,6 +132,10 @@ export const useUserStore = defineStore("user", {
 
         // user logout
         async logout() {
+            if (getPortalFrame()) {
+                notifyPortalParent("closed");
+                return;
+            }
             // 先让后端吊销当前终端并记录本次登录时长；即使网络异常也必须继续清理本地登录态。
             try {
                 await DiyCommon.PostAsync(DiyApi.Logout(), {}, null, null, "json");

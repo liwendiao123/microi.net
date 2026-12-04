@@ -173,6 +173,8 @@ UnblockIp:<ip>
 
 MongoDB 恢复后，在同一时间窗比对租户 `sys_log_{OsClient}` 当前月集合新增量和 API 本地暂存净变化，再沿最旧未确认文件的 `OsClient` 样本核对租户状态。SaaS 表中为空的 `DbMongoConnection` 需要核实主租户共享配置及运行时继承。有已删除租户的旧文件继续保留原始证据，活跃租户按实际配置重放。滚动采样能区分当前入库、新暂存和历史存量。
 
+现场定位原始跟踪写入时，对齐每盘 `w_await`、I/O PSI、两个时间点的采集器进程写入增量以及 `.nettrace` 结束时间与大小。宝塔「所有」的耗时字段按实际安装版本的聚合口径解释，优先用内核每设备计数验证单盘等待。若同机有多个吾码 API，逐一核对运行镜像和采集器行为，防止旧进程的写入掩盖新版效果。
+
 1. `Snapshot`、活动请求、最近请求、进程与应用日志是当前 API 节点视角。多节点结论需要逐节点或接入统一遥测平台。
 2. 热点接口的“耗时占比”是窗口总请求耗时贡献，用于定位相关性；它不是逐请求 CPU 核采样，也不等于该接口独占同等 CPU。
 3. HTTP 可归因流量只统计经过 API 中间件的请求体和响应体。网卡、容器 NetIO 还包含 TLS/HTTP 头、重传、数据库、Redis、MongoDB、MQ、对象存储、外部 HTTP、健康检查和同机其它进程。
@@ -201,6 +203,7 @@ MongoDB 恢复后，在同一时间窗比对租户 `sys_log_{OsClient}` 当前�
 - 诊断始终独立于 V8 内存/语句保护；不能为了留证默认开启 `V8Limit`，也不能把正常复杂业务报错当成问题已解决。
 - 先核对包含独立采集器的 API 二进制、可写持久 `logs` 卷和本机 .NET 诊断通道；仅升级商城微服务不代表底层已经上线。
 - 每 2 秒采样，完整检查点常态每 10 秒持久化，事故首末立即写入。独立采集器常态每 8 秒批量写入分配摘要，保留 2 秒窗口。用 `Evidence.SampleIntervalSeconds`、`Evidence.CheckpointIntervalSeconds`、`Collector.PublishIntervalSeconds` 和文件写入增量一起验证。API 被强杀后由独立采集器保存末段证据，再由重启节点恢复。极快崩溃、线程调度停顿、磁盘满或丢失会扩大末段缺口。
+- 原始分配栈仅由事故触发，同一采集器至少间隔 10 分钟。Linux 宿主 I/O PSI `full avg10` 达到 10% 时延后，每 5 秒复核一次。`RawCaptureStatus` 和原始文件增量用于验收，等待期间继续采集摘要。只有已存在的原始片段可以提供退出后的完整栈。
 - 优化版使用执行边界计量与单独后台线程约 200 ms 身份刷新，不挂载诊断专用的 Jint 逐语句 Constraint，也不依赖可能耗尽的业务线程池定时回调。后台事件必须携带原始 OS 线程 Id 和递增版本；运行中长循环的实时分配看 EventPipe 样本，不能把边界累计值的暂时不变或身份刷新误判成业务没有分配/已经取得进展。
 - `Memory` 动作兼容不变；核对 `Executions.ObservationMode/IdentityRegistryOverflowCount/NativeThreadIdentityUnavailableCount/IdentityRefreshFailureCount` 和 `Collector.ObservedIdentityProtocolVersion/BackgroundIdentityRefreshes/RejectedStaleIdentityMarkers`。字段缺失按旧版/未知处理，不按零故障处理。性能数据与完整边界见下方内存诊断参考文件。
 - 共享 Mongo 事故保留 14 天，本机历史预算 256 MiB。原始片段单段上限 64 MiB，保留最近两段，加上正在写入的一段最多 192 MiB；采集主体到 16 MiB 时提前收尾，为 rundown 留出空间，EventPipe 缓冲固定 64 MiB。完整 API 的收尾实测约 35 MiB，不能用小测试进程的片段大小代替平台验收；仍须检查截断、丢事件和离线方法栈。事件 Id 全局唯一，重放幂等且更新版本只前进；不得回退为无界日志/完整对象序列化。

@@ -16,6 +16,7 @@ import { registerServerPrivateSettingsTools } from './server-private-settings-to
 import { registerLoginConfigurationTools } from './login-configuration-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
 import { registerSaasVideoFlowTools } from './saas-videoflow-tools.js';
+import { registerSaasPortalTools } from './saas-portal-tools.js';
 import { registerSaasLocalMediaTools } from './saas-local-media-tools.js';
 import { registerModuleRestoreTools } from './module-restore-tools.js';
 import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
@@ -4250,6 +4251,16 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       returnWordBox: z.boolean().optional().describe('Ask the provider for word-level boxes when supported.'),
       rasterizePdf: z.boolean().optional().describe('Explicit opt-in PDF raster/tiles before the first provider call. Requires a compatible OCR host with fixed renderer tools. No automatic retry or timeout increase; false/omitted keeps legacy behavior.'),
       pdfRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe('Clockwise PDF rotation: 0, 90, 180 or 270; only valid with rasterizePdf=true. Automatic document orientation and unwarping must be false or omitted.'),
+      imagePreprocess: z.object({
+        Crop: z.object({
+          X: z.number().int().min(0).max(8192),
+          Y: z.number().int().min(0).max(8192),
+          Width: z.number().int().min(1).max(8192),
+          Height: z.number().int().min(1).max(8192),
+        }).strict().optional(),
+        Rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+        UpscaleSmallText: z.boolean().optional(),
+      }).strict().optional().describe('Opt in to PNG/JPEG cropping, known clockwise rotation (0 means upright), or conditional 2x small-image scaling. Region coordinates are returned in original image pixels. Requires image preprocessing protocol v1.'),
       video: z.object({
         TimesSeconds: z.array(z.number().min(0).max(86400)).max(12).optional(),
         FrameIndices: z.array(z.number().int().min(0).max(18000)).max(12).optional(),
@@ -4288,6 +4299,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       returnWordBox,
       rasterizePdf,
       pdfRotation,
+      imagePreprocess,
       video,
       background,
       requestId,
@@ -4298,7 +4310,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       confirmExecution,
     }) => {
       try {
-        if (taskId && (filePath || fileByteBase64 || video || background || requestId)) {
+        if (taskId && (filePath || fileByteBase64 || video || imagePreprocess || background || requestId)) {
           throw new Error('taskId 查询不能同时提供识别输入或提交选项。');
         }
         if (!taskId && confirmExecution !== 'OCR') {
@@ -4331,6 +4343,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           returnWordBox,
           rasterizePdf,
           pdfRotation,
+          imagePreprocess,
           video,
         });
         if (background && prepared.byteLength > 2 * 1024 * 1024) {
@@ -4349,6 +4362,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
             returnWordBox,
             rasterizePdf,
             pdfRotation,
+            imagePreprocess,
             video: video ? {
               maxFrames: video.MaxFrames ?? 6,
               timeCount: video.TimesSeconds?.length ?? 0,
@@ -5857,6 +5871,8 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
     {
       apiEngineKey: z.string().describe('The unique key of the API engine'),
       code: z.string().describe(`The complete JavaScript source code to save. ${BUSINESS_SQL_SECURITY}`),
+      expectedSourceSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('SourceSha256 from the original read before editing. A newly fetched hash cannot authorize stale code.'),
+      baseCode: z.string().optional().describe('Exact JavaScript source originally read before editing. Enables automatic three-way merge for non-overlapping remote changes.'),
       functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
       changeSummary: z.string().optional().describe('One-line change summary appended to the API-engine history TableChild; old databases use the server-side legacy fallback.'),
       v8Limit: z.boolean().optional().describe('Positive switch. false/default means unrestricted Jint execution budgets; true applies this engine\'s configured timeout/statement/recursion/allocation limits. Omit to preserve the current value.'),
@@ -5865,9 +5881,11 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       v8Unlimited: z.boolean().optional().describe('Deprecated compatibility alias. Prefer v8Limit; true is equivalent to v8Limit=false.'),
       confirmLargeReduction: z.string().optional().describe('Required only when replacing source >=8000 chars with code shorter by more than 15%. Use apiEngineKey or EXECUTE.'),
     },
-    async ({ apiEngineKey, code, functionDescription, changeSummary, v8Limit, responseType, apiRoutes, v8Unlimited, confirmLargeReduction }) => {
+    async ({ apiEngineKey, code, expectedSourceSha256, baseCode, functionDescription, changeSummary, v8Limit, responseType, apiRoutes, v8Unlimited, confirmLargeReduction }) => {
       try {
         const result = await client.saveEngineCode(apiEngineKey, code, {
+          expectedSourceSha256,
+          baseCode,
           functionDescription,
           changeSummary,
           v8Limit: v8Limit ?? (v8Unlimited === undefined ? undefined : !v8Unlimited),
@@ -6191,12 +6209,16 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       formEngineKey: z.string().describe('The table name or FormEngine key the event belongs to'),
       eventType: z.enum(TABLE_V8_EVENT_TYPES).describe(`Persisted table event. ${ACTIVITY_EVENT_CONTRACT}`),
       code: z.string().describe('The complete JavaScript source code to save'),
+      expectedSourceSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('Original SourceSha256 read before editing.'),
+      baseCode: z.string().optional().describe('Exact original source, for automatic merge when the remote source changed.'),
       functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
       changeSummary: z.string().optional().describe('One-line change summary for audit/future compatible storage.'),
     },
-    async ({ formEngineKey, eventType, code, functionDescription, changeSummary }) => {
+    async ({ formEngineKey, eventType, code, functionDescription, changeSummary, expectedSourceSha256, baseCode }) => {
       try {
-        const result = await client.saveEventCode(formEngineKey, eventType, code, { functionDescription, changeSummary });
+        const result = await client.saveEventCode(formEngineKey, eventType, code, {
+          functionDescription, changeSummary, expectedSourceSha256, baseCode,
+        });
         if (result.Code !== 1) {
           return { content: [{ type: 'text', text: `Error: ${result.Msg}` }], isError: true };
         }
@@ -8816,20 +8838,41 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       const appIdOrKey = microServiceSourceIdentity(microService);
       let isMicroService = false;
       const options = sourceEditOptions('frontend', appIdOrKey, directory ?? '');
-      const result = await runMicroServiceSourceSync(client, {
+      const pushOptions = {
         microService,
         directory,
         sourceFiles,
         expectedSourceManifestHash,
         replace,
         confirmExecution,
-      }, async response => {
+      };
+      const verifySource = async (response: ApiResponse) => {
         const app = asJsonRecord(asJsonRecord(response.Data).Application);
         isMicroService = getStringField(app, 'ApplicationType', 'AppType').toLowerCase() === 'microservice';
         if (!isMicroService) return;
         const { snapshot } = frontendSourceSnapshot(response);
         if (snapshot.sha256) await requirePreparedSourceEdit(options, editId, snapshot);
-      });
+      };
+      let result = await runMicroServiceSourceSync(client, pushOptions, verifySource);
+      const sourceMessage = result.content.find(item => item.type === 'text')?.text ?? '';
+      if (result.isError && confirmExecution && directory && editId && expectedSourceManifestHash
+        && /SOURCE_EDIT_BASELINE_CHANGED|源码 CAS 冲突/u.test(sourceMessage)) {
+        try {
+          const observed = await options.readRemote();
+          await requirePreparedSourceEdit(options, editId, observed, expectedSourceManifestHash);
+          const merged = await prepareSourceEdit(options);
+          if (!merged.readyToEdit) return sourceEditResponse(merged, true);
+          // 工作树已合并后的字节重新扫描并冻结。运行产物继续按新源码重新构建，旧构建不参与重试。
+          result = await runMicroServiceSourceSync(client, {
+            ...pushOptions, expectedSourceManifestHash: merged.sourceSha256,
+          }, verifySource);
+          if (result.isError) return result;
+        } catch (error) {
+          return sourceEditResponse({
+            readyToEdit: false, error: error instanceof Error ? error.message : String(error),
+          }, true);
+        }
+      }
       if (result.isError || !confirmExecution || !directory || !isMicroService) return result;
       try {
         const reply = result.content.find(item => item.type === 'text');
@@ -9091,6 +9134,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   registerLoginConfigurationTools(server, client, context);
   registerSaasMinioTools(server, client, context.osClient);
   registerSaasVideoFlowTools(server, client, context.osClient);
+  registerSaasPortalTools(server, client, context.osClient);
   registerSaasLocalMediaTools(server, client, context.osClient);
   registerModuleRestoreTools(server, client);
   registerSmsCredentialCopyTool(server, client);

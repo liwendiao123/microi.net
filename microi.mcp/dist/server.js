@@ -15,6 +15,7 @@ import { registerServerPrivateSettingsTools } from './server-private-settings-to
 import { registerLoginConfigurationTools } from './login-configuration-tools.js';
 import { registerSaasMinioTools } from './saas-minio-tools.js';
 import { registerSaasVideoFlowTools } from './saas-videoflow-tools.js';
+import { registerSaasPortalTools } from './saas-portal-tools.js';
 import { registerSaasLocalMediaTools } from './saas-local-media-tools.js';
 import { registerModuleRestoreTools } from './module-restore-tools.js';
 import { registerSmsCredentialCopyTool } from './sms-credential-copy-tools.js';
@@ -3616,6 +3617,16 @@ export function createMcpServer(client, context) {
         returnWordBox: z.boolean().optional().describe('Ask the provider for word-level boxes when supported.'),
         rasterizePdf: z.boolean().optional().describe('Explicit opt-in PDF raster/tiles before the first provider call. Requires a compatible OCR host with fixed renderer tools. No automatic retry or timeout increase; false/omitted keeps legacy behavior.'),
         pdfRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe('Clockwise PDF rotation: 0, 90, 180 or 270; only valid with rasterizePdf=true. Automatic document orientation and unwarping must be false or omitted.'),
+        imagePreprocess: z.object({
+            Crop: z.object({
+                X: z.number().int().min(0).max(8192),
+                Y: z.number().int().min(0).max(8192),
+                Width: z.number().int().min(1).max(8192),
+                Height: z.number().int().min(1).max(8192),
+            }).strict().optional(),
+            Rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+            UpscaleSmallText: z.boolean().optional(),
+        }).strict().optional().describe('Opt in to PNG/JPEG cropping, known clockwise rotation (0 means upright), or conditional 2x small-image scaling. Region coordinates are returned in original image pixels. Requires image preprocessing protocol v1.'),
         video: z.object({
             TimesSeconds: z.array(z.number().min(0).max(86400)).max(12).optional(),
             FrameIndices: z.array(z.number().int().min(0).max(18000)).max(12).optional(),
@@ -3642,9 +3653,9 @@ export function createMcpServer(client, context) {
         includeRegions: z.boolean().optional().describe('Include region polygons/confidence and implicitly include pages. Default false.'),
         maxTextChars: z.number().int().min(1000).max(200000).optional().describe('Maximum characters for full text and cumulative page text; default 100000.'),
         confirmExecution: z.string().optional().describe('Required because document bytes leave MCP for the tenant-configured OCR provider. Use exactly OCR.'),
-    }, async ({ filePath, fileByteBase64, fileName, useDocOrientationClassify, useDocUnwarping, useTextlineOrientation, textRecScoreThresh, returnWordBox, rasterizePdf, pdfRotation, video, background, requestId, taskId, includePages, includeRegions, maxTextChars, confirmExecution, }) => {
+    }, async ({ filePath, fileByteBase64, fileName, useDocOrientationClassify, useDocUnwarping, useTextlineOrientation, textRecScoreThresh, returnWordBox, rasterizePdf, pdfRotation, imagePreprocess, video, background, requestId, taskId, includePages, includeRegions, maxTextChars, confirmExecution, }) => {
         try {
-            if (taskId && (filePath || fileByteBase64 || video || background || requestId)) {
+            if (taskId && (filePath || fileByteBase64 || video || imagePreprocess || background || requestId)) {
                 throw new Error('taskId 查询不能同时提供识别输入或提交选项。');
             }
             if (!taskId && confirmExecution !== 'OCR') {
@@ -3679,6 +3690,7 @@ export function createMcpServer(client, context) {
                 returnWordBox,
                 rasterizePdf,
                 pdfRotation,
+                imagePreprocess,
                 video,
             });
             if (background && prepared.byteLength > 2 * 1024 * 1024) {
@@ -3694,6 +3706,7 @@ export function createMcpServer(client, context) {
                 returnWordBox,
                 rasterizePdf,
                 pdfRotation,
+                imagePreprocess,
                 video: video ? {
                     maxFrames: video.MaxFrames ?? 6,
                     timeCount: video.TimesSeconds?.length ?? 0,
@@ -4984,6 +4997,8 @@ export function createMcpServer(client, context) {
     server.tool('microi_save_engine_code', `Save (update) API engine JavaScript code on Microi server (OsClient: ${osClient}). Increments semantic Version (v1.0.0 -> v1.0.1, patch/minor max 9), writes a header with function description only, appends the change summary to the API-engine history TableChild (the server falls back to legacy ChangeHistory on old databases), and preserves AllowAnonymous, StopHttp, IsEnable, ApiAddress and other HTTP/security metadata unless apiRoutes is explicitly supplied. Optional apiRoutes updates sys_apiengine.ApiRoutes（多路由）using semicolon-separated compatibility paths; every alias executes the same engine and is verified by readback. Optional responseType=Stream enables SSE/NDJSON streaming through V8.Stream.Write/WriteAsync. Optional v8Limit uses positive semantics: false/default means no Jint per-execution budget, true enables the configured timeout/statement/recursion/allocation limits. Runtime values are verified by remote readback. Transport timeouts are automatically verified by remote readback. Do not bypass this tool with raw HTTP, FormEngine, SQL, or a temporary maintenance engine.`, {
         apiEngineKey: z.string().describe('The unique key of the API engine'),
         code: z.string().describe(`The complete JavaScript source code to save. ${BUSINESS_SQL_SECURITY}`),
+        expectedSourceSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('SourceSha256 from the original read before editing. A newly fetched hash cannot authorize stale code.'),
+        baseCode: z.string().optional().describe('Exact JavaScript source originally read before editing. Enables automatic three-way merge for non-overlapping remote changes.'),
         functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
         changeSummary: z.string().optional().describe('One-line change summary appended to the API-engine history TableChild; old databases use the server-side legacy fallback.'),
         v8Limit: z.boolean().optional().describe('Positive switch. false/default means unrestricted Jint execution budgets; true applies this engine\'s configured timeout/statement/recursion/allocation limits. Omit to preserve the current value.'),
@@ -4991,9 +5006,11 @@ export function createMcpServer(client, context) {
         apiRoutes: z.union([z.string(), z.array(z.string())]).optional().describe('多路由 compatibility aliases. Use a semicolon-separated string or an array of absolute paths. Omit to preserve; pass an empty string/array to clear.'),
         v8Unlimited: z.boolean().optional().describe('Deprecated compatibility alias. Prefer v8Limit; true is equivalent to v8Limit=false.'),
         confirmLargeReduction: z.string().optional().describe('Required only when replacing source >=8000 chars with code shorter by more than 15%. Use apiEngineKey or EXECUTE.'),
-    }, async ({ apiEngineKey, code, functionDescription, changeSummary, v8Limit, responseType, apiRoutes, v8Unlimited, confirmLargeReduction }) => {
+    }, async ({ apiEngineKey, code, expectedSourceSha256, baseCode, functionDescription, changeSummary, v8Limit, responseType, apiRoutes, v8Unlimited, confirmLargeReduction }) => {
         try {
             const result = await client.saveEngineCode(apiEngineKey, code, {
+                expectedSourceSha256,
+                baseCode,
                 functionDescription,
                 changeSummary,
                 v8Limit: v8Limit ?? (v8Unlimited === undefined ? undefined : !v8Unlimited),
@@ -5283,11 +5300,15 @@ export function createMcpServer(client, context) {
         formEngineKey: z.string().describe('The table name or FormEngine key the event belongs to'),
         eventType: z.enum(TABLE_V8_EVENT_TYPES).describe(`Persisted table event. ${ACTIVITY_EVENT_CONTRACT}`),
         code: z.string().describe('The complete JavaScript source code to save'),
+        expectedSourceSha256: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('Original SourceSha256 read before editing.'),
+        baseCode: z.string().optional().describe('Exact original source, for automatic merge when the remote source changed.'),
         functionDescription: z.string().optional().describe('Complete function description to keep in the code header. No change history here.'),
         changeSummary: z.string().optional().describe('One-line change summary for audit/future compatible storage.'),
-    }, async ({ formEngineKey, eventType, code, functionDescription, changeSummary }) => {
+    }, async ({ formEngineKey, eventType, code, functionDescription, changeSummary, expectedSourceSha256, baseCode }) => {
         try {
-            const result = await client.saveEventCode(formEngineKey, eventType, code, { functionDescription, changeSummary });
+            const result = await client.saveEventCode(formEngineKey, eventType, code, {
+                functionDescription, changeSummary, expectedSourceSha256, baseCode,
+            });
             if (result.Code !== 1) {
                 return { content: [{ type: 'text', text: `Error: ${result.Msg}` }], isError: true };
             }
@@ -5378,7 +5399,7 @@ export function createMcpServer(client, context) {
     server.tool('microi_query_system_observability', `Query the complete Microi 系统日志/监控 surface for OsClient ${osClient}. Start with action=Capabilities. For memory exhaustion/OOM/abnormal allocations: Memory checks current-node pressure, Collector freshness/loss and Evidence storage health; MemoryIncidents returns up to 50 tenant-scoped incident summaries in Data.Items; MemoryIncident reads detail by incidentId from that list. RequestWaits groups pending admission/HTTP by tenant, API, stage and redacted dependency target; samples carry TraceId. Counts are requests/calls, never worker-thread counts. Evidence.CriticalStorage reports acknowledged MySQL writes, pending/dropped snapshots and errors; RelationalStorage in incident reads is independent of Mongo/local files. Only acknowledged critical evidence survives container file loss; MySqlCriticalEvidence omits raw allocation stacks and EvidenceTruncated must be reported. Correlate execution/parent ids, API engine key, V8 table/event/workflow identity, script hash, allocation types/CLR stacks and Trace. Report missing stacks, lost/unattributed samples and storage gaps before assigning a cause. Allocated bytes are NOT retained heap or exclusive RSS; never sum inclusive parent and child allocations. These read actions do not enable V8 limits, create heap dumps, kill processes or write business data. They require a compatible API diagnostic runtime as well as the query engine; updating MCP alone cannot install the backend. Other read actions cover logs/statistics/details, signals, Trace, hot API rank, host/Docker/queues, application logs, security, platform statistics and traffic history. The backend enforces administrator permission, tenant isolation, bounded pagination and redaction. Runtime metrics are current-node only; HTTP-attributed bytes do not equal total NIC/container traffic.`, {
         action: z.enum([
             'Capabilities', 'Snapshot', 'Logs', 'LogTypes', 'LogStats', 'Signal', 'Trace',
-            'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'ResourceNodes', 'ResourceHistory', 'DatabasePools', 'DatabasePoolRecovery',
+            'ApiRank', 'AppLogs', 'PlatformStats', 'SecurityData', 'TrafficHistory', 'TrafficDetails', 'HistoricalDashboard', 'Memory', 'MemoryIncidents', 'MemoryIncident', 'ResourceNodes', 'ResourceHistory', 'NodeIo', 'NodeIoProcesses', 'CollectionPolicy', 'DatabasePools', 'DatabasePoolRecovery',
         ]).describe('Read action. Use Capabilities first to discover exact scope and boundaries.'),
         keyword: z.string().max(100).optional().describe('Log/signal/security keyword. The backend applies its own bounded search rules.'),
         type: z.string().max(100).optional().describe('System log Type filter.'),
@@ -5404,7 +5425,8 @@ export function createMcpServer(client, context) {
         apiEngineKey: z.string().max(100).optional().describe('ApiRank engine-key filter.'),
         name: z.string().max(100).optional().describe('ApiRank endpoint/name filter.'),
         lines: z.number().int().min(20).max(1000).optional().describe('AppLogs tail lines, 20-1000.'),
-        kind: z.enum(['Access', 'Attack', 'Block']).optional().describe('SecurityData kind.'),
+        kind: z.enum(['Access', 'Attack', 'Block', 'Network', 'Disk']).optional().describe('SecurityData uses Access/Attack/Block. NodeIo uses Network/Disk.'),
+        device: z.string().max(100).regex(/^[^\u0000-\u001f\u007f]*$/u).optional().describe('NodeIo device name from its Devices list. Omit for the aggregate of visible devices.'),
         status: z.string().max(50).optional().describe('SecurityData Block status filter.'),
         dimensionType: z.enum(['Total', 'Endpoint', 'Ip', 'User', 'Tenant', 'ContentType']).optional().describe('TrafficHistory aggregation dimension.'),
         rangeKey: z.enum(['live5', 'today', 'yesterday', '3d', '7d', '15d', '30d', '3m', '6m', '1y']).optional().describe('Unified history range for TrafficHistory/HistoricalDashboard. Default today.'),
@@ -5416,7 +5438,7 @@ export function createMcpServer(client, context) {
         endpoint: z.string().max(500).optional().describe('TrafficDetails normalized endpoint or /apiengine/{key} filter.'),
         poolTarget: z.enum(['Both', 'Write', 'Read']).optional().describe('DatabasePools: 当前租户主/读池，默认 Both；回读最大/最小池、生命周期及 CapacityBudget 的当前节点所选去重池配置合计，不是实际占用或集群全量，Quartz/其它节点/扩展库/外部客户端须另计。独立应急鉴权，需要 database-pools/v1 的 API。'),
         operationId: z.string().regex(/^[0-9a-f]{32}$/u).optional().describe('DatabasePoolRecovery: 恢复操作编号，回读各节点状态；Pending/Incomplete 不代表已恢复。'),
-    }, async ({ action, keyword, type, category, source, level, levelMin, searchMonth, pageIndex, pageSize, windowMinutes, windowSeconds, top, includeHost, includeDocker, traceId, incidentId, serviceName, apiEngineKey, name, lines, kind, status, dimensionType, rangeKey, hours, observedOsClient, transferAction, ip, userId, endpoint, poolTarget, operationId, nodeId, fromUtc, toUtc, take, }) => {
+    }, async ({ action, keyword, type, category, source, level, levelMin, searchMonth, pageIndex, pageSize, windowMinutes, windowSeconds, top, includeHost, includeDocker, traceId, incidentId, serviceName, apiEngineKey, name, lines, kind, device, status, dimensionType, rangeKey, hours, observedOsClient, transferAction, ip, userId, endpoint, poolTarget, operationId, nodeId, fromUtc, toUtc, take, }) => {
         try {
             if (action === 'DatabasePoolRecovery' && !operationId) {
                 return { content: [{ type: 'text', text: '连接池恢复回读必须传入原 operationId；请求超时不能换编号重试。' }], isError: true };
@@ -5429,6 +5451,12 @@ export function createMcpServer(client, context) {
             }
             if (action === 'ResourceHistory' && (!fromUtc || !toUtc || Date.parse(fromUtc) >= Date.parse(toUtc))) {
                 return { content: [{ type: 'text', text: 'ResourceHistory 必须传入有效且递增的 UTC 起止时间。' }], isError: true };
+            }
+            if (action === 'NodeIo' && kind !== 'Disk' && kind !== 'Network') {
+                return { content: [{ type: 'text', text: 'NodeIo 的 kind 必须为 Network 或 Disk。' }], isError: true };
+            }
+            if (action === 'SecurityData' && (kind === 'Disk' || kind === 'Network')) {
+                return { content: [{ type: 'text', text: 'SecurityData 的 kind 只接受 Access、Attack 或 Block。' }], isError: true };
             }
             const result = await client.querySystemObservability({
                 Action: action,
@@ -5456,6 +5484,7 @@ export function createMcpServer(client, context) {
                 ...(name ? { Name: name } : {}),
                 ...(lines === undefined ? {} : { Lines: lines }),
                 ...(kind ? { Kind: kind } : {}),
+                ...(action === 'NodeIo' && device ? { Device: device } : {}),
                 ...(status ? { Status: status } : {}),
                 ...(dimensionType ? { DimensionType: dimensionType } : {}),
                 ...(rangeKey ? { RangeKey: rangeKey } : {}),
@@ -7756,14 +7785,15 @@ export function createMcpServer(client, context) {
         const appIdOrKey = microServiceSourceIdentity(microService);
         let isMicroService = false;
         const options = sourceEditOptions('frontend', appIdOrKey, directory ?? '');
-        const result = await runMicroServiceSourceSync(client, {
+        const pushOptions = {
             microService,
             directory,
             sourceFiles,
             expectedSourceManifestHash,
             replace,
             confirmExecution,
-        }, async (response) => {
+        };
+        const verifySource = async (response) => {
             const app = asJsonRecord(asJsonRecord(response.Data).Application);
             isMicroService = getStringField(app, 'ApplicationType', 'AppType').toLowerCase() === 'microservice';
             if (!isMicroService)
@@ -7771,7 +7801,30 @@ export function createMcpServer(client, context) {
             const { snapshot } = frontendSourceSnapshot(response);
             if (snapshot.sha256)
                 await requirePreparedSourceEdit(options, editId, snapshot);
-        });
+        };
+        let result = await runMicroServiceSourceSync(client, pushOptions, verifySource);
+        const sourceMessage = result.content.find(item => item.type === 'text')?.text ?? '';
+        if (result.isError && confirmExecution && directory && editId && expectedSourceManifestHash
+            && /SOURCE_EDIT_BASELINE_CHANGED|源码 CAS 冲突/u.test(sourceMessage)) {
+            try {
+                const observed = await options.readRemote();
+                await requirePreparedSourceEdit(options, editId, observed, expectedSourceManifestHash);
+                const merged = await prepareSourceEdit(options);
+                if (!merged.readyToEdit)
+                    return sourceEditResponse(merged, true);
+                // 工作树已合并后的字节重新扫描并冻结。运行产物继续按新源码重新构建，旧构建不参与重试。
+                result = await runMicroServiceSourceSync(client, {
+                    ...pushOptions, expectedSourceManifestHash: merged.sourceSha256,
+                }, verifySource);
+                if (result.isError)
+                    return result;
+            }
+            catch (error) {
+                return sourceEditResponse({
+                    readyToEdit: false, error: error instanceof Error ? error.message : String(error),
+                }, true);
+            }
+        }
         if (result.isError || !confirmExecution || !directory || !isMicroService)
             return result;
         try {
@@ -8016,6 +8069,7 @@ export function createMcpServer(client, context) {
     registerLoginConfigurationTools(server, client, context);
     registerSaasMinioTools(server, client, context.osClient);
     registerSaasVideoFlowTools(server, client, context.osClient);
+    registerSaasPortalTools(server, client, context.osClient);
     registerSaasLocalMediaTools(server, client, context.osClient);
     registerModuleRestoreTools(server, client);
     registerSmsCredentialCopyTool(server, client);

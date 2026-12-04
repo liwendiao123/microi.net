@@ -309,7 +309,7 @@ namespace Microi.net
             return DateTime.Now - activeTokenUpdateTime >= refreshAge;
         }
 
-        private static string NormalizeBearerToken(string token)
+        internal static string NormalizeBearerToken(string token)
         {
             return token.DosTrim().DosReplace("Bearer ", "");
         }
@@ -481,6 +481,8 @@ namespace Microi.net
             try
             {
                 var context = DiyHttpContext.Current;
+                var portalIdentity = context?.Features.Get<SaasPortalMountRuntime.RequestIdentity>();
+                if (portalIdentity != null) return portalIdentity.Tenant;
                 if (context == null)
                 {
                     return returnDefaultOsClient ? OsClientExtend.GetConfigOsClient() : "";
@@ -1033,6 +1035,8 @@ namespace Microi.net
         public static async Task<CurrentToken> GetCurrentToken(bool returnDefaultOsClient = true)
         {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.Identity);
+            var portalIdentity = DiyHttpContext.Current?.Features.Get<SaasPortalMountRuntime.RequestIdentity>();
+            if (portalIdentity != null) return portalIdentity.ToCurrentToken();
             var osClient = GetCurrentOsClient(returnDefaultOsClient);
             var token  = "";
             try

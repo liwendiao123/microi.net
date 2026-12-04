@@ -25,7 +25,9 @@ public sealed class NginxSite
     public bool Gzip { get; set; } = true;
     public bool SpaFallback { get; set; }
     public List<NginxRoute> Routes { get; set; } = [];
+    public List<NginxTenantLaunch> TenantLaunches { get; set; } = [];
 }
+public sealed record NginxTenantLaunch(string Host, string TenantKey, string ApiBase);
 public sealed class NginxRoute
 {
     public string Prefix { get; set; } = "/";
@@ -117,6 +119,17 @@ public static class NginxConfig
             if (site.Name.Length > 100 || site.Kind is not ("Proxy" or "Static") || site.Domains == null || site.Domains.Length is < 1 or > 30
                 || site.MaxBodyMb is < 1 or > 1024 || site.HttpsPublicPort is < 1 or > 65535) throw new OpsException("网站类型、域名、上传限制或 HTTPS 端口无效。");
             foreach (var domain in site.Domains.Select(Domain)) if (!domains.Add(domain)) throw new OpsException("网站域名重复：" + domain);
+            if (site.TenantLaunches == null || site.TenantLaunches.Count > site.Domains.Length)
+                throw new OpsException("SaaS 启动入口数量无效。");
+            var launchHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var launch in site.TenantLaunches)
+            {
+                if (launch == null || site.Kind != "Proxy" || Domain(launch.Host).StartsWith("*.", StringComparison.Ordinal)
+                    || !launchHosts.Add(Domain(launch.Host)) || !site.Domains.Select(Domain).Contains(Domain(launch.Host))
+                    || !Regex.IsMatch(launch.TenantKey, @"\A[A-Za-z][A-Za-z0-9_-]{0,49}\z", RegexOptions.CultureInvariant))
+                    throw new OpsException("SaaS 启动入口必须绑定本站的唯一精确域名。");
+                _ = OpsOptions.SafeUrl(launch.ApiBase);
+            }
             if (site.CertificateId.Length > 0)
             {
                 PanelCatalog.SafeName(site.CertificateId);
@@ -158,6 +171,16 @@ public static class NginxConfig
         foreach (var site in config.Sites.Where(x => x.Enabled))
         {
             var names = string.Join(' ', site.Domains.Select(Domain)); var tls = site.CertificateId.Length > 0;
+            var tenantLaunchVariable = "$microi_tenant_launch_" + Convert.ToHexString(Encoding.UTF8.GetBytes(site.Id)).ToLowerInvariant();
+            if (site.TenantLaunches.Count != 0)
+            {
+                // 仅在别名的无查询参数首页补齐已登记的租户坐标。返回相对地址保留外部代理的协议与端口。
+                text.Append("  map \"$host|$uri|$args\" " + tenantLaunchVariable + " { default \"\";\n");
+                foreach (var launch in site.TenantLaunches)
+                    text.Append("    \"" + Domain(launch.Host) + "|/|\" \"ApiBase=" + Uri.EscapeDataString(launch.ApiBase)
+                        + "&OsClient=" + Uri.EscapeDataString(launch.TenantKey) + "\";\n");
+                text.Append("  }\n");
+            }
             if (site.RedirectHttps)
             {
                 var port = site.HttpsPublicPort == 443 ? "" : ":" + site.HttpsPublicPort;
@@ -166,6 +189,8 @@ public static class NginxConfig
             text.Append("  server {\n");
             if (!site.RedirectHttps) text.Append("    listen 80;\n");
             text.Append("    server_name " + names + ";\n    client_max_body_size " + site.MaxBodyMb + "m;\n");
+            if (site.TenantLaunches.Count != 0)
+                text.Append("    absolute_redirect off;\n    if (" + tenantLaunchVariable + " != \"\") { return 302 /?" + tenantLaunchVariable + "; }\n");
             if (tls) text.Append("    listen 443 ssl;\n    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_session_cache shared:TLS:10m;\n    ssl_certificate " + Root + "/releases/" + revision + "/certs/" + site.CertificateId + ".crt;\n    ssl_certificate_key " + Root + "/releases/" + revision + "/certs/" + site.CertificateId + ".key;\n");
             if (site.Gzip) text.Append("    gzip on; gzip_vary on; gzip_types text/plain text/css application/json application/javascript application/xml image/svg+xml;\n");
             text.Append("    location ^~ /.well-known/acme-challenge/ { root /srv/panel/acme; }\n    location ~ /\\.(?!well-known/) { deny all; }\n");

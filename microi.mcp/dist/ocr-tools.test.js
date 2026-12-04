@@ -295,7 +295,7 @@ test('persistent OCR submission probes the protocol before transmitting bytes an
             return { Code: 2, Data: { TaskId: 'task', Status: 'Pending', Persisted: true } };
         },
     };
-    await MicroiClient.prototype.startOcrTask.call(fakeClient, { FileName: 'sample.png', FileByteBase64: png }, 'stable-request');
+    await MicroiClient.prototype.startOcrTask.call(Object.assign(Object.create(MicroiClient.prototype), fakeClient), { FileName: 'sample.png', FileByteBase64: png }, 'stable-request');
     assert.deepEqual(calls[0].body, { Action: 'Describe' });
     assert.equal(calls[1].body.Action, 'Submit');
     assert.equal(calls[1].body.RequestId, 'stable-request');
@@ -303,14 +303,67 @@ test('persistent OCR submission probes the protocol before transmitting bytes an
     assert.equal(calls[1].options.timeoutMs, 15000);
     assert.equal(calls.length, 2);
     let submitted = false;
-    await assert.rejects(() => MicroiClient.prototype.startOcrTask.call({
+    await assert.rejects(() => MicroiClient.prototype.startOcrTask.call(Object.assign(Object.create(MicroiClient.prototype), {
         post: async (_url, body) => {
             if (body.Action !== 'Describe')
                 submitted = true;
             return { Code: 0, Msg: 'old API' };
         },
-    }, { FileByteBase64: png }, 'stable-request'), /文件未提交/u);
+    }), { FileByteBase64: png }, 'stable-request'), /文件未提交/u);
     assert.equal(submitted, false);
+});
+test('image preprocessing is discovered, consented, audited and forwarded by the existing OCR tool', async () => fixture(async (client, requests, audits) => {
+    const description = await client.callTool({ name: 'microi_codex',
+        arguments: { action: 'describe_tool', params: { name: 'microi_ocr_recognize' } } });
+    assert.match(toolText(description), /imagePreprocess/u);
+    const imagePreprocess = { Rotation: 0, Crop: { X: 10, Y: 20, Width: 60, Height: 50 }, UpscaleSmallText: true };
+    const result = await call(client, { fileByteBase64: png, fileName: 'image.png', imagePreprocess, confirmExecution: 'OCR' });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(requests[0].ImagePreprocess, imagePreprocess);
+    assert.deepEqual(JSON.parse(audits[0][2]).imagePreprocess, imagePreprocess);
+    assert.doesNotMatch(audits[0][2], /iVBORw0KGgo/u);
+}));
+test('image preprocessing rejects unsupported input and mismatched options before OCR dispatch', async () => fixture(async (client, requests, audits) => {
+    const request = { fileByteBase64: png, fileName: 'image.png', confirmExecution: 'OCR' };
+    for (const options of [
+        { imagePreprocess: { Rotation: 3 } },
+        { imagePreprocess: { Rotation: 0, Endpoint: 'forged' } },
+        { imagePreprocess: { Rotation: 0 }, useDocUnwarping: true },
+        { imagePreprocess: { Rotation: 0 }, fileByteBase64: pdf, fileName: 'scan.pdf' },
+        { imagePreprocess: { UpscaleSmallText: false } },
+        { imagePreprocess: { Rotation: 0 }, taskId: 'owned-job' },
+    ])
+        assert.equal((await call(client, { ...request, ...options })).isError, true);
+    assert.equal(requests.length, 0);
+    assert.equal(audits.length, 0);
+}));
+test('image preprocessing probes the server before sending bytes for sync and durable OCR', async () => {
+    const input = { FileByteBase64: png, ImagePreprocess: { Rotation: 0 } };
+    for (const version of [0, 1]) {
+        const calls = [];
+        const client = Object.assign(Object.create(MicroiClient.prototype), {
+            post: async (_url, body, options) => {
+                calls.push({ body, options });
+                if (body.Action === 'Describe')
+                    return { Code: 1, Data: { Protocol: 'Microi.OCR/2',
+                            SupportsBackgroundTasks: true, ImagePreprocessProtocolVersion: version } };
+                return { Code: 1 };
+            },
+        });
+        for (const operation of [() => client.recognizeOcr(input), () => client.startOcrTask(input, 'owned-ocr-request')]) {
+            calls.length = 0;
+            if (version === 0)
+                await assert.rejects(operation, /文件未发|文件未提交/u);
+            else
+                await operation();
+            assert.equal(calls.length, version === 0 ? 1 : 2);
+            assert.deepEqual(calls[0].body, { Action: 'Describe' });
+            if (version === 1) {
+                assert.deepEqual(calls[1].body.ImagePreprocess, input.ImagePreprocess);
+                assert.equal(calls[1].options.allowNativeFallback, false);
+            }
+        }
+    }
 });
 test('task result reads do not send an OCR input or enqueue another task', async () => {
     let request;

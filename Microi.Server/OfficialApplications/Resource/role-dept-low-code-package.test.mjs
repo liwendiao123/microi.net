@@ -72,8 +72,8 @@ test("SaaS engine delivers role and department management as low-code tree-table
   assert.ok(roleTable);
   assert.ok(departmentTable);
   assert.ok(roleLimitTable);
-  assert.match(roleTable.SubmitBeforeServerV8, /Version: v1\.2\.0/u);
-  assert.match(roleTable.SubmitAfterServerV8, /Version: v1\.1\.0/u);
+  assert.match(roleTable.SubmitBeforeServerV8, /Version: v1\.2\.3/u);
+  assert.match(roleTable.SubmitAfterServerV8, /Version: v1\.1\.1/u);
   assert.match(roleTable.SubmitBeforeServerV8, /hasOwnProperty.call\(details, 'Mcp'\)/u);
   assert.match(roleTable.SubmitAfterServerV8, /SaveMcpRolePermissions/u);
   assert.match(roleTable.SubmitBeforeServerV8, /GetDirectTableGrantPolicies/u);
@@ -178,6 +178,46 @@ test("SaaS engine delivers role and department management as low-code tree-table
   assert.equal(packageModel.PackageInfo.FieldCount, packageModel.DiyFields.length);
   assert.equal(packageModel.PackageInfo.DDLCount, packageModel.DDLStatements.length);
   assert.equal(packageModel.PackageInfo.PhysicalColumnCount, packageModel.PhysicalColumns.length);
+});
+
+test("company-scoped save preserves the built-in administrator role in both packages", async () => {
+  const standalone = JSON.parse(await readFile(
+    new URL("./StandaloneApplications/app.microi.sys-role.json", import.meta.url), "utf8",
+  ));
+  for (const pkg of [packageModel, standalone]) {
+    const role = pkg.DiyTables.find(item => item.Name === "sys_role");
+    const execute = new Function("V8", role.SubmitBeforeServerV8);
+    const saved = {
+      Id: "5DB47859-35A3-411A-A1F7-99482E057D24",
+      Level: 9998,
+      TenantId: "historical-company",
+    };
+    function run(form, action = "Upt", current = saved) {
+      form.RolePermissionDetails = { Menu: [], Table: [] };
+      const result = execute({
+        CurrentUser: { _IsAdmin: true, TenantId: "company", TenantName: "Company" },
+        Form: form,
+        OldForm: {},
+        FormSubmitAction: action,
+        FormEngine: {
+          GetFormData: () => ({ Code: 1, Data: current }),
+          GetTableData: () => ({ Code: 1, Data: [] }),
+        },
+      });
+      return result?.Code;
+    }
+    const builtIn = { Id: saved.Id, Name: "超级管理员", Level: 9999, TenantId: saved.TenantId };
+    assert.equal(run(builtIn), 1);
+    assert.equal(builtIn.Level, 9999);
+    assert.equal(builtIn.TenantId, saved.TenantId);
+    assert.equal(run({ ...builtIn, Level: 9998 }), 0);
+    assert.equal(run({ ...builtIn, TenantId: "company" }), 0);
+    assert.equal(run({ ...builtIn }, "Del"), 0);
+    const ordinary = { Id: "ordinary-role", Name: "普通角色", Level: 9999 };
+    assert.equal(run(ordinary, "Upt", { Id: ordinary.Id, Level: 10 }), 1);
+    assert.equal(ordinary.Level, 9998);
+    assert.equal(ordinary.TenantId, "company");
+  }
 });
 
 test("standalone role updates preserve the shared permission editors and cannot restore legacy role events", async () => {

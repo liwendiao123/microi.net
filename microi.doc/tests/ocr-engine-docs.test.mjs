@@ -73,3 +73,9 @@ test('OCR guide covers deployment, use, security, troubleshooting, and acceptanc
     assert.ok(page.includes(heading), 'missing OCR guide section: ' + heading);
   }
 });
+
+test('image OCR preprocessing documents the supported entry points and coordinate contract', () => {
+  for (const option of ['ImagePreprocess', 'imagePreprocess', 'ImagePreprocessProtocolVersion', 'UpscaleSmallText',
+    'Polygon', 'ImageTransform']) assert.ok(page.includes(option), 'missing OCR preprocessing option: ' + option);
+  assert.match(v8Server, /图片识别提速与小字放大/u);
+});

@@ -12,6 +12,7 @@
     <Compile Include="PanelTestDirectory.cs" />
     <Compile Include="../Common/TestProjectPaths.cs" Link="Common/TestProjectPaths.cs" />
     <Compile Include="NginxContractTests.cs" />
+    <Compile Include="TenantFrontendIngressTests.cs" />
     <Compile Include="PanelFileTests.cs" />
     <Compile Include="HostOperationGateTests.cs" />
     <Compile Include="PanelHostMonitorTests.cs" />

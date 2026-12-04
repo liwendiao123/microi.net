@@ -48,6 +48,14 @@ builder.WebHost.ConfigureKestrel(server =>
     {
         server.ListenAnyIP(8080);
     }
+    if (options.Deployment.TenantFrontendIngress != null)
+    {
+        if (!OperatingSystem.IsLinux() || !Directory.Exists(Path.GetDirectoryName(TenantFrontendIngress.SocketPath)))
+            throw new InvalidOperationException("SaaS 前端反代功能需要已挂载的专用本地套接字目录。");
+        // Kestrel 一旦启用显式 Unix 监听就不再使用 ASPNETCORE_URLS，需保留原健康与管理入口。
+        if (options.TlsCertificateFile.Length == 0 && !workloadHttps.Enabled) server.ListenAnyIP(8080);
+        server.ListenUnixSocket(TenantFrontendIngress.SocketPath);
+    }
     workloadHttps.Configure(server);
 });
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
@@ -64,6 +72,7 @@ builder.Services.AddSingleton<PanelAuthGuardClient>();
 builder.Services.AddSingleton<HostDiskMaintenanceClient>();
 builder.Services.AddHostedService<PanelSecuritySync>();
 builder.Services.AddSingleton<NginxService>();
+builder.Services.AddSingleton<TenantFrontendIngress>();
 builder.Services.AddSingleton<HostNginxService>();
 builder.Services.AddSingleton<PanelFiles>();
 builder.Services.AddSingleton<PanelHostMonitor>();
@@ -161,6 +170,14 @@ app.Use(async (context, next) =>
 });
 app.UseRateLimiter();
 app.MapJavaWorkloads();
+app.MapPost(TenantFrontendIngress.Route, (TenantFrontendIngressRequest request, TenantFrontendIngress ingress, HttpContext context) =>
+{
+    // 专用 Unix 监听必须通过主机文件系统授权。TCP、转发头和浏览器 Cookie 均无法调用该入口。
+    if (options.Deployment.TenantFrontendIngress == null || context.Connection.LocalIpAddress != null
+        || context.Connection.LocalPort != 0 || context.Connection.RemoteIpAddress != null)
+        return Results.NotFound();
+    return Results.Ok(ingress.Ensure(request));
+});
 app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.4" }));
 app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEngine docker, PanelAuthGuardClient guard, HostDiskMaintenanceClient maintenance, CancellationToken ct) =>
 {

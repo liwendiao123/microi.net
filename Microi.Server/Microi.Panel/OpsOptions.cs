@@ -90,6 +90,8 @@ public sealed class DeploymentSpec
     public List<ServiceSpec> Services { get; set; } = [];
     public string[] AllowedImageRepositories { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Panel.TenantFrontendIngressOptions? TenantFrontendIngress { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<ReleaseObservationGroup>? ReleaseObservationGroups { get; set; }
     [JsonIgnore]
     public bool ReleaseObservationOnly => ReleaseObservationGroups != null;
@@ -98,6 +100,13 @@ public sealed class DeploymentSpec
     {
         if (!Regex.IsMatch(Id, "^[a-zA-Z0-9_-]{1,64}$")) throw new OpsException("部署 Id 无效。");
         if (PlatformApiBase.Length > 0) OpsOptions.SafeUrl(PlatformApiBase);
+        if (TenantFrontendIngress != null)
+        {
+            if (ReleaseObservationOnly) throw new OpsException("发行观察模式不允许开启 SaaS 前端反代配置。");
+            if (string.IsNullOrWhiteSpace(PlatformApiBase)) throw new OpsException("SaaS 前端反代功能须登记 PlatformApiBase。");
+            Panel.PanelCatalog.SafeName(TenantFrontendIngress.ResourceId);
+            Panel.PanelCatalog.SafeName(TenantFrontendIngress.FrontendSiteId);
+        }
         if (Services.Count > 32 || Services.Select(x => x.Name).Distinct().Count() != Services.Count) throw new OpsException("受管服务重复或超过 32 项。");
         foreach (var service in Services)
         {

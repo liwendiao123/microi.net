@@ -41,6 +41,11 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 先核对主租户及运行分区，接入与授权仍由可信后端检查；不直接写协议表、不授予子租户跨库能力。
 完整参数、接入流程及真实十库验收边界见 [SaaS企业统一目录](../system-engine/saas-engine.md#ai-mcp-管理与验收)。
 
+配置主工作台子系统入口时，从当前部署的主租户调用 `microi_manage_saas_portal_mount`。
+先用 `Inspect` 核对运行分区和挂载记录，再用 `Save` 提交目标 `Key`、名称、开关和回读版本。
+确认值使用 `SAVE_PORTAL_MOUNT:<主租户>:<key>`。目标菜单权限继续在企业目录维护。
+具体操作见 [将子系统挂载到主工作台](../system-engine/saas-engine.md#将子系统挂载到主工作台)。
+
 配置登录时先使用只读盘点；公开设置、兼容私密参数和 Secret 分别复用现有管理员数据、
 接口引擎与专用 Secret 工具。用户已提供参数并授权时，AI 可以完成系统内保存、启用和回读。
 供应商后台登记、本人设备验证/外部账号绑定及真实登录分别验收，
@@ -159,6 +164,10 @@ SSE 每个连接使用 `X-Microi-OsClient` 及可选 `X-Microi-OsClientType`、`
 回读原请求结果，再决定是否恢复；不能盲重传或换请求键。
 
 ## Codex 单入口兼容
+
+改已有前端微服务前，通过 `microi_prepare_microservice_edit` 取得完整私有源码和编辑回执。同步时使用同一回执及编辑前的源码清单摘要。若远端在推送期间变化，工具会重新合并可自动处理的改动并用新的基线同步私有源码。需要核对的重叠冲突保留在工作目录，解决后重新提交，再从合并后的源码重新构建。
+
+接口引擎和表事件使用 `microi_get_engine_code` / `microi_get_event_code` 取得编辑前正文以及 `SourceSha256`。在升级为支持源码比对的 API 后，调用 `microi_save_engine_code` / `microi_save_event_code` 时传原始 `baseCode` 或 `expectedSourceSha256`。保留正文可以自动合并互不重叠的修改。远端写入会在同一个数据库事务内核对摘要。出现重叠时，比较三份源码并重新验证。
 
 部分 Codex 版本不会稳定注入超大工具集。Microi 提供 `microi_codex` 单入口：
 

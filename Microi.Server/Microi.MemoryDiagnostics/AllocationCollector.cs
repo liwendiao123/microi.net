@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Tracing;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Diagnostics.NETCore.Client;
 using Microsoft.Diagnostics.Tracing;
@@ -28,9 +29,11 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly RawTraceSchedule _schedule = new();
     private volatile string _captureMode = "Starting";
+    private volatile string _rawCaptureStatus = "Idle";
     private TimeSpan? _lastPublishAttempt;
     private long _completedRawBytes, _completedRawSegments, _lastRawEndTicks;
     internal static readonly TimeSpan PublishInterval = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan LiveSessionLifetime = TimeSpan.FromMinutes(30);
     internal const long RawSegmentLimit = 64L * 1024 * 1024;
     // 完整平台已测得约 35 MiB rundown。为收尾留出空间，且仍保持固定硬上限。
     private const long RawSegmentRotationThreshold = RawSegmentLimit / 4;
@@ -58,10 +61,13 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             {
                 try
                 {
-                    var request = ReadPendingCapture();
-                    var raw = _schedule.IsDue(_clock.Elapsed, request != null);
-                    if (raw) _schedule.StartRaw(_clock.Elapsed, request != null);
-                    await CollectSessionAsync(raw, request).ConfigureAwait(false);
+                    var request = GetReadyCapture();
+                    if (request != null)
+                    {
+                        _schedule.AttemptIncident(_clock.Elapsed);
+                        _rawCaptureStatus = "Capturing";
+                    }
+                    await CollectSessionAsync(request != null, request).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -120,6 +126,52 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         catch (IOException) { return null; } // API 可能正在替换请求，下个心跳再读。
     }
 
+    private string? GetReadyCapture()
+    {
+        var request = ReadPendingCapture();
+        if (request == null)
+        {
+            _rawCaptureStatus = "Idle";
+            return null;
+        }
+        var now = _clock.Elapsed;
+        if (!_schedule.IsDue(now, pending: true))
+        {
+            _rawCaptureStatus = "CoolingDown";
+            return null;
+        }
+        if (_schedule.ShouldDeferForIoPressure(now, HasHighHostIoPressure))
+        {
+            // 堵塞时继续汇总 IPC 事件。保留待处理事故，等磁盘缓和后再切换到原始栈取证。
+            _rawCaptureStatus = "DeferredByIoPressure";
+            return null;
+        }
+        return request;
+    }
+
+    private static bool HasHighHostIoPressure()
+    {
+        if (!OperatingSystem.IsLinux()) return false;
+        try { return HasHighIoPressure(File.ReadAllText("/proc/pressure/io")); }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool HasHighIoPressure(string value)
+    {
+        foreach (var line in value.AsSpan().EnumerateLines())
+        {
+            const string prefix = "full avg10=";
+            if (!line.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var field = line[prefix.Length..];
+            var space = field.IndexOf(' ');
+            if (space >= 0) field = field[..space];
+            return double.TryParse(field, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percent)
+                && percent >= 10 && percent <= 100;
+        }
+        return false;
+    }
+
     internal async Task CollectSessionAsync(bool persistRaw, string? captureId)
     {
         var client = new DiagnosticsClient(pid);
@@ -175,7 +227,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         };
         var processing = Task.Run(() => source.Process());
         var started = _clock.Elapsed;
-        if (!persistRaw) deadlineGuard.Change(RawTraceSchedule.PeriodicInterval + TimeSpan.FromSeconds(45), Timeout.InfiniteTimeSpan);
+        if (!persistRaw) deadlineGuard.Change(LiveSessionLifetime + TimeSpan.FromSeconds(45), Timeout.InfiniteTimeSpan);
         while (!processing.IsCompleted && ParentAlive())
         {
             var now = _clock.Elapsed;
@@ -183,7 +235,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             {
                 if (tee.WrittenBytes >= RawSegmentRotationThreshold || now - started >= TimeSpan.FromSeconds(15)) break;
             }
-            else if (_schedule.IsDue(now, ReadPendingCapture() != null)) break;
+            else if (now - started >= LiveSessionLifetime || GetReadyCapture() != null) break;
             await Task.Delay(persistRaw ? 100 : 1000).ConfigureAwait(false);
         }
         // 长时间在线统计仍对停止、排空、解析设硬期限，不会因切换采集模式而终止业务进程。
@@ -205,8 +257,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
         Interlocked.Exchange(ref _lastRawEndTicks, DateTime.UtcNow.Ticks);
         if (tee.Truncated) Interlocked.Increment(ref _truncatedSegments);
         Flush(publishImmediately: true);
-        // 采样中途出现的事故可以复用本段。事故栈文件是回执，不删除共享请求，以免覆盖新的事故编号。
-        captureId ??= ReadPendingCapture();
+        // 栈文件只回执触发本段的事故。采集中收到的新事故继续遵循冷却和磁盘压力门槛。
         if (captureId != null || !ParentAlive())
         {
             if (captureId != null) _schedule.AttemptIncident(_clock.Elapsed);
@@ -268,7 +319,7 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
                 Error = _error.Length > 0 ? _error : Interlocked.Read(ref _truncatedSegments) > 0
                     ? "RawSegmentSizeLimit: truncated raw segments=" + Interlocked.Read(ref _truncatedSegments) + "; live samples retained, stacks may be incomplete" : "",
                 RawTruncatedSegments = Interlocked.Read(ref _truncatedSegments),
-                CaptureMode = _captureMode, RawPeriodicIntervalSeconds = (int)RawTraceSchedule.PeriodicInterval.TotalSeconds,
+                CaptureMode = _captureMode, RawPeriodicIntervalSeconds = 0, RawCaptureStatus = _rawCaptureStatus,
                 RawIncidentCooldownSeconds = (int)RawTraceSchedule.IncidentInterval.TotalSeconds,
                 CompletedRawSegments = Interlocked.Read(ref _completedRawSegments), CompletedRawBytes = Interlocked.Read(ref _completedRawBytes),
                 LastRawEndedAtUtc = lastRawEnd == 0 ? (DateTime?)null : new DateTime(lastRawEnd, DateTimeKind.Utc),
@@ -297,23 +348,30 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
     }
 }
 
-// 以单调时间限定取证写入次数。普通运行保留最近的完整栈片段，首次事故无需等待下一个定期窗口。
+// 使用单调时间限制事故栈取证。普通监控只消费 IPC，结束轻量会话也不启动 rundown。
 internal sealed class RawTraceSchedule
 {
-    internal static readonly TimeSpan PeriodicInterval = TimeSpan.FromMinutes(5);
-    internal static readonly TimeSpan IncidentInterval = TimeSpan.FromMinutes(1);
-    private TimeSpan _periodicAt, _incidentAt;
-    internal bool IsDue(TimeSpan now, bool pending) => now >= _periodicAt || (pending && now >= _incidentAt);
-    internal void StartRaw(TimeSpan now, bool requested)
+    internal static readonly TimeSpan IncidentInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan IoProbeInterval = TimeSpan.FromSeconds(5);
+    private TimeSpan _incidentAt, _ioRecheckAt;
+    private bool _ioPressure;
+
+    internal bool IsDue(TimeSpan now, bool pending) => pending && now >= _incidentAt;
+
+    internal bool ShouldDeferForIoPressure(TimeSpan now, Func<bool> readPressure)
     {
-        _periodicAt = now + PeriodicInterval;
-        if (requested) AttemptIncident(now);
+        if (now >= _ioRecheckAt)
+        {
+            _ioPressure = readPressure();
+            _ioRecheckAt = now + IoProbeInterval;
+        }
+        return _ioPressure;
     }
+
     internal void AttemptIncident(TimeSpan now) => _incidentAt = now + IncidentInterval;
     internal void Resume(TimeSpan now, TimeSpan age)
     {
         if (age < TimeSpan.Zero) age = TimeSpan.Zero;
-        _periodicAt = now + PeriodicInterval - age;
         _incidentAt = now + IncidentInterval - age;
     }
 }

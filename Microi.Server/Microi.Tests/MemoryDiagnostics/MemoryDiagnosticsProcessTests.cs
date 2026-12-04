@@ -139,15 +139,13 @@ public sealed class MemoryDiagnosticsProcessTests : IDisposable
                 workload.Id.ToString(), Microi.MemoryDiagnostics.ProcessStartIdentity.Read(workload.Id).ToString(),
                 Guid.NewGuid().ToString("N"), evidence.FullName);
             await WaitForFileAsync(statePath, collector, TimeSpan.FromSeconds(15));
-            // 超过旧实现连续两次轮转的期限。真实负载持续分配，既检查文件也检查在线采样仍在推进。
+            // 使用持续分配的真实进程，验证健康启动和运行期间无原始跟踪，同时在线摘要继续推进。
             await Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
             var first = ReadState();
-            var raw = Assert.Single(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace"));
-            var bytes = new FileInfo(raw).Length;
+            Assert.Empty(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace"));
             await Task.Delay(TimeSpan.FromSeconds(14), TestContext.Current.CancellationToken);
             var current = ReadState();
-            Assert.Equal(raw, Assert.Single(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace")));
-            Assert.Equal(bytes, new FileInfo(raw).Length);
+            Assert.Empty(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace"));
             Assert.True(current.GetProperty("AllocationSamples").GetInt64() > first.GetProperty("AllocationSamples").GetInt64());
             Assert.Equal("LiveSummary", current.GetProperty("CaptureMode").GetString());
             Assert.Contains(current.GetProperty("Windows").EnumerateArray()
@@ -169,8 +167,8 @@ public sealed class MemoryDiagnosticsProcessTests : IDisposable
             await collector.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(55));
             Assert.Equal(0, collector.ExitCode);
             Assert.True(File.Exists(Path.Combine(evidence.FullName, "stacks-parent-exit.json")));
-            Assert.Equal(2, ReadState().GetProperty("CompletedRawSegments").GetInt64());
-            Assert.Equal(2, Directory.GetFiles(evidence.FullName, "allocation-*.nettrace").Length);
+            Assert.Equal(1, ReadState().GetProperty("CompletedRawSegments").GetInt64());
+            Assert.Single(Directory.GetFiles(evidence.FullName, "allocation-*.nettrace"));
         }
         finally
         {

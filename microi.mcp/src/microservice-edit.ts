@@ -166,7 +166,7 @@ async function removeSnapshot(metadata: string, id: string | undefined): Promise
   }
 }
 
-async function mergeText(base: string, local: string, remote: string): Promise<Buffer | undefined> {
+export async function mergeText(base: string, local: string, remote: string): Promise<Buffer | undefined> {
   for (const file of [base, local, remote]) {
     const stat = await fs.lstat(file);
     if (!stat.isFile() || stat.size > maxMergeBytes) return undefined;
@@ -376,6 +376,7 @@ export async function requirePreparedSourceEdit(
   options: Pick<SourceEditOptions, 'directory' | 'target' | 'readRemote' | 'track'>,
   editId: string | undefined,
   observed?: SourceEditSnapshot,
+  expectedPreviousSha256?: string,
 ): Promise<SourceEditSnapshot> {
   if (!editId || !idPattern.test(editId) || !options.directory) {
     throw new Error('SOURCE_EDIT_RECEIPT_REQUIRED：先调用 microi_prepare_microservice_edit 完整拉取、核验并合并，使用本地目录及返回的 editId。');
@@ -388,6 +389,13 @@ export async function requirePreparedSourceEdit(
   checkTarget(state, options.target, directory, remote.appId);
   if (!state?.base || state.pending || state.editId !== editId) {
     throw new Error('SOURCE_EDIT_RECEIPT_REQUIRED：工程未完成拉取和冲突合并。');
+  }
+  if (expectedPreviousSha256 !== undefined) {
+    // 只供进入重新拉取的路径使用。必须先证明调用方持有旧基线，禁止用最新哈希给旧文件续票。
+    if (state.base.remote.sha256 !== expectedPreviousSha256) {
+      throw new Error('SOURCE_EDIT_BASELINE_CHANGED：提供的源码哈希与原始编辑回执不一致。');
+    }
+    return state.base.remote;
   }
   if (!sameSnapshot(state.base.remote, remote)) {
     throw new Error(`SOURCE_EDIT_BASELINE_CHANGED：私有源码或运行世代已更新，请重新拉取、合并和构建。${SOURCE_EDIT_CONCURRENT_MESSAGE}`);

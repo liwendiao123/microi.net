@@ -443,6 +443,7 @@ test('MCP escalates to VS Code recovery when a refresh-issued token is immediate
 });
 test('saveEngineCode confirms an uncertain write by readback', async () => {
     const originalFetch = globalThis.fetch;
+    const initialCode = 'return { Code: 1 };';
     let storedCode = '';
     let storedResponseType = 'JSON';
     let updatePayload;
@@ -454,7 +455,8 @@ test('saveEngineCode confirms an uncertain write by readback', async () => {
                     Code: 1,
                     Data: {
                         ApiEngineKey: 'transport-probe',
-                        ApiV8Code: storedCode || 'return { Code: 1 };',
+                        ApiV8Code: storedCode || initialCode,
+                        SourceSha256: crypto.createHash('sha256').update(storedCode || initialCode).digest('hex'),
                         Version: 'v1.0.0',
                         ResponseType: storedResponseType,
                     },
@@ -470,7 +472,7 @@ test('saveEngineCode confirms an uncertain write by readback', async () => {
             }
             throw new Error(`Unexpected URL: ${url}`);
         };
-        const result = await createClient().saveEngineCode('transport-probe', 'return { Code: 1, Data: "ok" };', { functionDescription: '传输恢复测试', responseType: 'Stream' });
+        const result = await createClient().saveEngineCode('transport-probe', 'return { Code: 1, Data: "ok" };', { baseCode: initialCode, functionDescription: '传输恢复测试', responseType: 'Stream' });
         assert.equal(result.Code, 1);
         assert.equal(result.Data.RecoveredAfterTransportError, true);
         assert.match(storedCode, /return \{ Code: 1, Data: "ok" \};/);
@@ -485,6 +487,7 @@ test('saveEngineCode confirms an uncertain write by readback', async () => {
 });
 test('saveEngineCode blocks suspicious large source reduction unless explicitly confirmed', async () => {
     const originalFetch = globalThis.fetch;
+    const initialCode = `// full source\n${'var value = 1;\n'.repeat(700)}`;
     let updateCalls = 0;
     try {
         globalThis.fetch = async (input) => {
@@ -494,7 +497,8 @@ test('saveEngineCode blocks suspicious large source reduction unless explicitly 
                     Code: 1,
                     Data: {
                         ApiEngineKey: 'large-engine',
-                        ApiV8Code: `// full source\n${'var value = 1;\n'.repeat(700)}`,
+                        ApiV8Code: initialCode,
+                        SourceSha256: crypto.createHash('sha256').update(initialCode).digest('hex'),
                         Version: 'v1.0.0',
                     },
                     Msg: '',
@@ -506,15 +510,46 @@ test('saveEngineCode blocks suspicious large source reduction unless explicitly 
             }
             throw new Error(`Unexpected URL: ${url}`);
         };
-        await assert.rejects(createClient().saveEngineCode('large-engine', 'return { Code: 1 };'), /减少超过 15%/);
+        await assert.rejects(createClient().saveEngineCode('large-engine', 'return { Code: 1 };', { baseCode: initialCode }), /减少超过 15%/);
         assert.equal(updateCalls, 0);
-        const confirmed = await createClient().saveEngineCode('large-engine', 'return { Code: 1 };', { confirmLargeReduction: true });
+        const confirmed = await createClient().saveEngineCode('large-engine', 'return { Code: 1 };', { baseCode: initialCode, confirmLargeReduction: true });
         assert.equal(confirmed.Code, 1);
         assert.equal(updateCalls, 1);
     }
     finally {
         globalThis.fetch = originalFetch;
     }
+});
+test('saveEngineCode merges a change that wins the final write race and rejects a later overlapping change', async (t) => {
+    const originalFetch = globalThis.fetch;
+    const base = 'var left = 1;\n// a\n// b\n// c\n// d\nvar right = 1;\n';
+    const local = base.replace('left = 1', 'left = 2');
+    let remote = base;
+    let attempts = 0;
+    const hash = (source) => crypto.createHash('sha256').update(source).digest('hex');
+    t.after(() => { globalThis.fetch = originalFetch; });
+    globalThis.fetch = async (input, init) => {
+        const url = String(input);
+        if (url.endsWith('/GetApiEngineCode')) {
+            return jsonResponse({ Code: 1, Data: { ApiV8Code: remote, SourceSha256: hash(remote), Version: 'v1.0.0' } });
+        }
+        const payload = JSON.parse(String(init?.body || '{}'));
+        assert.equal(payload.ExpectedSourceSha256, hash(remote));
+        attempts += 1;
+        if (attempts === 1) {
+            remote = base.replace('right = 1', 'right = 4');
+            return jsonResponse({ Code: 409, Msg: 'SOURCE_BASELINE_CHANGED' });
+        }
+        remote = Buffer.from(payload.ApiV8CodeBase64, 'base64').toString('utf8');
+        return jsonResponse({ Code: 1, Data: { SourceSha256: hash(remote) } });
+    };
+    const client = createClient();
+    assert.equal((await client.saveEngineCode('shared', local, { baseCode: base })).Code, 1);
+    assert.match(remote, /left = 2[\s\S]+right = 4/u);
+    const conflict = await client.saveEngineCode('shared', base.replace('left = 1', 'left = 3'), { baseCode: base });
+    assert.equal(conflict.Code, 409);
+    assert.equal(attempts, 2);
+    assert.match(remote, /left = 2[\s\S]+right = 4/u);
 });
 test('saveEventCode confirms an uncertain write by readback', async () => {
     const originalFetch = globalThis.fetch;
@@ -529,6 +564,7 @@ test('saveEventCode confirms an uncertain write by readback', async () => {
                         FormEngineKey: 'diy_test',
                         EventType: 'SubmitAfterServerV8',
                         V8Code: storedCode || '// old',
+                        SourceSha256: crypto.createHash('sha256').update(storedCode || '// old').digest('hex'),
                     },
                     Msg: '',
                 });
@@ -540,7 +576,7 @@ test('saveEventCode confirms an uncertain write by readback', async () => {
             }
             throw new Error(`Unexpected URL: ${url}`);
         };
-        const result = await createClient().saveEventCode('diy_test', 'SubmitAfterServerV8', 'return { Code: 1 };', { functionDescription: '事件传输恢复测试' });
+        const result = await createClient().saveEventCode('diy_test', 'SubmitAfterServerV8', 'return { Code: 1 };', { baseCode: '// old', functionDescription: '事件传输恢复测试' });
         assert.equal(result.Code, 1);
         assert.equal(result.Data.RecoveredAfterTransportError, true);
         assert.match(storedCode, /return \{ Code: 1 \};/);

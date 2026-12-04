@@ -1,5 +1,5 @@
 import _u from "underscore";
-import { resolveV8ButtonVisibility, runV8ButtonVisibilityCode } from "@/utils/v8-button-visibility";
+import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCode } from "@/utils/v8-button-visibility";
 
 export default {
     methods: {
@@ -178,6 +178,7 @@ IsPermission(type) {
                 }
             } catch (error) {
                 self.DiyCommon.Tips("执行前端V8引擎代码出现错误[" + (btn.Name ? btn.Name : "") + "(显示条件)]：" + error.message, false);
+                return false;
             }
 
             // 性能监控：记录每个按钮的执行时间
@@ -206,44 +207,13 @@ IsPermission(type) {
                 }
             }
 
-            var v8Visible = resolveV8ButtonVisibility(V8, v8CodeShowResult);
-            if (v8Visible !== null) {
-                return v8Visible;
-            }
-
-            if (self.GetCurrentUser._IsAdmin === true) {
-                return true;
-            }
-
-            // 性能优化：优先使用缓存的权限数据
-            var roleLimitModel = V8._cachedRoleLimit;
-            if (!roleLimitModel) {
-                roleLimitModel = self.GetCurrentUser._RoleLimits.filter(item => item.FkId === self.SysMenuId);
-            }
-
-            if (roleLimitModel.length > 0) {
-                var result = false;
-                roleLimitModel.forEach((element) => {
-                    // 兼容 Permission 为字符串或数组的情况
-                    var permission = element.Permission;
-                    if (typeof permission === 'string') {
-                        try { permission = JSON.parse(permission); } catch(e) { /* 保持原字符串 */ }
-                    }
-                    if (Array.isArray(permission)) {
-                        if (permission.includes(btn.Id)) {
-                            result = true;
-                        }
-                    } else if (typeof permission === 'string') {
-                        if (permission.indexOf(btn.Id) > -1) {
-                            result = true;
-                        }
-                    }
-                });
-                return result;
-            }
-
-            // 没有配置角色按钮权限时，显示条件未明确返回 false 则默认显示。
-            return true;
+            return canShowMenuButton({
+                user: self.GetCurrentUser,
+                menuId: self.SysMenuId,
+                buttonId: btn.Id,
+                visible: resolveV8ButtonVisibility(V8, v8CodeShowResult),
+                menuLimits: V8._cachedRoleLimit,
+            });
         },
         IsMicroiStoreInstallButton(btn, row) {
             var self = this;

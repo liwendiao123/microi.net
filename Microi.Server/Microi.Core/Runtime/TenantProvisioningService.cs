@@ -551,13 +551,17 @@ namespace Microi.net
                     TenantProvisioningProgressContract.HostProvisioningCompletedStep,
                     "数据库升级检查完成，正在提交租户创建结果");
 
+                var frontendIngress = request.PublicTrialTaskRecord == null
+                    ? await SaasTenantFrontendIngress.EnsureAsync(tenantKey, domainName)
+                    : null;
                 var success = new DosResult(1, new
                 {
                     OsClient = tenantKey,
                     DbName = dbName,
                     SystemName = systemName,
                     DomainName = domainName,
-                    Url = "https://" + domainName,
+                    Url = domainName.Contains("://", StringComparison.Ordinal) ? domainName : "https://" + domainName,
+                    FrontendIngress = frontendIngress,
                     OsClientType = osClientType,
                     OsClientNetwork = osClientNetwork,
                     DbType = OsClientDefault.OsClientDbType,

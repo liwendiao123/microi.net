@@ -29,6 +29,7 @@ import {
 } from './token-utils.js';
 import { assertPayloadSourceIntegrity, assertSourceIntegrity } from './source-integrity.js';
 import { prepareV8VersionedCode } from './v8-version.js';
+import { mergeV8SourceText, v8SourceSha256 } from './v8-source-merge.js';
 import { readWorkspaceCredentials, unprotectSessionToken, protectSessionToken, isProtectedSessionToken } from './workspace-protected-credentials.js';
 
 /** Microi 后端登录身份失效错误码（与 diy_lang 表中 NoLogin 一致） */
@@ -182,7 +183,21 @@ export interface OcrRecognizeRequest {
   ReturnWordBox?: boolean;
   RasterizePdf?: boolean;
   PdfRotation?: 0 | 90 | 180 | 270;
+  ImagePreprocess?: OcrImageOptions;
   Video?: OcrVideoOptions;
+}
+
+export interface OcrImageRegion {
+  X: number;
+  Y: number;
+  Width: number;
+  Height: number;
+}
+
+export interface OcrImageOptions {
+  Crop?: OcrImageRegion;
+  Rotation?: 0 | 90 | 180 | 270;
+  UpscaleSmallText?: boolean;
 }
 
 export interface OcrVideoOptions {
@@ -232,6 +247,15 @@ export interface OcrRecognizeResult {
   AverageConfidence?: number;
   PageCount?: number;
   ElapsedMilliseconds?: number;
+  ImageTransform?: {
+    SourceWidth: number;
+    SourceHeight: number;
+    Crop: OcrImageRegion;
+    Rotation: number;
+    Scale: number;
+    Width: number;
+    Height: number;
+  };
   Pages?: OcrPage[];
   TextTruncated?: boolean;
   SampledFrameCount?: number;
@@ -754,6 +778,7 @@ export interface ApiEngine {
   ApiRoutes?: string;
   Category: string;
   ApiV8Code?: string;
+  SourceSha256?: string;
   Code?: string;
   ApiRemark?: string;
   Description?: string;
@@ -767,6 +792,7 @@ export interface ApiEngine {
 }
 
 export interface V8Event {
+  SourceSha256?: string;
   Id: string;
   FormEngineKey: string;
   Description: string;
@@ -2260,6 +2286,19 @@ export class MicroiClient {
     return this.get(API.GET_ADMINISTRATIVE_CAPABILITIES);
   }
 
+  async inspectSaasPortalMounts(): Promise<ApiResponse> {
+    return this.get('/api/SaasPortal/Inspect');
+  }
+
+  async saveSaasPortalMount(input: {
+    key: string; enabled: boolean; title: string; expectedRevision: string;
+  }): Promise<ApiResponse> {
+    return this.post('/api/SaasPortal/Save', {
+      Key: input.key, Enabled: input.enabled, Title: input.title, ExpectedRevision: input.expectedRevision,
+    }, { timeoutMs: this.writeRequestTimeoutMs, operationName: 'Save SaaS portal mount',
+      allowNativeFallback: false, redirect: 'error' });
+  }
+
   async manageSaasMinio(input: { action: 'Inspect' | 'Probe' | 'Save'; expectedRevision?: string;
     confirmExecution?: string; configuration?: Record<string, unknown> }): Promise<ApiResponse> {
     return this.post('/api/V8Engine/ManageSaasMinio', {
@@ -2664,6 +2703,12 @@ export class MicroiClient {
    * OsClient 均不属于本方法参数，避免 MCP 把后端网关变成任意 HTTP 代理。
    */
   async recognizeOcr(input: OcrRecognizeRequest): Promise<ApiResponse<OcrRecognizeResult>> {
+    if (input.ImagePreprocess) {
+      const capability = await this.describeOcr();
+      if (capability.Code !== 1 || capability.Data?.ImagePreprocessProtocolVersion !== 1) {
+        throw new Error('当前 API 未声明 OCR 图片预处理协议 v1，文件未发送。请升级后端并更新 SaaS 引擎应用。');
+      }
+    }
     if (input.Video) {
       const status = await this.getStatus();
       if (status.Code !== 1 || Number((status.Data as Record<string, unknown> | undefined)?.OcrVideoProtocolVersion) !== 1) {
@@ -2672,18 +2717,20 @@ export class MicroiClient {
     }
     return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, input, {
       timeoutMs: OCR_REQUEST_TIMEOUT_MS,
+      ...(input.ImagePreprocess ? { allowNativeFallback: false } : {}),
       operationName: `OCR recognize ${input.FileName || 'unnamed file'}`,
     });
   }
 
   async startOcrTask(input: OcrRecognizeRequest, requestId: string): Promise<ApiResponse<OcrRecognizeResult>> {
     if (!/^[A-Za-z0-9_-]{8,100}$/u.test(requestId)) throw new Error('异步 OCR 需要稳定且有效的 requestId。');
-    const capability = await this.post<Record<string, unknown>>(API.OCR_RECOGNIZE, { Action: 'Describe' }, {
-      timeoutMs: 15_000, operationName: 'OCR background capability', allowNativeFallback: false,
-    });
+    const capability = await this.describeOcr();
     if (capability.Code !== 1 || capability.Data?.Protocol !== 'Microi.OCR/2'
         || capability.Data?.SupportsBackgroundTasks !== true) {
       throw new Error('当前 API 未安装 OCR 持久任务协议，文件未提交；请先更新 SaaS 引擎应用。');
+    }
+    if (input.ImagePreprocess && capability.Data?.ImagePreprocessProtocolVersion !== 1) {
+      throw new Error('当前 API 未声明 OCR 图片预处理协议 v1，文件未提交。请升级后端并更新 SaaS 引擎应用。');
     }
     if (input.Video) {
       const status = await this.getStatus();
@@ -2693,6 +2740,12 @@ export class MicroiClient {
     }
     return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, { ...input, Action: 'Submit', RequestId: requestId }, {
       timeoutMs: 15_000, operationName: 'Submit persistent OCR task', allowNativeFallback: false,
+    });
+  }
+
+  private describeOcr(): Promise<ApiResponse<Record<string, unknown>>> {
+    return this.post<Record<string, unknown>>(API.OCR_RECOGNIZE, { Action: 'Describe' }, {
+      timeoutMs: 15_000, operationName: 'OCR capability', allowNativeFallback: false,
     });
   }
 
@@ -2752,6 +2805,8 @@ export class MicroiClient {
   }
 
   async saveEngineCode(apiEngineKey: string, code: string, options?: {
+    expectedSourceSha256?: string;
+    baseCode?: string;
     functionDescription?: string;
     changeSummary?: string;
     confirmLargeReduction?: boolean;
@@ -2760,14 +2815,32 @@ export class MicroiClient {
     apiRoutes?: string | string[];
     /** @deprecated Compatibility alias. true maps to v8Limit=false. */
     v8Unlimited?: boolean;
-  }): Promise<ApiResponse> {
+  }, retries = 1): Promise<ApiResponse> {
     assertSourceIntegrity(code, `保存接口引擎 ${apiEngineKey}`);
-    let remote: ApiEngine | undefined;
-    try {
-      const remoteResult = await this.getEngineCode(apiEngineKey);
-      remote = remoteResult.Code === 1 ? remoteResult.Data : undefined;
-    } catch {
-      remote = undefined;
+    const remoteResult = await this.getEngineCode(apiEngineKey);
+    const remote = remoteResult.Code === 1 ? remoteResult.Data : undefined;
+    const observedHash = remote?.SourceSha256;
+    const baseline = options?.baseCode;
+    const expectedHash = options?.expectedSourceSha256 ?? (baseline === undefined ? undefined : v8SourceSha256(baseline));
+    if (!expectedHash || (baseline !== undefined && v8SourceSha256(baseline) !== expectedHash)) {
+      return { Code: 0, Data: null, Msg: 'SOURCE_BASELINE_REQUIRED：传入编辑前读取的源码正文或 SourceSha256。' };
+    }
+    const remoteCode = remote?.ApiV8Code ?? remote?.Code ?? '';
+    if (!observedHash || observedHash !== v8SourceSha256(remoteCode)) {
+      return { Code: 0, Data: null, Msg: '远端缺少可验证的源码提交基线，或读取失败。请核对 API 版本和连接。' };
+    }
+    const localCode = code;
+    if (expectedHash !== observedHash) {
+      if (baseline === undefined) {
+        return { Code: 409, Data: { SourceSha256: observedHash }, Msg: 'SOURCE_BASELINE_CHANGED：需要编辑前源码执行三方合并。' };
+      }
+      // 各方改动均参与合并。重叠、二进制或超出大小上限时保留远端和本地原文，拒绝自动覆盖。
+      const merged = await mergeV8SourceText(baseline, localCode, remoteCode);
+      if (merged === undefined) {
+        return { Code: 409, Data: { SourceSha256: observedHash }, Msg: 'SOURCE_MERGE_CONFLICT：本地与远端改动重叠，请核对三份源码并解决冲突。' };
+      }
+      code = merged;
+      assertSourceIntegrity(code, `合并接口引擎 ${apiEngineKey}`);
     }
     const remoteSource = normalizeCodeForComparison(remote?.ApiV8Code || remote?.Code);
     const nextSource = normalizeCodeForComparison(code);
@@ -2796,6 +2869,7 @@ export class MicroiClient {
       OsClient: this.config.osClient,
       ApiEngineKey: apiEngineKey,
       ApiV8CodeBase64: Buffer.from(prepared.code, 'utf8').toString('base64'),
+      ExpectedSourceSha256: observedHash,
       Version: prepared.version,
       ChangeSummary: prepared.changeHistory,
       ...(requestedV8Limit === undefined ? {} : { V8Limit: requestedV8Limit ? 1 : 0 }),
@@ -2816,6 +2890,9 @@ export class MicroiClient {
         timeoutMs: this.writeRequestTimeoutMs,
         operationName: `保存接口引擎 ${apiEngineKey}`,
       });
+      if (result.Code === 409 && baseline !== undefined && retries > 0) {
+        return this.saveEngineCode(apiEngineKey, localCode, options, retries - 1);
+      }
       if (result.Code !== 1
         || (requestedV8Limit === undefined
           && options?.responseType === undefined
@@ -3689,15 +3766,31 @@ export class MicroiClient {
     }, options);
   }
 
-  async saveEventCode(formEngineKey: string, eventType: string, code: string, options?: { functionDescription?: string; changeSummary?: string }): Promise<ApiResponse> {
+  async saveEventCode(formEngineKey: string, eventType: string, code: string, options?: {
+    functionDescription?: string; changeSummary?: string; expectedSourceSha256?: string; baseCode?: string;
+  }, retries = 1): Promise<ApiResponse> {
     eventType = normalizeTableV8Event(eventType);
     assertSourceIntegrity(code, `保存 V8 事件 ${formEngineKey}/${eventType}`);
-    let remote: V8Event | undefined;
-    try {
-      const remoteResult = await this.getEventCode(formEngineKey, eventType);
-      remote = remoteResult.Code === 1 ? remoteResult.Data : undefined;
-    } catch {
-      remote = undefined;
+    const baseline = options?.baseCode;
+    const expectedHash = options?.expectedSourceSha256 ?? (baseline === undefined ? undefined : v8SourceSha256(baseline));
+    if (!expectedHash || (baseline !== undefined && v8SourceSha256(baseline) !== expectedHash)) {
+      return { Code: 0, Data: null, Msg: 'SOURCE_BASELINE_REQUIRED：传入编辑前读取的源码正文或 SourceSha256。' };
+    }
+    const remoteResult = await this.getEventCode(formEngineKey, eventType);
+    const remote = remoteResult.Code === 1 ? remoteResult.Data : undefined;
+    const remoteCode = remote?.V8Code ?? remote?.Code ?? '';
+    const observedHash = remote?.SourceSha256;
+    if (!observedHash || observedHash !== v8SourceSha256(remoteCode)) {
+      return { Code: 0, Data: null, Msg: '远端缺少可验证的表单事件基线，或读取失败。请核对 API 版本和连接。' };
+    }
+    const localCode = code;
+    if (expectedHash !== observedHash) {
+      const merged = baseline === undefined ? undefined : await mergeV8SourceText(baseline, localCode, remoteCode);
+      if (merged === undefined) {
+        return { Code: 409, Data: { SourceSha256: observedHash }, Msg: 'SOURCE_MERGE_CONFLICT：请用原始基线核对表单事件的双方修改。' };
+      }
+      code = merged;
+      assertSourceIntegrity(code, `合并表单事件 ${formEngineKey}/${eventType}`);
     }
     const prepared = !code.trim() ? { code: '', version: undefined, changeHistory: undefined } : prepareV8VersionedCode({
       kind: 'V8Event',
@@ -3714,13 +3807,18 @@ export class MicroiClient {
       FormEngineKey: formEngineKey,
       EventType: eventType,
       V8Code: prepared.code,
+      ExpectedSourceSha256: observedHash,
       ...(prepared.version ? { Version: prepared.version, ChangeHistory: prepared.changeHistory } : {}),
     };
     try {
-      return await this.post(API.UPDATE_EVENT_CODE, payload, {
+      const result = await this.post(API.UPDATE_EVENT_CODE, payload, {
         timeoutMs: this.writeRequestTimeoutMs,
         operationName: `保存 V8 事件 ${formEngineKey}/${eventType}`,
       });
+      if (result.Code === 409 && baseline !== undefined && retries > 0) {
+        return this.saveEventCode(formEngineKey, eventType, localCode, options, retries - 1);
+      }
+      return result;
     } catch (error) {
       if (!this.isUncertainWriteError(error)) throw error;
       const verification = await this.pollReadback(

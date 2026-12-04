@@ -186,10 +186,47 @@ return {
 | `UseTextlineOrientation` | boolean | 否 | 启用文本行方向分类 |
 | `TextRecScoreThresh` | number | 否 | 0～1；只能提高租户最低阈值，不能降低 |
 | `ReturnWordBox` | boolean | 否 | 上游支持时返回字级框；普通全文识别可关闭以减小响应 |
+| `ImagePreprocess` | object | 否 | 对 PNG/JPEG 选择已知方向、原图区域或小字放大 |
 
 支持 `PDF`、`PNG`、`JPEG/JPG`、`BMP`、`GIF`、`TIFF/TIF`、`WebP`。平台同时检查 Base64、文件魔数和扩展名，不能通过伪造后缀绕过格式限制。
 
 完整 V8 方法索引见 [V8 函数－后端](../v8-engine/v8-server.md#v8-ocr)，文件接收与上传方式见 [接口引擎](../v8-engine/api-engine.md#接口配置) 和 [分布式存储](../more/hdfs.md)。
+
+## 图片识别提速与小字放大
+
+选项由业务场景决定。已经摆正的截图可以省去文档旋转和展平。固定版式只读某个区域时，
+先裁剪再识别可以减少模型处理的内容。低清小字可试用放大，按关键字段正确率和耗时验收。
+
+| 场景 | `ImagePreprocess` 选项 | 处理方式 |
+| --- | --- | --- |
+| 已经摆正的截图 | `{ Rotation: 0 }` | 直接提交原图片，省略上游文档方向分类与展平 |
+| 已知图片需要转正 | `{ Rotation: 270 }` | 顺时针旋转，接受 0、90、180、270 |
+| 固定模板取字段 | `{ Crop: { X: 80, Y: 120, Width: 920, Height: 260 } }` | 裁剪原图像素范围，再识别该区域 |
+| 低清小字 | `{ UpscaleSmallText: true }` | 所选区域最长边不超过 640 像素时按 2 倍放大 |
+
+```javascript
+return await V8.OCR.Recognize({
+  FileName: 'delivery.png',
+  FileByteBase64: V8.FilesByteBase64.delivery,
+  ImagePreprocess: {
+    Crop: { X: 80, Y: 120, Width: 920, Height: 260 },
+    Rotation: 0
+  }
+});
+```
+
+框选用原图像素，右边界和下边界不包含在范围内。平台按裁剪、旋转方向和放大倍率处理，
+`Polygon` 仍返回原图坐标。实际变换时，`ImageTransform` 返回原图尺寸、裁剪框与送识别的尺寸。
+`UseDocOrientationClassify` 和 `UseDocUnwarping` 必须省略或设为 `false`，
+`UseTextlineOrientation` 可按需开启。省略 `ImagePreprocess` 时由原识别设置处理。
+
+该选项适用于 8 MiB 内的 PNG/JPEG。需要解码时还校验 8 Mi 像素、单边 8192 像素、
+单帧和正常 EXIF 方向。图片处理及唯一一次上游调用共用租户时限。方向未知、拍照文档需展平、
+PDF 或视频时，使用对应的原有识别选项。放大可能增加处理时间，关键编号仍须核验。
+
+同步 HTTP 和持久任务传 `ImagePreprocess`，专用 MCP 传 `imagePreprocess`，
+内部字段名一致。更新含此能力的 API 及 SaaS 引擎后，`Action: "Describe"` 回读
+`ImagePreprocessProtocolVersion: 1` 再使用。采用新版 MCP 工具时可通过 `describe_tool` 核对参数。
 
 ## PDF 与发票
 

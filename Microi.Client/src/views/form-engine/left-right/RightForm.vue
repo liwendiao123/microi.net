@@ -248,7 +248,7 @@ import { defineAsyncComponent, computed } from "vue";
 import DynamicComponentCache from "@/utils/dynamicComponentCache.js";
 import { useDiyStore } from "@/pinia";
 import _ from "underscore";
-import { resolveV8ButtonVisibility, runV8ButtonVisibilityCode } from "@/utils/v8-button-visibility";
+import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCode } from "@/utils/v8-button-visibility";
 import { isModuleBannerHidden } from "@/views/form-engine/utils/module-banner-visibility.js";
 
 export default {
@@ -827,32 +827,13 @@ export default {
             } catch (error) {
                 self.DiyCommon.Tips("执行前端V8引擎代码出现错误：" + error.message, false);
             }
-            var result = false;
-            var v8Visible = resolveV8ButtonVisibility(V8, v8CodeShowResult);
-            if (v8Visible !== null) {
-                return v8Visible;
-            }
-            //------------------------------------------------------
-
-            if (self.GetCurrentUser._IsAdmin === true) {
-                
-                return true;
-            }
-            var roleLimitModel = _.where(self.GetCurrentUser._RoleLimits, {
-                FkId: self.SysMenuId
+            return canShowMenuButton({
+                user: self.GetCurrentUser,
+                menuId: self.SysMenuId,
+                buttonId: btn.Id,
+                visible: resolveV8ButtonVisibility(V8, v8CodeShowResult),
+                viewOnly: self.TableChildFormMode === "View",
             });
-            if (self.TableChildFormMode != "View" && roleLimitModel.length > 0) {
-                roleLimitModel.forEach((element) => {
-                    if (element.Permission.indexOf(btn.Id) > -1) {
-                        result = true;
-                    }
-                });
-                
-                return result;
-            }
-
-            // 没有配置角色按钮权限时，显示条件未明确返回 false 则默认显示。
-            return self.TableChildFormMode != "View";
         },
         SetV8DefaultValue(V8, field) {
             var self = this;

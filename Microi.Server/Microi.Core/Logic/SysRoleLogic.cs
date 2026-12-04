@@ -37,10 +37,65 @@ namespace Microi.net
         private static readonly HashSet<string> AllowedDirectTablePermissions =
             new HashSet<string>(new[] { "Read", "Add", "Edit", "Del" }, StringComparer.OrdinalIgnoreCase);
 
+        internal const string BuiltInAdministratorRoleId = "5db47859-35a3-411a-a1f7-99482e057d24";
+
         public static List<string> CantUpt = new List<string>()
         {
-            "5DB47859-35A3-411A-A1F7-99482E057D24".ToLower()
+            BuiltInAdministratorRoleId
         };
+
+        internal static bool IsProtectedAdministratorRole(SysRole role)
+        {
+            return role != null
+                && (string.Equals(role.Id, BuiltInAdministratorRoleId, StringComparison.OrdinalIgnoreCase)
+                    || (role.Level >= DiyCommon.MaxRoleLevel && string.IsNullOrWhiteSpace(role.TenantId)));
+        }
+
+        internal static int ResolveUpdatedRoleLevel(SysRole storedRole, int? requestedLevel, bool companyScopedActor)
+        {
+            // 内置角色由安装时的固定 Id 标识。即使历史数据已降级，也不能再进入公司角色的级别上限分支。
+            if (IsProtectedAdministratorRole(storedRole))
+                return DiyCommon.MaxRoleLevel;
+
+            var level = requestedLevel ?? storedRole.Level;
+            return companyScopedActor && level >= DiyCommon.MaxRoleLevel ? DiyCommon.MaxRoleLevel - 1 : level;
+        }
+
+        internal static List<SysRoleLimits> NormalizeMenuRoleLimits(IEnumerable<SysRoleLimits> requested)
+        {
+            if (requested == null) return null;
+            var byMenu = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var grant in requested)
+            {
+                var menuId = grant?.Id?.Trim();
+                if (string.IsNullOrEmpty(menuId)) throw new FormatException("菜单授权缺少菜单 Id。");
+                var permissions = string.IsNullOrWhiteSpace(grant.Permission) ? new JArray() : JArray.Parse(grant.Permission);
+                if (permissions.Count > 500 || permissions.Any(item => item.Type != JTokenType.String || item.ToString().Length > 200))
+                    throw new FormatException("菜单授权必须是有效的权限标识数组。");
+                if (!byMenu.TryGetValue(menuId, out var keys))
+                    byMenu[menuId] = keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Read" };
+                foreach (var permission in permissions.Values<string>().Select(value => value.Trim()))
+                    if (permission.Length != 0) keys.Add(permission);
+            }
+            return byMenu.Select(item => new SysRoleLimits
+            {
+                Id = item.Key, Permission = JsonConvert.SerializeObject(item.Value)
+            }).ToList();
+        }
+
+        private static void ReplaceRoleLimits(DbTrans trans, string roleId, string type, List<SysRoleLimits> limits)
+        {
+            if (limits == null) return;
+            // 角色及其授权同事务提交，避免删除旧授权后写入失败时把角色留在无权限状态。
+            trans.Delete<SysRoleLimit>(row => row.RoleId == roleId && row.Type == type);
+            if (limits.Count == 0) return;
+            var now = DateTime.Now;
+            trans.Insert(limits.Select(limit => new SysRoleLimit
+            {
+                Id = Ulid.NewUlid().ToString(), RoleId = roleId, FkId = limit.Id, Type = type,
+                CreateTime = now, Permission = limit.Permission
+            }).ToList());
+        }
 
         private static DosResult ValidateRoleMutationAdministrator(
             DbSession dbSession,
@@ -78,7 +133,9 @@ namespace Microi.net
             foreach (var sysUser in allSysUser)
             {
                 var sysUserRoleIds = PlatformAdministratorSecurity.ParseRoleIds(sysUser.RoleIds);
-                var maxLevel = allSysRole
+                var maxLevel = string.Equals(sysUser.Account, "admin", StringComparison.OrdinalIgnoreCase)
+                    ? DiyCommon.MaxRoleLevel
+                    : allSysRole
                     .Where(role => sysUserRoleIds.Contains(
                         role.Id,
                         StringComparer.OrdinalIgnoreCase))
@@ -87,8 +144,7 @@ namespace Microi.net
                     .Max();
                 if (sysUser.Level != maxLevel)
                 {
-                    sysUser.Level = maxLevel;
-                    dbSession.Update(sysUser);
+                    dbSession.Update<SysUser>(SysUser._.Level, maxLevel, d => d.Id == sysUser.Id);
                 }
             }
         }
@@ -436,46 +492,29 @@ namespace Microi.net
             }
             param.TableRoleLimits = normalizedTableRoleLimits;
 
-            var count = dbSession.Insert(model);
-            if (count > 0)
+            List<SysRoleLimits> menuLimits;
+            try
             {
-                //如果传入了菜单权限
-                if (param.SysRoleLimits != null && param.SysRoleLimits.Any())
-                {
-                    //SysRoleLimitRepository.Delete(d => d.RoleId == model.Id && d.Type == "Menu");
-                    dbSession.Delete<SysRoleLimit>(d => d.RoleId == model.Id && d.Type == "Menu");
-                    var sysRoleLimitList = new List<SysRoleLimit>();
-                    foreach (var roleLimit in param.SysRoleLimits)
-                    {
-                        sysRoleLimitList.Add(new SysRoleLimit()
-                        {
-                            Id = Ulid.NewUlid().ToString(),
-                            RoleId = model.Id,
-                            FkId = roleLimit.Id,
-                            Type = "Menu",
-                            CreateTime = DateTime.Now,
-                            Permission = roleLimit.Permission
-                        });
-                    }
-                    //SysRoleLimitRepository.Insert(sysRoleLimitList);
-                    var count2 = dbSession.Insert(sysRoleLimitList);
-                }
-                if (param.TableRoleLimits != null && param.TableRoleLimits.Any())
-                {
-                    dbSession.Delete<SysRoleLimit>(d => d.RoleId == model.Id && d.Type == "Table");
-                    var tableRoleLimitList = param.TableRoleLimits.Select(roleLimit => new SysRoleLimit()
-                    {
-                        Id = Ulid.NewUlid().ToString(),
-                        RoleId = model.Id,
-                        FkId = roleLimit.Id,
-                        Type = "Table",
-                        CreateTime = DateTime.Now,
-                        Permission = roleLimit.Permission
-                    }).ToList();
-                    dbSession.Insert(tableRoleLimitList);
-                }
-                await FormEngineAuthorizationCache.InvalidateAsync(param.OsClient);
+                menuLimits = NormalizeMenuRoleLimits(param.SysRoleLimits);
             }
+            catch (Exception error) when (error is FormatException || error is JsonException)
+            {
+                return new DosResult(0, null, "菜单授权格式无效，请刷新权限列表后重试。");
+            }
+
+            int count;
+            using (var trans = dbSession.BeginTransaction())
+            {
+                count = trans.Insert(model);
+                if (count > 0)
+                {
+                    ReplaceRoleLimits(trans, model.Id, "Menu", menuLimits);
+                    ReplaceRoleLimits(trans, model.Id, "Table", normalizedTableRoleLimits);
+                    trans.Commit();
+                }
+                else trans.Rollback();
+            }
+            if (count > 0) await FormEngineAuthorizationCache.InvalidateAsync(param.OsClient);
             return new DosResult(count > 0 ? 1 : 0, model, count > 0 ? "" : DiyMessage.GetLang(param.OsClient, "Line0", param._Lang));
         }
 
@@ -515,11 +554,15 @@ namespace Microi.net
             {
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "NoAccount", param._Lang));
             }
-            var isNeedSyncSysUserLevel = false;
-            if (model.Level != param.Level)
+            var protectedRole = IsProtectedAdministratorRole(model);
+            if (protectedRole && (param.IsDeleted == 1
+                || (param.Level.HasValue && param.Level.Value != DiyCommon.MaxRoleLevel)))
             {
-                isNeedSyncSysUserLevel = true;
+                return new DosResult(0, null, "平台超级管理员角色级别固定为 9999，并且禁止删除。");
             }
+            var previousLevel = model.Level;
+            var effectiveLevel = ResolveUpdatedRoleLevel(model, param.Level,
+                !param._CurrentUser["TenantId"].Val<string>().DosIsNullOrWhiteSpace());
 
             #region  通用修改
 
@@ -561,6 +604,7 @@ namespace Microi.net
             //model = modelJson.ToObject<SysRole>();
 
             model = MapperHelper.MapNotNull<object, SysRole>(param);
+            model.Level = effectiveLevel;
 
             #endregion end
 
@@ -571,15 +615,6 @@ namespace Microi.net
             //model.DeptIds = JsonHelper.Serialize(param.DeptIds, Formatting.None);
 
             //var count = SysRoleRepository.Update(model);
-
-            if (param._CurrentUser != null 
-                && !param._CurrentUser["TenantId"].Val<string>().DosIsNullOrWhiteSpace())
-            {
-                if (model.Level >= DiyCommon.MaxRoleLevel)
-                {
-                    model.Level = DiyCommon.MaxRoleLevel - 1;
-                }
-            }
 
             var directGrantValidation = NormalizeDirectTableRoleLimits(
                 dbSession,
@@ -594,87 +629,30 @@ namespace Microi.net
             }
             param.TableRoleLimits = normalizedTableRoleLimits;
 
-            var count = dbSession.Update(model);
-
-            //更新SysUser表的Level
-            if (count > 0 && isNeedSyncSysUserLevel)
+            List<SysRoleLimits> menuLimits;
+            try
             {
-                // Role mutation is a control-plane write. Complete the denormalized
-                // user-level sync on the primary database before invalidating the
-                // shared authorization epoch and returning. A background Task.Run
-                // leaves a window where a demoted administrator can reuse stale Level.
+                menuLimits = NormalizeMenuRoleLimits(param.SysRoleLimits);
+            }
+            catch (Exception error) when (error is FormatException || error is JsonException)
+            {
+                return new DosResult(0, null, "菜单授权格式无效，请刷新权限列表后重试。");
+            }
+
+            using (var trans = dbSession.BeginTransaction())
+            {
+                var count = trans.Update(model);
+                if (count <= 0 && trans.From<SysRole>().Where(row => row.Id == model.Id && row.IsDeleted != 1).Count() == 0)
+                {
+                    trans.Rollback();
+                    return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "NoAccount", param._Lang));
+                }
+                ReplaceRoleLimits(trans, model.Id, "Menu", menuLimits);
+                ReplaceRoleLimits(trans, model.Id, "Table", normalizedTableRoleLimits);
+                trans.Commit();
+            }
+            if (previousLevel != effectiveLevel)
                 SyncUserLevelsForRole(dbSession, model.Id);
-            }
-
-            //计算排序
-            if (param.ParentId != null && param.Sort != null)
-            {
-                ////查询出该ParentId下所有子项
-                ////var allChild = SysBaseDataRepository.Query(d => d.ParentId == param.ParentId && d.Id != model.Id, d => d.Sort, "asc");
-                //var allChild = dbSession.From<SysBaseData>()
-                //                    .Where(d => d.ParentId == param.ParentId && d.Id != model.Id)
-                //                    .OrderBy(d => d.Sort)
-                //                    .ToList();
-                //var tIndex = 0;
-                //foreach (var item in allChild)
-                //{
-                //    if (tIndex != param.Sort)
-                //    {
-                //        item.Sort = tIndex;
-                //    }
-                //    else
-                //    {
-                //        //如果到了本次循环的数据，则排序立即再次+1
-                //        tIndex++;
-                //        item.Sort = tIndex;
-                //    }
-                //    tIndex++;
-                //}
-                ////SysBaseDataRepository.Update(allChild);
-                //dbSession.Update(allChild);
-            }
-
-            //如果传入了菜单权限
-            if (param.SysRoleLimits != null)
-            {
-                //var menus = await new SysMenuLogic().GetSysMenu(new SysMenuParam() {
-                //    Ids = param.SysMenuIds
-                //});
-                //SysRoleLimitRepository.Delete(d => d.RoleId == model.Id && d.Type == "Menu");
-                dbSession.Delete<SysRoleLimit>(d => d.RoleId == model.Id && d.Type == "Menu");
-                var sysRoleLimitList = new List<SysRoleLimit>();
-                foreach (var roleLimit in param.SysRoleLimits)
-                {
-                    sysRoleLimitList.Add(new SysRoleLimit()
-                    {
-                        Id = Ulid.NewUlid().ToString(),
-                        RoleId = model.Id,
-                        FkId = roleLimit.Id,
-                        Type = "Menu",
-                        CreateTime = DateTime.Now,
-                        Permission = roleLimit.Permission
-                    });
-                }
-                //SysRoleLimitRepository.Insert(sysRoleLimitList);
-                var count2 = dbSession.Insert(sysRoleLimitList);
-            }
-            if (param.TableRoleLimits != null)
-            {
-                dbSession.Delete<SysRoleLimit>(d => d.RoleId == model.Id && d.Type == "Table");
-                var tableRoleLimitList = param.TableRoleLimits.Select(roleLimit => new SysRoleLimit()
-                {
-                    Id = Ulid.NewUlid().ToString(),
-                    RoleId = model.Id,
-                    FkId = roleLimit.Id,
-                    Type = "Table",
-                    CreateTime = DateTime.Now,
-                    Permission = roleLimit.Permission
-                }).ToList();
-                if (tableRoleLimitList.Any())
-                {
-                    dbSession.Insert(tableRoleLimitList);
-                }
-            }
 
             await FormEngineAuthorizationCache.InvalidateAsync(param.OsClient);
             return new DosResult(1);
@@ -692,7 +670,7 @@ namespace Microi.net
             {
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "ParamError", param._Lang));
             }
-            if (CantUpt.Contains(param.Id))// && param._CurrentSysUser.Account.ToLower() != "admin"
+            if (string.Equals(param.Id, BuiltInAdministratorRoleId, StringComparison.OrdinalIgnoreCase))
             {
                 return new DosResult(0, null, "系统内置默认角色禁止删除！");
             }
@@ -710,6 +688,10 @@ namespace Microi.net
             if (model == null)
             {
                 return new DosResult(0, null, DiyMessage.GetLang(param.OsClient, "NoExistData", param._Lang) + " Id：" + param.Id);
+            }
+            if (IsProtectedAdministratorRole(model))
+            {
+                return new DosResult(0, null, "平台超级管理员角色禁止删除。");
             }
             model.IsDeleted = 1;
             //var count = SysRoleRepository.Delete(param.Id);

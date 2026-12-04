@@ -4,6 +4,7 @@ import packageInfo from "../package.json";
 // 延迟导入组件注册函数，只在需要时同步执行
 import { RegMicroiComponents } from "./utils/microi.net.import.js";
 import { DiyCommon } from "./utils/diy.common.js";
+import { getPortalFrame, notifyPortalParent } from "./utils/saas-portal-frame.js";
 import LocalStorageManager from "./utils/localStorage-manager.js";
 import { Base64 } from "js-base64";
 import Cookies from "js-cookie";
@@ -266,7 +267,7 @@ async function initApp() {
         await DiyOsClient.OsClientInit(true);
     }
     osClient = DiyCommon.GetOsClient();
-    void primeApiServiceStatus({
+    if (!getPortalFrame()) void primeApiServiceStatus({
         apiBase: DiyCommon.GetApiBase(),
         osClient
     }).catch(function (healthError) {
@@ -478,6 +479,7 @@ async function startRealtimeConnection(identity) {
 // 登录后、点击聊天图标时共用。同步返回启动结果，实际状态通过
 // microi-realtime-state-changed 通知各组件。
 window.tryConnectWebSocket = function(forceRetry = false) {
+    if (getPortalFrame()) return;
     if (isWebosEmbeddedRuntime) {
         emitRealtimeState("Unavailable", { reason: "WebOS 嵌入窗口复用父页面实时通道" });
         return { success: false, reason: "WebOS嵌入窗口复用父页面实时通道" };
@@ -615,6 +617,7 @@ initApp().then(async function () {
     dispatchMicroiBootEvent("microi:app-ready", {
         buildTarget: window.__MICROI_APP_BUILD_TARGET__
     });
+    notifyPortalParent("loaded");
 }).catch(function (error) {
     completePlatformBootstrap(false);
     var failedApiBase = "";
@@ -634,6 +637,7 @@ initApp().then(async function () {
         apiBase: failedApiBase,
         osClient: failedOsClient
     });
+    notifyPortalParent("failed");
     console.error("[Microi] 应用初始化失败：", error);
 });
 onAppMounted();

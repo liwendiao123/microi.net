@@ -65,7 +65,19 @@ export interface OcrRecognizeRequest {
     ReturnWordBox?: boolean;
     RasterizePdf?: boolean;
     PdfRotation?: 0 | 90 | 180 | 270;
+    ImagePreprocess?: OcrImageOptions;
     Video?: OcrVideoOptions;
+}
+export interface OcrImageRegion {
+    X: number;
+    Y: number;
+    Width: number;
+    Height: number;
+}
+export interface OcrImageOptions {
+    Crop?: OcrImageRegion;
+    Rotation?: 0 | 90 | 180 | 270;
+    UpscaleSmallText?: boolean;
 }
 export interface OcrVideoOptions {
     TimesSeconds?: number[];
@@ -111,6 +123,15 @@ export interface OcrRecognizeResult {
     AverageConfidence?: number;
     PageCount?: number;
     ElapsedMilliseconds?: number;
+    ImageTransform?: {
+        SourceWidth: number;
+        SourceHeight: number;
+        Crop: OcrImageRegion;
+        Rotation: number;
+        Scale: number;
+        Width: number;
+        Height: number;
+    };
     Pages?: OcrPage[];
     TextTruncated?: boolean;
     SampledFrameCount?: number;
@@ -379,6 +400,7 @@ export interface ApiEngine {
     ApiRoutes?: string;
     Category: string;
     ApiV8Code?: string;
+    SourceSha256?: string;
     Code?: string;
     ApiRemark?: string;
     Description?: string;
@@ -391,6 +413,7 @@ export interface ApiEngine {
     UpdateTime?: string;
 }
 export interface V8Event {
+    SourceSha256?: string;
     Id: string;
     FormEngineKey: string;
     Description: string;
@@ -445,7 +468,7 @@ export interface MongodbLogWrite {
     result?: string;
     appId?: string;
 }
-export type SystemObservabilityQueryAction = 'Capabilities' | 'Snapshot' | 'Logs' | 'LogTypes' | 'LogStats' | 'Signal' | 'Trace' | 'ApiRank' | 'AppLogs' | 'PlatformStats' | 'SecurityData' | 'TrafficHistory' | 'TrafficDetails' | 'HistoricalDashboard' | 'Memory' | 'MemoryIncidents' | 'MemoryIncident' | 'ResourceNodes' | 'ResourceHistory' | 'DatabasePools' | 'DatabasePoolRecovery';
+export type SystemObservabilityQueryAction = 'Capabilities' | 'Snapshot' | 'Logs' | 'LogTypes' | 'LogStats' | 'Signal' | 'Trace' | 'ApiRank' | 'AppLogs' | 'PlatformStats' | 'SecurityData' | 'TrafficHistory' | 'TrafficDetails' | 'HistoricalDashboard' | 'Memory' | 'MemoryIncidents' | 'MemoryIncident' | 'ResourceNodes' | 'ResourceHistory' | 'NodeIo' | 'NodeIoProcesses' | 'CollectionPolicy' | 'DatabasePools' | 'DatabasePoolRecovery';
 export type SystemObservabilityManageAction = 'BlockIp' | 'UnblockIp' | 'ResetDatabasePools';
 export interface SystemObservabilityQuery extends Record<string, unknown> {
     Action: SystemObservabilityQueryAction;
@@ -666,6 +689,13 @@ export declare class MicroiClient {
     }): Promise<ApiResponse>;
     private checkApplicationPublishGate;
     getAdministrativeCapabilities(): Promise<ApiResponse>;
+    inspectSaasPortalMounts(): Promise<ApiResponse>;
+    saveSaasPortalMount(input: {
+        key: string;
+        enabled: boolean;
+        title: string;
+        expectedRevision: string;
+    }): Promise<ApiResponse>;
     manageSaasMinio(input: {
         action: 'Inspect' | 'Probe' | 'Save';
         expectedRevision?: string;
@@ -758,6 +788,7 @@ export declare class MicroiClient {
      */
     recognizeOcr(input: OcrRecognizeRequest): Promise<ApiResponse<OcrRecognizeResult>>;
     startOcrTask(input: OcrRecognizeRequest, requestId: string): Promise<ApiResponse<OcrRecognizeResult>>;
+    private describeOcr;
     getOcrTask(taskId: string): Promise<ApiResponse<OcrRecognizeResult>>;
     /** Calls the current authenticated tenant's server-side translation gateway. */
     translateText(input: TranslateTextRequest): Promise<ApiResponse<TranslateTextResult>>;
@@ -772,6 +803,8 @@ export declare class MicroiClient {
     }): Promise<ApiResponse<TranslateSuggestionResult>>;
     getTranslateHealth(): Promise<ApiResponse<TranslateHealthResult>>;
     saveEngineCode(apiEngineKey: string, code: string, options?: {
+        expectedSourceSha256?: string;
+        baseCode?: string;
         functionDescription?: string;
         changeSummary?: string;
         confirmLargeReduction?: boolean;
@@ -780,7 +813,7 @@ export declare class MicroiClient {
         apiRoutes?: string | string[];
         /** @deprecated Compatibility alias. true maps to v8Limit=false. */
         v8Unlimited?: boolean;
-    }): Promise<ApiResponse>;
+    }, retries?: number): Promise<ApiResponse>;
     updateEngineRuntimeLimit(apiEngineKey: string, v8Limit: boolean): Promise<ApiResponse>;
     /** @deprecated Use updateEngineRuntimeLimit with positive semantics. */
     updateEngineRuntimeConfig(apiEngineKey: string, v8Unlimited: boolean): Promise<ApiResponse>;
@@ -860,7 +893,9 @@ export declare class MicroiClient {
     saveEventCode(formEngineKey: string, eventType: string, code: string, options?: {
         functionDescription?: string;
         changeSummary?: string;
-    }): Promise<ApiResponse>;
+        expectedSourceSha256?: string;
+        baseCode?: string;
+    }, retries?: number): Promise<ApiResponse>;
     getEventList(keyword?: string): Promise<ApiResponse<V8Event[] | ListEnvelope<V8Event>>>;
     getWorkflowV8EventList(flowDesignId?: string): Promise<ApiResponse<WorkflowV8EventListData>>;
     getWorkflowV8EventCode(nodeId: string, eventType: string, flowDesignId?: string): Promise<ApiResponse<WorkflowNodeV8Event>>;

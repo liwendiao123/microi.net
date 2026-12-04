@@ -122,7 +122,7 @@ test('every remaining Controller is declared and stays in Microi.net.Api', () =>
   assert.deepEqual(discovered, [
     'AiController', 'ApiEngineController', 'CaptchaController', 'DiagnosticsController',
     'FormEngineController', 'HDFSController', 'LegacyMobileCompatibilityController', 'LicenseController', 'MessageController', 'MicroAppController',
-    'V8EngineController',
+    'PaymentChannelAdminController', 'PaymentGatewayController', 'SaasPortalController', 'V8EngineController',
   ]);
   assert.deepEqual(declared, discovered);
   assert.deepEqual(allServerControllerClasses(), discovered);
@@ -137,7 +137,7 @@ test('SSO and WorkFlow are packable class libraries without Controller sources',
   for (const project of ['Microi.SSO', 'Microi.WorkFlow']) {
     const root = path.join(serverDirectory, project);
     const projectSource = fs.readFileSync(path.join(root, `${project}.csproj`), 'utf8');
-    assert.match(projectSource, /<TargetFramework>netstandard2\.1<\/TargetFramework>/);
+    assert.match(projectSource, /<TargetFramework>net11\.0<\/TargetFramework>/);
     assert.match(projectSource, /<IsPackable>true<\/IsPackable>/);
     const sources = [];
     const visit = (current) => {

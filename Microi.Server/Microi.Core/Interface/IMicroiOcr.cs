@@ -21,8 +21,39 @@ namespace Microi.net
         // Explicit preprocessing before the first provider request; never a timeout retry.
         public bool? RasterizePdf { get; set; }
         public int? PdfRotation { get; set; }
+        /// <summary>对普通 PNG/JPEG 显式启用已知方向、区域裁剪或小图放大。</summary>
+        public MicroiOcrImageOptions ImagePreprocess { get; set; }
         /// <summary>指定 Video 时按有界视频采样处理，省略时保持原图片/PDF协议。</summary>
         public MicroiOcrVideoOptions Video { get; set; }
+    }
+
+    /// <summary>先裁剪，再顺时针旋转。显式 Rotation=0 表示调用方已确认图片方向。</summary>
+    public sealed class MicroiOcrImageOptions
+    {
+        public MicroiOcrImageRegion Crop { get; set; }
+        public int? Rotation { get; set; }
+        public bool UpscaleSmallText { get; set; }
+    }
+
+    /// <summary>原始图像像素中的矩形，右、下边界不包含。</summary>
+    public sealed class MicroiOcrImageRegion
+    {
+        public int X { get; set; }
+        public int Y { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
+    }
+
+    /// <summary>经过实际像素变换时返回的尺寸，用于核对上游负载和原图坐标。</summary>
+    public sealed class MicroiOcrImageTransform
+    {
+        public int SourceWidth { get; set; }
+        public int SourceHeight { get; set; }
+        public MicroiOcrImageRegion Crop { get; set; }
+        public int Rotation { get; set; }
+        public int Scale { get; set; }
+        public int Width { get; set; }
+        public int Height { get; set; }
     }
 
     /// <summary>视频文件、受信流及采样选项；不接受可执行程序、任意网络地址或服务端路径。</summary>
@@ -85,6 +116,8 @@ namespace Microi.net
         public int? SampledFrameCount { get; set; }
         public int? RecognizedFrameCount { get; set; }
         public double? VideoDurationSeconds { get; set; }
+        [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+        public MicroiOcrImageTransform ImageTransform { get; set; }
     }
 
     /// <summary>
@@ -102,6 +135,11 @@ namespace Microi.net
     public interface IMicroiOcrVideoCapabilities
     {
         int VideoProtocolVersion { get; }
+    }
+
+    public interface IMicroiOcrImageCapabilities
+    {
+        int ImagePreprocessProtocolVersion { get; }
     }
 
     /// <summary>

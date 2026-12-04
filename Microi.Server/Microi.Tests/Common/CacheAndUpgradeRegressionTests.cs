@@ -1191,6 +1191,72 @@ public class CacheAndUpgradeRegressionTests
     }
 
     [Fact]
+    public async Task SysLogQueue_GroupsLowRateTrafficIntoOneDurableBatchDuringOutage()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-log-batch-");
+        try
+        {
+            var cancellation = TestContext.Current.CancellationToken;
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(),
+                new SysLogQueueOptions { SpoolDirectory = spool.FullName, BatchSize = 32, PersistenceConfigured = _ => true });
+            await service.StartAsync(cancellation);
+            const int count = 4;
+            for (var i = 0; i < count; i++)
+            {
+                Assert.True(service.Enqueue(new SysLogParam { OsClient = "badTenant", EventId = $"live-{i}" }));
+                if (i < count - 1) await Task.Delay(80, cancellation);
+            }
+            await service.FlushAsync(cancellation);
+            await service.StopAsync(cancellation);
+            var batch = Assert.Single(spool.GetFiles("*.json"));
+            Assert.Equal(count, JArray.Parse(await File.ReadAllTextAsync(batch.FullName, cancellation)).Count);
+            Assert.Equal(0, service.GetHealth().Dropped);
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
+    public async Task SysLogReplay_ScansPastUnavailableFilesAndRestoresThemAfterConfigurationReturns()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-scan-budget-");
+        try
+        {
+            var cancellation = TestContext.Current.CancellationToken;
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            recorder.FailBadTenant = false;
+            var configured = false;
+            const int olderCount = 80;
+            for (var i = 0; i < olderCount; i++)
+                File.WriteAllText(Path.Combine(spool.FullName, $"{i:D3}.json"),
+                    $"[{{\"OsClient\":\"badTenant\",\"EventId\":\"old-{i}\",\"OccurredAt\":\"2026-12-01\"}}]");
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance, new BoundedQueueHostEnvironment(),
+                new SysLogQueueOptions { SpoolDirectory = spool.FullName, BatchSize = 1, PersistenceConfigured = tenant =>
+                    configured || !tenant.Equals("badTenant", StringComparison.OrdinalIgnoreCase) });
+
+            // 暖起历史配置索引后仍保留原件；后来生成的健康批次可越过超过一整页的旧文件。
+            for (var i = 0; i < olderCount / 20; i++)
+                await service.FlushAsync(cancellation);
+            Assert.Empty(recorder.TenantCalls);
+            Assert.Equal(olderCount, spool.GetFiles().Length);
+            File.WriteAllText(Path.Combine(spool.FullName, "zzz-good.json"),
+                "[{\"OsClient\":\"goodTenant\",\"EventId\":\"new-good\",\"OccurredAt\":\"2026-12-01\"}]");
+            await service.FlushAsync(cancellation);
+            Assert.Equal("new-good", Assert.Single(recorder.Events));
+            Assert.Equal(olderCount, spool.GetFiles().Length);
+
+            configured = true;
+            for (var i = 0; i < olderCount / 20; i++)
+                await service.FlushAsync(cancellation);
+            Assert.Equal(olderCount + 1, recorder.Events.Distinct().Count());
+            Assert.Empty(spool.GetFiles());
+            Assert.Equal(0, service.GetHealth().Dropped);
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
     public async Task SysLogReplay_DrainsHistoryAlongsideLiveBatchesDuringTenantOutage()
     {
         var spool = Directory.CreateTempSubdirectory("microi-replay-live-");

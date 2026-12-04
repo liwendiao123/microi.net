@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-03T10:56:49.429Z",
+  "generatedAt": "2026-12-04T07:48:40.151Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2650,11 +2650,11 @@
       ]
     },
     "v8-menu-buttons": {
-      "originalSha256": "bee82f2fa399bc9678143750e65443cbded2059f25d128e7d5b09799d0426231",
-      "originalLines": 690,
-      "prefixSha256": "485069ce8a2192366d730b50e1ac27c5c66d38a0e5a8949a978cb27b6ac15e23",
-      "prefixBytes": 1612,
-      "entryLines": 189,
+      "originalSha256": "3aff3aaf20dadd48c472fb27346ddd54e24daa380db4caae32c24596c17f9754",
+      "originalLines": 692,
+      "prefixSha256": "bb03c273058fd9cbcadf0d80094d49f0fca92967f99562a2bc62e572bde9d0fe",
+      "prefixBytes": 1989,
+      "entryLines": 191,
       "chunks": [
         {
           "id": "v8-menu-buttons-000",

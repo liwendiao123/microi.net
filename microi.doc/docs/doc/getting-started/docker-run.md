@@ -14,7 +14,7 @@ WebSocket 与 API 共用 HTTP(S) 地址下的 `/diy-websocket`，不是另一个
 
 | 想部署什么 | 本页入口 |
 | --- | --- |
-| 吾码整套平台 | [一键安装 / 更新](#最重要的-3-条命令) · [离线安装](#离线一键安装吾码) |
+| 吾码整套平台 | [一键安装 / 更新](#最重要的-3-条命令) · [离线安装](#离线一键安装吾码) · [离线更新 API / Web 镜像](#offline-image-update) |
 | 吾码面板与后端微服务 | [独立安装](#独立安装吾码服务器运维面板) · [配置与使用](#吾码服务器运维面板) |
 | 视觉引擎第三方服务 | [轻量编排与群晖五步部署](#vision-third-party) |
 | 单独部署数据库、缓存、存储或程序 | [MySQL / Redis / MongoDB / MinIO / API + Web 等独立编排](#docker-手动编排部署) |
@@ -230,6 +230,31 @@ printf '%s  %s\n' 184568ed03289a84ca5eedaa98252abb4f030157ab8aa4ee996f05270ad41a
 这是**新装入口**：检测到已有吾码编排或数据库目录时停止并保留数据。安装失败会非零退出；不要用重新安装替代已有系统的备份、升级或修复。自解压临时文件自动清理，长期运行时 `/opt/microi-offline/runtime` 必须保留。详见[自行制作离线包](#自行制作离线包)。
 
 </details>
+
+### 已有部署离线更新 API 和 Web {#offline-image-update}
+
+在联网电脑下载 [Microi 9.4.0 API / Web 离线更新包（Linux x86_64，约 739 MiB）](https://hub.microi.net:1120/itdos-public-imports/public/v1/itdos/fup1-864a5c8d437b621fb694a7a0f8cfec3f3e6fde67/fb66a435aabd4cd406aa26b6d0114e0d0405aea66c16cba0c7a12e0b976d8bf4/microi-image-update-9.4.0-linux-amd64.zip)，通过局域网上传到现有部署服务器。目标机需要 Docker Compose v2、Python 3.11、`unzip` 和 `sha256sum`。更新前完成现有数据库备份，并为归档解包、Docker 镜像层和旧镜像预留空间。
+
+在 ZIP 所在目录执行下面的命令。按服务器实际情况填写原 Compose 文件、项目名和本机可探测的 API、Web 地址。标准安装的应用项目名通常为 `microi-install-app`，请以 `docker compose ls` 为准。
+
+```bash
+zip=microi-image-update-9.4.0-linux-amd64.zip
+printf '%s  %s\n' fb66a435aabd4cd406aa26b6d0114e0d0405aea66c16cba0c7a12e0b976d8bf4 "$zip" | sha256sum -c - &&
+  unzip -p "$zip" apply-image-update.py | python3 - "$zip" \
+    --compose-file /microi/compose/microi-install-app/docker-compose.yml \
+    --project microi-install-app \
+    --api-health-url http://127.0.0.1:61601/api/Diagnostics/health \
+    --web-url http://127.0.0.1:61600/
+```
+
+原项目若使用多份 Compose 配置，按原顺序重复传入 `--compose-file`。镜像名对应多个服务时，可用 `--api-service` 和 `--web-service` 指明两个实际服务名。升级只加载带固定版本的 API 和 Web 镜像，使用 `--no-deps --no-build --pull never` 在原项目更新这两个服务，并检查运行镜像 ID、API 健康协议和 Web 响应。后续使用 Compose 时，在原参数后保留脚本打印的 `-f ...override.json`。脚本同时保留原镜像的回退配置，回退旧 API 前要核对数据库迁移兼容性。
+
+离线更新包可在联网发行机上按正式镜像标签重制，制包时会从仓库固定镜像清单摘要并校验每一层。
+
+```bash
+python3 '数据库、案例、文档、资料/offline/prepare-image-update.py' \
+  --version 9.4.0 --output-dir /data/microi-image-update
+```
 
 ### 安装参数与健康检查边界
 

@@ -19,9 +19,10 @@ namespace Microi.net
     /// 通用 OCR 网关。当前内置 PaddleX/PaddleOCR 3.x 基础服务与高稳定性 KServe
     /// 协议适配；模型运行在独立服务中，API 节点只负责租户隔离、安全校验和结果归一化。
     /// </summary>
-    public sealed partial class MicroiOcr : IMicroiOcr, IMicroiOcrVideoCapabilities
+    public sealed partial class MicroiOcr : IMicroiOcr, IMicroiOcrVideoCapabilities, IMicroiOcrImageCapabilities
     {
         public int VideoProtocolVersion => 1;
+        public int ImagePreprocessProtocolVersion => 1;
         public const string HttpClientName = "Microi.OCR";
         public const int DefaultTimeoutSeconds = 60;
         public const int MaximumTimeoutSeconds = 300;
@@ -88,11 +89,20 @@ namespace Microi.net
                 {
                     return Failure(endpointError);
                 }
+                var imageOptions = param.ImagePreprocess;
+                if (imageOptions != null)
+                {
+                    var imageError = ValidateImageOptions(param);
+                    if (imageError != null) return Failure(imageError, traceId);
+                }
                 if (param.Video != null)
                     return await RecognizeVideoAsync(param, settings, protocol, endpoint, stopwatch, traceId, cancellationToken)
                         .ConfigureAwait(false);
-                if (!TryNormalizeFile(param.FileByteBase64, param.FileName, settings.MaximumFileBytes,
-                        out var normalizedBase64, out var fileType, out var detectedFormat, out var fileError))
+                var maximumFileBytes = imageOptions == null
+                    ? settings.MaximumFileBytes
+                    : Math.Min(settings.MaximumFileBytes, MaximumImageTransformBytes);
+                if (!TryNormalizeFile(param.FileByteBase64, param.FileName, maximumFileBytes,
+                        out var normalizedBase64, out var fileType, out var detectedFormat, out var sourceBytes, out var fileError))
                 {
                     return Failure(fileError);
                 }
@@ -108,7 +118,24 @@ namespace Microi.net
                     return await RecognizePdfTilesAsync(param, normalizedBase64, settings, protocol, endpoint, stopwatch, traceId, cancellationToken).ConfigureAwait(false);
                 }
 
-                var providerPayload = BuildPaddlePayload(param, normalizedBase64, fileType, settings.MinimumConfidence);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                MicroiOcrImageTransform imageTransform = null;
+                if (imageOptions != null)
+                {
+                    if (detectedFormat != "PNG" && detectedFormat != "JPEG")
+                        return Failure("ImagePreprocess 仅适用于 PNG 或 JPEG 图片。", traceId);
+                    // 图片处理与上游共用一个租户时限，不能给裁剪或旋转后的请求重新计时。
+                    var remaining = TimeSpan.FromSeconds(settings.TimeoutSeconds) - stopwatch.Elapsed;
+                    if (remaining <= TimeSpan.Zero) throw new OperationCanceledException();
+                    linkedCts.CancelAfter(remaining);
+                    if (imageOptions.Crop != null || imageOptions.Rotation.GetValueOrDefault() != 0 || imageOptions.UpscaleSmallText)
+                        normalizedBase64 = PrepareImage(sourceBytes, normalizedBase64, imageOptions, maximumFileBytes,
+                            linkedCts.Token, out imageTransform);
+                    linkedCts.Token.ThrowIfCancellationRequested();
+                }
+                sourceBytes = null;
+                var providerPayload = BuildPaddlePayload(param, normalizedBase64, fileType, settings.MinimumConfidence,
+                    imageOptions != null);
                 var requestPayload = protocol == OcrProviderProtocol.PaddleXHighStability
                     ? BuildHighStabilityPayload(providerPayload)
                     : providerPayload;
@@ -125,45 +152,36 @@ namespace Microi.net
                         return Failure(headerError);
                     }
 
-                    using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+                    if (imageOptions == null) linkedCts.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
+                    var client = _httpClientFactory.CreateClient(HttpClientName);
+                    using (var response = await client.SendAsync(
+                               request,
+                               HttpCompletionOption.ResponseHeadersRead,
+                               linkedCts.Token).ConfigureAwait(false))
                     {
-                        linkedCts.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
-                        var client = _httpClientFactory.CreateClient(HttpClientName);
-                        using (var response = await client.SendAsync(
-                                   request,
-                                   HttpCompletionOption.ResponseHeadersRead,
-                                   linkedCts.Token).ConfigureAwait(false))
+                        var raw = await ReadResponseBodyWithLimitAsync(response, linkedCts.Token)
+                            .ConfigureAwait(false);
+                        if (!response.IsSuccessStatusCode)
                         {
-                            var raw = await ReadResponseBodyWithLimitAsync(response, linkedCts.Token)
-                                .ConfigureAwait(false);
-                            if (!response.IsSuccessStatusCode)
-                            {
-                                var diagnostic = ProviderErrorDiagnostic(raw);
-                                LogFailure(osClient, settings, traceId,
-                                    "ProviderHttpError", $"Status={(int)response.StatusCode}; {diagnostic}", stopwatch.ElapsedMilliseconds);
-                                return Failure($"OCR 服务返回 HTTP {(int)response.StatusCode}。 {diagnostic}", traceId);
-                            }
+                            var diagnostic = ProviderErrorDiagnostic(raw);
+                            LogFailure(osClient, settings, traceId,
+                                "ProviderHttpError", $"Status={(int)response.StatusCode}; {diagnostic}", stopwatch.ElapsedMilliseconds);
+                            return Failure($"OCR 服务返回 HTTP {(int)response.StatusCode}。 {diagnostic}", traceId);
+                        }
 
-                            var effectiveThreshold = Math.Max(
-                                settings.MinimumConfidence,
-                                param.TextRecScoreThresh ?? 0);
-                            var parsed = ParseProviderResponse(
-                                raw,
-                                settings.Provider,
-                                settings.MaximumPages,
-                                traceId,
-                                effectiveThreshold);
-                            if (parsed.Code != 1)
-                            {
-                                LogFailure(osClient, settings, traceId, "ProviderResponseInvalid",
-                                    parsed.Msg + "; " + ProviderErrorDiagnostic(raw), stopwatch.ElapsedMilliseconds);
-                                return parsed;
-                            }
-                            parsed.Data.FileName = NormalizeFileName(param.FileName);
-                            parsed.Data.FileType = detectedFormat;
-                            parsed.Data.ElapsedMilliseconds = stopwatch.ElapsedMilliseconds;
+                        var effectiveThreshold = Math.Max(settings.MinimumConfidence, param.TextRecScoreThresh ?? 0);
+                        var parsed = ParseProviderResponse(raw, settings.Provider, settings.MaximumPages, traceId, effectiveThreshold);
+                        if (parsed.Code != 1)
+                        {
+                            LogFailure(osClient, settings, traceId, "ProviderResponseInvalid",
+                                parsed.Msg + "; " + ProviderErrorDiagnostic(raw), stopwatch.ElapsedMilliseconds);
                             return parsed;
                         }
+                        if (imageTransform != null) RestoreImageCoordinates(parsed.Data, imageTransform);
+                        parsed.Data.FileName = NormalizeFileName(param.FileName);
+                        parsed.Data.FileType = detectedFormat;
+                        parsed.Data.ElapsedMilliseconds = stopwatch.ElapsedMilliseconds;
+                        return parsed;
                     }
                 }
             }
@@ -180,7 +198,8 @@ namespace Microi.net
             catch (ArgumentException ex)
             {
                 // 仅本地固定校验消息可以反馈；网络和原生程序的异常正文不进入响应。
-                return Failure(ex is OcrVideoInputException ? ex.Message : "OCR 输入参数无效。", traceId);
+                return Failure(ex is OcrVideoInputException || ex is OcrImageInputException
+                    ? ex.Message : "OCR 输入参数无效。", traceId);
             }
             catch (Exception ex)
             {
@@ -290,7 +309,8 @@ namespace Microi.net
             MicroiOcrRecognizeParam param,
             string fileBase64,
             int fileType,
-            decimal minimumConfidence)
+            decimal minimumConfidence,
+            bool useKnownImageGeometry = false)
         {
             var payload = new JObject
             {
@@ -299,9 +319,9 @@ namespace Microi.net
                 // 平台只返回结构化文本，禁止上游回传可视化图片导致响应被 Base64 放大。
                 ["visualize"] = false
             };
-            AddOptional(payload, "useDocOrientationClassify", param.UseDocOrientationClassify);
-            AddOptional(payload, "useDocUnwarping", param.UseDocUnwarping);
-            AddOptional(payload, "useTextlineOrientation", param.UseTextlineOrientation);
+            AddOptional(payload, "useDocOrientationClassify", useKnownImageGeometry ? false : param.UseDocOrientationClassify);
+            AddOptional(payload, "useDocUnwarping", useKnownImageGeometry ? false : param.UseDocUnwarping);
+            AddOptional(payload, "useTextlineOrientation", param.UseTextlineOrientation ?? (useKnownImageGeometry ? false : (bool?)null));
             AddOptional(payload, "returnWordBox", param.ReturnWordBox);
             // 租户设置是服务端下限，调用方只能进一步提高，不能绕过。
             var threshold = Math.Max(param.TextRecScoreThresh ?? 0, minimumConfidence);
@@ -500,11 +520,13 @@ namespace Microi.net
             out string normalized,
             out int fileType,
             out string detectedFormat,
+            out byte[] bytes,
             out string message)
         {
             normalized = StripBase64Prefix(value)?.Trim();
             fileType = -1;
             detectedFormat = null;
+            bytes = null;
             message = null;
             if (string.IsNullOrWhiteSpace(normalized))
             {
@@ -517,7 +539,6 @@ namespace Microi.net
                 message = $"OCR 文件不能超过 {maximumBytes / 1024 / 1024} MB。";
                 return false;
             }
-            byte[] bytes;
             try
             {
                 bytes = Convert.FromBase64String(normalized);

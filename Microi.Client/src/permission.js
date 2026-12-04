@@ -15,6 +15,7 @@ import { createDynamicRouteRematch, shouldStartInitialRouteLoading, readRouteBoo
 import { getLegacySsoCapabilities, readLegacySsoCredential, withoutLegacySsoCredential, legacySsoTarget, isLegacySsoDeepLink } from "@/utils/sso-federation.js";
 import { waitForPlatformBootstrap } from "@/utils/runtime-endpoint-query.js";
 import { normalizeIframeRouteUrl } from "@/utils/iframe-route.js";
+import { getPortalFrame, notifyPortalParent } from "@/utils/saas-portal-frame.js";
 const whiteList = ["/login", "/auth-redirect", "/access-login", "/mci-redis-manager"]; // no redirect whitelist
 
 let legacySsoCapabilityCache = { osClient: "", expiresAt: 0, data: [] };
@@ -148,6 +149,12 @@ router.beforeEach(async (to, from, next) => {
         next(false);
         return;
     }
+    const portalFrame = getPortalFrame();
+    if (portalFrame && ["/login", "/access-login", "/enterprise-switch", "/sso-authorize", "/osclients/portal"].includes(to.path)) {
+        notifyPortalParent("closed");
+        next(false);
+        return;
+    }
     if (to.path === "/enterprise-switch") {
         next();
         return;
@@ -190,7 +197,7 @@ router.beforeEach(async (to, from, next) => {
     var lastSsoToken = DiyCommon.getToken();
     var diySsoArray = [];
     try {
-        diySsoArray = await loadLegacySsoCapabilities();
+        if (!portalFrame) diySsoArray = await loadLegacySsoCapabilities();
     } catch (_) {
         diySsoArray = [];
     }

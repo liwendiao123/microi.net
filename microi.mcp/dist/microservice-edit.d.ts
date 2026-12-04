@@ -31,6 +31,7 @@ export interface SourceEditOptions {
 export declare function checkedSourcePath(relativePath: string): string;
 export declare function sourceEditManifestHash(files: readonly SourceEditFile[]): string;
 export declare function hashSourceEditFile(file: string): Promise<string>;
+export declare function mergeText(base: string, local: string, remote: string): Promise<Buffer | undefined>;
 export declare function prepareSourceEdit(options: SourceEditOptions, resolution?: {
     preparationId: string;
     files: Record<string, string | null>;
@@ -61,7 +62,7 @@ export declare function prepareSourceEdit(options: SourceEditOptions, resolution
     incomingDirectory: string | undefined;
     baseDirectory: string | undefined;
 }>;
-export declare function requirePreparedSourceEdit(options: Pick<SourceEditOptions, 'directory' | 'target' | 'readRemote' | 'track'>, editId: string | undefined, observed?: SourceEditSnapshot): Promise<SourceEditSnapshot>;
+export declare function requirePreparedSourceEdit(options: Pick<SourceEditOptions, 'directory' | 'target' | 'readRemote' | 'track'>, editId: string | undefined, observed?: SourceEditSnapshot, expectedPreviousSha256?: string): Promise<SourceEditSnapshot>;
 export declare function finishSourceEdit(options: Pick<SourceEditOptions, 'directory' | 'target' | 'readRemote' | 'track'>, editId: string): Promise<{
     ended: boolean | null;
     directory: string;

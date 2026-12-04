@@ -148,22 +148,34 @@ Check("Raw trace budget survives idle periods, repeated incidents and helper res
 {
     var rule = new Microi.MemoryDiagnostics.RawTraceSchedule();
     var start = TimeSpan.Zero;
-    Assert(rule.IsDue(start, false), "first baseline missing");
-    rule.StartRaw(start, false);
-    Assert(!rule.IsDue(TimeSpan.FromSeconds(299), false), "idle path rotates too early");
-    Assert(rule.IsDue(TimeSpan.FromMinutes(5), false), "periodic baseline suppressed");
+    Assert(!rule.IsDue(start, false), "healthy startup must not run a rundown");
+    Assert(!rule.IsDue(TimeSpan.FromHours(2), false), "steady-state monitoring must not write a raw trace");
     var request = TimeSpan.FromSeconds(8);
-    Assert(rule.IsDue(request, true), "first incident blocked by startup baseline");
-    rule.StartRaw(request, true);
+    Assert(rule.IsDue(request, true), "first incident should be eligible");
     rule.AttemptIncident(request + TimeSpan.FromSeconds(10));
-    Assert(!rule.IsDue(TimeSpan.FromSeconds(77), true) && rule.IsDue(TimeSpan.FromSeconds(78), true),
-        "repeated or failed incident bypassed cooldown");
+    var next = request + TimeSpan.FromSeconds(10) + Microi.MemoryDiagnostics.RawTraceSchedule.IncidentInterval;
+    Assert(!rule.IsDue(next - TimeSpan.FromMilliseconds(1), true) && rule.IsDue(next, true), "repeated or failed incident bypassed cooldown");
     var restarted = new Microi.MemoryDiagnostics.RawTraceSchedule();
     restarted.Resume(start, TimeSpan.FromSeconds(15));
-    Assert(!restarted.IsDue(start, false) && !restarted.IsDue(start, true), "helper restart repeated a recent raw capture");
-    Assert(restarted.IsDue(TimeSpan.FromSeconds(45), true) && restarted.IsDue(TimeSpan.FromSeconds(285), false), "restart never resumed sampling");
+    Assert(!restarted.IsDue(start, true), "helper restart repeated a recent raw capture");
+    Assert(!restarted.IsDue(TimeSpan.FromMinutes(9), true) && restarted.IsDue(TimeSpan.FromMinutes(10), true), "restart did not honor the raw capture budget");
     restarted.Resume(start, TimeSpan.FromMinutes(-10));
-    Assert(restarted.IsDue(TimeSpan.FromMinutes(5), false), "clock change suppressed the next baseline");
+    Assert(!restarted.IsDue(start, true) && restarted.IsDue(TimeSpan.FromMinutes(10), true), "clock change bypassed the retry budget");
+});
+Check("Raw capture defers under host IO pressure and rechecks without dropping the incident", () =>
+{
+    static bool Parse(string stats) => Microi.MemoryDiagnostics.AllocationCollector.HasHighIoPressure(stats);
+    Assert(Parse("some avg10=39.64 avg60=17.15\nfull avg10=10.00 avg60=6.00 total=920\n"), "disk pressure was ignored");
+    Assert(!Parse("some avg10=75.00\nfull avg10=9.99 avg60=30.10 total=920\n"), "wrong pressure metric");
+    Assert(!Parse("full avg10=bogus\n") && !Parse(""), "unavailable pressure data became a permanent veto");
+    var schedule = new Microi.MemoryDiagnostics.RawTraceSchedule();
+    var probes = 0;
+    bool ReadPressure() => ++probes == 1;
+    Assert(schedule.IsDue(TimeSpan.Zero, true), "initial incident was not queued");
+    Assert(schedule.ShouldDeferForIoPressure(TimeSpan.Zero, ReadPressure), "busy disk did not defer raw capture");
+    Assert(schedule.ShouldDeferForIoPressure(TimeSpan.FromSeconds(4), ReadPressure) && probes == 1, "pressure source was polled repeatedly");
+    Assert(!schedule.ShouldDeferForIoPressure(TimeSpan.FromSeconds(5), ReadPressure)
+        && probes == 2 && schedule.IsDue(TimeSpan.FromSeconds(5), true), "pending incident did not recover when disk pressure fell");
 });
 Check("Offline recovery preserves gaps between actual trace windows", () =>
 {
