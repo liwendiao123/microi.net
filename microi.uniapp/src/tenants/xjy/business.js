@@ -40,7 +40,7 @@ export const businessGroups = [
       { key: 'afterSalesAdd', title: '我要报修', icon: asset('business/sh.png') },
       { key: 'serviceRecords', title: '售后服务记录', icon: asset('business/fwjllb.png') },
       { key: 'serviceForms', title: '客户服务记录表', icon: asset('business/fwjllb.png') },
-      { key: 'taskScan', title: '扫码做任务', icon: appConfig.cdnAssets.scan },
+      { key: 'taskScan', title: '扫码做任务', icon: appConfig.cdnAssets.scan, visibleForRole: (role) => !role.isCustomer },
       { key: 'deviceMap', title: '设备地图', icon: asset('business/eqpMap.png') },
       { key: 'orderGoods', title: '订单商品', icon: asset('business/goods.png') },
       // { key: 'installationPositions', title: '安装位置', icon: asset('business/dw.png') },

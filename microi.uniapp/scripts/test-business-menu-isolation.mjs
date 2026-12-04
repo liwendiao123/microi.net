@@ -6,12 +6,15 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import {
   requiresAuthorizedMenuContext,
+  isBusinessEntryVisibleForRole,
   resolveBusinessMenuPermission,
   selectAuthorizedMenu
 } from '../src/platform/menu-resolution.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/[\\/]$/, '')
 const source = readFileSync(new URL('../src/platform/business-runtime.js', import.meta.url), 'utf8')
+const tenantBusinessSource = readFileSync(new URL('../src/tenants/xjy/business.js', import.meta.url), 'utf8')
+const orderListStatistics = JSON.parse(readFileSync(new URL('../profiles/xjy/metadata/order-list-statistics.json', import.meta.url), 'utf8'))
 const aliases = ['合同订单', '订单管理', '我的订单']
 const mainMenu = {
   Id: 'orders-menu', Name: '合同订单', DiyTableId: 'orders-table',
@@ -27,21 +30,28 @@ const poisonedMenu = { ...relatedMenu, DiyTableName: 'Diy_Dingdan' }
 const fixedTree = [{ ...parentMenu, _Child: [relatedMenu, mainMenu] }]
 const oldTree = [{ ...parentMenu, _Child: [poisonedMenu, mainMenu] }]
 const plain = value => JSON.parse(JSON.stringify(value))
-const stripModule = value => value
-  .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
+const stripImports = value => value.replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
+const stripModule = value => stripImports(value)
   .replace(/export default[\s\S]*$/, '')
   .replace(/export /g, '')
 
-function runtime({ runtimeSource = source, selectMenu = selectAuthorizedMenu, tree = fixedTree, storage = {} } = {}) {
+function loadPageOptions(path, bindings) {
+  const source = readFileSync(new URL(`../src/pages/${path}.vue`, import.meta.url), 'utf8')
+  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
+  return vm.runInNewContext(stripImports(script).replace('export default', 'globalThis.page ='), bindings)
+}
+
+function runtime({ runtimeSource = source, selectMenu = selectAuthorizedMenu, tree = fixedTree, storage = {}, user = { Id: 'user-1' }, business = {} } = {}) {
   const values = new Map(Object.entries(storage))
   const requests = []
   const navigation = []
   let responseTree = tree
   const sandbox = {
     appConfig: { apiBase: 'https://fixture.microi.invalid', osClient: 'xjy' }, tenantRuntime: {}, V8: {},
-    getToken: () => 'session-token', getUser: () => ({ Id: 'user-1' }),
+    getToken: () => 'session-token', getUser: () => user,
     selectAuthorizedMenu: selectMenu, requiresAuthorizedMenuContext, resolveBusinessMenuPermission,
-    getBusinessEntry: () => ({}), getBusinessModule: () => ({}),
+    isBusinessEntryVisibleForRole,
+    getBusinessEntry: () => ({}), getBusinessModule: () => ({}), ...business,
     uni: {
       getStorageSync: key => values.get(key),
       setStorageSync: (key, value) => values.set(key, value),
@@ -59,6 +69,41 @@ function runtime({ runtimeSource = source, selectMenu = selectAuthorizedMenu, tr
   vm.runInNewContext(stripModule(runtimeSource), sandbox)
   return { api: sandbox, values, requests, navigation, setTree: value => { responseTree = value } }
 }
+
+test('客户可以看售后任务，但拥有同一菜单权限也不显示扫码做任务', async () => {
+  const business = { appConfig: { cdnAssets: {} }, orderListStatistics }
+  const businessGroups = vm.runInNewContext(`${stripModule(tenantBusinessSource)}\nbusinessGroups`, business)
+  const taskMenu = { Id: 'task-menu', Name: '售后任务', DiyTableId: 'task-table', DiyTableName: 'Diy_ShouhouDD' }
+  const { getBusinessEntry, getBusinessModule, getRoleProfile } = business
+  const customer = { Id: 'customer-user', RoleIds: '[{"Name":"客户（用户）"}]' }
+  const staff = { Id: 'service-user', RoleName: '售后工程师' }
+  const customerApp = runtime({ tree: [taskMenu], user: customer, business: { getBusinessEntry, getBusinessModule, getRoleProfile } })
+  const staffApp = runtime({ tree: [taskMenu], user: staff, business: { getBusinessEntry, getBusinessModule, getRoleProfile } })
+  const unauthorizedApp = runtime({ tree: [], user: staff, business: { getBusinessEntry, getBusinessModule, getRoleProfile } })
+
+  assert.equal(await customerApp.api.canOpenBusinessEntry('tasks'), true)
+  assert.equal(await customerApp.api.canOpenBusinessEntry('taskScan'), false)
+  assert.equal(await staffApp.api.canOpenBusinessEntry('taskScan'), true)
+  assert.equal(await unauthorizedApp.api.canOpenBusinessEntry('taskScan'), false)
+
+  const bindings = { getRoleProfile, isBusinessEntryVisibleForRole, themeMixin: {} }
+  const workspace = loadPageOptions('workspace/index', { ...bindings, MciServiceNotificationPrompt: {} })
+  const catalog = loadPageOptions('business/catalog', bindings)
+  const serviceKeys = groups => Array.from(groups.find(group => group.key === 'service')?.items || [], item => item.key)
+
+  const home = {
+    businessGroups, runtimeBusinessGroups: [], roleProfile: getRoleProfile(customer),
+    isHomeEntryVisible: key => ['tasks', 'taskScan'].includes(key)
+  }
+  assert.deepEqual(serviceKeys(workspace.computed.visibleBusinessGroups.call(home)), ['tasks'])
+  home.roleProfile = getRoleProfile(staff)
+  assert.deepEqual(serviceKeys(workspace.computed.visibleBusinessGroups.call(home)), ['tasks', 'taskScan'])
+
+  const search = { businessGroups, keyword: '扫码做任务', currentUser: customer }
+  assert.deepEqual(serviceKeys(catalog.computed.filteredGroups.call(search)), [])
+  search.currentUser = staff
+  assert.deepEqual(serviceKeys(catalog.computed.filteredGroups.call(search)), ['taskScan'])
+})
 
 function poisonedStorage() {
   return {

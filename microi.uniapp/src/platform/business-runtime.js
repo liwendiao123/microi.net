@@ -5,6 +5,7 @@ import { getBusinessEntry, getBusinessModule, getRoleProfile } from '@/platform/
 import { cachedRequest } from '@/platform/cache.js'
 import { formatRegionValue, formatStructuredValue } from '@/platform/display.js'
 import {
+  isBusinessEntryVisibleForRole,
   requiresAuthorizedMenuContext,
   resolveBusinessMenuPermission,
   selectAuthorizedMenu
@@ -437,6 +438,7 @@ export async function findPreferredMenu(aliases = [], tableName = '', refresh = 
 export async function canOpenBusinessEntry(key, refresh = false) {
   if (!requireLogin()) return false
   const entry = getBusinessEntry(key) || {}
+  if (entry.visibleForRole && !isBusinessEntryVisibleForRole(entry, getRoleProfile(getUser() || {}))) return false
   const moduleConfig = getBusinessModule(key) || {}
   const permission = resolveBusinessMenuPermission(entry, moduleConfig)
   if (!permission) return true

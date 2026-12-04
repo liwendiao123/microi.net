@@ -16,7 +16,7 @@
           <view v-if="featureEnabled('scan')" class="icon-button icon-button--scan" hover-class="icon-button--pressed" @tap="handleScan">
             <image :src="xjyAssets.scan" mode="aspectFit" />
           </view>
-          <view v-if="featureEnabled('messages')" class="icon-button" hover-class="icon-button--pressed" @tap="goMessages">
+          <view v-if="messagesVisible" class="icon-button" hover-class="icon-button--pressed" @tap="goMessages">
             <image src="/static/tab-message.png" mode="aspectFit" />
           </view>
         </view>
@@ -190,7 +190,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import appConfig from '@/config.js'
 import MciServiceNotificationPrompt from '@/components/mci-service-notification-prompt/mci-service-notification-prompt.vue'
 import { getToken, getUser, removeToken } from '@/utils/request.js'
-import { getSysConfig, getServerPath } from '@/utils/sysconfig.js'
+import { getSysConfig, getServerPath, messageTabBarEnabled } from '@/utils/sysconfig.js'
 import { themeMixin } from '@/utils/theme.js'
 import {
   businessGroups,
@@ -199,6 +199,7 @@ import {
   getRoleProfile
 } from '@/platform/business.js'
 import { canOpenBusinessEntry, openBusiness, scanDevice } from '@/platform/business-runtime.js'
+import { isBusinessEntryVisibleForRole } from '@/platform/menu-resolution.mjs'
 import { loadAccessibleModuleGroups } from '@/platform/module-registry.js'
 import { loadSummarySnapshot, readSummarySnapshot, warmPrimaryTabs } from '@/platform/preload.js'
 import { hasFeature, getProfileRoute } from '@/platform/profile/index.js'
@@ -242,6 +243,9 @@ export default {
     }
   },
   computed: {
+    messagesVisible() {
+      return this.featureEnabled('messages') && messageTabBarEnabled.value
+    },
     homeMenuLoading() {
       return this.isLoggedIn && (!this.businessPermissionsReady ||
         (this.featureEnabled('dynamicModules') && !this.runtimeModulesReady))
@@ -306,7 +310,9 @@ export default {
       return this.businessGroups
         .map((group) => ({
           ...group,
-          items: (group.items || []).filter((item) => this.isHomeEntryVisible(item.key))
+          items: (group.items || []).filter((item) =>
+            isBusinessEntryVisibleForRole(item, this.roleProfile) && this.isHomeEntryVisible(item.key)
+          )
         }))
         .filter((group) => group.items.length)
         .concat(this.runtimeBusinessGroups)
@@ -508,6 +514,7 @@ export default {
       if (url) uni.navigateTo({ url })
     },
     goMessages() {
+      if (!this.messagesVisible) return
       uni.switchTab({ url: getProfileRoute('messages', '/pages/message/index') })
     },
     goLogin() {
