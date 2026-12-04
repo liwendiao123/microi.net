@@ -14,8 +14,8 @@ export function controlChanges(original,current){
  if(!changes.length||changes.some(name=>!credentialControlPaths.includes(name)))throw Error('Only the exact credential recovery control paths may differ; HEAD and products remain frozen');
  return changes.map(name=>({path:name,before:original.files[name]??null,after:current.files[name]}));
 }
-export function compareCredentialConfig(snapshot,config,entropy,{root=workspace}={}){
- regularRecoveryFile(snapshot,root);regularRecoveryFile(config,root);
+export function compareCredentialConfig(snapshot,config,entropy,{root=workspace,snapshotRoot=root}={}){
+ regularRecoveryFile(snapshot,snapshotRoot);regularRecoveryFile(config,root);
  if(process.platform!=='win32')throw Error('This DPAPI recovery requires the original Windows user');
  let text;
  try{text=execFileSync('pwsh',['-NoProfile','-File',path.join(workspace,'Microi.Server/tools/Compare-MicroiPublishCredential.ps1'),'-OldSnapshot',snapshot,'-CurrentConfig',config,'-Entropy',entropy],{encoding:'utf8',windowsHide:true,timeout:20000,maxBuffer:65536,stdio:['ignore','pipe','pipe']});}
@@ -41,8 +41,8 @@ function requireReleaseLocks(){
 function compareSessionCredential(file,state,snapshot,config){
  const match=path.basename(file).match(/^session-(\d+)-(\d+)\.json$/);
  if(!match||Number(match[1])!==state.started)throw Error('Original session name does not match its timing identity');
- regularRecoveryFile(snapshot,state.gateDir);
- return compareCredentialConfig(snapshot,config,'Microi.Release.Session:'+match[1]+'-'+match[2]);
+ // 隔离发行的证据目录可以在工作树之外。快照必须属于原会话，当前配置仍须位于工作树内。
+ return compareCredentialConfig(snapshot,config,'Microi.Release.Session:'+match[1]+'-'+match[2],{snapshotRoot:state.gateDir});
 }
 export async function prepareControlProof(file,reviewFile,{root=workspace}={}){
  const {state,original}=sessionInputs(file);

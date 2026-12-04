@@ -430,6 +430,13 @@ if(process.platform==='win32')test('Windows DPAPI credential comparison accepts 
  const protectFile=path.join(directory,'protect.ps1');fs.writeFileSync(protectFile,protect);
  const protectedResult=spawnSync('pwsh',['-NoProfile','-File',protectFile,snapshot,entropy],{input:JSON.stringify(original),encoding:'utf8',windowsHide:true});assert.equal(protectedResult.status,0,protectedResult.stderr);
  fs.writeFileSync(config,JSON.stringify({...original,ApiKey:'fictional-new-key'}));const result=compareCredentialConfig(snapshot,config,entropy,{root:directory});assert.equal(result.apiKeyChanged,true);assert.equal(result.oldConfigSha256,sha256(JSON.stringify(original)));
+ const isolatedCandidate=path.join(directory,'isolated-candidate');fs.mkdirSync(isolatedCandidate);
+ const isolatedConfig=path.join(isolatedCandidate,'config.json');fs.copyFileSync(config,isolatedConfig);
+ // 真实的 Windows 发行将 DPAPI 备份保存在同会话证据目录，隔离源码和配置在独立目录。
+ assert.throws(()=>compareCredentialConfig(snapshot,isolatedConfig,entropy,{root:isolatedCandidate}),/outside its owned boundary/);
+ assert.deepEqual(compareCredentialConfig(snapshot,isolatedConfig,entropy,{root:isolatedCandidate,snapshotRoot:gate}),result);
+ assert.throws(()=>compareCredentialConfig(snapshot,config,entropy,{root:isolatedCandidate,snapshotRoot:gate}),/outside its owned boundary/);
+ assert.throws(()=>compareCredentialConfig(protectFile,isolatedConfig,entropy,{root:isolatedCandidate,snapshotRoot:gate}),/outside its owned boundary/);
  for(const mutation of [{...original,ApiKey:'fictional-new-key',Source:'https://attacker.invalid/index.json'},{...original,ApiKey:'fictional-new-key',Password:'changed'},{...original,ApiKey:'fictional-new-key',Other:'added'},{...original,ApiKey:null}]){fs.writeFileSync(config,JSON.stringify(mutation));assert.throws(()=>compareCredentialConfig(snapshot,config,entropy,{root:directory}),/comparison refused/);}
  fs.writeFileSync(config,'{"ApiKey":"one","ApiKey":"two"}');assert.throws(()=>compareCredentialConfig(snapshot,config,entropy,{root:directory}),/comparison refused/);
  assert.throws(()=>compareCredentialConfig(snapshot,config,'wrong-entropy',{root:directory}),/comparison refused/);
