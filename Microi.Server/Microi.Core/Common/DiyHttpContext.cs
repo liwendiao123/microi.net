@@ -60,9 +60,8 @@ namespace Microi.net
             _httpContextAccessor = httpContextAccessor;
         }
         /// <summary>
-        /// 
+        /// 返回当前 HTTP 请求。独立后台进程未注册宿主访问器时也没有请求上下文。
         /// </summary>
-
-        public static HttpContext Current => _httpContextAccessor.HttpContext;
+        public static HttpContext Current => _httpContextAccessor?.HttpContext;
     }
 }

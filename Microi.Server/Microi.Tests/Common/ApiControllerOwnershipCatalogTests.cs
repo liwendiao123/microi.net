@@ -44,6 +44,7 @@ public sealed class ApiControllerOwnershipCatalogTests
                 "MicroAppController",
                 "PaymentChannelAdminController",
                 "PaymentGatewayController",
+                "SaasPortalController",
                 "V8EngineController"
             },
             sourceControllers);
@@ -205,18 +206,5 @@ public sealed class ApiControllerOwnershipCatalogTests
         Assert.False(Directory.Exists(Path.Combine(serverRoot, "Microi.AspNetCore")));
     }
 
-    private static string FindServerRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "Microi.net.Api", "Microi.net.Api.csproj"))
-                && File.Exists(Path.Combine(directory.FullName, "Microi.Core", "Microi.Core.csproj")))
-                return directory.FullName;
-            if (File.Exists(Path.Combine(directory.FullName, "Microi.Server", "Microi.net.Api", "Microi.net.Api.csproj")))
-                return Path.Combine(directory.FullName, "Microi.Server");
-            directory = directory.Parent;
-        }
-        throw new DirectoryNotFoundException("未找到 Microi.Server 根目录。");
-    }
+    private static string FindServerRoot() => Microi.Tests.Common.TestProjectPaths.ServerRoot();
 }

@@ -1,115 +1,110 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
 using System.Text;
+using Microi.net;
+using Microi.net.Api;
 using Microsoft.AspNetCore.Http;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.Tests.Common;
 
-/// <summary>执行生产 HTTP 参数归一化；仅隔离 Token I/O 和已解析路由输入，不替代真实 HTTP/租户验收。</summary>
+/// <summary>用已解析的路由和可控 HTTP 上下文执行生产参数归一化及身份投影。</summary>
+[Collection("TenantContextGlobal")]
 public class ApiEngineHttpBusinessTargetTests
 {
-    private static readonly Lazy<MethodInfo> Normalize = new(CompileProductionNormalizer);
+    private static readonly MethodInfo Normalize = typeof(ApiEngineController).GetMethod(
+        "DefaultParam", BindingFlags.Static | BindingFlags.NonPublic)!;
 
     [Theory]
-    [InlineData(false, "platform-service-health")]
-    [InlineData(true, "platform-service-health")]
-    [InlineData(false, "")]
-    [InlineData(true, "")]
-    [InlineData(false, null)]
-    [InlineData(true, null)]
-    public async Task HttpTargetIsPreservedWithoutReplacingAuthoritativeRoute(bool form, string? target)
+    [InlineData(false, "platform-service-health", false)]
+    [InlineData(true, "platform-service-health", false)]
+    [InlineData(false, "", false)]
+    [InlineData(true, "", false)]
+    [InlineData(false, null, false)]
+    [InlineData(true, null, false)]
+    [InlineData(false, "platform-service-health", true)]
+    [InlineData(true, "platform-service-health", true)]
+    public async Task HttpTargetIsPreservedWithoutReplacingAuthoritativeRoute(
+        bool form, string? target, bool mounted)
     {
         var values = new Dictionary<string, string>
         {
             ["_RequestApiEngineKey"] = "forged-target",
             ["_RequestPath"] = "/api/Job/DeleteJob",
             ["_HttpMethod"] = "GET",
+            ["_TrustedServerInvocation"] = "true",
+            ["_InvokeType"] = "Server",
+            ["OsClient"] = "request-tenant",
             ["Action"] = "Delete"
         };
         if (target != null) values["ApiEngineKey"] = target;
         var context = new DefaultHttpContext();
         context.Request.Method = "POST";
         context.Request.Path = "/api/Job/AddJob";
-        context.Items["resolved-engine"] = "platform-schedule-job";
+        context.Request.Headers["OsClient"] = "request-tenant";
+        context.Items[DynamicRoute.ResolvedApiEngineKeyItem] = "platform-schedule-job";
+        var targetUser = new JObject { ["Id"] = "mounted-user" };
+        if (mounted)
+            context.Features.Set(new SaasPortalMountRuntime.RequestIdentity("source-user", "mounted-tenant", targetUser));
         string body;
         if (form)
         {
             context.Request.ContentType = "application/x-www-form-urlencoded";
-            body = await new FormUrlEncodedContent(values).ReadAsStringAsync();
+            using var content = new FormUrlEncodedContent(values);
+            body = await content.ReadAsStringAsync();
         }
         else
         {
             context.Request.ContentType = "application/json";
-            body = JObject.FromObject(values).ToString();
+            var json = JObject.FromObject(values);
+            json["_CurrentUser"] = new JObject { ["Id"] = "untrusted-user" };
+            body = json.ToString();
         }
-        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
-        context.Request.ContentLength = context.Request.Body.Length;
-        var result = await (Task<JObject>)Normalize.Value.Invoke(null, new object[] { context, new JObject() })!;
+        using var requestBody = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        context.Request.Body = requestBody;
+        context.Request.ContentLength = requestBody.Length;
+        using var scope = new HttpAccessorScope(new HttpContextAccessor { HttpContext = context });
+        var result = await (Task<JObject>)Normalize.Invoke(null, new object[] { new JObject() })!;
 
         Assert.Equal("platform-schedule-job", result["ApiEngineKey"]?.ToString());
         Assert.Equal(target, result["_RequestApiEngineKey"]?.ToString());
         Assert.Equal("/api/Job/AddJob", result["_RequestPath"]?.ToString());
         Assert.Equal("POST", result["_HttpMethod"]?.ToString());
         Assert.Equal("Client", result["_InvokeType"]?.ToString());
+        Assert.Null(result["_TrustedServerInvocation"]);
         Assert.NotEqual("forged-target", result["_RequestApiEngineKey"]?.ToString());
+        Assert.Equal(mounted ? "mounted-tenant" : "request-tenant", result["OsClient"]?.ToString());
+        Assert.Equal(mounted ? "mounted-user" : null, result["_CurrentUser"]?["Id"]?.ToString());
+        if (mounted)
+            Assert.NotSame(targetUser, result["_CurrentUser"]);
     }
 
-    private static MethodInfo CompileProductionNormalizer()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackgroundCallerHasNoRequestIdentity(bool accessorRegistered)
     {
-        var root = FindRoot();
-        var path = Environment.GetEnvironmentVariable("TEST_API_CONTROLLER_SOURCE")
-            ?? Path.Combine(root, "Microi.Server/Microi.net.Api/Controllers/ApiEngineController.cs");
-        var syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
-        var methods = new[] { "DefaultParam", "XmlToJObject" }.Select(name =>
-            syntax.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Single(method => method.Identifier.Text == name).ToFullString());
-        var source = """
-            using System; using System.IO; using System.Linq; using System.Text; using System.Threading;
-            using System.Threading.Tasks; using System.Xml.Linq; using Dos.Common;
-            using Microsoft.AspNetCore.Http; using Newtonsoft.Json.Linq;
-            public static class HttpBusinessTargetProbe {
-                enum InvokeType { Client }
-                static readonly AsyncLocal<HttpContext> Context = new();
-                public static async Task<JObject> Run(HttpContext context, JObject input) {
-                    Context.Value=context;
-                    try { return await DefaultParam(input); } finally { Context.Value=null; }
-                }
-                static class DiyToken { public static Task<dynamic> GetCurrentToken() => Task.FromResult<dynamic>(null); }
-                static class DiyHttpContext { public static HttpContext Current => Context.Value; }
-                static class HdfsUploadRequestContext { public static bool HasCurrentRequest => false; }
-                static class HttpApiTokenHandoff { public static void Bind(JObject p,HttpContext c,object token) {} }
-                static class DynamicRoute {
-                    public const string ResolvedApiEngineKeyItem="resolved-engine";
-                    public const string ResolvedApiRouteValuesItem="resolved-values";
-                    public static string NormalizeApiEngineRouteAddress(string path) => path;
-                }
-            """ + string.Join("\n", methods) + "}";
-        var refs = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Concat(new[] { typeof(JObject).Assembly.Location, typeof(Dos.Common.DosResult).Assembly.Location,
-                typeof(DefaultHttpContext).Assembly.Location,
-                typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
-            .Distinct(StringComparer.OrdinalIgnoreCase).Select(file => MetadataReference.CreateFromFile(file));
-        var compilation = CSharpCompilation.Create("HttpBusinessTargetProbe_" + Guid.NewGuid().ToString("N"),
-            new[] { CSharpSyntaxTree.ParseText(source) }, refs,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        using var stream = new MemoryStream();
-        var emitted = compilation.Emit(stream);
-        Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
-        stream.Position = 0;
-        return AssemblyLoadContext.Default.LoadFromStream(stream).GetType("HttpBusinessTargetProbe")!.GetMethod("Run")!;
+        using var scope = new HttpAccessorScope(accessorRegistered ? new HttpContextAccessor() : null);
+
+        var token = await DiyToken.GetCurrentToken(returnDefaultOsClient: false);
+
+        Assert.Equal("", token.OsClient);
+        Assert.Null(token.CurrentUser);
+        Assert.True(string.IsNullOrEmpty(token.Token));
     }
 
-    private static string FindRoot([CallerFilePath] string sourceFile = "")
+    private sealed class HttpAccessorScope : IDisposable
     {
-        // 正式发布把测试产物放在 checkout 外，优先绑定编译时真实源码路径。
-        for (var directory = new DirectoryInfo(Path.GetDirectoryName(sourceFile)!); directory != null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "Microi.Server/Microi.Tests/Microi.Tests.csproj"))) return directory.FullName;
-        throw new DirectoryNotFoundException("无法定位生产源码根");
+        private static readonly FieldInfo Accessor = typeof(DiyHttpContext).GetField(
+            "_httpContextAccessor", BindingFlags.Static | BindingFlags.NonPublic)!;
+        private readonly IHttpContextAccessor? previous;
+
+        internal HttpAccessorScope(IHttpContextAccessor? accessor)
+        {
+            // 复用生产静态入口，供正在运行的测试使用的访问器在用例结束时原样恢复。
+            previous = (IHttpContextAccessor?)Accessor.GetValue(null);
+            DiyHttpContext.Configure(accessor);
+        }
+
+        public void Dispose() => DiyHttpContext.Configure(previous);
     }
 }
