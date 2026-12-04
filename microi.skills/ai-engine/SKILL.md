@@ -247,6 +247,8 @@ H3 有原生音画与对白嘴型能力；先核当前批准图与实际网页�
 
 ### 本机图像与视频的持久队列（V1最低9.0.2）
 
+报价前读取该档 `MaxPromptLength`，按 UTF-16 单元校验替换引用后的真实正向提示词。支持长提示的 H3 视频档上限为 16384，旧目录缺省按 4000。先用诊断号区分保存草稿、报价、预留与入队，核对原单全文摘要及积分状态后再决定如何恢复。
+
 - 后端 `V8.AI.GetLocalMediaModels()`、`V8.AI.QueueLocalMedia(businessId)`、`V8.AI.GetLocalMediaTask(taskId)` 通过 Managed `platform-ai-runtime` 的同名动作暴露；入队参数仅 `BusinessId`，查询仅 `TaskId`。MCP `microi_ai` 的本机入队要求 `confirmExecution=原BusinessId`，目录与任务查询只读。不能提交客户端 Graph、节点、Endpoint、密钥、用户或租户覆盖；旧节点明确提示升级，不回退直连 ComfyUI。
 - 运行时实现在 `Microi.AI`，由现有 API 宿主注册，复用 `mci_background_task`；V1 固定原生 Worker `__microi_native_ai_local_media__` 让图像和视频共享一个持久 GPU 槽，并发为 1。V2 使用下述独立图片与视频队列。`mci_ai_gpu_slot` 和 `mci_ai_local_media_receipt` 归 AI助手应用，只有结构、只读字段及真实唯一索引，无用户菜单、GPU种子或执行数据。普通角色的通用 CRUD 被可信平台拒绝；管理员仍有既有运维权限。
 - 主租户 SaaS 的 `sys_osclients.AiLocalMediaRuntime` 是唯一配置源，归 SaaS引擎应用；缺失、空值或 `Enabled=false` 不启用。当前能力只接受配置主租户，不能宣称所有子租户可共享此运行时。不要增加环境变量、appsettings 开关、普通模型目录假条目或将客户业务 Hook 放进官方包。
