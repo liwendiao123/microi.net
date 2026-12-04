@@ -1147,7 +1147,10 @@ export default {
                             self._btnPerfStats = {};
 
                             // 预先缓存权限查询结果
-                            var cachedRoleLimit = self.GetCurrentUser._RoleLimits.filter(item => item.FkId === self.SysMenuId);
+                            var menuId = String(self.SysMenuId || "").toLowerCase();
+                            var cachedRoleLimit = (self.GetCurrentUser._RoleLimits || []).filter(
+                                item => item && String(item.FkId || "").toLowerCase() === menuId
+                            );
 
                             // 初始化共享V8
                             var sharedV8 = self.DiyCommon.InitV8CodeSync({}, self.$router);

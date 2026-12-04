@@ -58,6 +58,8 @@ API 监听后的租户维护应在资源竞争时让出数据库名额，单租�
 
 ## 完全断网的新装入口
 
+已部署 Compose 项目的 API/Web 离线更新使用 `数据库、案例、文档、资料/offline/prepare-image-update.py` 生成独立更新 ZIP，并执行包内 `apply-image-update.py`。通过正式镜像版本、归档摘要、运行镜像 Id 与 API/Web 启动入口核对回执。现有项目通过 `--no-deps --no-build --pull never` 更新两个服务，后续操作继续使用生成的覆盖配置。官网 `getting-started/docker-run.md` 的「已有部署离线更新 API 和 Web」维护发布下载地址及最小命令。
+
 核心 ZIP 由 `数据库、案例、文档、资料/offline/prepare.py` 制作；以 root 执行
 `sh microi-offline-linux-x86_64.zip` 自解压，目标机不要求预装 Docker、Compose、
 unzip、Python 或 curl。镜像和 SQL 与冻结的在线安装器同源，包和镜像身份均须验证；

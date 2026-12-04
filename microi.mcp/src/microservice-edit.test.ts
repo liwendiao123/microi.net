@@ -139,14 +139,11 @@ test('A and B pull complete frontend source, and the newest hash alone cannot au
   assert.equal(staleBuild.response.isError, true);
   assert.match(JSON.stringify(staleBuild.payload), /SOURCE_EDIT_BASELINE_CHANGED/u);
 
-  const merged = (await prepare(callB, developerB)).payload;
-  assert.equal(merged.readyToEdit, true, JSON.stringify(merged));
-  assert.deepEqual(merged.autoMergedPaths, ['page.vue']);
-  assert.equal(await fs.readFile(path.join(developerB, 'page.vue'), 'utf8'), 'A headline\none\ntwo\nthree\nfour\nfive\nB footer\n');
   const releaseB = await callB('microi_sync_microservice_source', {
-    ...syncArguments, directory: developerB, editId: merged.editId, expectedSourceManifestHash: merged.sourceSha256,
+    ...syncArguments, directory: developerB, editId: second.editId, expectedSourceManifestHash: second.sourceSha256,
   });
-  assert.equal(releaseB.response.isError ?? false, false);
+  assert.equal(releaseB.response.isError ?? false, false, JSON.stringify(releaseB.payload));
+  assert.equal(await fs.readFile(path.join(developerB, 'page.vue'), 'utf8'), 'A headline\none\ntwo\nthree\nfour\nfive\nB footer\n');
   assert.match(fixture.source().get('page.vue')!.toString(), /A headline[\s\S]+B footer/u);
 });
 

@@ -2098,6 +2098,15 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
             var oldLevel = model.Level;
             var oldState = model.State;
             var oldIsDeleted = model.IsDeleted;
+            var builtInAdmin = string.Equals(model.Account, "admin", StringComparison.OrdinalIgnoreCase);
+            if (builtInAdmin && ((param.Level.HasValue && param.Level.Value != DiyCommon.MaxRoleLevel)
+                || (param.State.HasValue && param.State.Value != 1)
+                || param.IsDeleted == 1
+                || (!param.Account.DosIsNullOrWhiteSpace()
+                    && !string.Equals(param.Account.DosTrim(), model.Account, StringComparison.OrdinalIgnoreCase))))
+            {
+                return new DosResult(0, null, "内置 admin 的账号、启用状态和 9999 级别受保护。");
+            }
             //如果修改了帐号
             param.Account = param.Account.DosTrim();
             if (model.Account != param.Account.DosTrim() && !param.Account.DosIsNullOrWhiteSpace())
@@ -2282,6 +2291,18 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                 catch (Exception)
                 {
                 }
+            }
+
+            if (builtInAdmin)
+            {
+                // 已有系统角色绑定必须保留，否则即便账号仍是 9999，主库二次权限核验仍会失败。
+                var oldRoles = PlatformAdministratorSecurity.ParseRoleIds(oldRoleIds);
+                var newRoles = PlatformAdministratorSecurity.ParseRoleIds(model.RoleIds);
+                if (oldRoles.Contains(SysRoleLogic.BuiltInAdministratorRoleId, StringComparer.OrdinalIgnoreCase)
+                    && !newRoles.Contains(SysRoleLogic.BuiltInAdministratorRoleId, StringComparer.OrdinalIgnoreCase))
+                    return new DosResult(0, null, "禁止移除内置 admin 的超级管理员角色。");
+
+                model.Level = DiyCommon.MaxRoleLevel;
             }
 
             //修复 Name、MobilePhone字段值

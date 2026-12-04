@@ -7,6 +7,54 @@ namespace Dos.Common.Tests;
 public class PlatformRoleMutationSecurityTests
 {
     [Fact]
+    public void RoleLevelNormalization_SeparatesBuiltInAdministratorsFromCompanyRoles()
+    {
+        var builtIn = new SysRole
+        {
+            Id = SysRoleLogic.BuiltInAdministratorRoleId.ToUpperInvariant(),
+            Level = 9998,
+            TenantId = "historical-company"
+        };
+        var ordinary = new SysRole { Id = "company-role", Level = 300, TenantId = "company" };
+
+        Assert.True(SysRoleLogic.IsProtectedAdministratorRole(builtIn));
+        Assert.Equal(9999, SysRoleLogic.ResolveUpdatedRoleLevel(builtIn, 9999, companyScopedActor: true));
+        Assert.Equal(9999, SysRoleLogic.ResolveUpdatedRoleLevel(builtIn, null, companyScopedActor: true));
+        Assert.False(SysRoleLogic.IsProtectedAdministratorRole(ordinary));
+        Assert.Equal(300, SysRoleLogic.ResolveUpdatedRoleLevel(ordinary, null, companyScopedActor: true));
+        Assert.Equal(9998, SysRoleLogic.ResolveUpdatedRoleLevel(ordinary, 9999, companyScopedActor: true));
+    }
+
+    [Fact]
+    public void AdministrativeData_CannotDemoteBuiltInAccountOrRole()
+    {
+        var roleId = SysRoleLogic.BuiltInAdministratorRoleId;
+        var account = new JObject { ["Account"] = "admin", ["RoleIds"] = $"[\"{roleId}\"]" };
+        var changes = new JObject { ["level"] = 9998 };
+        Assert.NotNull(PlatformAdministratorSecurity.ValidateBuiltInAdministratorMutation("sys_role", roleId, null, changes, false));
+        Assert.NotNull(PlatformAdministratorSecurity.ValidateBuiltInAdministratorMutation("sys_user", "seed", account, changes, false));
+        Assert.NotNull(PlatformAdministratorSecurity.ValidateBuiltInAdministratorMutation(
+            "sys_user", "seed", account, new JObject { ["RoleIds"] = "[]" }, false));
+        Assert.Null(PlatformAdministratorSecurity.ValidateBuiltInAdministratorMutation(
+            "sys_user", "seed", account, new JObject { ["Name"] = "Administrator" }, false));
+    }
+
+    [Fact]
+    public void RoleMenuGrants_NormalizeLegacySelectionsAndRejectMalformedInput()
+    {
+        var items = SysRoleLogic.NormalizeMenuRoleLimits(new[]
+        {
+            new SysRoleLimits { Id = "MENU-1", Permission = "[]" },
+            new SysRoleLimits { Id = "menu-1", Permission = "[\"visible-button\",\"Read\",\"VISIBLE-BUTTON\"]" }
+        });
+        var grant = Assert.Single(items);
+        Assert.Equal(new[] { "Read", "visible-button" }, JArray.Parse(grant.Permission).Values<string>());
+        Assert.Null(SysRoleLogic.NormalizeMenuRoleLimits(null));
+        Assert.Throws<Newtonsoft.Json.JsonReaderException>(() => SysRoleLogic.NormalizeMenuRoleLimits(
+            new[] { new SysRoleLimits { Id = "menu-1", Permission = "visible-button" } }));
+    }
+
+    [Fact]
     public void SysRoleMutation_IsOwnedByManagedApiEngineAndMinimalV8Primitive()
     {
         var root = FindRepositoryRoot();

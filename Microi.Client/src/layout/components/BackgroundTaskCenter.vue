@@ -228,6 +228,12 @@
 
                     <div class="app-panel-toolbar">
                         <span class="app-panel-tip">{{ $t("Msg.OfficialAppUpdateTip") }}</span>
+                        <PlatformOfflinePackage
+                            v-if="isSuperAdmin"
+                            :can-import="canBulkMaintainPlatformApps"
+                            :queue="queuePlatformOfflinePackage"
+                            @queued="onPlatformOfflinePackageQueued"
+                        />
                     </div>
                     <el-alert
                         v-if="!storeLoading && storeLoadError"
@@ -386,6 +392,7 @@ import {
     normalizeOfficialAppNotices,
     requestOfficialStoreList
 } from "@/utils/official-app-notice";
+import PlatformOfflinePackage from "./PlatformOfflinePackage.vue";
 
 const STORE_CHECK_INTERVAL = 10 * 60 * 1000;
 const PLATFORM_NOTIFICATION_CONNECTED_POLL_MS = 60000;
@@ -396,6 +403,7 @@ export default {
     components: {
         Bell,
         Monitor,
+        PlatformOfflinePackage,
         UserFilled
     },
     setup() {
@@ -1131,6 +1139,24 @@ export default {
                     this.storeRefreshAfterTaskPending = false;
                 }
             }
+        },
+        queuePlatformOfflinePackage(item, fileName) {
+            if (!this.canBulkMaintainPlatformApps) return { Code: 0, Msg: this.$t("Msg.NoAuth") };
+            return DiyCommon.ApiEngine.RunBackground(
+                "import-microi-store-package",
+                { Package: item.model, PackageFileName: fileName },
+                `${this.$t("Msg.PlatformOfflineImport")} · ${item.name} ${item.version}`,
+                { IdempotencyKey: `platform-offline:${item.sha256}`, ConcurrencyKey: "import-microi-store-package" }
+            );
+        },
+        async onPlatformOfflinePackageQueued(task) {
+            const taskId = task.Id || task.TaskId || task.BackgroundTaskId;
+            if (taskId) this.platformMaintenanceTaskIds[String(taskId)] = true;
+            ElMessage.success(taskId
+                ? this.$t("Msg.PlatformAppsBulkTaskQueuedWithId", { taskId })
+                : this.$t("Msg.PlatformAppsBulkTaskQueued"));
+            this.activeTab = "tasks";
+            await this.refreshTasks();
         },
         async installOrUpdateAllPlatformApps() {
             if (!this.canBulkMaintainPlatformApps || this.bulkPlatformAppsLoading) return;

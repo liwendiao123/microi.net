@@ -15,6 +15,34 @@ namespace Microi.net
     /// </summary>
     public static class PlatformAdministratorSecurity
     {
+        /// <summary>通用管理工具与原生角色维护共享内置管理员的身份边界。</summary>
+        public static string ValidateBuiltInAdministratorMutation(string table, string id, JObject current, JObject changes, bool deleting)
+        {
+            JToken Field(string name) => changes?.GetValue(name, StringComparison.OrdinalIgnoreCase);
+            bool IsChangedTo(string name, string value) =>
+                Field(name) != null && !string.Equals(Field(name).ToString(), value, StringComparison.OrdinalIgnoreCase);
+
+            if (string.Equals(table, "sys_role", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(id, SysRoleLogic.BuiltInAdministratorRoleId, StringComparison.OrdinalIgnoreCase))
+            {
+                if (deleting || IsChangedTo("Level", "9999") || IsChangedTo("IsDeleted", "0")
+                    || IsChangedTo("TenantId", current?.Value<string>("TenantId") ?? ""))
+                    return "内置超级管理员角色固定为 9999，禁止删除或变更公司归属。";
+            }
+            if (string.Equals(table, "sys_user", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(current?.Value<string>("Account"), "admin", StringComparison.OrdinalIgnoreCase))
+            {
+                var roles = Field("RoleIds");
+                var removesProtectedRole = roles != null && ParseRoleIds(current.Value<string>("RoleIds"))
+                    .Contains(SysRoleLogic.BuiltInAdministratorRoleId, StringComparer.OrdinalIgnoreCase)
+                    && !ParseRoleIds(roles.ToString()).Contains(SysRoleLogic.BuiltInAdministratorRoleId, StringComparer.OrdinalIgnoreCase);
+                if (deleting || IsChangedTo("Level", "9999") || IsChangedTo("State", "1") || IsChangedTo("IsDeleted", "0")
+                    || IsChangedTo("Account", "admin") || removesProtectedRole)
+                    return "内置 admin 的账号、启用状态、9999 级别及平台管理员角色受保护。";
+            }
+            return null;
+        }
+
         /// <summary>平台提醒只要求有效帐号达到超级管理员等级；不授予配置写权限。</summary>
         public static bool IsCurrentSuperAdministratorRecipient(string osClient, JObject currentUser)
         {

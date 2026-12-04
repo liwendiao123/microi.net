@@ -7,6 +7,8 @@ description: Microi 前端微应用与后端微服务开发及交付指南。用
 
 # Microi 前端微服务
 
+前端源码同步遇到已验证的编辑基线漂移时，可以在原工具调用内重新拉取并合并可自动处理的修改。若有重叠冲突，保留本地改动、远端正文和共同基线，解决后取得新的编辑回执。构建任务从已同步的合并源码重新生成产物。后端推送需同时核对构建对应的源码摘要和原编辑世代。
+
 > **每次修改前必做：** 在当前 MCP 连接调用 `microi_prepare_microservice_edit`，传入 `kind`、`appIdOrKey` 和工程绝对 `directory`。以本轮 `readyToEdit=true`、实际文件数、字节数、版本、`sourceSha256` 和 `verifiedAt` 为开工证据，保留 `editId`。工具完整下载、核验和三方合并后才编辑。只读清单、最新哈希或运行世代不能代替开工回执。
 
 这里的 MicroService 是运行在吾码主站中的前端微应用，不是 .NET/Java 后端微服务。

@@ -2298,6 +2298,7 @@ async function upsertEngine(client: MicroiClient, engine: JsonRecord): Promise<A
       };
     }
     return client.saveEngineCode(apiEngineKey, code, {
+      expectedSourceSha256: existing.Data?.SourceSha256,
       functionDescription: getString(engine, 'functionDescription', 'FunctionDescription') || undefined,
       changeSummary: getString(engine, 'changeSummary', 'ChangeSummary') || undefined,
       v8Limit,
@@ -3735,7 +3736,14 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
         }
 
         for (const event of getArray(manifest, 'events', 'Events')) {
-          const response = await client.saveEventCode(getString(event, 'formEngineKey', 'FormEngineKey'), getString(event, 'eventType', 'EventType'), getString(event, 'code', 'Code', 'V8Code'));
+          const table = getString(event, 'formEngineKey', 'FormEngineKey');
+          const eventType = getString(event, 'eventType', 'EventType');
+          const baseline = await client.getEventCode(table, eventType);
+          const response = baseline.Code === 1
+            ? await client.saveEventCode(table, eventType, getString(event, 'code', 'Code', 'V8Code'), {
+                expectedSourceSha256: baseline.Data?.SourceSha256,
+              })
+            : baseline;
           results.push({ step: 'saveEvent', event, response });
           if (response.Code !== 1) return textResult(JSON.stringify({ ok: false, failedAt: 'saveEvent', event, response, results }, null, 2), true);
         }

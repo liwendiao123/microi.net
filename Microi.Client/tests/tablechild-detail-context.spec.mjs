@@ -4,7 +4,7 @@ import test from 'node:test';
 import { parse as parseVue } from '@vue/compiler-sfc';
 import { parse as parseJs } from '@babel/parser';
 import { reactive, isReactive } from 'vue';
-import { resolveV8ButtonVisibility, runV8ButtonVisibilityCodeAsync } from '../src/utils/v8-button-visibility.js';
+import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCodeAsync } from '../src/utils/v8-button-visibility.js';
 
 // 回放真实组件方法，避免只检查字段名而漏掉重复调用、切换记录和失败重试。
 const sourceRoot = process.env.MICROI_TABLECHILD_BASELINE;
@@ -22,9 +22,9 @@ function methodsOf(source) {
     const methods = component.properties.find(node => node.key?.name === 'methods').value;
     return Object.fromEntries(methods.properties.filter(node => node.type === 'ObjectMethod').map(node => {
         const text = script.slice(node.start, node.end);
-        const method = new Function('normalizeFormOpenMode', 'formTrace', 'resolveV8ButtonVisibility',
+        const method = new Function('normalizeFormOpenMode', 'formTrace', 'canShowMenuButton', 'resolveV8ButtonVisibility',
             'runV8ButtonVisibilityCodeAsync', '_', `return ({${text}})[${JSON.stringify(node.key.name)}];`)(
-            (mode, rowId) => mode || (rowId ? 'View' : 'Add'), () => {}, resolveV8ButtonVisibility,
+            (mode, rowId) => mode || (rowId ? 'View' : 'Add'), () => {}, canShowMenuButton, resolveV8ButtonVisibility,
             runV8ButtonVisibilityCodeAsync, { where: (rows, { FkId }) => rows.filter(row => row.FkId === FkId) });
         return [node.key.name, method];
     }));

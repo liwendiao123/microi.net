@@ -379,6 +379,7 @@ export interface ApiEngine {
     ApiRoutes?: string;
     Category: string;
     ApiV8Code?: string;
+    SourceSha256?: string;
     Code?: string;
     ApiRemark?: string;
     Description?: string;
@@ -391,6 +392,7 @@ export interface ApiEngine {
     UpdateTime?: string;
 }
 export interface V8Event {
+    SourceSha256?: string;
     Id: string;
     FormEngineKey: string;
     Description: string;
@@ -779,6 +781,8 @@ export declare class MicroiClient {
     }): Promise<ApiResponse<TranslateSuggestionResult>>;
     getTranslateHealth(): Promise<ApiResponse<TranslateHealthResult>>;
     saveEngineCode(apiEngineKey: string, code: string, options?: {
+        expectedSourceSha256?: string;
+        baseCode?: string;
         functionDescription?: string;
         changeSummary?: string;
         confirmLargeReduction?: boolean;
@@ -787,7 +791,7 @@ export declare class MicroiClient {
         apiRoutes?: string | string[];
         /** @deprecated Compatibility alias. true maps to v8Limit=false. */
         v8Unlimited?: boolean;
-    }): Promise<ApiResponse>;
+    }, retries?: number): Promise<ApiResponse>;
     updateEngineRuntimeLimit(apiEngineKey: string, v8Limit: boolean): Promise<ApiResponse>;
     /** @deprecated Use updateEngineRuntimeLimit with positive semantics. */
     updateEngineRuntimeConfig(apiEngineKey: string, v8Unlimited: boolean): Promise<ApiResponse>;
@@ -867,7 +871,9 @@ export declare class MicroiClient {
     saveEventCode(formEngineKey: string, eventType: string, code: string, options?: {
         functionDescription?: string;
         changeSummary?: string;
-    }): Promise<ApiResponse>;
+        expectedSourceSha256?: string;
+        baseCode?: string;
+    }, retries?: number): Promise<ApiResponse>;
     getEventList(keyword?: string): Promise<ApiResponse<V8Event[] | ListEnvelope<V8Event>>>;
     getWorkflowV8EventList(flowDesignId?: string): Promise<ApiResponse<WorkflowV8EventListData>>;
     getWorkflowV8EventCode(nodeId: string, eventType: string, flowDesignId?: string): Promise<ApiResponse<WorkflowNodeV8Event>>;
