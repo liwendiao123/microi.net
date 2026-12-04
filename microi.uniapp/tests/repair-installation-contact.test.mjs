@@ -245,6 +245,50 @@ test('扫码提交以账号资料建工单，忽略伪造联系人和租户，�
   assert.deepEqual(duplicate.writes, [])
 })
 
+test('手选预览读取订单安装资料，扫码权限不能用于读取订单联系人', () => {
+  const params = { Action: 'ManualPreview', RepairDeviceId: photoDeviceId }
+  const rows = {
+    device: photoDevice,
+    order: {
+      Id: 'order-1', TenantId: 'tenant-1', KehuID: 'customer-1', AnzhuangLXR: '订单安装联系人',
+      AnzhuangLXRDH: '13900000000', Chengshi: '["浙江省","宁波市","鄞州区"]', XiangxiDZ: '订单详细地址'
+    }
+  }
+  const preview = submit(params, {}, rows)
+  assert.equal(preview.result.Code, 1)
+  assert.equal(preview.result.Data.Contact, '订单安装联系人')
+  assert.equal(preview.result.Data.Phone, '13900000000')
+  assert.deepEqual(preview.result.Data.Region, ['浙江省', '宁波市', '鄞州区'])
+  assert.equal(preview.result.Data.Address, '订单详细地址')
+  assert.deepEqual(preview.writes, [])
+  for (const CurrentUser of [newUser, { Id: 'cross-merchant', TenantId: 'tenant-2', RoleName: '客服' }]) {
+    const denied = submit(params, { CurrentUser, SysConfig: scanSettings('LegacyPublic') }, rows)
+    assert.equal(denied.result.Code, 0)
+    assert.deepEqual(denied.orderReads, [])
+  }
+})
+
+test('手选提交保存安装联系人，兼容旧包缺少联系字段及显式留空电话', () => {
+  const params = {
+    Action: 'Submit', RepairSource: 'Manual', RepairDeviceId: photoDeviceId, RequestId: requestId,
+    Chengshi: '["浙江省","宁波市","鄞州区"]', Dizhi: '订单详细地址', BaoxiuLX: '["设备不通电"]'
+  }
+  const rows = {
+    device: photoDevice,
+    reporter: null,
+    order: { Id: 'order-1', TenantId: 'tenant-1', KehuID: 'customer-1', AnzhuangLXR: '订单安装联系人', AnzhuangLXRDH: '13900000000' }
+  }
+  const oldClient = submit(params, {}, rows)
+  assert.equal(oldClient.result.Code, 1)
+  assert.equal(oldClient.task.AnzhuangLXR, '订单安装联系人')
+  assert.equal(oldClient.task.AnzhuangLXRDH, '13900000000')
+  const edited = submit({ ...params, AnzhuangLXR: '本次上门联系人', AnzhuangLXRDH: '' }, {}, rows)
+  assert.equal(edited.result.Code, 1)
+  assert.equal(edited.task.AnzhuangLXR, '本次上门联系人')
+  assert.equal(edited.task.AnzhuangLXRDH, '')
+  assert.equal(edited.task.Dizhi, '订单详细地址')
+})
+
 test('回执只接受当前登录人对应的请求号', () => {
   const rows = { receipt: { key: sha256(`${newUser.Id}:${requestId}`), task: { ShouhouFWBH: 'RX-001', Zhuangtai: '待接单', CreateTime: '2026-12-04 10:00:00' } } }
   const params = { Action: 'Receipt', RequestId: requestId }
@@ -252,30 +296,15 @@ test('回执只接受当前登录人对应的请求号', () => {
   assert.equal(submit(params, { CurrentUser: { Id: 'another-user' } }, rows).result.Code, 0)
 })
 
-test('专用报修码生成须通过当前设备的二维码字段编辑授权', () => {
+test('退役的独立制码动作失败且不会生成二维码或写业务数据', () => {
   const params = { Action: 'IssueLabel', RepairDeviceId: photoDeviceId, SysMenuId: 'device-menu' }
   const options = {
-    CurrentUser: { Id: 'owner', Level: 1, TenantId: 'tenant-1' },
+    CurrentUser: { Id: 'owner', Level: 9999, TenantId: 'tenant-1' },
     SysConfig: scanSettings('Signed', signedCode),
-    Image: { CreateQRCode({ Content }) {
-      assert.equal(Content, `https://qr2xcx.jifulii.com?shebeiId=${photoDeviceId}&repairCode=${signedCode}`)
-      return { Code: 1, Data: { FileByteBase64: 'label-image' } }
-    } }
+    Image: { CreateQRCode() { assert.fail('报修接口不得生成二维码') } },
+    Method: { Upload() { assert.fail('报修接口不得上传二维码') } }
   }
-  const rows = { device: { ...photoDevice, KehuZHID: 'owner' } }
-  assert.equal(submit(params, {
-    ...options,
-    Method: { NewGuid: () => 'image-id', Upload: () => ({ Code: 0 }) }
-  }, rows).result.Data, undefined)
-  const outcome = submit(params, {
-    ...options,
-    Method: { NewGuid: () => 'image-id', Upload(upload) {
-      assert.equal(upload.FormDataId, photoDeviceId)
-      assert.equal(upload.SysMenuId, 'device-menu')
-      assert.equal(upload.FormEngineKey, 'Diy_KehuSB')
-      return { Code: 1 }
-    } }
-  }, rows)
-  assert.equal(outcome.result.Data.Image, 'label-image')
+  const outcome = submit(params, options, { device: photoDevice })
+  assert.deepEqual(outcome.result, { Code: 0, Msg: '无效的报修操作' })
   assert.equal(outcome.writes.length, 0)
 })

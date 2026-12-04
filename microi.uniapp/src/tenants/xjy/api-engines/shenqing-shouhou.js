@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shenqing_shouhou
- * Version: v1.1.3
+ * Version: v1.1.6
  * Function:
- * - 设备报修，支持扫码预览、本人联系资料、专用报修标签、售后任务提交及本人回执，兼容旧客户端。
+ * - 设备报修，手选读取关联订单安装资料，扫码使用本人联系资料，兼容售后任务提交、本人回执及旧客户端。
  */
 
 // 设备报修必须由服务端重新读取设备、客户和归属关系，不能信任前端传入的商家、客户字段。
@@ -15,14 +15,14 @@ function text(value) { return String(value == null ? '' : value).trim(); }
 
 var action = text(V8.Param.Action);
 var scanPreview = action === 'ScanPreview';
-var accountContact = action === 'Submit' || scanPreview;
+var manualPreview = action === 'ManualPreview';
 var legacyRequest = !action ? V8.Param._RowModel : null;
 var requestId = text(V8.Param.RequestId != null ? V8.Param.RequestId : legacyRequest && legacyRequest.RequestId);
 var currentUserId = text(V8.CurrentUser.Id);
 var requestKey = /^[A-Za-z0-9_-]{8,100}$/.test(requestId)
   ? V8.EncryptHelper.Sha256Hex(currentUserId + ':' + requestId) : null;
 
-if (action && ['Profile', 'ScanPreview', 'IssueLabel', 'Submit', 'Receipt'].indexOf(action) < 0) {
+if (action && ['Profile', 'ScanPreview', 'ManualPreview', 'Submit', 'Receipt'].indexOf(action) < 0) {
   return { Code: 0, Msg: '无效的报修操作' };
 }
 if ((requestId && !requestKey) || ((action === 'Receipt' || action === 'Submit') && !requestKey)) {
@@ -51,17 +51,16 @@ if (action === 'Receipt') {
 }
 
 var scan = scanPreview || (action === 'Submit' && V8.Param.RepairSource === 'Scan');
-var issueLabel = action === 'IssueLabel';
-// 新协议使用独立设备参数，旧版本收到扫码、制码或提交请求时会安全拒绝。
+// 新协议使用独立设备参数，防止扫码预览被旧版接口当成建单请求。
 var deviceId = text(action ? V8.Param.RepairDeviceId : V8.Param.KehuSBID);
 var scanCode = text(V8.Param.RepairCode);
 var scanError = { Code: 0, Msg: '该设备码无效或该设备未开放扫码报修，请确认后重扫' };
-if (!deviceId || ((scan || issueLabel) && !(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(deviceId) ||
+if (!deviceId || (scan && !(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(deviceId) ||
     /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(deviceId))) || (scanCode && !/^[a-f0-9]{64}$/i.test(scanCode))) {
   return scan ? scanError : { Code: 0, Msg: '设备编号无效，请重新选择' };
 }
 
-if (scan || issueLabel) {
+if (scan) {
   var cooldownKey = 'RepairScan:' + action + ':' + currentUserId;
   if (!V8.Cache.SetIfNotExists(cooldownKey, '1', scanPreview ? 2 : 5)) {
     return { Code: 0, Msg: '操作过于频繁，请稍后重试' };
@@ -113,6 +112,11 @@ var isTenantManager = currentLevel >= 998 && currentTenantId &&
   currentTenantId === String(kehuSBModel.TenantId || kehuModel.TenantId || '');
 var isServiceManager = roleText.indexOf('客服') >= 0 || roleText.indexOf('售后主管') >= 0;
 var hasDeviceScope = currentLevel >= 999 || isTenantManager || isCustomerDevice || isRelatedStaff || isServiceManager;
+var deviceTenant = text(kehuSBModel.TenantId || kehuModel.TenantId);
+var canReadInstallationContact = currentLevel >= 9999 || (deviceTenant &&
+  (!currentTenantId || currentTenantId === deviceTenant) &&
+  (isCustomerDevice || isRelatedStaff || isTenantManager ||
+    (currentTenantId === deviceTenant && (currentLevel >= 999 || isServiceManager))));
 
 function readInstallationAddress() {
   var address = text(kehuSBModel.AnzhuangWZ);
@@ -151,38 +155,13 @@ function readInstallationRegion(address, deviceTenant) {
 
 var installationAddress = '';
 var configuredRegion = [];
-if (scan || issueLabel) {
+if (scan) {
   var policy = readScanPolicy();
   installationAddress = readInstallationAddress();
-  var deviceTenant = text(kehuSBModel.TenantId || kehuModel.TenantId);
   var hasPolicy = String(V8.OsClient || '').toLowerCase() === 'xjy' && policy && deviceTenant &&
     text(policy.TenantId) === deviceTenant && text(policy.CustomerId) === text(kehuModel.Id) &&
     typeof policy.InstallationAddress === 'string' && text(policy.InstallationAddress) === installationAddress &&
     (!currentTenantId || currentTenantId === deviceTenant);
-  if (issueLabel) {
-    var menuId = text(V8.Param.SysMenuId);
-    var labelCode = text(policy && policy.Code);
-    if (!hasDeviceScope || !menuId || !hasPolicy || policy.Mode !== 'Signed' || !/^[a-f0-9]{64}$/i.test(labelCode)) {
-      return { Code: 0, Msg: '该设备暂未配置专用报修码，请联系管理员' };
-    }
-    var label = V8.Image.CreateQRCode({
-      Content: 'https://qr2xcx.jifulii.com?shebeiId=' + deviceId + '&repairCode=' + labelCode,
-      Size: 420, OutputFormat: 'png'
-    });
-    if (Number(label && label.Code) !== 1 || !label.Data || !label.Data.FileByteBase64) {
-      return { Code: 0, Msg: '报修二维码生成失败，请重试' };
-    }
-    var labelFiles = {};
-    labelFiles['repair-label-' + V8.Method.NewGuid() + '.png'] = label.Data.FileByteBase64;
-    // 复用设备二维码字段的编辑权限和文件上下文，校验通过后才向发起人交付标签。
-    var uploaded = V8.Method.Upload({
-      FilesByteBase64: labelFiles, Limit: true, Preview: false, Multiple: false,
-      FormEngineKey: 'Diy_KehuSB', FieldId: '01M346M238FDBCX1WH03E13C7K',
-      FormDataId: deviceId, SysMenuId: menuId, OsClient: V8.OsClient
-    });
-    if (Number(uploaded && uploaded.Code) !== 1) return { Code: 0, Msg: '该设备的报修标签无法生成，请核对设备编辑权限' };
-    return { Code: 1, Data: { Image: label.Data.FileByteBase64 } };
-  }
   var legacyAllowed = !scanCode && text(kehuSBModel.ShebeiEWMPath) &&
     (hasDeviceScope || (hasPolicy && policy.Mode === 'LegacyPublic'));
   var signedAllowed = hasPolicy && policy.Mode === 'Signed' &&
@@ -210,9 +189,10 @@ function parseRepairRegion(value) {
   return region.map(function(part) { return part.trim(); });
 }
 
-function readOrderRegion(deviceTenant) {
+function readRepairOrder(fields) {
   var orderId = text(kehuSBModel.DingdanID);
   var customerId = text(kehuModel.Id);
+  if (!deviceTenant || !customerId) return null;
   var scope = [['TenantId', '=', deviceTenant], ['KehuID', '=', customerId]];
   // 存量设备没有订单主键时，只沿设备已关联的订单商品回查，不按客户或时间猜订单。
   if (!orderId && kehuSBModel.DingdanSPID) {
@@ -222,12 +202,12 @@ function readOrderRegion(deviceTenant) {
     }, V8.DbTrans);
     if (item && Number(item.Code) === 1 && item.Data) orderId = text(item.Data.DingdanID);
   }
-  if (!orderId) return [];
+  if (!orderId) return null;
   var order = V8.FormEngine.GetFormData('Diy_Dingdan', {
     _Where: [['Id', '=', orderId]].concat(scope),
-    _SelectFields: ['Chengshi']
+    _SelectFields: fields
   }, V8.DbTrans);
-  return order && Number(order.Code) === 1 && order.Data ? parseRepairRegion(order.Data.Chengshi) : [];
+  return order && Number(order.Code) === 1 ? order.Data : null;
 }
 
 function scanLocation() {
@@ -240,7 +220,10 @@ function scanLocation() {
     if (parts) region = parts.slice(1);
     else if (municipality) region = [municipality[1], municipality[1], municipality[2]];
   }
-  if (!region.length) region = readOrderRegion(deviceTenant);
+  if (!region.length) {
+    var order = readRepairOrder(['Chengshi']);
+    if (order) region = parseRepairRegion(order.Chengshi);
+  }
   if (!region.length && address) {
     var candidate = parseRepairRegion(kehuModel.Chengshi);
     if (candidate.length && (candidate.every(function(part) { return address.indexOf(part) >= 0; }) ||
@@ -249,6 +232,23 @@ function scanLocation() {
   var regionPrefix = region.filter(function(part, index) { return index === 0 || part !== region[index - 1]; }).join('');
   var detail = regionPrefix && address.indexOf(regionPrefix) === 0 ? text(address.slice(regionPrefix.length)) : address;
   return { Region: region, Address: detail || address };
+}
+if (manualPreview) {
+  // 只有设备原有业务范围内的账号可读取订单安装联系人。
+  if (!canReadInstallationContact) return { Code: 0, Msg: '当前账号无权读取该设备的订单安装资料' };
+  var installationOrder = readRepairOrder(['AnzhuangLXR', 'AnzhuangLXRDH', 'Chengshi', 'XiangxiDZ']) || {};
+  return { Code: 1, Data: {
+    Id: text(kehuSBModel.Id),
+    ShebeiXH: text(kehuSBModel.ShebeiXH),
+    ShebeiMC: text(kehuSBModel.ShebeiMC || kehuSBModel.ShangpinMC),
+    ShebeiBH: text(kehuSBModel.ShebeiBH),
+    ShebeiZT: text(kehuSBModel.ShebeiZT),
+    AnzhuangWZ: text(kehuSBModel.AnzhuangWZ),
+    Contact: text(installationOrder.AnzhuangLXR),
+    Phone: text(installationOrder.AnzhuangLXRDH),
+    Region: parseRepairRegion(installationOrder.Chengshi),
+    Address: text(installationOrder.XiangxiDZ)
+  } };
 }
 if (scanPreview) {
   var location = scanLocation();
@@ -284,12 +284,24 @@ var phone = requestValue('KehuDH', kehuModel.LianxiDH || '');
 var installationContact = String(requestValue('AnzhuangLXR', contact) || '');
 var installationPhone = String(requestValue('AnzhuangLXRDH', phone) || '');
 var serviceAddress = requestValue('Dizhi', '');
-if (accountContact) {
-  var reporter = readReporter();
-  installationContact = text(reporter && reporter.Name);
-  installationPhone = text(reporter && reporter.Phone);
-  if (!installationContact || installationContact.length > 50 || !/^1\d{10}$/.test(installationPhone)) {
-    return { Code: 0, Msg: '请先在个人资料中补全姓名和手机号' };
+if (action === 'Submit') {
+  if (scan) {
+    var reporter = readReporter();
+    installationContact = text(reporter && reporter.Name);
+    installationPhone = text(reporter && reporter.Phone);
+    if (!installationContact || installationContact.length > 50 || !/^1\d{10}$/.test(installationPhone)) {
+      return { Code: 0, Msg: '请先在个人资料中补全姓名和手机号' };
+    }
+  } else {
+    var manualContact = requestValue('AnzhuangLXR', null);
+    var manualPhone = requestValue('AnzhuangLXRDH', null);
+    var manualOrder = canReadInstallationContact && (manualContact === null || manualPhone === null)
+      ? readRepairOrder(['AnzhuangLXR', 'AnzhuangLXRDH']) : null;
+    installationContact = text(manualContact === null ? manualOrder && manualOrder.AnzhuangLXR : manualContact);
+    installationPhone = text(manualPhone === null ? manualOrder && manualOrder.AnzhuangLXRDH : manualPhone);
+    if (!installationContact || installationContact.length > 50 || (installationPhone && !/^1\d{10}$/.test(installationPhone))) {
+      return { Code: 0, Msg: '请填写联系人，手机号填写后须为11位有效号码' };
+    }
   }
   // 客户信息保留为独立快照，账号本人资料只写工单的上门联系字段。
   contact = text(kehuModel.LianxiR);
@@ -351,13 +363,13 @@ var rowModel = {
   ShangpinBH : kehuSBModel.ShangpinBH,
   ShangpinMC : kehuSBModel.ShangpinMC,
   KehuMC : kehuSBModel.KehuMC,
-  AnzhuangWZ: accountContact ? serviceAddress : kehuSBModel.AnzhuangWZ,
+  AnzhuangWZ: action === 'Submit' ? serviceAddress : kehuSBModel.AnzhuangWZ,
   KehuLXRR : contact,
   KehuDH : phone,
   AnzhuangLXR : installationContact,
   AnzhuangLXRDH : installationPhone,
   Chengshi : requestValue('Chengshi', ''),
-  Dizhi : accountContact ? Array.from(serviceAddress).slice(0, 50).join('') : serviceAddress,
+  Dizhi : action === 'Submit' ? Array.from(serviceAddress).slice(0, 50).join('') : serviceAddress,
   BaoxiuLX : requestValue('BaoxiuLX', '[]'),
   Neirong : requestValue('Neirong', ''),
   KehuSCZP : requestValue('KehuSCZP', '[]'),

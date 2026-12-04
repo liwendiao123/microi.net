@@ -43,9 +43,9 @@
 
       <view class="section-band">
         <view class="section-head"><text>联系信息</text><text>用于售后人员上门联系</text></view>
-        <view class="form-row"><text><text class="required">*</text>联系人</text><input :value="form.contact" disabled placeholder="请完善本人姓名" /></view>
-        <view class="form-row"><text><text class="required">*</text>手机号码</text><input :value="form.phone" disabled placeholder="请绑定本人手机号" /></view>
-        <text v-if="repairProtocolReady && (!form.contact || !form.phone)" class="selected-device-note">请在「我的」→「个人资料」补全账号资料</text>
+        <view class="form-row"><text><text class="required">*</text>联系人</text><input v-model="form.contact" :disabled="!deviceId || !!scanSelection" :placeholder="scanSelection ? '请完善本人姓名' : '请输入联系人'" maxlength="50" /></view>
+        <view class="form-row"><text><text v-if="scanSelection" class="required">*</text>手机号码</text><input v-model="form.phone" :disabled="!deviceId || !!scanSelection" :placeholder="scanSelection ? '请绑定本人手机号' : '请输入手机号码'" type="number" maxlength="11" /></view>
+        <text v-if="scanSelection && repairProtocolReady && (!form.contact || !form.phone)" class="selected-device-note">请在「我的」→「个人资料」补全账号资料</text>
         <mci-region-picker v-model="form.region">
           <view class="form-row form-row--picker"><text><text class="required">*</text>省市区</text><text :class="{ placeholder: !form.region.length }">{{ regionText || '请选择所在省市区' }}</text><text>›</text></view>
         </mci-region-picker>
@@ -128,7 +128,7 @@
 import appConfig from '@/config.js'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
-import { V8, getUser, post } from '@/utils/request.js'
+import { getUser, post } from '@/utils/request.js'
 import { callApiEngine, findMenu, loadModuleRows, requireLogin } from '@/platform/business-runtime.js'
 import { initializeAuthenticatedPage } from '@/platform/login-navigation.mjs'
 import { getBusinessModule } from '@/platform/business.js'
@@ -184,7 +184,6 @@ export default {
       deviceListError: '',
       deviceListRequestId: 0,
       deviceSearchTimer: null,
-      customer: {},
       repairTypes: [],
       loading: true,
       authInitialized: false,
@@ -223,7 +222,8 @@ export default {
   },
   onShow() {
     if (!this.authInitialized) return this.initializeAfterLogin()
-    this.fillAccountContact()
+    this.refreshReceiptLink()
+    if (this.scanSelection) return this.fillAccountContact()
   },
   onUnload() {
     clearTimeout(this.deviceSearchTimer)
@@ -304,21 +304,25 @@ export default {
     clearDevice() {
       this.deviceId = ''
       this.device = {}
-      this.customer = {}
       this.scanSelection = null
-      Object.assign(this.form, { region: [], address: '' })
+      Object.assign(this.form, { contact: '', phone: '', region: [], address: '' })
+    },
+    refreshReceiptLink() {
+      const user = getUser() || {}
+      this.lastReceiptRequestId = user.Id && typeof uni.getStorageSync === 'function'
+        ? uni.getStorageSync(this.receiptStorageKey(user.Id)) || '' : ''
     },
     async fillAccountContact() {
+      const selection = this.scanSelection
+      if (!selection) return
       const user = getUser() || {}
       const refreshId = ++this.profileRequestId
       this.repairProtocolReady = false
       this.form.contact = ''
       this.form.phone = ''
-      this.lastReceiptRequestId = user.Id && typeof uni.getStorageSync === 'function'
-        ? uni.getStorageSync(this.receiptStorageKey(user.Id)) || '' : ''
       try {
         const result = await callApiEngine('shenqing_shouhou', { Action: 'Profile' })
-        if (refreshId !== this.profileRequestId || user.Id !== (getUser() || {}).Id) return
+        if (refreshId !== this.profileRequestId || selection !== this.scanSelection || user.Id !== (getUser() || {}).Id) return
         if (Number(result?.Code) !== 1 || result.Data?.Protocol !== 'AccountRepair/1' || result.Data.Id !== user.Id) return
         this.form.contact = String(result.Data.Name || '').trim()
         this.form.phone = String(result.Data.Phone || '').trim()
@@ -326,17 +330,23 @@ export default {
       } catch (error) {}
     },
     receiptStorageKey(userId) { return `xjy:last-scan-repair:${userId}` },
-    fillManualLocation() {
-      const installationAddress = String(this.device.AnzhuangWZ || this.device.XiangxiDZ || '').trim()
-      const customerAddress = String(this.customer.XiangxiDZ || '').trim()
-      const customerRegion = parseRegion(this.customer.Chengshi)
-      this.form.address = installationAddress || customerAddress
-      this.form.region = parseRegion(this.device.Chengshi)
-      if (!this.form.region.length && (!installationAddress ||
-          (customerAddress.length >= 6 && installationAddress.includes(customerAddress)) ||
-          (customerRegion.length >= 2 && customerRegion.every(part => installationAddress.includes(part))))) {
-        this.form.region = customerRegion
+    async loadManualDevice(id) {
+      const result = await callApiEngine('shenqing_shouhou', { Action: 'ManualPreview', RepairDeviceId: id })
+      if (Number(result?.Code) !== 1 || String(result.Data?.Id || '') !== id) {
+        throw new Error(result?.Msg || '设备订单安装资料加载失败')
       }
+      return result.Data
+    },
+    applyManualDevice(id, device) {
+      this.deviceId = id
+      this.device = device
+      this.scanSelection = null
+      Object.assign(this.form, {
+        contact: String(device.Contact || ''),
+        phone: String(device.Phone || ''),
+        region: parseRegion(device.Region),
+        address: String(device.Address || '')
+      })
     },
     confirmDeviceChange(nextId) {
       if (!this.deviceId || this.deviceId === nextId) return Promise.resolve(true)
@@ -368,16 +378,16 @@ export default {
           throw new Error(scanPreviewError(result))
         }
         if (!await this.confirmDeviceChange(result.Data.Id) || requestId !== this.deviceRequestId) return
-        const sameDevice = this.deviceId === result.Data.Id
+        const sameScan = this.scanSelection && this.deviceId === result.Data.Id
         this.closeDevicePicker()
         this.deviceId = result.Data.Id
         this.device = { ShebeiXH: result.Data.ShebeiXH, ShebeiBH: result.Data.ShebeiBH, AnzhuangWZ: result.Data.Address }
-        this.customer = {}
         this.scanSelection = selection
-        if (!sameDevice) {
+        if (!sameScan) {
           this.form.region = parseRegion(result.Data.Region)
           this.form.address = result.Data.Address || ''
         }
+        await this.fillAccountContact()
       } catch (error) {
         if (requestId === this.deviceRequestId && !String(error?.errMsg || '').includes('cancel')) {
           uni.showToast({ title: error.message || '无法打开扫码，请检查相机权限后重试', icon: 'none' })
@@ -397,19 +407,10 @@ export default {
       try {
         const id = String(row.Id)
         if (!await this.confirmDeviceChange(id) || requestId !== this.deviceRequestId) return
-        const config = await this.checkSelectedDevice(id)
-        const [deviceResult, customerResult] = await Promise.all([
-          V8.FormEngine.GetFormData(config.table, { Id: id, _SysMenuId: config.menuId }),
-          callApiEngine('repair_customer', { Id: id })
-        ])
-        if (!deviceResult || Number(deviceResult.Code) !== 1) throw new Error(deviceResult && deviceResult.Msg || '设备信息加载失败')
-        if (!customerResult || Number(customerResult.Code) !== 1) throw new Error(customerResult && customerResult.Msg || '联系信息加载失败，请重新选择设备')
+        await this.checkSelectedDevice(id)
+        const device = await this.loadManualDevice(id)
         if (requestId !== this.deviceRequestId) return
-        this.device = deviceResult.Data || {}
-        this.customer = customerResult.Data || {}
-        this.deviceId = id
-        this.scanSelection = null
-        this.fillManualLocation()
+        this.applyManualDevice(id, device)
       } catch (error) {
         if (requestId === this.deviceRequestId) uni.showToast({ title: error.message || '设备加载失败，请重试', icon: 'none' })
       } finally {
@@ -421,24 +422,20 @@ export default {
       this.loading = true
       this.error = ''
       try {
-        const [deviceResult, customerResult, typeResult] = await Promise.allSettled([
-          this.directRepair ? Promise.resolve(null) : V8.FormEngine.GetFormData('Diy_KehuSB', { Id: this.deviceId }),
-          this.directRepair ? Promise.resolve(null) : callApiEngine('repair_customer', { Id: this.deviceId }),
+        this.refreshReceiptLink()
+        const deviceId = this.deviceId
+        const [deviceResult, typeResult] = await Promise.allSettled([
+          this.directRepair ? Promise.resolve(null) : this.loadManualDevice(deviceId),
           post('/apiengine/platform-sys-base-data?Action=GetSysBaseData', { ParentKey: 'BaoxiuLX' }, true)
         ])
-        if (!this.directRepair && (deviceResult.status !== 'fulfilled' || !deviceResult.value || Number(deviceResult.value.Code) !== 1)) {
-          throw new Error('设备信息加载失败')
+        if (!this.directRepair) {
+          if (deviceResult.status === 'rejected') throw deviceResult.reason
+          this.applyManualDevice(deviceId, deviceResult.value)
         }
-        this.device = deviceResult.value && deviceResult.value.Data || {}
-        this.customer = customerResult.status === 'fulfilled' && customerResult.value && Number(customerResult.value.Code) === 1
-          ? (customerResult.value.Data || {})
-          : {}
         const baseRows = typeResult.status === 'fulfilled' && typeResult.value && Number(typeResult.value.Code) === 1
           ? (typeResult.value.Data || [])
           : []
         this.repairTypes = baseRows.map((item) => ({ value: item.Key || item.Id, name: item.Value || item.Name || item.Key })).filter((item) => item.name)
-        await this.fillAccountContact()
-        if (!this.directRepair) this.fillManualLocation()
       } catch (error) {
         this.error = error.message || '报修信息加载失败'
       } finally {
@@ -453,8 +450,13 @@ export default {
     validate() {
       if (this.deviceLoading || this.scanning) return '设备信息加载中，请稍候'
       if (!this.deviceId) return this.directRepair ? '请选择设备型号' : '缺少设备编号'
-      if (!this.repairProtocolReady) return '报修服务暂不可用，请刷新后重试'
-      if (!this.form.contact.trim() || !/^1\d{10}$/.test(this.form.phone)) return '请在个人资料中补全姓名和手机号'
+      if (this.scanSelection) {
+        if (!this.repairProtocolReady) return '本人联系方式加载失败，请重新扫码'
+        if (!this.form.contact.trim() || !/^1\d{10}$/.test(this.form.phone)) return '请在个人资料中补全姓名和手机号'
+      } else {
+        if (!this.form.contact.trim()) return '请输入联系人'
+        if (this.form.phone && !/^1\d{10}$/.test(this.form.phone)) return '请输入正确的手机号码'
+      }
       if (this.form.region.length < 2) return '请选择所在省市区'
       if (!this.form.address.trim()) return '请输入详细地址'
       if (this.form.address.trim().length > 200) return '详细地址最多200字'
@@ -477,7 +479,9 @@ export default {
         const payload = {
           Action: 'Submit',
           RepairDeviceId: this.deviceId,
-          ...(scanSelection ? { RepairSource: 'Scan', RepairCode: scanSelection.RepairCode } : {}),
+          ...(scanSelection
+            ? { RepairSource: 'Scan', RepairCode: scanSelection.RepairCode }
+            : { RepairSource: 'Manual', AnzhuangLXR: this.form.contact.trim(), AnzhuangLXRDH: this.form.phone.trim() }),
           Chengshi: JSON.stringify(this.form.region),
           Dizhi: this.form.address.trim(),
           BaoxiuLX: JSON.stringify(this.form.types),

@@ -12,7 +12,6 @@ const plain = (value) => JSON.parse(JSON.stringify(value))
 function mount(source, overrides = {}) {
   const calls = []
   const device = { Id: 'device-1', ShebeiXH: 'F-150', ShebeiBH: 'BH-001', TenantId: 'tenant-1' }
-  const customer = { LianxiR: '客户联系人', LianxiDH: '13800000000', AnzhuangLXR: '安装联系人', AnzhuangLXRDH: '13900000000', Chengshi: '["浙江省","杭州市","西湖区"]', XiangxiDZ: '测试地址', KehuGLZH: 'customer-account' }
   const scope = {
     themeMixin: {},
     appConfig: { cdnAssets: {} },
@@ -27,16 +26,13 @@ function mount(source, overrides = {}) {
       calls.push({ type: 'rows', config, options })
       return { rows: [device], count: 1 }
     },
-    V8: { FormEngine: { GetFormData: async (table, params) => {
-      calls.push({ type: 'detail', table, params })
-      return { Code: 1, Data: device }
-    } } },
     callApiEngine: async (key, params) => {
       calls.push({ type: key, params })
       if (params.Action === 'Profile') return { Code: 1, Data: { Id: 'user-1', Name: '当前报修人', Phone: '13700000000', Protocol: 'AccountRepair/1' } }
+      if (params.Action === 'ManualPreview') return { Code: 1, Data: { ...device, Id: params.RepairDeviceId, Contact: '订单安装联系人', Phone: '13900000000', Region: ['浙江省', '宁波市', '鄞州区'], Address: '订单详细地址' } }
       if (params.Action === 'ScanPreview') return { Code: 1, Data: { Id: params.RepairDeviceId, ShebeiXH: 'FY-T2PRO', ShebeiBH: '117395395558986', Region: ['浙江省', '宁波市', '北仑区'], Address: '梅山街道七星南路169号宁波大学(梅山校区)' } }
       if (params.Action === 'Receipt') return { Code: 1, Data: { Number: 'RX-001', Status: '待接单' } }
-      return { Code: 1, Data: key === 'repair_customer' ? customer : { TaskId: 'task-1' } }
+      return { Code: 1, Data: { TaskId: 'task-1' } }
     },
     post: async () => ({ Code: 1, Data: [{ Key: 'power', Value: '设备不通电' }] }),
     uni: { showToast: (data) => calls.push({ type: 'toast', ...data }), showLoading() {}, hideLoading() {}, redirectTo() {} },
@@ -65,7 +61,7 @@ test('所有角色均显示我的页报修入口，其他快捷项保留原权�
   }
 })
 
-test('直接入口忽略附带设备编号，首次必须手动选择且不查询空设备', async () => {
+test('直接入口待手选或扫码，忽略附带编号且不预填本人资料', async () => {
   const { page, state, calls } = mount(repairSource)
   page.onLoad.call(state, { entry: 'quick', deviceId: 'injected-id' })
   await state.loadData()
@@ -74,19 +70,21 @@ test('直接入口忽略附带设备编号，首次必须手动选择且不查�
   assert.equal(state.error, '')
   assert.equal(state.validate(), '请选择设备型号')
   await state.submit()
-  assert.equal(calls.filter((c) => ['detail', 'repair_customer', 'shenqing_shouhou'].includes(c.type) && c.params?.Action !== 'Profile').length, 0)
+  assert.equal(state.form.contact, '')
+  assert.equal(state.form.phone, '')
+  assert.equal(calls.filter((c) => c.type === 'shenqing_shouhou').length, 0)
 })
 
-test('设备详情原有两种 Id 参数保持设备栏并显示本人联系方式', async () => {
+test('设备详情原有两种 Id 参数保持设备栏并显示订单安装资料', async () => {
   for (const key of ['deviceId', 'id']) {
     const { page, state } = mount(repairSource)
     page.onLoad.call(state, { [key]: 'device-1' })
     await state.loadData()
     assert.equal(state.directRepair, false)
     assert.equal(state.deviceId, 'device-1')
-    assert.equal(state.form.contact, '当前报修人')
-    assert.equal(state.form.phone, '13700000000')
-    assert.equal(state.form.address, '测试地址')
+    assert.equal(state.form.contact, '订单安装联系人')
+    assert.equal(state.form.phone, '13900000000')
+    assert.equal(state.form.address, '订单详细地址')
     assert.equal(state.repairTypes[0].name, '设备不通电')
   }
 })
@@ -105,13 +103,14 @@ test('未授权时不查设备，列表为空时不默认选择', async () => {
 test('选择设备后按授权菜单回读详情，提交关联对应设备和联系信息', async () => {
   const { state, calls } = mount(repairSource)
   state.directRepair = true
-  await state.fillAccountContact()
   await state.selectDevice({ Id: 'device-1' })
   assert.equal(state.deviceId, 'device-1')
   assert.equal(state.deviceLabel, 'F-150')
-  assert.equal(state.form.contact, '当前报修人')
-  assert.equal(state.form.phone, '13700000000')
-  assert.equal(calls.find((c) => c.type === 'detail').params._SysMenuId, 'menu-device')
+  assert.equal(state.form.contact, '订单安装联系人')
+  assert.equal(state.form.phone, '13900000000')
+  assert.deepEqual(plain(state.form.region), ['浙江省', '宁波市', '鄞州区'])
+  assert.equal(state.form.address, '订单详细地址')
+  assert.ok(!calls.some((c) => c.params?.Action === 'Profile'))
   const rowCall = calls.find((c) => c.type === 'rows')
   assert.equal(rowCall.config.menuId, 'menu-device')
   assert.deepEqual(plain(rowCall.options.extraWhere), [['Id', '=', 'device-1']])
@@ -120,8 +119,9 @@ test('选择设备后按授权菜单回读详情，提交关联对应设备和�
   const submission = calls.find((c) => c.params?.Action === 'Submit')
   assert.equal(submission.params.RepairDeviceId, 'device-1')
   assert.equal(submission.params.KehuSBID, undefined)
-  assert.equal(submission.params.AnzhuangLXR, undefined)
-  assert.equal(submission.params.AnzhuangLXRDH, undefined)
+  assert.equal(submission.params.RepairSource, 'Manual')
+  assert.equal(submission.params.AnzhuangLXR, '订单安装联系人')
+  assert.equal(submission.params.AnzhuangLXRDH, '13900000000')
   assert.ok(!Object.hasOwn(submission.params, 'KehuLXR'))
   assert.ok(!Object.hasOwn(submission.params, 'KehuDH'))
   assert.equal(submission.params.KehuGLZH, undefined)
@@ -136,8 +136,8 @@ test('账号缺少姓名手机号时保留空白，客户联系人不会回填�
     }
   })
   state.deviceId = 'device-1'
-  state.customer = { LianxiR: '普通联系人', LianxiDH: '13800000000', Chengshi: '["浙江省","杭州市"]', XiangxiDZ: '测试地址' }
-  state.fillManualLocation()
+  state.scanSelection = { RepairDeviceId: 'device-1' }
+  state.form.contact = '先前订单安装联系人'
   await state.fillAccountContact()
   assert.equal(state.form.contact, '')
   assert.equal(state.form.phone, '')
@@ -147,17 +147,16 @@ test('账号缺少姓名手机号时保留空白，客户联系人不会回填�
   assert.ok(!calls.some((call) => call.params?.Action === 'Submit'))
 })
 
-test('选中设备后权限撤销时清空设备但保留报修人，不提交售后任务', async () => {
+test('选中设备后权限撤销时清空设备及订单联系资料，不提交售后任务', async () => {
   let allowed = true
   const { state, calls } = mount(repairSource, { findMenu: async () => allowed ? { Id: 'menu-device' } : null })
   state.directRepair = true
-  await state.fillAccountContact()
   await state.selectDevice({ Id: 'device-1' })
   state.form.types = ['设备不通电']
   allowed = false
   await state.submit()
   assert.equal(state.deviceId, '')
-  assert.equal(state.form.contact, '当前报修人')
+  assert.equal(state.form.contact, '')
   assert.ok(!calls.some((c) => c.params?.Action === 'Submit'))
 })
 
@@ -196,6 +195,8 @@ test('图示设备码可预览并提交，扫码不请求设备菜单，成功�
   assert.equal(submission.RepairDeviceId, deviceId)
   assert.equal(submission.KehuSBID, undefined)
   assert.equal(submission.RepairSource, 'Scan')
+  assert.equal(submission.AnzhuangLXR, undefined)
+  assert.equal(submission.AnzhuangLXRDH, undefined)
   assert.equal(state.receipt.Number, 'RX-001')
   assert.equal(calls.find((call) => call.params?.Action === 'Receipt').params.RequestId, submission.RequestId)
   assert.ok(!calls.some((call) => ['rows', 'detail', 'repair_customer'].includes(call.type)))
@@ -219,7 +220,27 @@ test('错误域名、取消及拒绝更换扫码设备均保留原草稿', async
   await state.scanDevice()
   assert.equal(state.deviceId, 'previous-device')
   assert.equal(state.form.reason, '已经填写的问题')
+  assert.equal(state.form.contact, '')
+})
+
+test('同一设备切换手选和扫码时，地址与联系方式按入口一同切换', async () => {
+  const deviceId = '50f37a2c-14b8-4227-bfc7-01fdf2f4c4a7'
+  const { state, uni, page } = mount(repairSource, { loadModuleRows: async () => ({ rows: [{ Id: deviceId }], count: 1 }) })
+  state.directRepair = true
+  state.authInitialized = true
+  await state.selectDevice({ Id: deviceId })
+  assert.equal(state.form.contact, '订单安装联系人')
+  uni.scanCode = ({ success }) => success({ result: `https://qr2xcx.jifulii.com?shebeiId=${deviceId}` })
+  await state.scanDevice()
   assert.equal(state.form.contact, '当前报修人')
+  assert.deepEqual(plain(state.form.region), ['浙江省', '宁波市', '北仑区'])
+  await state.selectDevice({ Id: deviceId })
+  await page.onShow.call(state)
+  assert.equal(state.scanSelection, null)
+  assert.equal(state.form.contact, '订单安装联系人')
+  assert.equal(state.form.phone, '13900000000')
+  assert.deepEqual(plain(state.form.region), ['浙江省', '宁波市', '鄞州区'])
+  assert.equal(state.form.address, '订单详细地址')
 })
 
 test('线上仍使用旧版报修接口时，扫码提示服务未启用，不自动建单', async () => {
