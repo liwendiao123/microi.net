@@ -63,9 +63,9 @@ namespace Microi.net
             var tenants = await ReadSchedulingSettings().ConfigureAwait(false);
             MicroiSchedulingDiagnostics.Selected(tenants);
             var legacyAllowed = new List<string>();
-            // 混合租户按历史 JobDataMap 的实际 OsClient 划分，不能连带停用其它租户。
-            // 全开/全关不扫描历史 Job，普通租户无需额外数据库查询。
-            if (tenants.Values.Any(x => x) && tenants.Values.Any(x => !x))
+            // 本节点全开也只覆盖已加载的租户。共享库里的历史 Job 必须先按实际归属过滤，
+            // 否则会反复领取再归还其它节点的任务，消耗触发器锁和数据库刷盘。
+            if (tenants.Values.Any(disabled => !disabled))
             {
                 await legacyCatalogLock.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
@@ -74,14 +74,7 @@ namespace Microi.net
                     // 归属变更仍由 TriggerFired 的真实 JobDataMap 复核，绝不放过被停用租户。
                     if (DateTimeOffset.UtcNow - legacyCatalogAt >= TimeSpan.FromSeconds(5))
                     {
-                        var owners = new Dictionary<string, string>();
-                        var keys = await Delegate.SelectJobsInGroup(conn, GroupMatcher<JobKey>.GroupEquals("default_group"), cancellationToken).ConfigureAwait(false);
-                        foreach (var key in keys)
-                        {
-                            var job = await RetrieveJob(conn, key, cancellationToken).ConfigureAwait(false);
-                            if (job != null) owners[key.Name] = MicroiTaskSchedulingPolicy.GetTenant(job);
-                        }
-                        legacyOwners = owners;
+                        legacyOwners = await ReadLegacyOwners(conn, cancellationToken).ConfigureAwait(false);
                         legacyCatalogAt = DateTimeOffset.UtcNow;
                     }
                     foreach (var pair in legacyOwners)
@@ -91,6 +84,33 @@ namespace Microi.net
                 finally { legacyCatalogLock.Release(); }
             }
             return new MicroiTaskSchedulingSelection(tenants, legacyAllowed);
+        }
+
+        private async Task<Dictionary<string, string>> ReadLegacyOwners(
+            ConnectionAndTransactionHolder conn, CancellationToken cancellationToken)
+        {
+            var owners = Delegate is IMicroiLegacyQuartzOwners reader
+                ? await reader.ReadLegacyOwners(conn, InstanceName, cancellationToken).ConfigureAwait(false)
+                : null;
+            IEnumerable<JobKey> keys;
+            if (owners == null)
+            {
+                owners = new Dictionary<string, string>(StringComparer.Ordinal);
+                keys = await Delegate.SelectJobsInGroup(conn, GroupMatcher<JobKey>.GroupEquals("default_group"),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                keys = owners.Where(pair => pair.Value == null)
+                    .Select(pair => new JobKey(pair.Key, "default_group"))
+                    .ToArray();
+            }
+            foreach (var key in keys)
+            {
+                var job = await RetrieveJob(conn, key, cancellationToken).ConfigureAwait(false);
+                if (job != null) owners[key.Name] = MicroiTaskSchedulingPolicy.GetTenant(job);
+            }
+            return owners;
         }
 
         protected override async Task<IReadOnlyCollection<IOperableTrigger>> AcquireNextTrigger(
@@ -163,32 +183,18 @@ namespace Microi.net
         {
             var job = await RetrieveJob(conn, trigger.JobKey, cancellationToken).ConfigureAwait(false);
             var tenant = MicroiTaskSchedulingPolicy.GetTenant(job);
-            var allowed = false;
-            var manuallyDisabled = false;
-            try
+            // QuartzSchedulerThread 会在空结果或触发失败后归还领取。此处不重复写状态，
+            // 也不推进 NextFireTime；开关在领取和触发之间变化时仍然拒绝执行。
+            if (job == null || string.IsNullOrWhiteSpace(tenant) || !OsClientExtend.ClientList.Any(x =>
+                x.Value != null && string.Equals(x.Key, tenant, StringComparison.OrdinalIgnoreCase)))
             {
-                if (job != null && !string.IsNullOrWhiteSpace(tenant) && OsClientExtend.ClientList.Any(x => x.Value != null && string.Equals(x.Key, tenant, StringComparison.OrdinalIgnoreCase)))
-                {
-                    manuallyDisabled = await IsSchedulingDisabled(tenant).ConfigureAwait(false);
-                    allowed = !manuallyDisabled;
-                }
+                return null;
             }
-            catch
+            if (await IsSchedulingDisabled(tenant).ConfigureAwait(false))
             {
-                await ReleaseAcquiredTrigger(conn, trigger, cancellationToken).ConfigureAwait(false);
-                throw;
-            }
-            if (!allowed)
-            {
-                // 覆盖“领取后才打开开关”窗口：归还领取权，不修改执行时间。
-                await ReleaseAcquiredTrigger(conn, trigger, cancellationToken).ConfigureAwait(false);
-                if (manuallyDisabled)
-                {
-                    // 捕获领取后切换及手动触发，使用与观察器相同的确定性日志 Id。
-                    // 日志故障不得回滚归还动作，更不得调用任务业务。
-                    try { await WriteSchedulingSkip(tenant, trigger).ConfigureAwait(false); }
-                    catch (Exception ex) { Console.WriteLine($"Microi：已归还停用任务[{tenant}/{trigger.JobKey}]，记录跳过日志失败：{ex.Message}"); }
-                }
+                // 捕获领取后切换及手动触发；跳过日志与观察器使用同一事件号。
+                try { await WriteSchedulingSkip(tenant, trigger).ConfigureAwait(false); }
+                catch (Exception ex) { Console.WriteLine($"Microi：已拒绝执行停用任务[{tenant}/{trigger.JobKey}]，记录跳过日志失败：{ex.Message}"); }
                 return null;
             }
             // 此点之后视为已开始，保存开关不强制中断已经执行中的业务。

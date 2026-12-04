@@ -49,6 +49,11 @@
 
 ## 任务不执行（领取不到触发器）
 
+多个 API 节点共用 Quartz 库时，即使当前节点加载的租户都开启了调度，历史
+`default_group` 任务也按其 `JobDataMap` 归属领取。执行前发现租户已停用或不属于当前节点时，
+由 Quartz 归还触发器，保留原定执行时间。排查 MySQL 写入升高时，可比较同一窗口的触发器
+状态更新次数、影响行数和实际任务执行数，确认是否存在反复领取和归还。
+
 调度器“已启动”不代表任务在运行。用 MCP `microi_query_system_observability` 或 `platform-schedule-job` 的 `action=diagnostics` 读取 `Scheduler.IsStarted`、`Scheduler.NumberOfJobsExecuted` 与 `Acquisition.LastAcquisitionError`，不要用 `diy_schedule_job.Status=正常` 或 Quartz 已启动推断任务成功执行。
 
 `NumberOfJobsExecuted` 长时间为 `0` 且领取错误包含 `Key 'IDX_...\' doesn't exist` 时，是 Quartz 3.19 的 MySQL 方言在领取语句里使用了索引提示，而触发器表缺少对应索引：

@@ -5,6 +5,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json.Linq;
 using Quartz;
+using Quartz.Impl.AdoJobStore;
+using Quartz.Spi;
 
 namespace Microi.Tests.Common;
 
@@ -179,6 +181,78 @@ public class MicroiTaskSchedulingTests
         Assert.Equal(id, MicroiDisabledScheduleObserver.LogId("TENANT", trigger.JobKey, trigger.Key, times[0].ToOffset(TimeSpan.FromHours(8))));
         Assert.NotEqual(id, MicroiDisabledScheduleObserver.LogId("other", trigger.JobKey, trigger.Key, times[0]));
         Assert.NotEqual(id, MicroiDisabledScheduleObserver.LogId("tenant", trigger.JobKey, trigger.Key, times[1]));
+    }
+
+    [Fact]
+    public void AnEnabledLocalTenantCannotClaimEveryLegacyJobInTheSharedStore()
+    {
+        var selection = new MicroiTaskSchedulingSelection(
+            new Dictionary<string, bool> { ["local"] = false },
+            new[] { "legacy-local" });
+
+        using (MicroiTaskSchedulingPolicy.Enter(selection))
+        {
+            Assert.All(new MySqlProbe().Queries().Concat(new SqlServerProbe().Queries()), sql =>
+            {
+                Assert.Contains(MicroiQuartzScheduledTask.GetTenantGroup("local"), sql);
+                Assert.Contains("JOB_GROUP = 'default_group' AND ", sql);
+                Assert.Contains("JOB_NAME IN ('legacy-local')", sql);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task TriggerRejectedAtFireTimeDoesNotPerformAnExtraRelease()
+    {
+        var previous = OsClientExtend.ClientList;
+        var job = JobBuilder.Create<MicroiTaskSchedulingSharedStoreTests.NeverRunBusiness>()
+            .WithIdentity("job", "group").UsingJobData(MicroiJobConst.OsClient, "local").Build();
+        var trigger = (IOperableTrigger)TriggerBuilder.Create().WithIdentity("trigger", "group")
+            .ForJob(job).StartAt(DateTimeOffset.UtcNow).Build();
+        var nextFire = trigger.ComputeFirstFireTimeUtc(null);
+        var store = new RejectedTriggerStore(job);
+        OsClientExtend.ClientList = new ConcurrentDictionary<string, OsClientSecret>
+        {
+            ["local"] = new OsClientSecret()
+        };
+        try
+        {
+            Assert.Null(await store.TryFire(trigger));
+            Assert.Equal(0, store.Releases);
+            Assert.Equal(1, store.SkipLogs);
+            Assert.Equal(nextFire, trigger.GetNextFireTimeUtc());
+        }
+        finally
+        {
+            OsClientExtend.ClientList = previous;
+        }
+    }
+
+    private sealed class RejectedTriggerStore(IJobDetail job) : MicroiTaskSchedulingJobStore
+    {
+        public int Releases { get; private set; }
+        public int SkipLogs { get; private set; }
+
+        public Task<TriggerFiredBundle> TryFire(IOperableTrigger trigger)
+            => TriggerFired(null!, trigger, TestContext.Current.CancellationToken);
+
+        protected override Task<IJobDetail?> RetrieveJob(ConnectionAndTransactionHolder conn,
+            JobKey key, CancellationToken cancellationToken = default) => Task.FromResult<IJobDetail?>(job);
+
+        protected override Task<bool> IsSchedulingDisabled(string tenant) => Task.FromResult(true);
+
+        protected override Task WriteSchedulingSkip(string tenant, IOperableTrigger trigger)
+        {
+            SkipLogs++;
+            return Task.CompletedTask;
+        }
+
+        protected override Task ReleaseAcquiredTrigger(ConnectionAndTransactionHolder conn,
+            IOperableTrigger trigger, CancellationToken cancellationToken = default)
+        {
+            Releases++;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class MySqlProbe : MicroiTenantMySqlDelegate

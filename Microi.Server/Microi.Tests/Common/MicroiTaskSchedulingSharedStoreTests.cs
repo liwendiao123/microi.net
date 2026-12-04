@@ -175,10 +175,14 @@ public class MicroiTaskSchedulingSharedStoreTests
             var acquired = (await modern.AcquireNextTriggers(DateTimeOffset.UtcNow, 1, TimeSpan.Zero)).Single();
             var scheduled = acquired.GetNextFireTimeUtc();
             modern.States["stopped"] = true;
+            var releases = modern.ReleaseCalls;
             var rejected = (await modern.TriggersFired(new[] { acquired })).Single();
             Assert.Null(rejected.TriggerFiredBundle);
             Assert.Null(rejected.Exception);
             Assert.Equal(scheduled, (await legacy.RetrieveTrigger(raceKey))!.GetNextFireTimeUtc());
+            // 模拟 QuartzSchedulerThread 对空触发结果的归还，两个阶段共计只写一次。
+            await modern.ReleaseAcquiredTrigger(acquired);
+            Assert.Equal(releases + 1, modern.ReleaseCalls);
             Assert.Equal(TriggerState.Normal, await legacy.GetTriggerState(raceKey));
             Assert.Equal(1, modern.SkipLogs);
             Assert.Single(await legacy.AcquireNextTriggers(DateTimeOffset.UtcNow, 1, TimeSpan.Zero));
@@ -196,6 +200,24 @@ public class MicroiTaskSchedulingSharedStoreTests
             await legacy.ClearAllSchedulingData();
             var resumed = await Add(legacy, "stopped", MicroiQuartzScheduledTask.GetTenantGroup("stopped"), DateTimeOffset.UtcNow.AddSeconds(-2));
             Assert.Single(await modern.AcquireNextTriggers(DateTimeOffset.UtcNow, 1, TimeSpan.Zero));
+
+            // 本节点已加载的租户全部启用，依然可能与其它节点共享同一个历史任务组。
+            await legacy.ClearAllSchedulingData();
+            var ownLegacy = await Add(legacy, "running", "default_group", DateTimeOffset.UtcNow.AddSeconds(-2));
+            var foreignLegacy = await Add(legacy, "foreign", "default_group", DateTimeOffset.UtcNow.AddSeconds(-2));
+            var allLocalEnabled = new GateStore { States = modern.States };
+            try
+            {
+                await Initialize(allLocalEnabled, connection!, schedulerName, "all-local-enabled", typeof(MicroiTenantMySqlDelegate));
+                Assert.Equal(ownLegacy, Assert.Single(await allLocalEnabled.AcquireNextTriggers(
+                    DateTimeOffset.UtcNow, 10, TimeSpan.Zero)).Key);
+                Assert.Equal(foreignLegacy, Assert.Single(await legacy.AcquireNextTriggers(
+                    DateTimeOffset.UtcNow, 10, TimeSpan.Zero)).Key);
+            }
+            finally
+            {
+                await allLocalEnabled.Shutdown();
+            }
         }
         finally
         {
@@ -241,9 +263,16 @@ public class MicroiTaskSchedulingSharedStoreTests
     {
         public Dictionary<string, bool> States = new();
         public int SkipLogs;
+        public int ReleaseCalls;
         protected override Task<Dictionary<string, bool>> ReadSchedulingSettings() => Task.FromResult(new Dictionary<string, bool>(States));
         protected override Task<bool> IsSchedulingDisabled(string tenant) => Task.FromResult(States[tenant]);
         protected override Task WriteSchedulingSkip(string tenant, IOperableTrigger trigger) { SkipLogs++; return Task.CompletedTask; }
+        protected override Task ReleaseAcquiredTrigger(ConnectionAndTransactionHolder conn,
+            IOperableTrigger trigger, CancellationToken cancellationToken = default)
+        {
+            ReleaseCalls++;
+            return base.ReleaseAcquiredTrigger(conn, trigger, cancellationToken);
+        }
         public Task RecoverForTest() => ExecuteInNonManagedTXLock("TRIGGER_ACCESS", async conn => { await RecoverMisfiredJobs(conn, false, TestContext.Current.CancellationToken); }, TestContext.Current.CancellationToken);
         public Task RecoverClusterForTest(string instance) => ExecuteInNonManagedTXLock("TRIGGER_ACCESS", conn => ClusterRecover(conn,
             new[] { new SchedulerStateRecord { SchedulerInstanceId = instance } }, TestContext.Current.CancellationToken), TestContext.Current.CancellationToken);

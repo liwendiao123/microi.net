@@ -155,7 +155,6 @@ namespace Microi.net
     {
         internal readonly Dictionary<string, bool> Tenants;
         internal readonly IReadOnlyCollection<string> LegacyEnabledJobs;
-        internal bool LegacyUnrestricted => Tenants.Count > 0 && Tenants.Values.All(disabled => !disabled);
         internal MicroiTaskSchedulingSelection(Dictionary<string, bool> tenants, IReadOnlyCollection<string> legacyEnabledJobs)
         {
             Tenants = tenants;
@@ -169,8 +168,7 @@ namespace Microi.net
             var groups = Tenants.Where(x => !x.Value).Select(x => MicroiQuartzScheduledTask.GetTenantGroup(x.Key)).Distinct().ToArray();
             var predicates = new List<string>();
             if (groups.Length > 0) predicates.Add(prefix + "JOB_GROUP IN (" + string.Join(",", groups.Select(SqlLiteral)) + ")");
-            if (LegacyUnrestricted) predicates.Add(prefix + "JOB_GROUP = 'default_group'");
-            else if (LegacyEnabledJobs.Count > 0)
+            if (LegacyEnabledJobs.Count > 0)
                 predicates.Add("(" + prefix + "JOB_GROUP = 'default_group' AND " + prefix + "JOB_NAME IN (" + string.Join(",", LegacyEnabledJobs.Select(SqlLiteral)) + "))");
             return predicates.Count == 0 ? "1 = 0" : string.Join(" OR ", predicates);
         }
