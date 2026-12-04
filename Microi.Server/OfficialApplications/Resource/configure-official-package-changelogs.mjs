@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.56",
+  "version": "v8.8.62",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "SaaS 监控采集与日志留存配置",
-  "changeType": "Feature",
-  "content": `${observabilityRuntimeContent} 主租户采集与留存配置写入 SaaS 权威配置行。`,
-  "releaseTime": observabilityReleaseTime
+  "title": "图片 OCR 预处理",
+  "changeType": "Update",
+  "content": "图片 OCR 可按已知方向、原图像素裁剪或有条件放大小图。同步及持久任务回读原生能力并保留原图坐标。",
+  "releaseTime": "2026-12-04 16:38:50"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
