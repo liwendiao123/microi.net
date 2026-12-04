@@ -386,7 +386,11 @@ export async function loadModuleDefinition(menuId, refresh = false, options = {}
     moduleEngineKey: module.key
   }
   const [definition, metadataFields] = await Promise.all([
-    loadNativeFormDefinition(module.table, refresh, { ...authorization, tableModel }),
+    loadNativeFormDefinition(module.table, refresh, {
+      ...authorization,
+      tableModel,
+      onTableModel: options.onTableModel && (model => options.onTableModel({ ...module, tableModel: model }))
+    }),
     loadNativeModuleFields(module.menu, { ...authorization, refresh }).catch(() => [])
   ])
   return createModuleDefinition(module, definition, metadataFields)

@@ -33,6 +33,9 @@ function mount(source, overrides = {}) {
     } } },
     callApiEngine: async (key, params) => {
       calls.push({ type: key, params })
+      if (params.Action === 'Profile') return { Code: 1, Data: { Id: 'user-1', Name: '当前报修人', Phone: '13700000000', Protocol: 'AccountRepair/1' } }
+      if (params.Action === 'ScanPreview') return { Code: 1, Data: { Id: params.RepairDeviceId, ShebeiXH: 'FY-T2PRO', ShebeiBH: '117395395558986', Region: ['浙江省', '宁波市', '北仑区'], Address: '梅山街道七星南路169号宁波大学(梅山校区)' } }
+      if (params.Action === 'Receipt') return { Code: 1, Data: { Number: 'RX-001', Status: '待接单' } }
       return { Code: 1, Data: key === 'repair_customer' ? customer : { TaskId: 'task-1' } }
     },
     post: async () => ({ Code: 1, Data: [{ Key: 'power', Value: '设备不通电' }] }),
@@ -43,12 +46,13 @@ function mount(source, overrides = {}) {
   }
   const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
+    .replace(/\/\/ #ifdef H5\s+return false\s+\/\/ #endif/, '')
     .replace('export default', 'const page =')
   const page = vm.runInNewContext(`${script}; page`, scope)
   const state = { ...page.data() }
   for (const [key, method] of Object.entries(page.methods)) state[key] = method.bind(state)
   for (const [key, getter] of Object.entries(page.computed || {})) Object.defineProperty(state, key, { get: () => getter.call(state), configurable: true })
-  return { page, state, calls }
+  return { page, state, calls, uni: scope.uni }
 }
 
 test('所有角色均显示我的页报修入口，其他快捷项保留原权限', () => {
@@ -70,18 +74,18 @@ test('直接入口忽略附带设备编号，首次必须手动选择且不查�
   assert.equal(state.error, '')
   assert.equal(state.validate(), '请选择设备型号')
   await state.submit()
-  assert.equal(calls.filter((c) => ['detail', 'repair_customer', 'shenqing_shouhou'].includes(c.type)).length, 0)
+  assert.equal(calls.filter((c) => ['detail', 'repair_customer', 'shenqing_shouhou'].includes(c.type) && c.params?.Action !== 'Profile').length, 0)
 })
 
-test('设备详情原有两种 Id 参数保持设备栏与联系信息初始化', async () => {
+test('设备详情原有两种 Id 参数保持设备栏并显示本人联系方式', async () => {
   for (const key of ['deviceId', 'id']) {
     const { page, state } = mount(repairSource)
     page.onLoad.call(state, { [key]: 'device-1' })
     await state.loadData()
     assert.equal(state.directRepair, false)
     assert.equal(state.deviceId, 'device-1')
-    assert.equal(state.form.contact, '安装联系人')
-    assert.equal(state.form.phone, '13900000000')
+    assert.equal(state.form.contact, '当前报修人')
+    assert.equal(state.form.phone, '13700000000')
     assert.equal(state.form.address, '测试地址')
     assert.equal(state.repairTypes[0].name, '设备不通电')
   }
@@ -101,58 +105,63 @@ test('未授权时不查设备，列表为空时不默认选择', async () => {
 test('选择设备后按授权菜单回读详情，提交关联对应设备和联系信息', async () => {
   const { state, calls } = mount(repairSource)
   state.directRepair = true
+  await state.fillAccountContact()
   await state.selectDevice({ Id: 'device-1' })
   assert.equal(state.deviceId, 'device-1')
   assert.equal(state.deviceLabel, 'F-150')
-  assert.equal(state.form.contact, '安装联系人')
-  assert.equal(state.form.phone, '13900000000')
+  assert.equal(state.form.contact, '当前报修人')
+  assert.equal(state.form.phone, '13700000000')
   assert.equal(calls.find((c) => c.type === 'detail').params._SysMenuId, 'menu-device')
   const rowCall = calls.find((c) => c.type === 'rows')
   assert.equal(rowCall.config.menuId, 'menu-device')
   assert.deepEqual(plain(rowCall.options.extraWhere), [['Id', '=', 'device-1']])
   state.form.types = ['设备不通电']
   await state.submit()
-  const submission = calls.find((c) => c.type === 'shenqing_shouhou')
-  assert.equal(submission.params.KehuSBID, 'device-1')
-  assert.equal(submission.params.AnzhuangLXR, '安装联系人')
-  assert.equal(submission.params.AnzhuangLXRDH, '13900000000')
+  const submission = calls.find((c) => c.params?.Action === 'Submit')
+  assert.equal(submission.params.RepairDeviceId, 'device-1')
+  assert.equal(submission.params.KehuSBID, undefined)
+  assert.equal(submission.params.AnzhuangLXR, undefined)
+  assert.equal(submission.params.AnzhuangLXRDH, undefined)
   assert.ok(!Object.hasOwn(submission.params, 'KehuLXR'))
   assert.ok(!Object.hasOwn(submission.params, 'KehuDH'))
-  assert.equal(submission.params.KehuGLZH, 'customer-account')
+  assert.equal(submission.params.KehuGLZH, undefined)
   assert.equal(calls.filter((c) => c.type === 'rows').length, 2, '提交前必须重新验证设备权限')
 })
 
-test('安装联系信息为空时保持空白，不混用普通客户联系人；手工填写后按安装字段提交', async () => {
-  const { state, calls } = mount(repairSource)
+test('账号缺少姓名手机号时保留空白，客户联系人不会回填或放行提交', async () => {
+  const { state, calls } = mount(repairSource, {
+    callApiEngine: async (engine, params) => {
+      calls.push({ type: engine, params })
+      return { Code: 1, Data: { Id: 'user-1', Name: '', Phone: '', Protocol: 'AccountRepair/1' } }
+    }
+  })
   state.deviceId = 'device-1'
   state.customer = { LianxiR: '普通联系人', LianxiDH: '13800000000', Chengshi: '["浙江省","杭州市"]', XiangxiDZ: '测试地址' }
-  state.fillContact()
+  state.fillManualLocation()
+  await state.fillAccountContact()
   assert.equal(state.form.contact, '')
   assert.equal(state.form.phone, '')
-  assert.equal(state.validate(), '请输入联系人')
-  state.form.contact = '  本次上门联系人  '
-  state.form.phone = '13900000000'
+  assert.equal(state.validate(), '请在个人资料中补全姓名和手机号')
   state.form.types = ['设备不通电']
   await state.submit()
-  const request = calls.find((call) => call.type === 'shenqing_shouhou').params
-  assert.equal(request.AnzhuangLXR, '本次上门联系人')
-  assert.equal(request.AnzhuangLXRDH, '13900000000')
+  assert.ok(!calls.some((call) => call.params?.Action === 'Submit'))
 })
 
-test('选中设备后权限撤销时清空设备和联系信息，不提交售后任务', async () => {
+test('选中设备后权限撤销时清空设备但保留报修人，不提交售后任务', async () => {
   let allowed = true
   const { state, calls } = mount(repairSource, { findMenu: async () => allowed ? { Id: 'menu-device' } : null })
   state.directRepair = true
+  await state.fillAccountContact()
   await state.selectDevice({ Id: 'device-1' })
   state.form.types = ['设备不通电']
   allowed = false
   await state.submit()
   assert.equal(state.deviceId, '')
-  assert.equal(state.form.contact, '')
-  assert.ok(!calls.some((c) => c.type === 'shenqing_shouhou'))
+  assert.equal(state.form.contact, '当前报修人')
+  assert.ok(!calls.some((c) => c.params?.Action === 'Submit'))
 })
 
-test('失效设备与联系信息请求失败均不能保留旧设备或误提交', async () => {
+test('切换设备失败时保留已选设备和本人联系方式', async () => {
   for (const overrides of [
     { loadModuleRows: async () => ({ rows: [], count: 0 }) },
     { callApiEngine: async () => { throw new Error('网络失败') } }
@@ -162,11 +171,71 @@ test('失效设备与联系信息请求失败均不能保留旧设备或误提�
     state.deviceId = 'old-device'
     state.form.contact = '旧联系人'
     await state.selectDevice({ Id: 'device-1' })
-    assert.equal(state.deviceId, '')
-    assert.equal(state.form.contact, '')
+    assert.equal(state.deviceId, 'old-device')
+    assert.equal(state.form.contact, '旧联系人')
     assert.equal(state.deviceLoading, false)
-    assert.equal(state.validate(), '请选择设备型号')
   }
+})
+
+test('图示设备码可预览并提交，扫码不请求设备菜单，成功后加载本人回执', async () => {
+  const { state, calls, uni } = mount(repairSource, { findMenu: async () => null })
+  const deviceId = '50f37a2c-14b8-4227-bfc7-01fdf2f4c4a7'
+  uni.scanCode = ({ success }) => success({ result: `https://qr2xcx.jifulii.com?shebeiId=${deviceId}` })
+  state.directRepair = true
+  await state.loadData()
+  await state.scanDevice()
+  assert.equal(state.deviceId, deviceId)
+  assert.equal(state.deviceLabel, 'FY-T2PRO')
+  assert.deepEqual(plain(state.form.region), ['浙江省', '宁波市', '北仑区'])
+  assert.equal(state.form.address, '梅山街道七星南路169号宁波大学(梅山校区)')
+  assert.equal(state.form.contact, '当前报修人')
+  assert.equal(state.form.phone, '13700000000')
+  state.form.types = ['设备不通电']
+  await state.submit()
+  const submission = calls.find((call) => call.params?.Action === 'Submit').params
+  assert.equal(submission.RepairDeviceId, deviceId)
+  assert.equal(submission.KehuSBID, undefined)
+  assert.equal(submission.RepairSource, 'Scan')
+  assert.equal(state.receipt.Number, 'RX-001')
+  assert.equal(calls.find((call) => call.params?.Action === 'Receipt').params.RequestId, submission.RequestId)
+  assert.ok(!calls.some((call) => ['rows', 'detail', 'repair_customer'].includes(call.type)))
+})
+
+test('错误域名、取消及拒绝更换扫码设备均保留原草稿', async () => {
+  const { state, calls, uni } = mount(repairSource)
+  state.directRepair = true
+  await state.loadData()
+  state.deviceId = 'previous-device'
+  state.form.reason = '已经填写的问题'
+  uni.scanCode = ({ success }) => success({ result: 'https://example.test/?shebeiId=50f37a2c-14b8-4227-bfc7-01fdf2f4c4a7' })
+  await state.scanDevice()
+  assert.ok(!calls.some((call) => call.params?.Action === 'ScanPreview'))
+  uni.scanCode = ({ fail }) => fail({ errMsg: 'scanCode:fail cancel' })
+  const toastCount = calls.filter((call) => call.type === 'toast').length
+  await state.scanDevice()
+  assert.equal(calls.filter((call) => call.type === 'toast').length, toastCount)
+  uni.scanCode = ({ success }) => success({ result: 'https://qr2xcx.jifulii.com?shebeiId=50f37a2c-14b8-4227-bfc7-01fdf2f4c4a7' })
+  uni.showModal = ({ success }) => success({ confirm: false })
+  await state.scanDevice()
+  assert.equal(state.deviceId, 'previous-device')
+  assert.equal(state.form.reason, '已经填写的问题')
+  assert.equal(state.form.contact, '当前报修人')
+})
+
+test('线上仍使用旧版报修接口时，扫码提示服务未启用，不自动建单', async () => {
+  const actions = []
+  const { state, calls, uni } = mount(repairSource, {
+    callApiEngine: async (key, params) => {
+      actions.push(params.Action)
+      return { Code: 0, Msg: '登录信息或设备编号无效，请重新进入设备列表后报修！' }
+    }
+  })
+  uni.scanCode = ({ success }) => success({ result: 'https://qr2xcx.jifulii.com?shebeiId=50f37a2c-14b8-4227-bfc7-01fdf2f4c4a7' })
+  state.directRepair = true
+  await state.scanDevice()
+  assert.deepEqual(actions, ['ScanPreview'])
+  assert.equal(state.deviceId, '')
+  assert.equal(calls.find(call => call.type === 'toast')?.title, '当前服务器尚未启用扫码报修，请稍后再试')
 })
 
 test('分页加载失败重试同一页，搜索仅接受最后一次响应', async () => {

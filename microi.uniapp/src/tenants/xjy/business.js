@@ -489,6 +489,7 @@ export const businessModules = {
   }),
   proposals: native({
     title: '需求方案', table: 'Diy_kehufaxx', menuAliases: ['需求方案', '客户方案', '方案管理'],
+    prioritizeListRows: true,
     titleField: 'FanganMC', tagFields: ['YujiHZSJ'],
     latestRecordSummary: {
       title: '最新需求方案',

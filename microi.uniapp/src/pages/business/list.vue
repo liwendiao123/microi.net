@@ -316,6 +316,7 @@ import {
   buildModuleFilterPayload,
   loadModulePeriodCounts,
   loadModuleRows,
+  prefetchFirstModulePage,
   loadRestrictedLookup,
   openForm,
   findMenu,
@@ -698,7 +699,17 @@ export default {
       this.baseConfig = { ...this.baseConfig, menuId: this.menuId }
       this.config = { ...this.config, menuId: this.menuId }
       const previousStatusOptions = this.statusOptionsFingerprint
-      const viewReady = await this.loadViewConfig(refresh, requestId, this.baseConfig.menu)
+      let prefetchedPage
+      const onTableModel = this.baseConfig.prioritizeListRows && !restored
+        ? (module) => {
+          if (requestId !== this.loadRequestId) return
+          prefetchedPage = prefetchFirstModulePage(
+            { ...this.baseConfig, ...module },
+            this.buildCurrentListOptions(refresh)
+          )
+        }
+        : undefined
+      const viewReady = await this.loadViewConfig(refresh, requestId, this.baseConfig.menu, onTableModel)
       if (requestId !== this.loadRequestId) return
       this.listInitializing = false
       if (viewReady === false) return
@@ -707,7 +718,7 @@ export default {
       this.statusOptionsFingerprint = JSON.stringify(this.config.statusOptions || [])
       if (previousStatus !== this.status || previousStatusOptions !== this.statusOptionsFingerprint) restored = false
       if (!restored || !this.rowsContainConfiguredCardFields() || this.baseConfig.metadataApiEngineKey) {
-        await this.loadData(true, refresh)
+        await this.loadData(true, refresh, prefetchedPage)
       } else {
         this.loading = false
         this.loadPlatformStatistics(this.buildCurrentListOptions(refresh), this.loadRequestId)
@@ -751,7 +762,7 @@ export default {
       this.mciRestoreListPosition(snapshot.scrollTop)
       return true
     },
-    async loadViewConfig(refresh = false, requestId = this.loadRequestId, authorizedMenu) {
+    async loadViewConfig(refresh = false, requestId = this.loadRequestId, authorizedMenu, onTableModel) {
       try {
         this.metadataError = ''
         let merged = { ...this.baseConfig, menuId: this.menuId }
@@ -765,7 +776,7 @@ export default {
           try {
             const menuConfig = this.baseConfig.metadataApiEngineKey
               ? await loadApiModuleDefinition(this.baseConfig, refresh)
-              : await loadModuleDefinition(this.menuId, refresh, { authorizedMenu })
+              : await loadModuleDefinition(this.menuId, refresh, { authorizedMenu, onTableModel })
             if (requestId !== this.loadRequestId) return false
             const localFilterFields = merged.filterFields || []
             // 旧版菜单“卡片数据”没有摘要字段；移动显示列应完整进入内容行，
@@ -988,7 +999,7 @@ export default {
         if (summaryRequestId === this.customerStatisticsRequestId) this.metricLoading = false
       }
     },
-    async loadData(reset = false, refresh = false) {
+    async loadData(reset = false, refresh = false, prefetchedPage) {
       if (this.metadataError || this.listInitializing) return
       this.status = reconcileStatusSelection(this.status, this.config.statusOptions)
       if (this.loading && !reset) return
@@ -1010,6 +1021,7 @@ export default {
       const generation = this.listQueryGeneration
       const options = this.buildCurrentListOptions(refresh)
       options.pageIndex = this.pageIndex
+      options.prefetchedPage = prefetchedPage
       const customRange = options.customRange
       try {
         const result = await loadModuleRows(this.config, options)
@@ -1042,13 +1054,22 @@ export default {
           this.periodCounts = knownCounts
           this.loadPlatformStatistics(options, requestId, currentCount)
           const isCurrent = () => generation === this.listQueryGeneration
+          const prioritizeListRows = this.config.prioritizeListRows === true
           loadModulePeriodCounts(this.config, {
             keyword: options.keyword,
             customRange,
             status: options.status,
             refresh,
             extraWhere: options.extraWhere
-          }, { knownCounts, isCurrent, concurrency: this.showStatusOnlySummary ? 1 : 3 }).then((counts) => {
+          }, {
+            knownCounts,
+            isCurrent,
+            countOnly: prioritizeListRows,
+            concurrency: this.showStatusOnlySummary || prioritizeListRows ? 1 : 3,
+            onCount: prioritizeListRows ? (period, count) => {
+              this.periodCounts = { ...this.periodCounts, [period]: count }
+            } : undefined
+          }).then((counts) => {
             if (isCurrent()) this.periodCounts = { ...knownCounts, ...counts }
           }).catch(() => {})
         }

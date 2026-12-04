@@ -209,6 +209,16 @@
 								</view>
 								<text>{{ deviceActionKey === 'qrcode' ? '生成中...' : '生成设备二维码' }}</text>
 							</view>
+							<view v-if="canGenerateDeviceQrCodeAction" role="button"
+								class="device-section-action device-section-action--qrcode"
+								:class="{ 'device-section-action--loading': deviceActionKey === 'repair-label' }"
+								:aria-disabled="Boolean(deviceActionKey)" hover-class="device-section-action--pressed"
+								@tap.stop="generateRepairLabel">
+								<view class="device-section-action__icon device-section-action__icon--qrcode" aria-hidden="true">
+									<view></view><view></view><view></view>
+								</view>
+								<text>{{ deviceActionKey === 'repair-label' ? '生成中...' : '生成专用报修码' }}</text>
+							</view>
 						</view>
 						<mci-business-related-list
 							v-for="relatedTab in section.relatedTabs"
@@ -2761,6 +2771,30 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					uni.showToast({ title: error.message || '设备二维码生成失败', icon: 'none', duration: 2600 })
 				} finally {
 					if (this.deviceActionKey === 'qrcode') this.deviceActionKey = ''
+				}
+			},
+			async generateRepairLabel() {
+				if (this.deviceActionKey || !this.canGenerateDeviceQrCodeAction) return
+				const deviceId = this.detail.Id || this.id
+				this.deviceActionKey = 'repair-label'
+				try {
+					const result = await callApiEngine('shenqing_shouhou', {
+						Action: 'IssueLabel', RepairDeviceId: deviceId, SysMenuId: this.menuId
+					})
+					if (Number(result?.Code) !== 1 || !result?.Data?.Image) throw new Error(result?.Msg || '专用报修码生成失败')
+					if (deviceId !== (this.detail.Id || this.id)) return
+					let url = `data:image/png;base64,${result.Data.Image}`
+					// #ifdef MP-WEIXIN
+					url = `${wx.env.USER_DATA_PATH}/repair-label-preview.png`
+					await new Promise((resolve, reject) => uni.getFileSystemManager().writeFile({
+						filePath: url, data: result.Data.Image, encoding: 'base64', success: resolve, fail: reject
+					}))
+					// #endif
+					if (deviceId === (this.detail.Id || this.id)) uni.previewImage({ urls: [url] })
+				} catch (error) {
+					uni.showToast({ title: error.message || '专用报修码生成失败', icon: 'none', duration: 2600 })
+				} finally {
+					if (this.deviceActionKey === 'repair-label') this.deviceActionKey = ''
 				}
 			},
 			async cancelDeviceRepair() {

@@ -113,6 +113,66 @@ test('设备、订单、跟进和方案初始加载只读取当前菜单，列�
   }
 })
 
+test('需求方案的首屏请求从授权表模型开始，与字段配置并行，角标在卡片显示后单独计数', async () => {
+  const metadata = deferred()
+  const dates = deferred()
+  const rows = deferred()
+  const menu = { Id: 'proposal-menu', DiyTableId: 'proposal-table' }
+  const prefetchedPage = { pending: rows.promise }
+  const calls = []
+  const { context } = page('pages/business/list.vue', {
+    findMenu: async () => menu,
+    requiresAuthorizedMenuContext: () => true,
+    loadModuleDefinition: (_menuId, _refresh, { onTableModel }) => {
+      onTableModel({ menuId: menu.Id, tableModel: { Id: menu.DiyTableId } })
+      return metadata.promise
+    },
+    loadModuleViewManifest: async () => null,
+    compileListConfig: () => null,
+    mergeModuleFilterFields: () => [],
+    prefetchFirstModulePage: config => {
+      assert.equal(config.menuId, menu.Id)
+      assert.equal(config.tableModel.Id, menu.DiyTableId)
+      calls.push('prefetch')
+      return prefetchedPage
+    },
+    loadModuleRows: async (_config, options) => {
+      assert.equal(options.prefetchedPage, prefetchedPage)
+      calls.push('consume')
+      return options.prefetchedPage.pending
+    },
+    customerContractTotalsSupported: () => false,
+    loadModulePeriodCounts: (_config, _options, settings) => {
+      assert.equal(context.loading, false)
+      assert.equal(context.rows[0].Id, 'proposal')
+      assert.equal(settings.countOnly, true)
+      assert.equal(settings.concurrency, 1)
+      assert.equal(settings.knownCounts.all, 16)
+      calls.push('counts')
+      settings.onCount('week', 0)
+      return dates.promise
+    }
+  })
+  context.key = 'proposals'
+  context.baseConfig = { table: 'proposal', prioritizeListRows: true }
+  context.buildCurrentListOptions = () => ({ period: 'all' })
+  context.loadPlatformStatistics = () => {}
+  const pending = context.initializeList()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(context.loading, true)
+  assert.deepEqual(calls, ['prefetch'])
+  rows.resolve({ rows: Array.from({ length: 15 }, () => ({ Id: 'proposal' })), count: 16, append: {} })
+  metadata.resolve({ menuId: menu.Id, table: 'proposal', pageSize: 15 })
+  await pending
+  assert.deepEqual(calls, ['prefetch', 'consume', 'counts'])
+  assert.equal(context.pageIndex, 2)
+  assert.equal(context.finished, false)
+  assert.equal(context.periodCounts.week, 0)
+  dates.resolve({ today: 3 })
+  await dates.promise
+  assert.equal(context.periodCounts.today, 3)
+})
+
 test('重新初始化后的菜单授权拒绝不能被旧页面配置覆盖', async () => {
   const firstMenu = deferred()
   let lookups = 0

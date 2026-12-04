@@ -60,7 +60,7 @@ export const TASK_PHOTO_FIELDS = [
 
 const TASK_MAP_SELECT_FIELDS = [
   'Id', 'ShouhouFWBH', 'DingdanBH', 'KehuID', 'KehuMC',
-  'KehuLXRR', 'KehuDH', 'Chengshi', 'Dizhi', 'Leixing',
+  'KehuLXRR', 'KehuDH', 'Chengshi', 'Dizhi', 'AnzhuangWZ', 'TaskSource', 'Leixing',
   'ShouhouLX', 'Zhuangtai', 'ShouhouRY', 'ShouhouRYID',
   'YujiSHSJ', 'KehuDT_Lat', 'KehuDT_Lng'
 ]
@@ -119,6 +119,10 @@ export function normalizeTaskServiceType(type) {
 }
 
 export function normalizeTask(row = {}) {
+  const shortAddress = String(row.Dizhi || '')
+  const installationAddress = String(row.AnzhuangWZ || '')
+  const address = row.TaskSource === 'CustomerRepair' && [...shortAddress].length === 50 &&
+    installationAddress.startsWith(shortAddress) ? installationAddress : shortAddress
   return {
     ...row,
     id: row.Id || '',
@@ -129,7 +133,7 @@ export function normalizeTask(row = {}) {
     installationContact: formatFieldValue(row.AnzhuangLXR, '', { empty: '' }),
     installationPhone: row.AnzhuangLXRDH || '',
     deviceCount: row.deviceCount ?? null,
-    address: `${formatRegion(row.Chengshi)}${row.Dizhi || ''}`,
+    address: `${formatRegion(row.Chengshi)}${address}`,
     type: normalizeTaskServiceType(formatFieldValue(row.Leixing || row.ShouhouLX || '售后服务', '', { empty: '' })),
     state: formatFieldValue(row.Zhuangtai, '', { empty: '' }),
     serviceUser: formatFieldValue(row.ShouhouRY, '', { empty: '' }),
