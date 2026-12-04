@@ -123,7 +123,9 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 
 默认每 2 秒采样，实时压力窗口约 2 分钟。节点每 10 秒持久化完整检查点，事故开始、结束时立即写入。独立采集器每 8 秒批量持久化分配摘要，保留其中各个 2 秒窗口。`Evidence.SampleIntervalSeconds`、`Evidence.CheckpointIntervalSeconds` 和 `Collector.PublishIntervalSeconds` 分别报告实际间隔。进程突然退出时，常规检查点可能滞后一个持久化周期。
 
-宿主余量不足、cgroup 达到 80%、RSS 快速增长、高分配率、OOM kill 计数变化或磁盘空间不足会产生诊断事故。独立采集器在 `Collector.CaptureMode=LiveSummary` 时直接从 EventPipe 统计分配类型和执行归属。启动及每 5 分钟保留一次原始栈片段，新事故可以提前取证，事故重采至少间隔 1 分钟。每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。
+宿主余量不足、cgroup 达到 80%、RSS 快速增长、高分配率、OOM kill 计数变化或磁盘空间不足会产生诊断事故。独立采集器在 `Collector.CaptureMode=LiveSummary` 时直接从 EventPipe 统计分配类型和执行归属。原始栈按事故请求抓取，同一采集器两次尝试至少间隔 10 分钟。Linux 宿主最近 10 秒的 I/O 全阻塞压力达到 10% 时暂缓原始抓取，检查点和分配摘要继续更新。`Collector.RawCaptureStatus` 显示取证是否正在进行、冷却或等待磁盘；`RawPeriodicIntervalSeconds=0` 表示常态汇总期间只采集摘要。
+
+每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。节点早期退出或长时间处于磁盘压力中时，可能只有摘要和事故检查点。
 
 新参与租户立即留取首份事故快照，主租户继续每 10 秒更新节点现场。其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次独立快照，`LastTenantEvidenceAtUtc` 标明它的证据时间。重启恢复的 `Stacks.CaptureWindows` 逐段给出实际采样区间，两段之间可能有空档。
 
@@ -495,6 +497,7 @@ HTTP 热路径
 
 - 请求线程不逐条同步写 MySQL/MongoDB，也不序列化完整请求或响应。
 - 队列、维度基数、明细大小和保留时间都有硬上限；故障时走 spool/WAL，不创建无界内存队列。
+- 日志满批立即提交，未满批最多聚合 500 毫秒后写入本地暂存与 MongoDB。重放为目录遍历和读取文件分别设限，优先让可入库的批次追赶。已知租户暂时缺少 MongoDB 配置的单租户历史文件继续保留，配置生效后可原样补传。
 - 历史趋势直接读取 MySQL 汇总，不能每次扫描 MongoDB 明细重新统计。
 - Redis 只用于短期热点结果、限流或租约；Key 必须包含租户和查询摘要，写入后主动失效，并保留短 TTL。
 - 非重要高频日志适合 MongoDB；长期统计、治理记录和可索引汇总适合 MySQL。

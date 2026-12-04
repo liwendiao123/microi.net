@@ -35,7 +35,7 @@
 | `NodeId/BootId/BuildVersion` | 说明是哪个节点、哪次启动与哪个 API 版本 |
 | `Collector.Status/Fresh/SampledAtUtc` | 陈旧/不可用时先说明采集缺口；心跳正常也不保证全部事件无损 |
 | `Collector.Error/LastCaptureError` | 核对 `diagnostics/Microi.MemoryDiagnostics.dll`、依赖、本机诊断连接与子进程权限 |
-| `Collector.CaptureMode/CompletedRawBytes/CompletedRawSegments/LastRawEndedAtUtc` | 在线分配统计与原始栈文件分别核对。新采集器在普通窗口直接解析事件，启动及每 5 分钟留一段，事故可提前留段，事故重采间隔至少 1 分钟。计数仅含当前采集器已完成的原始片段，旧版本缺项表示未知。 |
+| `Collector.CaptureMode/RawCaptureStatus/CompletedRawBytes/CompletedRawSegments/LastRawEndedAtUtc` | 分别核对在线统计、原始栈和等待原因。`RawPeriodicIntervalSeconds=0` 对应按事故抓取，至少间隔 10 分钟。`DeferredByIoPressure` 表示 Linux 的 I/O 全阻塞压力达到 10%，等待时摘要仍更新。计数仅含当前采集器已完成的原始片段，旧版本缺项表示未知。 |
 | `LastTenantEvidenceAtUtc`、`Stacks.CaptureWindows` | 新参与租户先留证，主租户按 10 秒节奏保存节点现场，其余租户至少间隔 1 分钟、每轮最多刷新 8 个既有参与者。终态覆盖参与者，退出排名的租户沿用最近独立证据。对齐各段实际起止时间与最后检查点。 |
 | `Collector.LostEvents/OverflowSamples/UnattributedEstimatedBytes` | 丢事件、溢出和无归属量同时报告，不把未知量分摊给热点接口 |
 | `Executions.RegistryOverflowCount` | 活动执行登记有硬容量，溢出时不能声称清单完整 |

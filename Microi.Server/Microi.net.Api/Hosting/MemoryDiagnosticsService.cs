@@ -585,6 +585,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
             ["LastCaptureError"] = collector?.Value<string>("LastCaptureError") ?? "",
             ["CaptureMode"] = collector?.Value<string>("CaptureMode"),
             ["RawPeriodicIntervalSeconds"] = collector?.Value<int?>("RawPeriodicIntervalSeconds"),
+            ["RawCaptureStatus"] = collector?.Value<string>("RawCaptureStatus"),
             ["RawIncidentCooldownSeconds"] = collector?.Value<int?>("RawIncidentCooldownSeconds"),
             ["CompletedRawSegments"] = collector?.Value<long?>("CompletedRawSegments"),
             ["CompletedRawBytes"] = collector?.Value<long?>("CompletedRawBytes"),
