@@ -16,6 +16,8 @@ namespace Microi.net
 
         public int VideoProtocolVersion =>
             (MicroiEngine.TryGetService<IMicroiOcr>() as IMicroiOcrVideoCapabilities)?.VideoProtocolVersion ?? 0;
+        public int ImagePreprocessProtocolVersion =>
+            (MicroiEngine.TryGetService<IMicroiOcr>() as IMicroiOcrImageCapabilities)?.ImagePreprocessProtocolVersion ?? 0;
 
         public V8TenantOcr(string osClient) : this(osClient, null, CancellationToken.None) { }
 

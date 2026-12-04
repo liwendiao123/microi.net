@@ -65,7 +65,19 @@ export interface OcrRecognizeRequest {
     ReturnWordBox?: boolean;
     RasterizePdf?: boolean;
     PdfRotation?: 0 | 90 | 180 | 270;
+    ImagePreprocess?: OcrImageOptions;
     Video?: OcrVideoOptions;
+}
+export interface OcrImageRegion {
+    X: number;
+    Y: number;
+    Width: number;
+    Height: number;
+}
+export interface OcrImageOptions {
+    Crop?: OcrImageRegion;
+    Rotation?: 0 | 90 | 180 | 270;
+    UpscaleSmallText?: boolean;
 }
 export interface OcrVideoOptions {
     TimesSeconds?: number[];
@@ -111,6 +123,15 @@ export interface OcrRecognizeResult {
     AverageConfidence?: number;
     PageCount?: number;
     ElapsedMilliseconds?: number;
+    ImageTransform?: {
+        SourceWidth: number;
+        SourceHeight: number;
+        Crop: OcrImageRegion;
+        Rotation: number;
+        Scale: number;
+        Width: number;
+        Height: number;
+    };
     Pages?: OcrPage[];
     TextTruncated?: boolean;
     SampledFrameCount?: number;
@@ -767,6 +788,7 @@ export declare class MicroiClient {
      */
     recognizeOcr(input: OcrRecognizeRequest): Promise<ApiResponse<OcrRecognizeResult>>;
     startOcrTask(input: OcrRecognizeRequest, requestId: string): Promise<ApiResponse<OcrRecognizeResult>>;
+    private describeOcr;
     getOcrTask(taskId: string): Promise<ApiResponse<OcrRecognizeResult>>;
     /** Calls the current authenticated tenant's server-side translation gateway. */
     translateText(input: TranslateTextRequest): Promise<ApiResponse<TranslateTextResult>>;

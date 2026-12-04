@@ -101,6 +101,21 @@ export function prepareMcpOcrInput(input) {
             throw new Error('PDF 分片须关闭自动旋转和展开，请使用 pdfRotation。');
         }
     }
+    const image = input.imagePreprocess;
+    if (image) {
+        if (video || input.rasterizePdf === true || input.pdfRotation !== undefined
+            || input.useDocOrientationClassify === true || input.useDocUnwarping === true) {
+            throw new Error('imagePreprocess 不能组合视频、PDF、自动文档旋转或展平。');
+        }
+        if (!image.Crop && image.Rotation === undefined && image.UpscaleSmallText !== true) {
+            throw new Error('imagePreprocess 需要裁剪、明确方向或开启小字放大。');
+        }
+        const png = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+        const jpeg = bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'));
+        if ((!png && !jpeg) || bytes.length > 8 * 1024 * 1024) {
+            throw new Error('imagePreprocess 仅支持 8 MiB 内的 PNG 或 JPEG。');
+        }
+    }
     return {
         request: {
             ...(hasPath || hasBase64 ? { FileByteBase64: bytes.toString('base64') } : {}),
@@ -112,6 +127,7 @@ export function prepareMcpOcrInput(input) {
             ReturnWordBox: input.returnWordBox,
             ...(input.rasterizePdf !== undefined ? { RasterizePdf: input.rasterizePdf } : {}),
             ...(input.pdfRotation !== undefined ? { PdfRotation: input.pdfRotation } : {}),
+            ...(image ? { ImagePreprocess: image } : {}),
             ...(video ? { Video: video } : {}),
         },
         byteLength: bytes.length,
@@ -190,6 +206,7 @@ export function buildMcpOcrResult(value, options = {}) {
         PageCount: value.PageCount,
         ElapsedMilliseconds: value.ElapsedMilliseconds,
         TextTruncated: sourceText.length > maxTextChars,
+        ...(value.ImageTransform ? { ImageTransform: value.ImageTransform } : {}),
         ...(value.Frames ? {
             SampledFrameCount: value.SampledFrameCount,
             RecognizedFrameCount: value.RecognizedFrameCount,

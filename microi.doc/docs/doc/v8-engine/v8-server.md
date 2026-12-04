@@ -2455,6 +2455,10 @@ return {
 
 也可由已登录客户端调用官方 Managed 接口 `POST /apiengine/platform-ocr-recognize`，请求体与上例参数相同。请求体中的 `OsClient` 会被忽略，以验证后的 Token 租户为准。接口不接受 endpoint、API key、任意 Header、代理地址或服务端文件路径；个性化逻辑写入 `platform-runtime-custom-hook`，文件和识别原文不会传给 Hook。
 
+图片可显式传入 `ImagePreprocess`。`Rotation: 0` 用于已摆正的图，`Crop` 使用原图像素，
+`UpscaleSmallText: true` 用于最长边不超过 640 像素的识别区域。变换结果的多边形坐标仍对应
+原图。同步和后台任务的能力回读与组合限制见[图片识别提速与小字放大](../system-engine/ocr-engine.md#图片识别提速与小字放大)。
+
 ### SaaS 引擎配置
 
 管理员在 `SaaS引擎 → OCR识别` 独立 Tab 配置：
@@ -3505,6 +3509,8 @@ V1 中图像、视频与全部用户共用一个持久 GPU 槽，重推理并发
 | `await V8.AI.GetLocalMediaModels()` | `Action:'GetLocalMediaModels'` | 读取当前已批准、启用的档位目录 |
 | `await V8.AI.QueueLocalMedia(businessId)` | `Action:'QueueLocalMedia', BusinessId` | 将已提交的本人业务任务排队 |
 | `await V8.AI.GetLocalMediaTask(taskId)` | `Action:'GetLocalMediaTask', TaskId` | 查询本人的原任务及结果 |
+
+目录项的 `MaxPromptLength` 表示执行器接受的正向提示词上限，以最终文本的 UTF-16 单元计数。支持长提示的 H3 视频档返回 `16384`。旧目录省略该字段时，通用图像与视频工作流按 `4000` 校验。工作台应在真实报价前校验替换引用后的完整文本，原单恢复应保留当初冻结的全文和摘要。
 
 业务接口先在事务中保存任务和积分预占，再由独立请求入队。客户端只提交编号，不能指定
 工作流图、节点、ComfyUI 地址、密钥、负责人或租户。`Code=2` 表示排队或运行；保存原

@@ -4251,6 +4251,16 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       returnWordBox: z.boolean().optional().describe('Ask the provider for word-level boxes when supported.'),
       rasterizePdf: z.boolean().optional().describe('Explicit opt-in PDF raster/tiles before the first provider call. Requires a compatible OCR host with fixed renderer tools. No automatic retry or timeout increase; false/omitted keeps legacy behavior.'),
       pdfRotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional().describe('Clockwise PDF rotation: 0, 90, 180 or 270; only valid with rasterizePdf=true. Automatic document orientation and unwarping must be false or omitted.'),
+      imagePreprocess: z.object({
+        Crop: z.object({
+          X: z.number().int().min(0).max(8192),
+          Y: z.number().int().min(0).max(8192),
+          Width: z.number().int().min(1).max(8192),
+          Height: z.number().int().min(1).max(8192),
+        }).strict().optional(),
+        Rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+        UpscaleSmallText: z.boolean().optional(),
+      }).strict().optional().describe('Opt in to PNG/JPEG cropping, known clockwise rotation (0 means upright), or conditional 2x small-image scaling. Region coordinates are returned in original image pixels. Requires image preprocessing protocol v1.'),
       video: z.object({
         TimesSeconds: z.array(z.number().min(0).max(86400)).max(12).optional(),
         FrameIndices: z.array(z.number().int().min(0).max(18000)).max(12).optional(),
@@ -4289,6 +4299,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       returnWordBox,
       rasterizePdf,
       pdfRotation,
+      imagePreprocess,
       video,
       background,
       requestId,
@@ -4299,7 +4310,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       confirmExecution,
     }) => {
       try {
-        if (taskId && (filePath || fileByteBase64 || video || background || requestId)) {
+        if (taskId && (filePath || fileByteBase64 || video || imagePreprocess || background || requestId)) {
           throw new Error('taskId 查询不能同时提供识别输入或提交选项。');
         }
         if (!taskId && confirmExecution !== 'OCR') {
@@ -4332,6 +4343,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
           returnWordBox,
           rasterizePdf,
           pdfRotation,
+          imagePreprocess,
           video,
         });
         if (background && prepared.byteLength > 2 * 1024 * 1024) {
@@ -4350,6 +4362,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
             returnWordBox,
             rasterizePdf,
             pdfRotation,
+            imagePreprocess,
             video: video ? {
               maxFrames: video.MaxFrames ?? 6,
               timeCount: video.TimesSeconds?.length ?? 0,

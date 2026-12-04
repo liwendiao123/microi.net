@@ -87,6 +87,14 @@ return {
 - 用既有 `microi_query_system_observability` 的 `Logs` 按 `type/source=OCR`、实际月份和关联号分页查询；新版可用 32 位关联号查询 `Trace`。旧超时可能没有响应编号，旧日志 Trace 字段可能为空，应按 OCR 类型/时间/正文核对，不新增诊断引擎或读取供应商秘密。
 - 处理选项省略不传，显式布尔值原样保留。小裁图成功、整页失败或约 60 秒超时仅是样本事实，不能直接归因复杂表格、Paddle 版本或盲升超时；先取得实际部署版本、脱敏日志及资源证据。
 
+## 图片提速与小字放大
+
+- `ImagePreprocess: { Rotation: 0 }` 用于确认已摆正的图片，可跳过文档方向分类和展平且复用原图片字节。方向未知和拍照展平继续使用原识别选项。
+- `Crop: { X, Y, Width, Height }` 使用原图像素。平台先裁剪再顺时针旋转，`Rotation` 仅可为 0、90、180、270。固定模板只需要部分文本时用裁剪，验收时按裁剪范围对照字段。
+- `UpscaleSmallText: true` 对最长边不超过 640 像素的区域放大 2 倍，适合低清小字。用同一批原图对比关键字段正确率、整行正确率和网关耗时。高置信度仍可能是错字，特别是 `B/8`、`I/1` 和 `O/0`。
+- 输入仅限 8 MiB 内的 PNG/JPEG。需要解码时校验单帧、正常 EXIF 方向、单边 8192 和 8 Mi 像素。局部处理只触发一次上游调用并共用租户时限，返回几何坐标映射回原图。真实变换才返回 `ImageTransform`。文档方向分类及展平必须省略或为 `false`。
+- `V8.OCR.Recognize` 与 Managed HTTP 同步、后台提交使用 `ImagePreprocess`。新版 `microi_ocr_recognize` 使用 `imagePreprocess`，先经 `describe_tool` 核对 Schema。Managed v1.0.5 的 `Action:Describe` 需返回 `ImagePreprocessProtocolVersion: 1`，以确认包和 API 均支持该模式。
+
 ## 有界扫描 PDF 预处理（需含此实现的新 API 镜像）
 
 复杂扫描 PDF 可以在第一次模型调用前显式选择 `RasterizePdf: true`。网关先以固定 Poppler 工具将每页按150 DPI、最长边2400栅格化，再按2×2、重叠64像素生成4块PNG，串行复用当前租户的同一 OCR 提供方与配置快照。`PdfRotation` 只接受0/90/180/270，表示顺时针旋转；未传为0。此模式须将 `UseDocOrientationClassify`、`UseDocUnwarping` 设为false，避免未知变换使区域坐标失真；文本行方向选项仍可按需要传入。

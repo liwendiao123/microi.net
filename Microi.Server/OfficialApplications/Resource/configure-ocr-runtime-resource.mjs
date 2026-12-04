@@ -15,8 +15,11 @@ const sha256 = value => createHash('sha256').update(value).digest('hex');
 export function reconcileOcrRuntimeResource(original, mother) {
   const model = structuredClone(original);
   const engines = mother.SysApiEngines.filter(engine => engine.ApiEngineKey === engineKey);
-  if (engines.length !== 1 || engines[0].Version !== 'v1.0.4' || Number(engines[0].EnableLog) !== 0
-      || !engines[0].ApiV8Code.includes('Microi.OCR/2')) throw new Error('OCR 母版协议、版本或日志设置未核验。');
+  if (engines.length !== 1 || !['v1.0.4', 'v1.0.5'].includes(engines[0].Version)
+      || Number(engines[0].EnableLog) !== 0 || !engines[0].ApiV8Code.includes('Microi.OCR/2')
+      || (engines[0].Version === 'v1.0.5' && !engines[0].ApiV8Code.includes('ImagePreprocessProtocolVersion'))) {
+    throw new Error('OCR 母版协议、版本或日志设置未核验。');
+  }
   if (model.ResourcePolicies?.ApiEngines?.[engineKey]?.UpgradePolicy !== 'Managed')
     throw new Error('OCR 必须保留唯一 Managed 所有者。');
   const targets = model.SysApiEngines.filter(engine => engine.ApiEngineKey === engineKey);
@@ -53,7 +56,18 @@ export function reconcileOcrRuntimeResource(original, mother) {
   return {model, changed: JSON.stringify(model) !== JSON.stringify(original)};
 }
 
-function releaseInfo(model, version) {
+export function releaseInfo(model, version, releaseTime) {
+  const imageProtocol = model.SysApiEngines.find(engine => engine.ApiEngineKey === engineKey)?.Version === 'v1.0.5';
+  if (imageProtocol) {
+    const time = releaseTime || new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium',
+    }).format(new Date());
+    const content = '图片 OCR 可按已知方向、原图像素裁剪或有条件放大小图。同步及持久任务回读原生能力并保留原图坐标。';
+    model.PackageInfo.Version = version;
+    model.PackageInfo.ChangeHistory = `${time.slice(0, 10)} ${version} ${content}\n${model.PackageInfo.ChangeHistory || ''}`;
+    model.PackageInfo.ChangeLog = { Version: version, Title: '图片 OCR 预处理', ChangeType: 'Update', Content: content, ReleaseTime: time };
+    return;
+  }
   const message = 'OCR 增加本人持久任务、输入摘要幂等与有界视频协议发现；同步视频附件上限及可信流配置，不启用租户流、不覆盖配置值。视频需配套原生协议 v1 后端与固定解码工具。';
   model.PackageInfo.Version = version;
   model.PackageInfo.ChangeHistory = `2026-11-17 ${version} ${message}\n${model.PackageInfo.ChangeHistory || ''}`;
@@ -90,7 +104,9 @@ async function main() {
   if (reconcileOcrRuntimeResource(JSON.parse(actual.Content), mother).changed) throw new Error('OCR 包再次生成仍有差异。');
   const localPath = path.join(directory, resourceName);
   const local = reconcileOcrRuntimeResource(JSON.parse(fs.readFileSync(localPath)), mother).model;
-  if (local.PackageInfo.Version === original.PackageInfo.Version) releaseInfo(local, candidate.model.PackageInfo.Version);
+  if (candidate.changed && local.PackageInfo.Version === original.PackageInfo.Version) {
+    releaseInfo(local, candidate.model.PackageInfo.Version, candidate.model.PackageInfo.ChangeLog.ReleaseTime);
+  }
   fs.writeFileSync(localPath, JSON.stringify(local, null, 2) + '\n');
   fs.writeFileSync(path.join(directory, '.resource-sync-base', resourceName), content);
   console.log(JSON.stringify({published:true,version:JSON.parse(content).PackageInfo.Version,

@@ -9,6 +9,7 @@ using Dos.ORM;
 using Microi.net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SkiaSharp;
 
 namespace Microi.Tests.Common;
 
@@ -19,6 +20,135 @@ public sealed class OcrGatewayDiagnosticsCollection { }
 public sealed class OcrGatewayDiagnosticsTests
 {
     private const string SyntheticSecret = "synthetic-do-not-disclose-908";
+
+    [Fact]
+    public async Task Upright_image_options_skip_preprocessors_without_reencoding_or_changing_legacy_flags()
+    {
+        using var fixture = GatewayFixture.Response(200, "{\"text\":\"OCR\"}");
+        var request = MakeImageRequest(fixture, 120, 80);
+        var legacy = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(1, legacy.Code);
+        Assert.Null(fixture.Payload!["useDocOrientationClassify"]);
+        Assert.Null(fixture.Payload["useDocUnwarping"]);
+        Assert.Null(fixture.Payload["useTextlineOrientation"]);
+
+        request.ImagePreprocess = new MicroiOcrImageOptions { Rotation = 0 };
+        var upright = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(1, upright.Code);
+        Assert.Equal(request.FileByteBase64, fixture.Payload!["file"]!.Value<string>());
+        Assert.False(fixture.Payload["useDocOrientationClassify"]!.Value<bool>());
+        Assert.False(fixture.Payload["useDocUnwarping"]!.Value<bool>());
+        Assert.False(fixture.Payload["useTextlineOrientation"]!.Value<bool>());
+        Assert.Null(upright.Data.ImageTransform);
+        Assert.Equal(2, fixture.ProviderCalls);
+    }
+
+    [Theory]
+    [InlineData("PaddleX")]
+    [InlineData("PaddleXHighStability")]
+    public async Task Image_crop_rotation_and_scaling_use_one_provider_call_and_remap_regions(string provider)
+    {
+        const string body = """{"result":{"ocrResults":[{"prunedResult":{"rec_texts":["item"],"rec_scores":[0.96],"rec_polys":[[[0,0],[20,0],[20,40],[0,40]]]}}]}}""";
+        var response = provider == "PaddleX" ? body : new JObject
+        {
+            ["outputs"] = new JArray(new JObject { ["name"] = "output", ["data"] = new JArray(body) })
+        }.ToString(Formatting.None);
+        using var fixture = GatewayFixture.Response(200, response);
+        fixture.Settings["OcrProvider"] = provider;
+        var request = MakeImageRequest(fixture, 120, 80);
+        request.ImagePreprocess = new MicroiOcrImageOptions
+        {
+            Crop = new MicroiOcrImageRegion { X = 10, Y = 20, Width = 80, Height = 30 },
+            Rotation = 90, UpscaleSmallText = true,
+        };
+
+        var result = await fixture.Gateway.RecognizeAsync(request);
+
+        Assert.Equal(1, result.Code);
+        Assert.Equal(1, fixture.ProviderCalls);
+        var payload = provider == "PaddleX" ? fixture.Payload! :
+            JObject.Parse(fixture.Payload!["inputs"]![0]!["data"]![0]!.Value<string>()!);
+        using var bitmap = SKBitmap.Decode(Convert.FromBase64String(payload["file"]!.Value<string>()!));
+        Assert.Equal(60, bitmap.Width);
+        Assert.Equal(160, bitmap.Height);
+        Assert.Equal(SKColors.Red, bitmap.GetPixel(48, 12));
+        Assert.Equal("item", result.Data.Text);
+        Assert.Equal(120, result.Data.ImageTransform.SourceWidth);
+        Assert.Equal(2, result.Data.ImageTransform.Scale);
+        Assert.Equal(new decimal[][] { [10, 50], [10, 40], [30, 40], [30, 50] },
+            result.Data.Pages[0].Regions[0].Polygon.Select(point => point.ToArray()).ToArray());
+    }
+
+    [Fact]
+    public async Task Small_text_option_does_not_upscale_a_long_edge_above_the_limit()
+    {
+        using var fixture = GatewayFixture.Response(200, "{\"text\":\"OCR\"}");
+        var request = MakeImageRequest(fixture, 641, 80);
+        request.ImagePreprocess = new MicroiOcrImageOptions { UpscaleSmallText = true };
+        var result = await fixture.Gateway.RecognizeAsync(request);
+        Assert.Equal(1, result.Code);
+        Assert.Null(result.Data.ImageTransform);
+        Assert.Equal(request.FileByteBase64, fixture.Payload!["file"]!.Value<string>());
+    }
+
+    [Fact]
+    public async Task Image_limits_conflicts_and_cancellation_fail_before_any_provider_request()
+    {
+        using var fixture = GatewayFixture.Response(200, "{\"text\":\"unexpected\"}");
+        var request = MakeImageRequest(fixture, 120, 80);
+        request.ImagePreprocess = new MicroiOcrImageOptions
+        {
+            Crop = new MicroiOcrImageRegion { X = int.MaxValue, Y = 0, Width = 25, Height = 10 },
+        };
+        Assert.Contains("像素边界", (await fixture.Gateway.RecognizeAsync(request)).Msg);
+        request.ImagePreprocess = new MicroiOcrImageOptions { Rotation = 3 };
+        Assert.Contains("Rotation", (await fixture.Gateway.RecognizeAsync(request)).Msg);
+        request.ImagePreprocess.Rotation = 270;
+        request.UseDocUnwarping = true;
+        Assert.Contains("展平", (await fixture.Gateway.RecognizeAsync(request)).Msg);
+        request.UseDocUnwarping = null;
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        Assert.Contains("取消", (await fixture.Gateway.RecognizeAsync(request, cancellation.Token)).Msg);
+        request.FileByteBase64 = "iVBORw0KGgo=";
+        Assert.Contains("解码", (await fixture.Gateway.RecognizeAsync(request)).Msg);
+        var pdf = fixture.Request();
+        pdf.ImagePreprocess = new MicroiOcrImageOptions { Rotation = 0 };
+        Assert.Contains("PNG 或 JPEG", (await fixture.Gateway.RecognizeAsync(pdf)).Msg);
+        Assert.Equal(0, fixture.ProviderCalls);
+    }
+
+    [Fact]
+    public void Image_options_and_capability_cross_the_real_V8_Jint_bridge()
+    {
+        using var fixture = GatewayFixture.Response(200, "{\"text\":\"OCR\"}");
+        var request = MakeImageRequest(fixture, 120, 80);
+        request.ImagePreprocess = new MicroiOcrImageOptions { Rotation = 0 };
+        using var engine = new V8Engine().CreateEngine();
+        engine.SetValue("V8", new V8EngineParam { Param = JObject.FromObject(request),
+            OCR = new V8TenantOcr(fixture.Tenant) });
+        Assert.Equal(1d, Convert.ToDouble(engine.Evaluate("V8.OCR.ImagePreprocessProtocolVersion").ToObject()));
+        Assert.Contains("\"Rotation\":0",
+            Assert.IsType<string>(engine.Evaluate("JSON.stringify(V8.Param.ImagePreprocess)").ToObject()));
+        engine.Evaluate("V8.OCR.Recognize(V8.Param)");
+        Assert.Equal(1, fixture.ProviderCalls);
+        Assert.False(fixture.Payload!["useDocUnwarping"]!.Value<bool>());
+    }
+
+    private static MicroiOcrRecognizeParam MakeImageRequest(GatewayFixture fixture, int width, int height)
+    {
+        using var image = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(image);
+        using var paint = new SKPaint { Color = SKColors.Red };
+        canvas.Clear(SKColors.White);
+        canvas.DrawRect(SKRect.Create(10, 20, 12, 12), paint);
+        canvas.Flush();
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return new MicroiOcrRecognizeParam
+        {
+            OsClient = fixture.Tenant, FileName = "text.png", FileByteBase64 = Convert.ToBase64String(encoded.ToArray()),
+        };
+    }
 
     [Theory]
     [InlineData(true)]

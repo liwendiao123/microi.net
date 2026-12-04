@@ -6,7 +6,7 @@ import test from 'node:test';
 const source = readFileSync(new URL('./platform-ocr-recognize.js', import.meta.url), 'utf8');
 const evaluate = new (Object.getPrototypeOf(async function () {}).constructor)('V8', source);
 
-function fixture() {
+function fixture(imageProtocolVersion = 1) {
   const jobs = new Map();
   const calls = [];
   let recognizes = 0;
@@ -25,7 +25,7 @@ function fixture() {
         return { Code: 1, Data: jobs.get(key) };
       }
     },
-    OCR: { VideoProtocolVersion: 1,
+    OCR: { VideoProtocolVersion: 1, ImagePreprocessProtocolVersion: imageProtocolVersion,
       async Recognize() { recognizes++; return { Code: 1, Data: { Text: 'recognized' } }; } },
     ApiEngine: { Run() { return { Code: 1 }; } }
   };
@@ -99,4 +99,53 @@ test('synchronous legacy route still recognizes once and waits for the typed OCR
   assert.equal(result.Data.Text, 'recognized');
   assert.equal(current.recognizes(), 1);
   assert.equal(current.jobs.size, 0);
+});
+
+test('image options are discovered and preserved by the owner-scoped OCR job contract', async () => {
+  const current = fixture();
+  assert.equal((await current.run({ Action: 'Describe' })).Data.ImagePreprocessProtocolVersion, 1);
+  const request = { Action: 'Submit', RequestId: 'same-image-request', FileByteBase64: 'AQID',
+    ImagePreprocess: { Rotation: 270, Crop: { X: 10, Y: 20, Width: 80, Height: 100 }, UpscaleSmallText: true } };
+  const first = await current.run(request);
+  assert.equal(first.Code, 2);
+  assert.deepEqual(current.calls[0].Param.ImagePreprocess, request.ImagePreprocess);
+  const reordered = await current.run({ ...request, ImagePreprocess: {
+    UpscaleSmallText: true, Crop: { Height: 100, Width: 80, Y: 20, X: 10 }, Rotation: 270,
+  } });
+  assert.equal(reordered.Data.TaskId, first.Data.TaskId);
+  const changed = await current.run({ ...request, ImagePreprocess: { ...request.ImagePreprocess, Rotation: 90 } });
+  assert.equal(changed.Code, 0);
+  assert.equal(current.jobs.size, 1);
+});
+
+test('image options fail before enqueue or inference on old hosts and invalid requests', async () => {
+  const legacy = fixture(0);
+  const options = { Rotation: 0 };
+  const request = { Action: 'Submit', RequestId: 'same-image-request', FileByteBase64: 'AQID', ImagePreprocess: options };
+  assert.equal((await legacy.run(request)).Code, 0);
+  assert.equal((await legacy.run({ ...request, Action: 'Recognize' })).Code, 0);
+  assert.equal(legacy.calls.length, 0);
+  assert.equal(legacy.recognizes(), 0);
+  assert.equal((await legacy.run({ FileByteBase64: 'AQID' })).Code, 1);
+  const current = fixture();
+  for (const override of [
+    { ImagePreprocess: { Rotation: '90' } },
+    { ImagePreprocess: { Rotation: 1 } },
+    { ImagePreprocess: { UpscaleSmallText: false } },
+    { ImagePreprocess: { Crop: { X: 8, Y: 4, Width: 16, Height: 16, Endpoint: 'forged' } } },
+    { Video: { SourceKey: 'camera' } },
+    { UseDocOrientationClassify: true },
+  ]) assert.equal((await current.run({ ...request, ...override })).Code, 0);
+  assert.equal(current.calls.length, 0);
+});
+
+test('the SaaS package contains the canonical image OCR resource and preserves its managed ownership', () => {
+  const bundle = JSON.parse(readFileSync(new URL('./app.microi.saas-engine.json', import.meta.url), 'utf8'));
+  const owner = bundle.ResourcePolicies.ApiEngines['platform-ocr-recognize'];
+  const engines = bundle.SysApiEngines.filter(item => item.ApiEngineKey === 'platform-ocr-recognize');
+  assert.equal(engines.length, 1);
+  assert.equal(owner.UpgradePolicy, 'Managed');
+  assert.equal(Number(engines[0].EnableLog), 0);
+  assert.equal(engines[0].Version, source.match(/Version:\s*(v[\d.]+)/)?.[1]);
+  assert.equal(engines[0].ApiV8Code.trimEnd(), source.trimEnd());
 });

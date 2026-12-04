@@ -183,7 +183,21 @@ export interface OcrRecognizeRequest {
   ReturnWordBox?: boolean;
   RasterizePdf?: boolean;
   PdfRotation?: 0 | 90 | 180 | 270;
+  ImagePreprocess?: OcrImageOptions;
   Video?: OcrVideoOptions;
+}
+
+export interface OcrImageRegion {
+  X: number;
+  Y: number;
+  Width: number;
+  Height: number;
+}
+
+export interface OcrImageOptions {
+  Crop?: OcrImageRegion;
+  Rotation?: 0 | 90 | 180 | 270;
+  UpscaleSmallText?: boolean;
 }
 
 export interface OcrVideoOptions {
@@ -233,6 +247,15 @@ export interface OcrRecognizeResult {
   AverageConfidence?: number;
   PageCount?: number;
   ElapsedMilliseconds?: number;
+  ImageTransform?: {
+    SourceWidth: number;
+    SourceHeight: number;
+    Crop: OcrImageRegion;
+    Rotation: number;
+    Scale: number;
+    Width: number;
+    Height: number;
+  };
   Pages?: OcrPage[];
   TextTruncated?: boolean;
   SampledFrameCount?: number;
@@ -2680,6 +2703,12 @@ export class MicroiClient {
    * OsClient 均不属于本方法参数，避免 MCP 把后端网关变成任意 HTTP 代理。
    */
   async recognizeOcr(input: OcrRecognizeRequest): Promise<ApiResponse<OcrRecognizeResult>> {
+    if (input.ImagePreprocess) {
+      const capability = await this.describeOcr();
+      if (capability.Code !== 1 || capability.Data?.ImagePreprocessProtocolVersion !== 1) {
+        throw new Error('当前 API 未声明 OCR 图片预处理协议 v1，文件未发送。请升级后端并更新 SaaS 引擎应用。');
+      }
+    }
     if (input.Video) {
       const status = await this.getStatus();
       if (status.Code !== 1 || Number((status.Data as Record<string, unknown> | undefined)?.OcrVideoProtocolVersion) !== 1) {
@@ -2688,18 +2717,20 @@ export class MicroiClient {
     }
     return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, input, {
       timeoutMs: OCR_REQUEST_TIMEOUT_MS,
+      ...(input.ImagePreprocess ? { allowNativeFallback: false } : {}),
       operationName: `OCR recognize ${input.FileName || 'unnamed file'}`,
     });
   }
 
   async startOcrTask(input: OcrRecognizeRequest, requestId: string): Promise<ApiResponse<OcrRecognizeResult>> {
     if (!/^[A-Za-z0-9_-]{8,100}$/u.test(requestId)) throw new Error('异步 OCR 需要稳定且有效的 requestId。');
-    const capability = await this.post<Record<string, unknown>>(API.OCR_RECOGNIZE, { Action: 'Describe' }, {
-      timeoutMs: 15_000, operationName: 'OCR background capability', allowNativeFallback: false,
-    });
+    const capability = await this.describeOcr();
     if (capability.Code !== 1 || capability.Data?.Protocol !== 'Microi.OCR/2'
         || capability.Data?.SupportsBackgroundTasks !== true) {
       throw new Error('当前 API 未安装 OCR 持久任务协议，文件未提交；请先更新 SaaS 引擎应用。');
+    }
+    if (input.ImagePreprocess && capability.Data?.ImagePreprocessProtocolVersion !== 1) {
+      throw new Error('当前 API 未声明 OCR 图片预处理协议 v1，文件未提交。请升级后端并更新 SaaS 引擎应用。');
     }
     if (input.Video) {
       const status = await this.getStatus();
@@ -2709,6 +2740,12 @@ export class MicroiClient {
     }
     return this.post<OcrRecognizeResult>(API.OCR_RECOGNIZE, { ...input, Action: 'Submit', RequestId: requestId }, {
       timeoutMs: 15_000, operationName: 'Submit persistent OCR task', allowNativeFallback: false,
+    });
+  }
+
+  private describeOcr(): Promise<ApiResponse<Record<string, unknown>>> {
+    return this.post<Record<string, unknown>>(API.OCR_RECOGNIZE, { Action: 'Describe' }, {
+      timeoutMs: 15_000, operationName: 'OCR capability', allowNativeFallback: false,
     });
   }
 
