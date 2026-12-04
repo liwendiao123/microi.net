@@ -22,3 +22,15 @@ export async function saasPortalRequest(action, input, signal) {
     if (!response.ok || result?.Code !== 1) throw new Error(result?.Msg || "请求子系统网关失败。");
     return result.Data;
 }
+
+export async function saasPortalDirectory(action, params = {}) {
+    if (getPortalFrame()) throw new Error("请在主工作台管理子系统。");
+    const result = await DiyCommon.ApiEngine.Run("platform-enterprise-directory", { Action: action, ...params });
+    if (result?.Code !== 1) throw new Error(result?.Msg || "企业目录请求未完成。");
+    return result.Data;
+}
+
+export function saasPortalRequestId() {
+    // 普通 HTTP 站点仍可使用 getRandomValues。请求号只标识本次业务操作。
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+}

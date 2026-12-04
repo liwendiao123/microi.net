@@ -11,7 +11,9 @@ export function registerSaasPortalTools(server: McpServer, client: MicroiClient,
     '读取或配置当前部署主租户的子系统菜单。先 Inspect 读取运行分区、Available、Key、DisplayTitle、Enabled 和 Revision。'
     + 'Save 只修改指定登记的入口开关和显示名称，目标须在当前分区并已完成企业目录纳管。标题为空沿用 SaaS 登记名称。'
     + 'Save 要求 expectedRevision 与 Inspect 返回完全一致，首次为空字符串，并提交 SAVE_PORTAL_MOUNT:<主租户>:<key>。'
-    + '写入后独立 Inspect 回读，超时仅回读。目标角色、原菜单授权及系统成员通过 platform-enterprise-directory 管理。'
+    + 'PC 对应 SaaS 引擎租户行的「主工作台」。未纳管时通过 microi_run_engine 调用 platform-enterprise-directory，'
+    + '先 Bootstrap，获授权后用固定 RequestId 调用 Adopt，回读策略 Managed 后再 Save。'
+    + '写入后独立 Inspect 回读，超时先回读。通过同一目录接口 Read（Kind=Role）、AddMember 和 Members 显式选择、授予并回读目标角色。'
     + '访问密钥、子租户身份和通用 URL/数据库参数均不适用。',
     {
       action: z.enum(['Inspect', 'Save']),

@@ -5438,6 +5438,7 @@ var DiyCommon = {
             V8.CurrentUser = diyStore.GetCurrentUser;
             V8.SysConfig = diyStore.SysConfig;
             V8.SaasPortalSettingsPath = getPortalFrame() ? "" : "/osclients/portal";
+            V8.SaasPortalRowSettingsPath = V8.SaasPortalSettingsPath;
             V8.OsClient = currentOsClient;
             V8.CurrentOsClient = currentOsClient;
             V8.CurrentToken = DiyCommon.getToken ? DiyCommon.getToken() : getToken();

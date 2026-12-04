@@ -29,6 +29,9 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
   角色使用 `SaveRole` 和目标系统菜单树，账号启停、关系和权限沿原入口。
 - 受管人员密码在当前主库校验，主库授权管理员重置、本人的正式改密入口都更新统一凭据。
   普通登录即时读取企业源，签发前复核身份及密码版本。子系统未绑定的本地帐号走独立密码。
+  同一纳管系统可同时有受管副本和本地帐号。原帐号菜单维护本地资料，`SaveSource` 与持久工作器
+  只同步活动映射；手动执行 `QueueSync` → `RunSync`，若存在本地漂移以 `ConflictPreview` →
+  `RetryConflict` 确认覆盖受管字段。
 - PC 表格从模块【页面更多按钮】配置的【企业统一管理】进入，系统帐号勾选多行后使用批量 V8 按钮
   【添加到系统】。成员弹窗可多选人员和目标，也可全选当前分区内已纳管的系统；
   角色逐系统选择。启用的具名主租户管理员可加入，须为每个目标显式指定应用角色。
@@ -47,11 +50,15 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 - 【系统成员 → 移出系统】调用 `RemoveMember`，当前子系统帐号停用，撤销会话并归档关系，
   原账号 ID 和业务记录保留。【系统纳管 → 退出纳管】先 `DetachPlan` 再 `Detach`，
   `Bootstrap.LifecycleVersion=2` 时使用 `AutoPrepare:true`，保持原 `ExpectedHash` 和
-  `RequestId` 直到 `Completed=true`。已准备的独立密码优先，能安全移交的帐号保留现用
-  统一密码。停用或无法移交的帐号需本地管理员按需重置。失效的旧同步任务不能恢复成员授权。
+  `RequestId` 直到 `Completed=true`。系统成员可用 `StageIndependentCredential` 预设退出密码。
+  纳管期间使用统一凭据，退出完成后优先使用预设密码，并保留目标首次改密要求。能安全移交且
+  未预设的帐号保留现用统一密码。停用或无法移交的帐号需本地管理员按需重置。
+  旧待执行任务转为 `Superseded`，旧会话与同步工作器不能恢复成员授权。
 - 同部署切换由 `platform-enterprise-session` 使用 `sys_osclients.DomainName` 登记的 PC 地址。
   HTTP、HTTPS 和同 IP 不同端口均可使用。明确登记的协议、端口和子路径随跳转保留，
   裸 IP 默认 HTTP，裸域名默认 HTTPS。源、目标站需使用相互独立且与登记匹配的访问来源。
+  普通帐号和具名管理员采用相同的目标成员资格校验，进入后消费目标角色。不可用登记跳过，
+  其余可用系统继续列出。当前系统自身和本地帐号按各自的独立入口使用。
 - 目标浏览器使用 `crypto.getRandomValues` 和 PKCE S256，普通 HTTP 缺少 `crypto.subtle` 时由已有 SHA-256 库计算摘要。
   源站复核本人会话与授权，目标站一次性兑换 60 秒有效的授权码、再次复核成员资格并签发目标 DiyToken。
   DiyToken 通过接口响应传输。公网环境建议使用 HTTPS 加密会话和业务流量，
@@ -88,16 +95,28 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 
 - 目标必须是当前部署同一 `OsClientType/OsClientNetwork` 分区内的唯一启用子租户，
   且企业目录策略为 `Managed`。选择性开启挂载，默认关闭。`DomainName` 继续供独立入口使用。
-- 【SaaS 引擎 → 子系统挂载】维护入口开关和名称；【角色管理 → 企业统一管理】选目标
-  系统维护原有角色和菜单权限。系统成员在企业目录按实际用户、角色和有效期授予。
+- 从【SaaS 引擎】目标租户行的【主工作台】进入，需 SaaS 引擎 `v8.8.59` 或以上与支持行入口的 PC。
+  点击【加入主工作台】，
+  首次启用先调用既有 `Adopt`，确认策略进入 `Managed` 后再按原版本保存挂载。
+  菜单名称留空沿用 SaaS 登记名称。【访问成员】搜索可登录主站的具名用户，显式选择目标角色
+  后调用 `AddMember` 并回读。角色能力及原菜单树仍从【配置角色与菜单 → 企业统一管理】
+  维护；已有成员沿用原授权。【移出工作台】关闭主站入口，独立入口和成员授权继续有效。
+- 有未完成的存量核对或退出纳管时，先按现有目录操作处理。纳管完成而入口保存失败时，
+  刷新后根据已回读的状态继续，保留原目录结果。
 - 通过 AI 配置前用 `microi_get_status` 核对主租户和分区，调用
   `microi_manage_saas_portal_mount({action:"Inspect"})`；只在 `Available=true` 时使用
   `Save`，传 `key`、`enabled`、`title`、`expectedRevision` 及
   `confirmExecution:"SAVE_PORTAL_MOUNT:<主租户>:<key>"`。初次配置的版本可能为空字符串。
   写后独立回读。超时先 Inspect，避免重放已完成的保存。没有对应工具时先更新 MCP，
   使用已注册的可信入口，不通过通用表工具、V8 直连或临时 SQL 修改挂载。
+  为未纳管系统配置时，先经 `microi_run_engine` 对 `platform-enterprise-directory` 执行
+  `Bootstrap`。用户授权后使用固定 `RequestId` 调用 `Adopt` 并回读 `Managed`，
+  再 `Save`。`Read` 的 `Kind:"Role"` 返回目标角色，`AddMember` 和 `Members`
+  分别授予和回读明确的 `SourceUserId`、`RoleIds`。内置 `admin` 不作为成员使用。
 - 浏览器主站 `/#/systems/{key}` 保留主 DiyToken，目标页面以隔离 iframe 运行。
-  `V8.SaasPortalSettingsPath` 是当前 PC 框架公布的配置页路径，挂载子页面内为空。
+  `V8.SaasPortalSettingsPath` 是 PC 的挂载目录入口，`V8.SaasPortalRowSettingsPath`
+  支持 `registration` 查询参数。行按钮传 `V8.Form.Id`，由当前分区登记回读核对。
+  两个配置入口在挂载子页面内均为空。
   独立模式的原域名和会话继续有效。挂载短票据仅限 `/subsystem-api/{key}/`，
   由主站续期，不放 URL、Cookie、日志或外部服务配置。
 - 网关逐请求确认主会话、选中的挂载版本、有效成员与目标账号。目标 `V8.OsClient` 和
