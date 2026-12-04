@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { shouldUseMicroAppResolveFallback } from "../src/utils/microAppEntryUrl.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = relativePath => fs.readFileSync(path.join(root, relativePath), "utf8");
@@ -207,10 +208,8 @@ test("menu, dialog and component hosts pass authenticated permission context wit
     assert.match(dialog, /requestedVersion\s*&&\s*runtime\.VersionedEntryUrl/);
 });
 
-test("managed menu routes can use the stable entry only for safe compatibility failures", async () => {
-    const utilitySource = read("src/utils/microAppEntryUrl.js");
-    const utility = await import(`data:text/javascript;base64,${Buffer.from(utilitySource).toString("base64")}`);
-    const canFallback = utility.shouldUseMicroAppResolveFallback;
+test("managed menu routes can use the stable entry only for safe compatibility failures", () => {
+    const canFallback = shouldUseMicroAppResolveFallback;
 
     assert.equal(canFallback({ Code: 0, DataAppend: { TraceId: "trace" } }), true);
     assert.equal(canFallback(null), true);

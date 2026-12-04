@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
+import * as tenantModule from '../src/utils/request-tenant-context.js';
+import { getPortalFrame } from '../src/utils/saas-portal-frame.js';
 
 const common = await fs.readFile(new URL('../src/utils/diy.common.js', import.meta.url), 'utf8');
-const tenantModule = await import('../src/utils/request-tenant-context.js').catch(() => ({}));
 const base = 'https://localhost:61501';
 
 function transport(method = 'UseAxios', apiBase = base) {
@@ -20,7 +21,7 @@ function transport(method = 'UseAxios', apiBase = base) {
     const start = common.indexOf(`    ${method}: function`);
     const end = common.indexOf(method === 'UseAxios' ? '    UseAxiosAll:' : '    GetSysBaseData:', start);
     const subject = vm.runInNewContext(`({${common.slice(start, end)}})`, {
-        DiyCommon, axios, LocalStorageManager: { get: () => '' }, ...tenantModule
+        DiyCommon, axios, getPortalFrame, LocalStorageManager: { get: () => '' }, ...tenantModule
     });
     return { calls, run: subject[method] };
 }

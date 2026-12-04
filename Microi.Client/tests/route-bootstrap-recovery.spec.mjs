@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import * as navigationState from '../src/router/navigation-state.js';
+import { getPortalFrame, notifyPortalParent } from '../src/utils/saas-portal-frame.js';
 
 const source = await fs.readFile(new URL('../src/permission.js', import.meta.url), 'utf8');
 const routePath = '/api-engine?RecordId=existing-record';
@@ -37,7 +38,7 @@ function createHarness({ identityFailure, menuFailure, bootstrap = true, token: 
     };
     const location = { href: `http://localhost:61500/?OsClient=iTdos#${routePath}` };
     const sandbox = {
-        ...navigationState, router, location,
+        ...navigationState, getPortalFrame, notifyPortalParent, router, location,
         window: { location }, document: { querySelector: () => null },
         sessionStorage: { removeItem() {} },
         useUserStore: () => user, usePermissionStore: () => permission,

@@ -1,5 +1,6 @@
 import vm from'node:vm';
 import{withRequestTenant}from'../src/utils/request-tenant-context.js';
+import { getPortalFrame } from '../src/utils/saas-portal-frame.js';
 import test from'node:test';import assert from'node:assert/strict';import fs from'node:fs';import{createStatusSocket,getFrameworkStatusRuntime}from'../src/utils/framework-status-runtime.mjs';
 const config={
   "schemaVersion": 1,
@@ -45,4 +46,51 @@ test('真实WS共享连接隐藏一个仍保留，最后可见入口隐藏立即
 
 test('status HTTP read uses standard authenticated PostAsync with no toast, bounded timeout and exact fixed action',async t=>{const f=platform(),runtime=getFrameworkStatusRuntime(f.store,f.deps),stop=runtime.acquire(()=>{});t.after(stop);await flush();assert.equal(f.calls[0][0],'/apiengine/platform-framework-status');assert.deepEqual(f.calls[0][1],{ApiEngineKey:'platform-framework-status',Action:'Bootstrap'});assert.deepEqual(f.calls[0][5],{suppressErrorNotification:true,timeout:10000});stop();});
 
-for(const status of[404,503])test('real PostAsync→UseAxios chain keeps auth/tenant, no toast, and observable HTTP '+status,async t=>{const f=platform(),requests=[],notices=[],failures=[];const common=fs.readFileSync(new URL('../src/utils/diy.common.js',import.meta.url),'utf8');const fragment=(start,end)=>common.slice(common.indexOf(start),common.indexOf(end,common.indexOf(start)));const sdk={GetApiBase:()=>f.store.ApiBase,GetOsClient:()=>f.store.OsClient,getToken:()=>f.store.Token,GetDid:()=> 'fixture-device',GetCurrentLang:()=> 'cn',AttachLangParam:()=>{},IsNull:v=>v===undefined||v===null||v==='',Tips:(...v)=>notices.push(v),IsRedisManagerRoute:()=>false};const axios=options=>{requests.push(options);return Promise.reject(Object.assign(Error('Request failed'),{response:{status},config:options}));};const methods=vm.runInNewContext('({'+fragment('    PostAsync: async function','    Get: function')+fragment('    UseAxios: function','    UseAxiosAll:')+'})',{DiyCommon:sdk,axios,withRequestTenant,LocalStorageManager:{get:()=>''},reportApiServiceFailure:(...v)=>failures.push(v),reportApiServiceRecovered:()=>{},console:{log(){},warn(){}},URL,URLSearchParams});sdk.PostAsync=methods.PostAsync;sdk.UseAxios=methods.UseAxios;f.deps.DiyCommon=sdk;const runtime=getFrameworkStatusRuntime(f.store,f.deps),stop=runtime.acquire(()=>{});t.after(stop);await flush();assert.equal(requests.length,1);assert.equal(requests[0].url,'https://tenant.test/apiengine/platform-framework-status');assert.equal(requests[0].headers.authorization,'Bearer fixture-token');assert.equal(requests[0].headers.osclient,'tenant');assert.equal(requests[0].timeout,10000);assert.equal(notices.length,0);assert.equal(failures.length,1);assert.equal(runtime.read().httpStatus,status);assert.equal(runtime.read().reasonCode,status===404?'not-installed':'http-error');});
+for (const status of [404, 503]) {
+    test(`real PostAsync→UseAxios chain keeps auth/tenant, no toast, and observable HTTP ${status}`, async t => {
+        const fixture = platform();
+        const requests = [], notices = [], failures = [];
+        const common = fs.readFileSync(new URL('../src/utils/diy.common.js', import.meta.url), 'utf8');
+        const fragment = (start, end) => common.slice(common.indexOf(start), common.indexOf(end, common.indexOf(start)));
+        const sdk = {
+            GetApiBase: () => fixture.store.ApiBase,
+            GetOsClient: () => fixture.store.OsClient,
+            getToken: () => fixture.store.Token,
+            GetDid: () => 'fixture-device',
+            GetCurrentLang: () => 'cn',
+            AttachLangParam: () => {},
+            IsNull: value => value == null || value === '',
+            Tips: (...args) => notices.push(args),
+            IsRedisManagerRoute: () => false
+        };
+        const axios = options => {
+            requests.push(options);
+            return Promise.reject(Object.assign(Error('Request failed'), { response: { status }, config: options }));
+        };
+        const source = fragment('    PostAsync: async function', '    Get: function')
+            + fragment('    UseAxios: function', '    UseAxiosAll:');
+        // 保留生产挂载上下文的默认分支，只替换传输与展示副作用。
+        Object.assign(sdk, vm.runInNewContext(`({${source}})`, {
+            DiyCommon: sdk, axios, withRequestTenant, getPortalFrame,
+            LocalStorageManager: { get: () => '' },
+            reportApiServiceFailure: (...args) => failures.push(args),
+            reportApiServiceRecovered: () => {},
+            console: { log() {}, warn() {} }, URL, URLSearchParams
+        }));
+        fixture.deps.DiyCommon = sdk;
+        const runtime = getFrameworkStatusRuntime(fixture.store, fixture.deps);
+        const stop = runtime.acquire(() => {});
+        t.after(stop);
+        await flush();
+
+        assert.equal(requests.length, 1);
+        assert.equal(requests[0].url, 'https://tenant.test/apiengine/platform-framework-status');
+        assert.equal(requests[0].headers.authorization, 'Bearer fixture-token');
+        assert.equal(requests[0].headers.osclient, 'tenant');
+        assert.equal(requests[0].timeout, 10000);
+        assert.equal(notices.length, 0);
+        assert.equal(failures.length, 1);
+        assert.equal(runtime.read().httpStatus, status);
+        assert.equal(runtime.read().reasonCode, status === 404 ? 'not-installed' : 'http-error');
+    });
+}
