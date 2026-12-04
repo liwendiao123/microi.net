@@ -2,8 +2,8 @@
  * V8 Event
  * TableKey: diy_shouhousp
  * EventType: SubmitBeforeServerV8
- * Version: v1.0.0
- * 功能说明：
+ * Version: v1.0.1
+ * Function:
  * - 小程序完成设备服务时，核验当前负责人和设备归属，在表单事务内保存设备档案与合同安装位置。
  * - 已完成设备返回提交回执，普通表单保存沿用现有行为。
  */

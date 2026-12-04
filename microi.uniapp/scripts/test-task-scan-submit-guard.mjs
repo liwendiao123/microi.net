@@ -50,7 +50,6 @@ test('扫码查询返回当前设备状态和整单设备完成进度', () => {
 })
 
 test('扫码查询分页加载设备全部未完成任务，不再按本月或 15 条截断', () => {
-  assert.match(scanQuerySource, /Version: v1\.0\.6/)
   assert.match(scanQuerySource, /ZhuangtaiZ IS NULL OR B\.ZhuangtaiZ NOT IN/)
   assert.match(scanQuerySource, /B\.Zhuangtai IS NULL OR B\.Zhuangtai NOT IN/)
   assert.match(scanQuerySource, /LIMIT @offset, @pageSize/)
@@ -62,6 +61,43 @@ test('扫码查询分页加载设备全部未完成任务，不再按本月或 1
   assert.match(scanPageSource, /while\(true\)/)
   assert.match(scanPageSource, /查询该设备的全部未完成任务/)
   assert.doesNotMatch(scanPageSource, /本月以来最近 15 个任务|近期没有售后任务/)
+})
+
+test('扫码查询按计划服务时间升序分页，空时间置后且同一时间顺序稳定', () => {
+  const runQuery = new Function('V8', scanQuerySource)
+  const orderBy = /ORDER BY NULLIF\(REPLACE\(UPPER\(TRIM\(B\.YujiSHSJ\)\), 'T', ' '\), ''\) IS NULL, NULLIF\(REPLACE\(UPPER\(TRIM\(B\.YujiSHSJ\)\), 'T', ' '\), ''\) ASC, B\.Id DESC, A\.Id DESC/
+
+  for (const paging of [{ PageIndex: 2, PageSize: 2 }, {}]) {
+    let taskListSql
+    const parameters = {}
+    runQuery({
+      Param: { Id: 'device-1', ...paging },
+      Db: {
+        FromSql(sql) {
+          return {
+            AddInParameter(name, value) {
+              parameters[name] = value
+              return this
+            },
+            ToScalar: () => 4,
+            ToArray() {
+              taskListSql = sql
+              return []
+            }
+          }
+        }
+      }
+    })
+
+    assert.match(taskListSql, orderBy)
+    if (paging.PageIndex) {
+      assert.match(taskListSql, /A\.Id DESC LIMIT @offset, @pageSize$/)
+      assert.equal(parameters['@offset'], 2)
+      assert.equal(parameters['@pageSize'], 2)
+    } else {
+      assert.doesNotMatch(taskListSql, /\bLIMIT\b/)
+    }
+  }
 })
 
 test('提交接口和统一完成接口都在服务端失败关闭', () => {
