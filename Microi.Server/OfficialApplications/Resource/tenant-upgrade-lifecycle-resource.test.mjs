@@ -211,7 +211,11 @@ test('official package owns the automatic and manual tenant upgrade lifecycle', 
     packageModel.SysApiEngines.length,
   );
 
-  assert.equal(engines.get('admin_create_empty_saas_tenant')?.Version, 'v1.0.9');
+  // 能力声明保留生命周期所需的最低版本，受管部署可交付更高版本的同一引擎。
+  const createEngine = engines.get('admin_create_empty_saas_tenant');
+  assert.ok(createEngine);
+  assert.ok(compareSemanticVersions(createEngine.Version, 'v1.0.9') >= 0);
+  assert.equal(createEngine.ApiV8Code.match(/\bVersion:\s*(v\d+\.\d+\.\d+)/)?.[1], createEngine.Version);
   assert.ok(packageModel.PackageInfo.RequiredPlatformCapabilities
     .includes('ApiEngine:admin_create_empty_saas_tenant@v1.0.9'));
   assert.equal(engines.get('admin_ensure_saas_tenant_domain_binding')?.Version, 'v1.0.3');
