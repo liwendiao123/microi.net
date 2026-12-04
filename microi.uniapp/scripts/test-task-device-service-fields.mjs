@@ -20,11 +20,12 @@ function taskRuntime(overrides = {}) {
   return {
     ensureSuccess(result, message) { if (result?.Code !== 1) throw new Error(result?.Msg || message); return result },
     validCoordinatePair: () => false,
+    TASK_PHOTO_FIELDS: [{ name: 'JieguoTP' }],
     formatFieldValue: (value, field, options) => value == null ? options?.empty || '' : String(value),
     resolveCustomerDevice: async () => null,
     removeCachePrefix() {},
     callApiEngine: async () => ({ Code: 1, Data: {} }),
-    V8: { FormEngine: { GetFormData: async () => ({ Code: 2 }), UptFormData: async () => ({ Code: 1 }) } },
+    V8: { FormEngine: { GetFormData: async () => ({ Code: 1, Data: { FuwuZTZ: '1' } }), UptFormData: async () => ({ Code: 1 }) } },
     ...overrides
   }
 }
@@ -46,17 +47,24 @@ test('安装任务提交不提示补结果照片，维修任务仍可取消无�
   for (const install of [true, false]) {
     let prompts = 0
     let saves = 0
+    const feedback = []
     const page = loadPage({
-      uni: { showModal(options) { prompts++; options.success({ confirm: false }) }, showLoading() {}, hideLoading() {}, showToast() {}, $emit() {} },
+      uni: {
+        showModal(options) { prompts++; options.success({ confirm: false }) },
+        showLoading() {}, hideLoading() { feedback.push('hide') },
+        showToast({ title }) { feedback.push(title) }, $emit() {}
+      },
       saveTaskDevice: async () => { saves++ }, removeTaskDraft() {}, setTimeout() {}
     })
     await page.methods.submit.call({
       isInstall: install, isCompleted: false, submitting: false, locating: false,
       form: { JieguoTP: '[]', Beizhu: '安装完成' }, parseUpload: () => [], device: {},
+      photoFileContext: () => ({}),
       saveDraft() { throw new Error('不应保存失败草稿') }
     })
     assert.equal(prompts, install ? 0 : 1)
     assert.equal(saves, install ? 1 : 0)
+    assert.deepEqual(feedback, install ? ['hide', '设备处理完成'] : [])
   }
 })
 
@@ -109,37 +117,47 @@ test('备注随草稿恢复，已完成任务只读并忽略未提交草稿', as
   assert.match(pageSource, /locating \? '定位中…' : '重新定位'/)
 })
 
-test('无法关联设备档案时备注不能静默丢失', async () => {
+test('没有服务端完成回执时保留草稿', async () => {
   const context = taskRuntime()
+  context.V8.FormEngine.GetFormData = async () => ({ Code: 1, Data: { FuwuZTZ: '0' } })
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  await assert.rejects(save('task-device', '维修', { Beizhu: '现场备注' }), /未找到对应的客户设备档案/)
+  await assert.rejects(save('task-device', { Beizhu: '现场备注' }), /尚未确认设备完成/)
 })
 
-for (const note of ['售后现场备注', '', undefined]) test(`备注只保存到现有客户设备字段，兼容清空及旧客户端：${JSON.stringify(note)}`, async () => {
+for (const note of ['售后现场备注', '', undefined]) test(`一次提交保留备注的写入、清空及省略语义：${JSON.stringify(note)}`, async () => {
   const writes = []
-  const context = taskRuntime({
-    resolveCustomerDevice: async () => ({ Id: 'device' }),
-    V8: { FormEngine: { UptFormData: async (table, row) => { writes.push({ table, row }); return { Code: 1 } } } }
-  })
+  const context = taskRuntime()
+  context.V8.FormEngine.UptFormData = async (request) => { writes.push(request); return { Code: 1 } }
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  const values = { AnzhuangWZ: '一楼' }
+  const values = { AnzhuangWZ: '一楼', DingdanID: 'ignored', FuwuZTZ: 'ignored' }
   if (note !== undefined) values.Beizhu = note
-  await save('task-device', '维修', values)
-  assert.equal(writes.length, 2)
-  assert.equal(writes[0].table, 'Diy_KehuSB')
-  assert.equal(writes[0].row.Beizhu, note)
-  assert.equal(Object.hasOwn(writes[0].row, 'Beizhu'), note !== undefined)
-  assert.equal(writes[1].table, 'diy_shouhousp')
-  assert.equal(Object.hasOwn(writes[1].row, 'Beizhu'), false, '售后设备表没有备注列')
+  await save('task-device', values, { sysMenuId: 'child-menu', tableChildAuth: { ParentRowId: 'task' } })
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].FormEngineKey, 'diy_shouhousp')
+  const actionPrefix = 'xjy-complete-task-device:'
+  assert.ok(writes[0]._RowAction.startsWith(actionPrefix))
+  const details = JSON.parse(writes[0]._RowAction.slice(actionPrefix.length))
+  assert.equal(writes[0]._SysMenuId, 'child-menu')
+  assert.equal(writes[0]._TableChildAuth.ParentRowId, 'task')
+  assert.equal(details.Remark, note)
+  assert.equal(Object.hasOwn(details, 'Remark'), note !== undefined)
+  assert.equal(Object.hasOwn(writes[0]._FormData, 'Beizhu'), false)
+  assert.equal(Object.hasOwn(writes[0]._FormData, 'DingdanID'), false)
+  assert.equal(Object.hasOwn(writes[0]._FormData, 'FuwuZTZ'), false)
 })
 
 test('客户设备备注保存失败时不能完成任务', async () => {
-  const writes = []
-  const context = taskRuntime({
-    resolveCustomerDevice: async () => ({ Id: 'device' }),
-    V8: { FormEngine: { UptFormData: async (table) => { writes.push(table); return { Code: 0, Msg: '无编辑权限' } } } }
-  })
+  const context = taskRuntime()
+  context.V8.FormEngine.UptFormData = async () => ({ Code: 0, Msg: '设备备注保存失败' })
+  context.V8.FormEngine.GetFormData = async () => assert.fail('设备保存失败不能验证成功状态')
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  await assert.rejects(save('task-device', '维修', { Beizhu: '备注' }), /无编辑权限/)
-  assert.deepEqual(writes, ['Diy_KehuSB'])
+  await assert.rejects(save('task-device', { Beizhu: '备注' }), /设备备注保存失败/)
+})
+
+test('已提交回执按成功处理且不再次写入', async () => {
+  const context = taskRuntime()
+  context.V8.FormEngine.UptFormData = async () => ({ Code: 0, Msg: '这台设备已提交，已保留原处理结果' })
+  context.V8.FormEngine.GetFormData = async () => assert.fail('已提交回执无需另行查询')
+  const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
+  assert.equal((await save('task-device', { ChuliJG: '未写入的重试结果' })).alreadySubmitted, true)
 })

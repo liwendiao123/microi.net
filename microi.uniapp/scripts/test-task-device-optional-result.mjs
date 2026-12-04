@@ -27,7 +27,7 @@ test('任务设备处理结果允许为空提交', () => {
   assert.doesNotMatch(detailSource, /section-heading__required[^>]*>必填/)
   assert.doesNotMatch(detailSource, /请填写处理结果/)
   assert.doesNotMatch(detailSource, /!this\.form\.ChuliJG\.trim\(\)/)
-  assert.match(detailSource, /await saveTaskDevice\(this\.id, this\.taskType, \{[\s\S]*\.\.\.this\.form,[\s\S]*_LocationUpdated: this\.locationUpdated[\s\S]*\}, this\.device\)/)
+  assert.match(detailSource, /await saveTaskDevice\(this\.id, \{[\s\S]*\.\.\.this\.form,[\s\S]*_LocationUpdated: this\.locationUpdated[\s\S]*\}, this\.photoFileContext\('JieguoTP'\)\)/)
 })
 
 test('完成任务页服务汇总允许为空提交', () => {
@@ -108,7 +108,7 @@ test('安装位置在卡片展示并随设备表单提交', () => {
   assert.match(detailSource, /const FORM_FIELDS = \[[^\]]*'AnzhuangWZ'/)
   assert.match(detailSource, /v-model\.trim="form\.AnzhuangWZ"/)
   assert.match(detailSource, /form\.AnzhuangWZ \|\| '暂未维护安装位置'/)
-  assert.match(taskSource, /const payload = \{ Id: id, \.\.\.taskValues,/)
+  assert.match(saveTaskDeviceSource, /const fields = \['ChuliJG', 'AnzhuangWZ',/)
 })
 
 test('任务设备现场定位同步客户设备坐标且不向售后子表提交未知字段', () => {
@@ -117,15 +117,9 @@ test('任务设备现场定位同步客户设备坐标且不向售后子表提�
   assert.match(detailSource, /stripRegionFromAddress\(location\.address, location\.region\)/)
   assert.match(detailSource, /this\.form\.KehuSB_Lat = Number\(location\.latitude\)/)
   assert.match(detailSource, /this\.form\.KehuSB_Lng = Number\(location\.longitude\)/)
-  assert.match(saveTaskDeviceSource, /KehuSB_Lat: latitude,[\s\S]*KehuSB_Lng: longitude,[\s\S]*_LocationUpdated: locationUpdated,[\s\S]*Beizhu,[\s\S]*\.\.\.taskValues/)
-  assert.match(saveTaskDeviceSource, /V8\.FormEngine\.UptFormData\('Diy_KehuSB', customerDeviceValues\)/)
-  assert.match(saveTaskDeviceSource, /Name: 'DingdanSPID'/)
-  assert.match(saveTaskDeviceSource, /Name: 'ShangpinBH'/)
-  assert.match(saveTaskDeviceSource, /V8\.FormEngine\.GetFormData\('diy_shebeiwz', \{[\s\S]*_Where: installationWhere/)
-  assert.match(saveTaskDeviceSource, /AnzhuangWZ: taskValues\.AnzhuangWZ \|\| '',[\s\S]*installationValues\.AnzhuangWZ_Lat = Number\(latitude\)[\s\S]*installationValues\.AnzhuangWZ_Lng = Number\(longitude\)/)
-  assert.match(saveTaskDeviceSource, /V8\.FormEngine\.UptFormData\('diy_shebeiwz', installationValues\)/)
-  assert.match(saveTaskDeviceSource, /V8\.FormEngine\.UptFormData\('diy_shouhousp', payload\)/)
-  assert.doesNotMatch(saveTaskDeviceSource, /const payload = \{ Id: id, \.\.\.values/)
+  assert.match(saveTaskDeviceSource, /row\.AnzhuangWZ_Lat = Number\(latitude\)[\s\S]*row\.AnzhuangWZ_Lng = Number\(longitude\)/)
+  assert.match(saveTaskDeviceSource, /V8\.FormEngine\.UptFormData\(\{[\s\S]*FormEngineKey: 'diy_shouhousp'/)
+  assert.doesNotMatch(saveTaskDeviceSource, /Diy_KehuSB|diy_shebeiwz|DevicePic|Synchronize_photos/)
 })
 
 test('任务设备坐标按客户设备优先、客户默认位置兜底', () => {

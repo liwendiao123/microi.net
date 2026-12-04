@@ -676,97 +676,48 @@ export async function runTaskAction(action, task, values = {}) {
   return result
 }
 
-export async function saveTaskDevice(id, taskType, values, device = {}) {
-  const {
-    KehuSB_Lat: latitude,
-    KehuSB_Lng: longitude,
-    _LocationUpdated: locationUpdated,
-    Beizhu,
-    ...taskValues
-  } = values || {}
-
-  // 先更新客户设备档案，再完成任务设备；失败时不会留下“任务已完成但坐标未保存”的状态。
-  const customerDevice = await resolveCustomerDevice({ ...device, ...taskValues })
-  const customerDeviceId = String(customerDevice && customerDevice.Id || '').trim()
-  if ((device.KehuSBID || taskValues.KehuSBID || device.ShebeiBH || taskValues.ShebeiBH || Beizhu !== undefined) && !customerDeviceId) {
-    throw new Error('未找到对应的客户设备档案，请核对任务设备的客户设备Id或设备编号')
+export async function saveTaskDevice(id, values, context = {}) {
+  const { KehuSB_Lat: latitude, KehuSB_Lng: longitude, _LocationUpdated, Beizhu } = values
+  const fields = ['ChuliJG', 'AnzhuangWZ', 'ShipinSC', ...TASK_PHOTO_FIELDS.map(({ name }) => name)]
+  const row = { Id: id }
+  const serviceDetails = {}
+  for (const field of fields) {
+    if (values[field] !== undefined) row[field] = values[field]
   }
-  if (customerDeviceId) {
-    const customerDeviceValues = {
-      Id: customerDeviceId,
-      AnzhuangWZ: taskValues.AnzhuangWZ || '',
-      _InvokeType: 'Client'
-    }
-    // 备注只写客户设备现有字段；显式空字符串用于清空，旧调用方省略时保持原值。
-    if (Beizhu !== undefined) customerDeviceValues.Beizhu = String(Beizhu ?? '')
-    if (validCoordinatePair(latitude, longitude)) {
-      customerDeviceValues.KehuSB_Lat = Number(latitude)
-      customerDeviceValues.KehuSB_Lng = Number(longitude)
-    }
-    if (locationUpdated && taskValues.AnzhuangWZ) {
-      customerDeviceValues.KehuSB = JSON.stringify({
-        Name: String(taskValues.AnzhuangWZ).trim(),
-        Detail: ''
-      })
-    }
-    ensureSuccess(
-      await V8.FormEngine.UptFormData('Diy_KehuSB', customerDeviceValues),
-      '客户设备安装位置或备注保存失败'
-    )
+  if (Beizhu !== undefined) serviceDetails.Remark = String(Beizhu ?? '')
+  if (_LocationUpdated === true) serviceDetails.LocationUpdated = true
+  if (String(latitude ?? '').trim() && String(longitude ?? '').trim() && validCoordinatePair(latitude, longitude)) {
+    row.AnzhuangWZ_Lat = Number(latitude)
+    row.AnzhuangWZ_Lng = Number(longitude)
   }
 
-  // 任务设备的安装位置也必须回写订单商品安装位置子表，确保 PC 与小程序看到同一份点位数据。
-  const deviceNumber = String(device.ShebeiBH || device.ShangpinBH || taskValues.ShebeiBH || taskValues.ShangpinBH || '').trim()
-  const orderProductId = String(device.DingdanSPID || taskValues.DingdanSPID || '').trim()
-  if (deviceNumber) {
-    const installationWhere = [{ Name: 'ShangpinBH', Type: '=', Value: deviceNumber }]
-    if (orderProductId) installationWhere.unshift({ Name: 'DingdanSPID', Type: '=', Value: orderProductId })
-    const installationResult = await V8.FormEngine.GetFormData('diy_shebeiwz', {
-      _Where: installationWhere,
-      _SelectFields: ['Id']
-    })
-    if (installationResult && Number(installationResult.Code) === 1 && installationResult.Data && installationResult.Data.Id) {
-      const installationValues = {
-        Id: installationResult.Data.Id,
-        AnzhuangWZ: taskValues.AnzhuangWZ || '',
-        _InvokeType: 'Client'
-      }
-      if (validCoordinatePair(latitude, longitude)) {
-        installationValues.AnzhuangWZ_Lat = Number(latitude)
-        installationValues.AnzhuangWZ_Lng = Number(longitude)
-      }
-      ensureSuccess(
-        await V8.FormEngine.UptFormData('diy_shebeiwz', installationValues),
-        '订单商品安装位置同步失败'
-      )
-    } else if (installationResult && ![1, 2].includes(Number(installationResult.Code))) {
-      ensureSuccess(installationResult, '订单商品安装位置查询失败')
-    }
+  // 保留外部 FormEngine 的表单和附件校验，由提交前事件统一处理相关写入。
+  const scope = {
+    ...(context.sysMenuId ? { _SysMenuId: context.sysMenuId } : {}),
+    ...(context.tableChildAuth ? { _TableChildAuth: context.tableChildAuth } : {})
   }
-
-  const payload = { Id: id, ...taskValues, FuwuZT: '已完成', FuwuZTZ: 1, _InvokeType: 'Client' }
-  ensureSuccess(await V8.FormEngine.UptFormData('diy_shouhousp', payload), '设备处理结果保存失败')
-  const syncResult = await callApiEngine('DevicePic', {
-    JieguoZP: taskValues.JieguoTP || '',
-    ShebeiBH: device.ShebeiBH || taskValues.ShebeiBH || '',
-    DingdanID: device.DingdanID || taskValues.DingdanID || ''
+  const result = await V8.FormEngine.UptFormData({
+    FormEngineKey: 'diy_shouhousp',
+    Id: id,
+    ...scope,
+    _InvokeType: 'Client',
+    _RowAction: `xjy-complete-task-device:${JSON.stringify(serviceDetails)}`,
+    _FormData: row
   })
-  if (syncResult && Number(syncResult.Code) === 0) throw new Error(syncResult.Msg || '设备结果照片同步失败')
-  if (/安装/.test(taskType || '')) {
-    const installResult = await callApiEngine('Synchronize_photos', {
-      Id: device.ShebeiBH || taskValues.ShebeiBH || '',
-      ZhengmianZP: taskValues.ZhengmianZP || '',
-      LvxinZP: taskValues.LvxinZP || '',
-      GuanluZP: taskValues.GuanluZP || '',
-      MingpaiCSZP: taskValues.MingpaiCSZP || '',
-      TiaoxingMZP: taskValues.TiaoxingMZP || '',
-      JixieBHZP: taskValues.JixieBHZP || '',
-      farZP: taskValues.farZP || ''
-    })
-    if (installResult && Number(installResult.Code) === 0) throw new Error(installResult.Msg || '安装照片同步失败')
+  const alreadySubmitted = result && Number(result.Code) !== 1 && result.Msg === '这台设备已提交，已保留原处理结果'
+  if (!alreadySubmitted) {
+    ensureSuccess(result, '设备处理结果保存失败')
+    const saved = ensureSuccess(await V8.FormEngine.GetFormData('diy_shouhousp', {
+      Id: id,
+      ...scope,
+      _SelectFields: ['Id', 'FuwuZT', 'FuwuZTZ']
+    }), '设备完成状态读取失败')
+    if (String(saved.Data?.FuwuZTZ ?? '') !== '1' && saved.Data?.FuwuZT !== '已完成') {
+      throw new Error('尚未确认设备完成，请保留草稿并联系管理员')
+    }
   }
   removeCachePrefix('task:')
-  return syncResult
+  return { alreadySubmitted: Boolean(alreadySubmitted) }
 }
 
 export async function addTaskDevices(taskId, devices) {
