@@ -165,6 +165,10 @@ SSE 每个连接使用 `X-Microi-OsClient` 及可选 `X-Microi-OsClientType`、`
 
 ## Codex 单入口兼容
 
+改已有前端微服务前，通过 `microi_prepare_microservice_edit` 取得完整私有源码和编辑回执。同步时使用同一回执及编辑前的源码清单摘要。若远端在推送期间变化，工具会重新合并可自动处理的改动并用新的基线同步私有源码。需要核对的重叠冲突保留在工作目录，解决后重新提交，再从合并后的源码重新构建。
+
+接口引擎和表事件使用 `microi_get_engine_code` / `microi_get_event_code` 取得编辑前正文以及 `SourceSha256`。在升级为支持源码比对的 API 后，调用 `microi_save_engine_code` / `microi_save_event_code` 时传原始 `baseCode` 或 `expectedSourceSha256`。保留正文可以自动合并互不重叠的修改。远端写入会在同一个数据库事务内核对摘要。出现重叠时，比较三份源码并重新验证。
+
 部分 Codex 版本不会稳定注入超大工具集。Microi 提供 `microi_codex` 单入口：
 
 ```text

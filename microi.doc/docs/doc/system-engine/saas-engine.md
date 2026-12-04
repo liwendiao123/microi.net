@@ -852,6 +852,10 @@ Gitee OAuth 仅申请 `user_info` 来确认当前 Gitee 身份，Star 状态通�
 
 ### 4、自定义域名绑定与 ESA 两阶段就绪
 
+已接入吾码面板的部署可以在子租户创建完成后登记 Web 入口。安装者在面板部署清单设置 `tenantFrontendIngress.resourceId`、`frontendSiteId` 和已有的 `platformApiBase`，把 `/run/microi-tenant-ingress` 专用目录只授予本机 API 与面板进程，两端分别以读和读写方式挂载。目标站点须是已启用的受管 Nginx Web 反代，具有唯一根路径规则与所需外部监听，HTTPS 还须有覆盖该域名的证书。新增条目复用站点现有上游，因此适用于 Web 使用其它端口的部署。
+
+管理页面显示面板任务或已登记状态后，仍需用实际访问地址验证 DNS、HTTP/HTTPS 和租户登录。在宝塔、1Panel 或其他独立代理仍拥有入口的环境，需在相应代理登记站点，并回读前端上游和租户启动参数。官方 `*.microi.net` 地址继续使用精确 ESA 绑定。
+
 【创建SaaS租户】中的 **租户访问地址/域名/Url**（`sys_osclients.DomainName`）
 支持域名、`192.168.1.10:8081` 或 `http://192.168.1.10:8081/v2`。
 同一局域网 IP 可以使用不同端口登记不同租户。
