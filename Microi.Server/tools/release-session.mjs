@@ -302,6 +302,19 @@ export class ReleaseSession {
     return archiveUnpublishedCandidate(this,this.load(),currentPlan,{
       verifyArchivedTests:this.adapters.verifyArchivedTests,copyFile:this.adapters.archiveCopyFile});
   }
+  async repairUnpublishedCandidateAfterCredentialChange(currentPlan,comparison) {
+    const state=this.load();
+    if(comparison?.schema!=='microi.release.credential-comparison.v1'||comparison.apiKeyChanged!==true||
+      !/^[a-f0-9]{64}$/.test(comparison.oldConfigSha256||'')||!/^[a-f0-9]{64}$/.test(comparison.newConfigSha256||'')||
+      comparison.oldConfigSha256===comparison.newConfigSha256||
+      typeof currentPlan!=='string'||!currentPlan.startsWith(comparison.newConfigSha256+'|'))
+      throw Error('The original and replacement NuGet configurations must differ only by ApiKey');
+    const originalPlan=comparison.oldConfigSha256+currentPlan.slice(64);
+    // 产品源码已变化，必须归档旧测试及产物。凭据轮换只改配置摘要，不授予复用旧门禁的权利。
+    return archiveUnpublishedCandidate(this,state,originalPlan,{
+      verifyArchivedTests:this.adapters.verifyArchivedTests,copyFile:this.adapters.archiveCopyFile,
+      credentialChange:{changedPath:'/ApiKey',previousPlanHash:state.planHash,nextPlanHash:digest(currentPlan)}});
+  }
   bind(candidateFile, clientVersion) {
     const state = this.load(), candidate = readJson(candidateFile);
     if (candidate.scope !== 'PlatformRelease' || clientVersion !== state.version) throw Error('Frozen release version or scope mismatch');

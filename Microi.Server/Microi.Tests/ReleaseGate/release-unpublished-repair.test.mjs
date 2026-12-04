@@ -18,7 +18,7 @@ const gitPath = process.platform === 'win32' ? execFileSync('git', ['--exec-path
 const bash = process.platform === 'win32' ? path.resolve(gitPath, '../../..', 'bin/bash.exe') : 'bash';
 const quote = value => "'" + value.replaceAll('\\', '/').replaceAll("'", "'\\''") + "'";
 
-async function fixture(t, extraAdapters = {}) {
+async function fixture(t, extraAdapters = {}, plan = 'original-complete-plan') {
   const directory = createReleaseScratch(area);
   t.after(() => cleanupReleaseScratch(directory));
   const gate = path.join(directory, 'gate'); fs.mkdirSync(gate);
@@ -32,7 +32,7 @@ async function fixture(t, extraAdapters = {}) {
       assert.equal(file, receipt);
       return {files:[receipt,raw].map(file=>({file,sha256:sha256(fs.readFileSync(file))}))};
     }, ...extraAdapters});
-  session.init(directory, '9.1.9', 1794838923, path.join(gate, 'timing.jsonl'), gate, 'original-complete-plan');
+  session.init(directory, '9.1.9', 1794838923, path.join(gate, 'timing.jsonl'), gate, plan);
   session.bind(candidate, '9.1.9');
   await session.seal('tests', [receipt]);
   const dist = path.join(directory, 'dist'); fs.mkdirSync(dist);
@@ -70,6 +70,48 @@ test('default refreeze and ordinary resume retain strict successful-stage reject
   assert.equal(await session.decision('client'), 'reuse');
   assert.deepEqual(fs.readFileSync(session.file), bytes);
 });
+
+test('a credential rotation and unpublished source repair keep the original version, timing and evidence', async t => {
+  const comparison={schema:'microi.release.credential-comparison.v1',
+    oldConfigSha256:sha256('old fixture config'),newConfigSha256:sha256('replacement fixture config'),apiKeyChanged:true};
+  const originalPlan=comparison.oldConfigSha256+'|9.1.9|complete';
+  const replacementPlan=comparison.newConfigSha256+'|9.1.9|complete';
+  const {session,receipt}=await fixture(t,{},originalPlan);
+  const before=session.load();
+  const originalBytes=fs.readFileSync(session.file);
+
+  await assert.rejects(session.repairUnpublishedCandidateAfterCredentialChange(replacementPlan+'|extra',comparison), /plan changed/);
+  await assert.rejects(session.repairUnpublishedCandidateAfterCredentialChange(replacementPlan,{...comparison,apiKeyChanged:false}), /ApiKey/);
+  assert.deepEqual(fs.readFileSync(session.file),originalBytes);
+
+  await session.repairUnpublishedCandidateAfterCredentialChange(replacementPlan,comparison);
+  const after=session.load();
+  assert.equal(after.version,before.version);
+  assert.equal(after.started,before.started);
+  assert.throws(()=>session.plan(originalPlan),/configuration changed/);
+  assert.doesNotThrow(()=>session.plan(replacementPlan));
+  assert.equal(await session.decision('tests'),'run');
+  const archive=JSON.parse(fs.readFileSync(after.unpublishedRepairs[0].archive.file,'utf8'));
+  const archivedReceipt=archive.files.find(file=>file.source===receipt);
+  assert.deepEqual(fs.readFileSync(archivedReceipt.archived.file),fs.readFileSync(receipt));
+  after.unpublishedRepairs[0].credentialChange.nextPlanHash=sha256('unproven replacement');
+  session.save(after);
+  assert.throws(()=>session.load(),/archived credential/);
+});
+
+test('unpublished credential repair refuses an accepted NuGet upload', async t => {
+  const comparison={schema:'microi.release.credential-comparison.v1',
+    oldConfigSha256:sha256('old fixture config'),newConfigSha256:sha256('replacement fixture config'),apiKeyChanged:true};
+  const {session}=await fixture(t,{},comparison.oldConfigSha256+'|9.1.9|complete');
+  const state=session.load();
+  state.stages['nuget:Microi.Core.9.1.9.nupkg']={completedAt:new Date().toISOString(),files:[]};
+  session.save(state);
+  const before=fs.readFileSync(session.file);
+  await assert.rejects(session.repairUnpublishedCandidateAfterCredentialChange(
+    comparison.newConfigSha256+'|9.1.9|complete',comparison), /external/);
+  assert.deepEqual(fs.readFileSync(session.file),before);
+});
+
 for (const stage of ['resources','docs','image:api','nuget:Microi.Core.9.1.9.nupkg','docker:registry/api:v9.1.9','unknown-channel']) {
   test('unpublished repair rejects any external, image or unknown checkpoint: ' + stage, async t => {
     const f = await fixture(t), state = f.session.load();
@@ -263,7 +305,7 @@ for (const args of [
   ['--repair-unpublished-candidate'],
   ['--resume=/original/session.json','--repair-unpublished-candidate','--refreeze-unaccepted-candidate'],
   ['--resume=/original/session.json','--repair-unpublished-candidate','--retarget-unaccepted-version=9.2.0'],
-  ['--resume=/original/session.json','--repair-unpublished-candidate','--rotate-nuget-credential=old.dpapi'],
+  ['--resume=/original/session.json','--repair-unpublished-candidate','--rotate-nuget-credential=old.dpapi','--credential-control-proof=proof.json'],
   ['--resume=/original/session.json','--repair-unpublished-candidate','--credential-control-proof=proof.json'],
   ['--resume=/original/session.json','--repair-unpublished-candidate','--credential-recovery-dry-run'],
   ['--resume=/original/session.json','--repair-unpublished-candidate','--repair-nuget-resume=proof.json'],
@@ -273,6 +315,14 @@ for (const args of [
   const result=spawnSync(bash,['--noprofile','--norc','-s','--',...args],{cwd:root,encoding:'utf8',timeout:15000,input:policy+'\necho INVALID_ACCEPTED\n'});
   assert.equal(result.status,1,result.stdout+result.stderr);
   assert.doesNotMatch(result.stdout,/INVALID_ACCEPTED/);
+});
+test('actual parser permits only the DPAPI snapshot with unpublished repair',()=>{
+  const policy=entry.slice(entry.indexOf('MICROI_FULL_ONLY=false'),entry.indexOf('# 从交互选项完成开始计时'));
+  const result=spawnSync(bash,['--noprofile','--norc','-s','--',
+    '--resume=/original/session.json','--repair-unpublished-candidate','--rotate-nuget-credential=old.dpapi'],
+  {cwd:root,encoding:'utf8',timeout:15000,input:policy+'\necho ACCEPTED\n'});
+  assert.equal(result.status,0,result.stdout+result.stderr);
+  assert.match(result.stdout,/ACCEPTED/);
 });
 test('actual native unpublished repair locks before archival and calls the new session operation',()=>{
   const start=entry.indexOf('        if [ "$MICROI_RELEASE_REPAIR_UNPUBLISHED" = true ]; then');

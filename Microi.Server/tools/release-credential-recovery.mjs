@@ -30,6 +30,20 @@ function sessionInputs(file){
  if(state.root!==fs.realpathSync(workspace)||state.candidate.sha256!==sha256(fs.readFileSync(state.candidate.file)))throw Error('Original session or candidate is invalid');
  return {session,state,original};
 }
+function requireReleaseLocks(){
+ const token=process.env.MICROI_RELEASE_LOCK_TOKEN,locks=inspectLocks(workspace);
+ for(const domain of ['api','pc','website']){
+  const lock=locks.find(row=>row.domain===domain);
+  if(!token||!lock?.exists||lock.running!==true)throw Error('Credential registration requires the existing native platform release locks');
+  assertReleaseAvailable(workspace,domain,token);
+ }
+}
+function compareSessionCredential(file,state,snapshot,config){
+ const match=path.basename(file).match(/^session-(\d+)-(\d+)\.json$/);
+ if(!match||Number(match[1])!==state.started)throw Error('Original session name does not match its timing identity');
+ regularRecoveryFile(snapshot,state.gateDir);
+ return compareCredentialConfig(snapshot,config,'Microi.Release.Session:'+match[1]+'-'+match[2]);
+}
 export async function prepareControlProof(file,reviewFile,{root=workspace}={}){
  const {state,original}=sessionInputs(file);
  const current=await snapshotCandidate(root,undefined,snapshotOptions(original)),changes=controlChanges(original,current);
@@ -55,21 +69,11 @@ export async function prepareControlProof(file,reviewFile,{root=workspace}={}){
  return output;
 }
 export async function recoverCredential(file,snapshot,config,currentPlan,controlProof,{dryRun=false}={}){
- if(!dryRun){
-  const token=process.env.MICROI_RELEASE_LOCK_TOKEN,locks=inspectLocks(workspace);
-  for(const domain of ['api','pc','website']){
-   const lock=locks.find(row=>row.domain===domain);
-   if(!token||!lock?.exists||lock.running!==true)throw Error('Credential registration requires the existing native platform release locks');
-   assertReleaseAvailable(workspace,domain,token);
-  }
- }
+ if(!dryRun)requireReleaseLocks();
  const {session,state,original}=sessionInputs(file);
  const current=await snapshotCandidate(workspace,undefined,snapshotOptions(original));
  verifyControlProof(controlProof,{root:workspace,before:original,after:current});
- const match=path.basename(file).match(/^session-(\d+)-(\d+)\.json$/);
- if(!match||Number(match[1])!==state.started)throw Error('Original session name does not match its timing identity');
- regularRecoveryFile(snapshot,state.gateDir);
- const comparison=compareCredentialConfig(snapshot,config,'Microi.Release.Session:'+match[1]+'-'+match[2]);
+ const comparison=compareSessionCredential(file,state,snapshot,config);
  const previous=process.env.MICROI_RELEASE_CONTROL_RECOVERY;
  process.env.MICROI_RELEASE_CONTROL_RECOVERY=path.resolve(controlProof);
  try{
@@ -82,6 +86,13 @@ export async function recoverCredential(file,snapshot,config,currentPlan,control
   const result=session.rotateNugetCredential(comparison,currentPlan,{configFile:config,snapshotFile:snapshot,controlProof,dryRun});
   return {...result,reusedStages:reused,channelUploads:0,productTestsReexecuted:false};
  }finally{if(previous===undefined)delete process.env.MICROI_RELEASE_CONTROL_RECOVERY;else process.env.MICROI_RELEASE_CONTROL_RECOVERY=previous;}
+}
+async function repairUnpublishedCredential(file,snapshot,config,currentPlan){
+ requireReleaseLocks();
+ const {session,state}=sessionInputs(file);
+ // DPAPI 对照只允许更新 ApiKey。旧候选测试即使成功，源码变更仍进入完整验证。
+ const comparison=compareSessionCredential(file,state,snapshot,config);
+ return session.repairUnpublishedCandidateAfterCredentialChange(currentPlan,comparison);
 }
 async function main(){
  const [mode,file,...args]=process.argv.slice(2);
@@ -96,6 +107,8 @@ async function main(){
  else if(mode==='dry-run'||mode==='rotate'){
   const [snapshot,config,plan,proof]=args;
   console.log(JSON.stringify(await recoverCredential(file,snapshot,config,plan,proof,{dryRun:mode==='dry-run'})));
- }else throw Error('Usage: release-credential-recovery.mjs inspect|prepare|dry-run|rotate <original-session> ...');
+ }else if(mode==='repair-unpublished'){
+  await repairUnpublishedCredential(file,args[0],args[1],args[2]);
+ }else throw Error('Usage: release-credential-recovery.mjs inspect|prepare|dry-run|rotate|repair-unpublished <original-session> ...');
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(()=>{console.error('Credential recovery refused; original evidence and credentials were not overwritten. Inspect the safe control proof and original gates.');process.exitCode=2;});

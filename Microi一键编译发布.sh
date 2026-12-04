@@ -194,8 +194,8 @@ for _release_argument in "$@"; do
     fi
 done
 if [ "$MICROI_RELEASE_REPAIR_UNPUBLISHED" = true ] \
-    && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_RELEASE_RETARGET_VERSION" ] || [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] || [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ] || [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ]; }; then
-    echo "未上传候选修复必须独立沿原 --resume 执行，不能叠加重冻、改版、凭据或控制恢复。" >&2; exit 1
+    && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_RELEASE_RETARGET_VERSION" ] || [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ] || [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ]; }; then
+    echo "未上传候选修复必须沿原 --resume 执行，不能叠加重冻、改版或复用控制证明。" >&2; exit 1
 fi
 if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ] && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] || [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ]; }; then
     echo "最终版本顺延必须沿原 --resume 单独执行，不能叠加重冻、凭据或控制恢复参数。" >&2; exit 1
@@ -206,6 +206,7 @@ if [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ] \
     exit 1
 fi
 if { [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ]; } \
+    && [ "$MICROI_RELEASE_REPAIR_UNPUBLISHED" != true ] \
     && { [ -z "$MICROI_RELEASE_RESUME" ] || [ -z "$MICROI_RELEASE_ROTATE_NUGET" ] || [ -z "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; }; then
     echo "凭据恢复必须指定原 --resume、--rotate-nuget-credential=<旧DPAPI> 和 --credential-control-proof=<精确已审工具证明>，不能重冻原候选。" >&2
     exit 1
@@ -1343,7 +1344,7 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
             node "$MICROI_RELEASE_SESSION_TOOL" retarget-unaccepted-version "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_RETARGET_VERSION" "$_previous_session_plan" "$_session_plan" "$CONFIG_FILE" || print_fail "原会话的版本碰撞、证据或发布计划未通过顺延门禁。"
             print_warning "已按明确要求顺延唯一最终发行版本；原失败证据、版本历史及累计起点保留，全部门禁重新执行。"
         fi
-        if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ]; then
+        if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ] && [ "$MICROI_RELEASE_REPAIR_UNPUBLISHED" != true ]; then
             MICROI_RELEASE_SMOKE_CONFIG=$(node Microi.Server/tools/release-credential-recovery.mjs context "$MICROI_RELEASE_CONTROL_PROOF") || print_fail "恢复工具或原配置证明失效。"
             export MICROI_RELEASE_SMOKE_CONFIG
             _credential_mode=rotate
@@ -1361,15 +1362,20 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
             MICROI_RELEASE_SMOKE_CONFIG=$(node Microi.Server/tools/release-credential-recovery.mjs context "$MICROI_RELEASE_CONTROL_RECOVERY") || print_fail "原凭据恢复控制证明失效。"
             export MICROI_RELEASE_SMOKE_CONFIG
         fi
-        node "$MICROI_RELEASE_SESSION_TOOL" plan "$MICROI_RELEASE_SESSION" "$_session_plan" || print_fail "原发布渠道或配置已变化。"
-        _resume_candidate=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" candidate) || print_fail "原候选无效。"
         if [ "$MICROI_RELEASE_REPAIR_UNPUBLISHED" = true ]; then
             # 先取得正式独占权，再校验和复制旧证据；不能手删已接受阶段或给旧测试换签。
             acquire_workspace_lock
-            node "$MICROI_RELEASE_SESSION_TOOL" repair-unpublished-candidate "$MICROI_RELEASE_SESSION" "$_session_plan" || print_fail "未上传候选修复被原证据、阶段或归档门禁拒绝，原会话保持不变。"
+            if [ -n "$MICROI_RELEASE_ROTATE_NUGET" ]; then
+                node Microi.Server/tools/release-credential-recovery.mjs repair-unpublished "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_ROTATE_NUGET" "$CONFIG_FILE" "$_session_plan" || print_fail "未上传候选的 NuGet 凭据或历史归档校验未通过。"
+            else
+                node "$MICROI_RELEASE_SESSION_TOOL" repair-unpublished-candidate "$MICROI_RELEASE_SESSION" "$_session_plan" || print_fail "未上传候选修复被原证据、阶段或归档门禁拒绝，原会话保持不变。"
+            fi
             _resume_candidate=""
             print_warning "旧候选、已接受内部阶段及原始证据已完整归档；保留原版本、渠道和累计起点，全部测试与构建重新执行。"
+        else
+            _resume_candidate=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" candidate) || print_fail "原候选无效。"
         fi
+        node "$MICROI_RELEASE_SESSION_TOOL" plan "$MICROI_RELEASE_SESSION" "$_session_plan" || print_fail "原发布渠道或配置已变化。"
         if [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; then
             node "$MICROI_RELEASE_SESSION_TOOL" invalidate-unaccepted-candidate "$MICROI_RELEASE_SESSION" || print_fail "已有成功阶段或原证据异常，不能重新冻结候选。"
             _resume_candidate=""

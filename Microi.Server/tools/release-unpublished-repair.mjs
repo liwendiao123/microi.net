@@ -88,8 +88,10 @@ export function verifyUnpublishedRepairHistory(state,sessionFile) {
   if(state.unpublishedRepairs===undefined)return;
   if(!Array.isArray(state.unpublishedRepairs)||!state.unpublishedRepairs.length||state.unpublishedRepairs.length>20)fail('invalid repair history');
   const parent=path.join(state.gateDir,'unpublished-repairs'),previous=[];
-  const originalIdentity = transition ? {...state,version:transition.from,planHash:transition.previousPlanHash} : state;
+  let planHash=state.unpublishedRepairs[0].identity?.planHash;
+  if(!/^[a-f0-9]{64}$/.test(planHash||''))fail('invalid original repair plan');
   for(const row of state.unpublishedRepairs){
+    const originalIdentity={...state,version:transition?.from??state.version,planHash};
     if(row.schema!=='microi.release.unpublished-repair.v1'||row.reason!=='ExplicitUnpublishedCandidateRepair'
       ||!Number.isFinite(Date.parse(row.recordedAt))||row.sessionFile!==sessionFile
       ||identityKeys.some(key=>!same(row.identity?.[key],originalIdentity[key])))fail('repair identity changed');
@@ -101,6 +103,13 @@ export function verifyUnpublishedRepairHistory(state,sessionFile) {
       ||manifest.previousRepairsSha256!==hash(JSON.stringify(previous)))fail('repair archive manifest changed');
     const lastArchive = previous.length === state.unpublishedRepairs.length - 1;
     if (!same(manifest.transition, lastArchive ? transition : undefined)) fail('archived version transition changed');
+    if(!same(manifest.credentialChange,row.credentialChange))fail('archived credential change does not match');
+    if(row.credentialChange){
+      const change=row.credentialChange;
+      if(transition||change.changedPath!=='/ApiKey'||change.previousPlanHash!==planHash||
+        !/^[a-f0-9]{64}$/.test(change.nextPlanHash||'')||change.nextPlanHash===planHash)
+        fail('credential change is not bound to the original release plan');
+    }
     const sources=new Map(),destinations=new Set();
     for(const file of manifest.files){
       if(typeof file.source!=='string'||!path.isAbsolute(file.source)||sources.has(file.source))fail('invalid archived source mapping');
@@ -121,11 +130,13 @@ export function verifyUnpublishedRepairHistory(state,sessionFile) {
       if(!archived||archived.archived.sha256!==item.sha256)fail('original stage evidence is absent from repair archive');
     }
     if(!Array.isArray(manifest.testEvidenceFiles)||manifest.testEvidenceFiles.some(file=>!sources.has(file)))fail('original raw tests missing from archive');
+    if(row.credentialChange)planHash=row.credentialChange.nextPlanHash;
     previous.push(row);
   }
+  if(planHash!==(transition?.previousPlanHash??state.planHash))fail('repair history does not lead to the current release plan');
 }
 
-export async function archiveUnpublishedCandidate(session,state,currentPlan,{verifyArchivedTests,copyFile=fs.copyFileSync,transition}={}) {
+export async function archiveUnpublishedCandidate(session,state,currentPlan,{verifyArchivedTests,copyFile=fs.copyFileSync,transition,credentialChange}={}) {
   internalOnly(state);
   if(typeof currentPlan!=='string'||hash(currentPlan)!==state.planHash)fail('original release plan changed');
   const boundaries=[state.root,state.gateDir],sessionBytes=fs.readFileSync(regular(session.file,boundaries));
@@ -162,18 +173,20 @@ export async function archiveUnpublishedCandidate(session,state,currentPlan,{ver
     }
     const manifest={schema:'microi.release.unpublished-archive.v1',sessionFile:session.file,identity,
       originalSessionSha256:hash(sessionBytes),previousRepairsSha256:hash(JSON.stringify(state.unpublishedRepairs||[])),
-      testEvidenceFiles,files:archived,...(transition ? {transition} : {})};
+      testEvidenceFiles,files:archived,...(transition ? {transition} : {}),...(credentialChange ? {credentialChange} : {})};
     const manifestFile=path.join(directory,'archive.json');
     fs.writeFileSync(manifestFile,JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
     const row={schema:'microi.release.unpublished-repair.v1',reason:'ExplicitUnpublishedCandidateRepair',
       recordedAt:new Date().toISOString(),sessionFile:session.file,identity,candidate:state.candidate,
-      acceptedStages:Object.keys(state.stages),archive:{file:manifestFile,sha256:hash(fs.readFileSync(manifestFile))}};
+      acceptedStages:Object.keys(state.stages),archive:{file:manifestFile,sha256:hash(fs.readFileSync(manifestFile))},
+      ...(credentialChange ? {credentialChange} : {})};
     const next={...state,stages:{},unpublishedRepairs:[...(state.unpublishedRepairs||[]),row]};
     if (transition) {
       next.version = transition.to;
       next.planHash = transition.nextPlanHash;
       next.versionTransitions = [transition];
     }
+    if(credentialChange)next.planHash=credentialChange.nextPlanHash;
     delete next.candidate;delete next.clientVersion;delete next.testReceipt;
     verifyUnpublishedRepairHistory(next,session.file);
     // 复制和回读期间若有并行写入，停止，不用归档前的旧对象覆盖另一个进程的会话。
