@@ -7,6 +7,9 @@ description: 为 Microi 吾码集成、配置、调用和验收 OCR。处理 V8.
 
 # Microi OCR 引擎
 
+电子 PDF 的已有文字优先使用 `V8.PDF.ExtractText`，调用签名见 `v8-export-import`。
+扫描页及图片内容使用 OCR。混合 PDF 可先提取文本，再用 `OcrPageNumbers` 选择需要识别的页。
+
 ## 先读取相关规范
 
 - 涉及租户配置时，读取 `../v8-saas-multi-tenant/SKILL.md`。

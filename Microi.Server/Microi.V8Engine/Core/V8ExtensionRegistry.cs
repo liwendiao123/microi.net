@@ -166,6 +166,14 @@ namespace Microi.net
             }
         }
 
+        internal static bool HasExtension(string name)
+        {
+            lock (_lockObj)
+            {
+                return _extensions.ContainsKey(name);
+            }
+        }
+
         /// <summary>
         /// 清空所有已注册的扩展
         /// </summary>

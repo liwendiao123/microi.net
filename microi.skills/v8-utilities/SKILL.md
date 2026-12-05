@@ -97,6 +97,7 @@ var clientDecoded = V8.Base64.decode(clientEncoded);
 | Redis/Hash | `v8-cache-pattern` |
 | 文件/HDFS | `v8-file-upload` |
 | 图片 | `v8-image-processing` |
+| PDF 文本层、分页文本和 OCR 建议 | `v8-export-import`，后端 `V8.PDF.ExtractText` |
 | Excel/Word/PPT/邮件 | `v8-export-import` |
 | 微信支付签名、授权头、API v3 AES-GCM 解密 | `references/server-api-index.md`；安全边界见 `v8-security` |
 | 前端事件/打印/扫码 | `v8-frontend-events` |

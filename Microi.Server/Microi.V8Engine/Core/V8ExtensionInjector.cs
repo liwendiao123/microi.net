@@ -12,5 +12,7 @@ namespace Microi.net
         {
             V8ExtensionRegistry.InjectAll(engine);
         }
+
+        public bool HasExtension(string name) => V8ExtensionRegistry.HasExtension(name);
     }
 }

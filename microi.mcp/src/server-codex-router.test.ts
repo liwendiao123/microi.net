@@ -7,6 +7,34 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createMcpServer } from './server.js';
 import { MicroiClient } from './microi-client.js';
 
+test('PDF 文本能力可从握手、工具说明和后端状态发现', async () => {
+  const localApi = {
+    getStatus: async () => ({ Code: 1, Data: { PdfTextExtractionSupported: true } }),
+  } as MicroiClient;
+  const server = createMcpServer(localApi, {
+    osClient: 'fixture', apiBaseUrl: 'https://api.example.test', label: 'PDF 能力验收',
+  });
+  const client = new Client({ name: 'pdf-capability-test', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    assert.match(client.getInstructions() ?? '', /V8\.PDF\.ExtractText/);
+    const describe = await client.callTool({
+      name: 'microi_codex',
+      arguments: { action: 'describe_tool', params: { name: 'microi_run_engine' } },
+    });
+    assert.match(JSON.stringify(describe.content), /V8\.PDF\.ExtractText/);
+    assert.match(JSON.stringify(describe.content), /OcrPageNumbers/);
+    const status = await client.callTool({ name: 'microi_get_status' });
+    const content = (status as CallToolResult).content[0];
+    assert.ok(content?.type === 'text');
+    assert.match(content.text, /"PdfTextExtractionSupported": true/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test('MicroService module dry run uses the selected tenant and preserves explicit legacy URLs', async () => {
   const server = createMcpServer({} as MicroiClient, {
     osClient: 'loctek', apiBaseUrl: 'https://api.example.test', label: 'tenant route test',
