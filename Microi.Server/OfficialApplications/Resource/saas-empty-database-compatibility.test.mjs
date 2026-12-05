@@ -20,3 +20,28 @@ test('SaaS 配置文本使用离页类型，空库在 MySQL 8 严格行宽限制
   }
   assert.ok(!names.includes('IsEnable'), '开关字段不能变成文本');
 });
+
+test('SaaS 包交付两项 PDF 限额的表单字段和可空物理列', () => {
+  const model = read('./app.microi.saas-engine.json');
+  const table = model.DiyTables.find(row => row.Name === 'sys_osclients');
+  const ddl = model.DDLStatements.find(row => row.TableName === table.Name && /^CREATE TABLE/i.test(row.DDL)).DDL;
+  const runtimeTab = 'aab748f2-870a-4d2c-9fe8-4c34c86c70c1';
+  assert.ok(String(table.Tabs).includes(runtimeTab));
+  for (const name of ['PdfMaxFileMB', 'PdfMaxPages']) {
+    const fields = model.DiyFields.filter(row => row.TableId === table.Id && row.Name === name);
+    const columns = model.PhysicalColumns.filter(row => row.TABLE_NAME === table.Name && row.COLUMN_NAME === name);
+    assert.equal(fields.length, 1, `${name} 应有唯一的可编辑表单字段`);
+    assert.equal(columns.length, 1, `${name} 应有唯一的增量升级物理列`);
+    assert.equal(fields[0].Type, 'int');
+    assert.equal(fields[0].Tab, runtimeTab);
+    assert.equal(fields[0].Component, 'NumberText');
+    assert.equal(fields[0].Visible, 1);
+    assert.equal(columns[0].DATA_TYPE, 'int');
+    assert.equal(columns[0].IS_NULLABLE, 'YES');
+    assert.equal(columns[0].COLUMN_DEFAULT, null);
+    assert.match(ddl, new RegExp('^\\s*`' + name + '` int(?:\\(\\d+\\))? (?:NULL|DEFAULT NULL)\\b', 'mi'));
+  }
+  assert.ok(!model.DataSets?.some(dataSet => dataSet.TableName === table.Name));
+  assert.equal(model.PackageInfo.FieldCount, model.DiyFields.length);
+  assert.equal(model.PackageInfo.PhysicalColumnCount, model.PhysicalColumns.length);
+});

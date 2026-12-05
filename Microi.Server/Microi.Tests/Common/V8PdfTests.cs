@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
 using Dos.Common;
@@ -57,17 +58,23 @@ public sealed class V8PdfTests
         Assert.Equal("合同编号 A0B1\n\n4", result.Data.Text);
     }
 
-    [Fact]
-    public async Task Local_http_json_round_trip_preserves_the_v8_contract()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(20)]
+    [InlineData(30)]
+    public async Task Local_http_json_round_trip_preserves_the_v8_contract(int fileMiB)
     {
         var testToken = TestContext.Current.CancellationToken;
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize =
+            Microi.net.Api.MicroiApiHostExtensions.MaxRequestBodyMb * 1024L * 1024L);
         await using var host = builder.Build();
         // 使用真实 HTTP 请求和 Jint 执行测试接口正文，避免访问共享租户或写入应用商城。
         host.MapPost("/apiengine/pdf-test", async (HttpContext context) =>
         {
             using var input = new StreamReader(context.Request.Body);
+            var timer = Stopwatch.StartNew();
             using var engine = new V8Engine().CreateEngine();
             engine.SetValue("V8", new V8EngineParam
             {
@@ -81,6 +88,8 @@ public sealed class V8PdfTests
                   EndPage: V8.Param.EndPage
                 })
                 """);
+            context.Response.Headers.Append("X-Pdf-Test-Elapsed-Ms",
+                timer.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(JsonConvert.SerializeObject(completion.ToObject()), context.RequestAborted);
         });
@@ -89,20 +98,37 @@ public sealed class V8PdfTests
         {
             var address = host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
-            var body = await Post(new { FileByteBase64 = Convert.ToBase64String(CreateMixedPdf()), StartPage = 2, EndPage = 3 });
-            Assert.True(body.Value<int>("Code") == 1, body.ToString());
-            Assert.Equal(4, body["Data"]!.Value<int>("PageCount"));
-            Assert.Equal([2], body["Data"]!["OcrPageNumbers"]!.Values<int>());
-            Assert.Equal([2, 3], body["Data"]!["Pages"]!.Select(page => page.Value<int>("PageNumber")));
-            body = await Post(new { FileByteBase64 = "YQ==" });
-            Assert.Equal(0, body.Value<int>("Code"));
-            Assert.Equal("PDF_INVALID_INPUT", body["DataAppend"]!.Value<string>("ErrorCode"));
+            if (fileMiB == 0)
+            {
+                var body = await Post(new { FileByteBase64 = Convert.ToBase64String(CreateMixedPdf()), StartPage = 2, EndPage = 3 });
+                Assert.True(body.Value<int>("Code") == 1, body.ToString());
+                Assert.Equal(4, body["Data"]!.Value<int>("PageCount"));
+                Assert.Equal([2], body["Data"]!["OcrPageNumbers"]!.Values<int>());
+                Assert.Equal([2, 3], body["Data"]!["Pages"]!.Select(page => page.Value<int>("PageNumber")));
+                body = await Post(new { FileByteBase64 = "YQ==" });
+                Assert.Equal(0, body.Value<int>("Code"));
+                Assert.Equal("PDF_INVALID_INPUT", body["DataAppend"]!.Value<string>("ErrorCode"));
+            }
+            else
+            {
+                // 模拟有大量图片数据的电子 PDF，页上同时有真实文本与图像对象。
+                var pdf = CreateLargeImagePdf(fileMiB);
+                Assert.InRange(pdf.Length, fileMiB * PdfTextExtractionLimits.BytesPerMiB, (fileMiB + 1) * PdfTextExtractionLimits.BytesPerMiB);
+                var body = await Post(new { FileByteBase64 = Convert.ToBase64String(pdf) });
+                Assert.True(body.Value<int>("Code") == 1, body.ToString());
+                Assert.Equal("Invoice A0B1", body["Data"]!.Value<string>("Text"));
+                Assert.Equal(1, body["Data"]!.Value<int>("PageCount"));
+            }
 
             async Task<JObject> Post(object payload)
             {
                 using var content = new StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json");
+                var timer = Stopwatch.StartNew();
                 using var response = await client.PostAsync("/apiengine/pdf-test", content, testToken);
                 response.EnsureSuccessStatusCode();
+                if (fileMiB > 0)
+                    TestContext.Current.TestOutputHelper!.WriteLine(
+                        $"PDF {fileMiB} MiB / JSON {content.Headers.ContentLength} bytes / HTTP {timer.ElapsedMilliseconds} ms / host {response.Headers.GetValues("X-Pdf-Test-Elapsed-Ms").Single()} ms");
                 return JObject.Parse(await response.Content.ReadAsStringAsync(testToken));
             }
         }
@@ -129,13 +155,51 @@ public sealed class V8PdfTests
     [Fact]
     public void Long_document_requires_an_explicit_bounded_range()
     {
-        var pdf = CreatePagesPdf(Enumerable.Repeat("", 51).ToArray());
+        var firstExcludedPage = PdfTextExtractionLimits.DefaultPagesPerCall + 1;
+        var pdf = CreatePagesPdf(Enumerable.Repeat("", firstExcludedPage).ToArray());
         var encoded = Convert.ToBase64String(pdf);
         var error = AssertError("PDF_PAGE_LIMIT", new { FileByteBase64 = encoded });
-        Assert.Equal(51, JObject.FromObject(error.DataAppend).Value<int>("PageCount"));
-        var result = new V8Pdf().ExtractText(new { FileByteBase64 = encoded, StartPage = 51, EndPage = 51 });
+        Assert.Equal(firstExcludedPage, JObject.FromObject(error.DataAppend).Value<int>("PageCount"));
+        Assert.Equal(firstExcludedPage - 1, JObject.FromObject(error.DataAppend).Value<int>("MaxPagesPerCall"));
+        var result = new V8Pdf().ExtractText(new { FileByteBase64 = encoded, StartPage = firstExcludedPage, EndPage = firstExcludedPage });
         Assert.Equal(1, result.Code);
-        Assert.Equal(51, Assert.Single(result.Data.Pages).PageNumber);
+        Assert.Equal(firstExcludedPage, Assert.Single(result.Data.Pages).PageNumber);
+    }
+
+    [Fact]
+    public void Live_tenant_snapshot_sets_limits_without_inheriting_other_tenant_values()
+    {
+        var tenant = "pdf-" + Guid.NewGuid().ToString("N");
+        var settings = new OsClientSecret { OsClient = tenant, OsClientModel = new JObject() };
+        Assert.True(OsClientExtend.ClientList.TryAdd(tenant, settings));
+        try
+        {
+            var input = new { FileByteBase64 = Convert.ToBase64String(CreateMixedPdf()) };
+            using (V8TenantContext.Enter(tenant))
+            {
+                Assert.Equal(100, PdfTextExtractionLimits.Resolve(tenant).MaxPagesPerCall);
+                Assert.Equal(50, PdfTextExtractionLimits.Resolve(tenant).MaxFileMiB);
+                settings.OsClientModel = new JObject { ["PdfMaxFileMB"] = "1", ["PdfMaxPages"] = 2 };
+                AssertError("PDF_PAGE_LIMIT", input);
+                var oldLimitBytes = new byte[PdfTextExtractionLimits.BytesPerMiB + 1];
+                var result = AssertError("PDF_FILE_TOO_LARGE", new { FileByteBase64 = Convert.ToBase64String(oldLimitBytes) });
+                Assert.Equal(1, JObject.FromObject(result.DataAppend).Value<int>("MaxFileMiB"));
+                AssertError("PDF_INVALID_INPUT", new { input.FileByteBase64, MaxPagesPerCall = 300 });
+                settings.OsClientModel = new JObject { ["PdfMaxFileMB"] = long.MaxValue, ["PdfMaxPages"] = 501 };
+                Assert.Equal(64, PdfTextExtractionLimits.Resolve(tenant).MaxFileMiB);
+                Assert.Equal(300, PdfTextExtractionLimits.Resolve(tenant).MaxPagesPerCall);
+                Assert.Equal(1, new V8Pdf().ExtractText(input).Code);
+                settings.OsClientModel = new JObject { ["PdfMaxFileMB"] = 0, ["PdfMaxPages"] = "invalid" };
+                Assert.Equal(50, PdfTextExtractionLimits.Resolve(tenant).MaxFileMiB);
+                Assert.Equal(100, PdfTextExtractionLimits.Resolve(tenant).MaxPagesPerCall);
+            }
+            using (V8TenantContext.Enter(tenant + "-other"))
+                Assert.Equal(1, new V8Pdf().ExtractText(input).Code);
+        }
+        finally
+        {
+            OsClientExtend.ClientList.TryRemove(tenant, out _);
+        }
     }
 
     [Fact]
@@ -170,9 +234,8 @@ public sealed class V8PdfTests
     [Fact]
     public void Rejects_file_size_and_expanded_stream_limits()
     {
-        var bytes = new byte[V8Pdf.MaximumFileBytes + 1];
-        "%PDF-1.7"u8.CopyTo(bytes);
-        AssertError("PDF_FILE_TOO_LARGE", new { FileByteBase64 = Convert.ToBase64String(bytes) });
+        var defaultMaxEncodedLength = ((PdfTextExtractionLimits.DefaultFileMiB * PdfTextExtractionLimits.BytesPerMiB + 2) / 3) * 4;
+        AssertError("PDF_FILE_TOO_LARGE", new { FileByteBase64 = new string('A', defaultMaxEncodedLength + 32) });
 
         using var compressed = new MemoryStream();
         using (var compressor = new ZLibStream(compressed, CompressionLevel.Fastest, leaveOpen: true))
@@ -253,6 +316,22 @@ public sealed class V8PdfTests
                 end end
                 """),
             "<< /Type /FontDescriptor /FontName /HeiseiMin-W3 /Flags 4 /Ascent 880 /Descent -120 /CapHeight 700 /ItalicAngle 0 /StemV 80 /FontBBox [0 -120 1000 880] >>"
+        ]);
+    }
+
+    private static byte[] CreateLargeImagePdf(int fileMiB)
+    {
+        const int width = 4096;
+        var height = fileMiB * PdfTextExtractionLimits.BytesPerMiB / width;
+        var pixels = new string('~', width * height);
+        return BuildPdf(
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> /XObject << /Im 6 0 R >> >> /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            StreamObject("q 300 0 0 300 0 0 cm /Im Do Q BT /F1 12 Tf 18 230 Td (Invoice A0B1) Tj ET"),
+            StreamObject(pixels, $"/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8")
         ]);
     }
 

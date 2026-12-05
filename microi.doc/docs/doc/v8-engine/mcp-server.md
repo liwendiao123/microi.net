@@ -17,7 +17,7 @@ Microi MCP Server 让 Codex、GitHub Copilot、Cursor、Claude Code、Trae 等 A
 | 数据 | `microi_get_table_data`、`microi_add_form_data`、`microi_update_form_data`、`microi_seed_table_data` | 按普通 FormEngine 菜单、表、行和动作权限维护租户业务数据 |
 | 平台管理员数据控制面 | `microi_get_administrative_capabilities`、`microi_admin_table_data` | 服务端实时复核超级管理员后，在当前租户查询或单行新增、修改、删除任意已注册表数据 |
 | V8 与接口引擎 | `microi_list_engines`、`microi_get_engine_code`、`microi_save_engine_code`、`microi_run_engine` | 读取、版本化保存与远程执行 |
-| PDF 文本层 | `microi_get_status`、`microi_run_engine` | 发现 `PdfTextExtractionSupported`，再运行调用 [V8.PDF.ExtractText](./v8-server.md#v8-pdf) 的已授权接口引擎 |
+| PDF 文本层 | `microi_get_status`、`microi_run_engine` | 读取 `PdfTextExtractionSupported` 和当前租户的 `PdfTextExtractionLimits`，再运行调用 [V8.PDF.ExtractText](./v8-server.md#v8-pdf) 的已授权接口引擎 |
 | 表单事件 | `microi_list_events`、`microi_get_event_code`、`microi_save_event_code` | 维护前后端表单 V8 事件 |
 | 模块与权限 | `microi_create_module`、`microi_update_module`、`microi_restore_module`、`microi_set_role_permission` | 菜单、列、按钮、Tab、原身份恢复与角色授权 |
 | Manifest 全系统交付 | `microi_get_manifest_schema`、`microi_plan_system`、`microi_generate_system`、`microi_validate_system` | 从自然语言编排完整低代码系统 |

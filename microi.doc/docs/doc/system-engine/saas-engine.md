@@ -553,6 +553,13 @@ Upgrade16/Upgrade35 会在 `sys_osclients` 增加以下可空字段，并将容�
 
 这些字段未填写时使用平台代码默认值，可以按租户提高或降低；旧 `FileUploadEnabled` 在新版表单隐藏，只供尚未创建 `DisableFileUpload` 物理字段的滚动升级节点兼容。平台固定灾难保护、API HTTP/Multipart 接收硬顶以及反向代理上限不接受租户覆盖。帐号与租户日额度由共享 Redis 原子统计，Redis 不可用时上传失败关闭。完整说明见 [分布式存储与文件安全](../more/hdfs)。
 
+### PDF 文本提取限额
+
+在 SaaS 引擎编辑目标租户，打开「后端运行配置」调整 [V8.PDF.ExtractText](../v8-engine/v8-server.md#v8-pdf)
+的文件大小和单次页数。`PdfMaxFileMB` 留空使用 50 MiB，可配置 1～64 MiB。
+`PdfMaxPages` 留空使用 100 页，可配置 1～300 页。
+更新 SaaS 引擎应用后可编辑，更新后端后可通过 `microi_get_status` 的 `PdfTextExtractionLimits` 核验生效值。
+
 ## 基础配置
 >* 支持数据库读写分离，支持指定存储介质
 

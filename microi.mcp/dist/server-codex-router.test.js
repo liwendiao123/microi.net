@@ -7,7 +7,10 @@ import { createMcpServer } from './server.js';
 import { MicroiClient } from './microi-client.js';
 test('PDF 文本能力可从握手、工具说明和后端状态发现', async () => {
     const localApi = {
-        getStatus: async () => ({ Code: 1, Data: { PdfTextExtractionSupported: true } }),
+        getStatus: async () => ({
+            Code: 1,
+            Data: { PdfTextExtractionSupported: true, PdfTextExtractionLimits: { MaxFileMiB: 32, MaxPagesPerCall: 75 } },
+        }),
     };
     const server = createMcpServer(localApi, {
         osClient: 'fixture', apiBaseUrl: 'https://api.example.test', label: 'PDF 能力验收',
@@ -23,10 +26,13 @@ test('PDF 文本能力可从握手、工具说明和后端状态发现', async (
         });
         assert.match(JSON.stringify(describe.content), /V8\.PDF\.ExtractText/);
         assert.match(JSON.stringify(describe.content), /OcrPageNumbers/);
+        assert.match(JSON.stringify(describe.content), /PdfTextExtractionLimits/);
         const status = await client.callTool({ name: 'microi_get_status' });
         const content = status.content[0];
         assert.ok(content?.type === 'text');
         assert.match(content.text, /"PdfTextExtractionSupported": true/);
+        assert.match(content.text, /"MaxFileMiB": 32/);
+        assert.match(content.text, /"MaxPagesPerCall": 75/);
     }
     finally {
         await client.close();
