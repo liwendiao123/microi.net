@@ -23,6 +23,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private readonly long _startedTicks = Microi.MemoryDiagnostics.ProcessStartIdentity.Read(Environment.ProcessId);
     private readonly object _gate = new();
     private readonly Queue<MemoryDiagnosticsMetrics> _history = new();
+    private readonly MemoryDiagnosticIncidentTimeline _incidentTimeline = new();
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<MemoryDiagnosticsMetrics, JObject> _frameJson = new();
     private MemoryDiagnosticsMetrics? _current;
     private JObject? _incident;
@@ -31,7 +32,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     private Process? _recoveryAnalyzer;
     private DateTime _recoveryAnalyzerStarted;
     private FileStream? _hostLease;
-    private DateTime _lastCollectorAttempt, _lastIncidentWrite, _lastTrigger;
+    private DateTime _lastCollectorAttempt, _lastIncidentWrite;
     private long? _lastCheckpointAttempt;
     private int _collectorFailures, _iteration;
     private string _collectorError = "Starting", _storageError = "", _sharedError = "NotYetSynced";
@@ -90,17 +91,20 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                     var triggers = MemoryDiagnosticsMetrics.Triggers(metrics, history.LastOrDefault(m => m.AtUtc <= metrics.AtUtc.AddSeconds(-9))).ToList();
                     if ((waits["Groups"] as JArray)?.Any(g => g.Value<long>("LongestMs") >= 10000 && g.Value<string>("Stage") != "Executing") == true)
                         triggers.Add("ObservedLongRequestWait");
-                    if (triggers.Count > 0) _lastTrigger = metrics.AtUtc;
-                    var incidentStarted = _incident == null && triggers.Count > 0;
+                    var (incidentStarted, incidentEnded, incidentEvidenceDue) = _incidentTimeline.Observe(metrics.AtUtc, triggers);
+                    var closeBeforeStarting = incidentStarted && incidentEnded;
+                    if (closeBeforeStarting && _incident != null) RecordCompletedIncident(metrics.AtUtc);
                     if (incidentStarted)
                     {
                         _incident = NewIncident(Guid.NewGuid().ToString("N"), _boot, metrics.AtUtc, string.Join(",", triggers));
-                        _lastIncidentWrite = DateTime.MinValue;
                     }
-                    var incidentEnded = _incident != null && ((metrics.AtUtc - _lastTrigger).TotalSeconds > 60
-                        || (metrics.AtUtc - _incident.Value<DateTime>("OccurredAtUtc")).TotalMinutes > 5);
+                    else if (incidentEvidenceDue && !incidentEnded && _incident != null)
+                    {
+                        var previous = _incident.Value<string>("Trigger")?.Split(',') ?? Array.Empty<string>();
+                        _incident["Trigger"] = string.Join(",", previous.Union(triggers, StringComparer.Ordinal));
+                    }
                     var checkpointTick = Stopwatch.GetTimestamp();
-                    var checkpointDue = IsCheckpointDue(_lastCheckpointAttempt, checkpointTick, incidentStarted || incidentEnded);
+                    var checkpointDue = IsCheckpointDue(_lastCheckpointAttempt, checkpointTick, incidentEvidenceDue);
                     if (checkpointDue || _incident != null)
                     {
                         _samplerStage = "Checkpoint";
@@ -121,13 +125,11 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
                     if (_incident != null)
                     {
                         // 终态直接写最终版本，避免同一采样时间先向全部存储写一份 Capturing 再写 Recorded。
-                        if (incidentEnded)
+                        if (incidentEnded && !incidentStarted)
                         {
-                            _incident["Status"] = "Recorded";
-                            PersistTenants(_incident); _incident = null;
-                            TryLocal(() => File.Delete(Path.Combine(_directory, "incident-state.json")));
+                            RecordCompletedIncident(metrics.AtUtc);
                         }
-                        else if ((metrics.AtUtc - _lastIncidentWrite).TotalSeconds >= 10)
+                        else if (ShouldPersistCapturingIncident(metrics.AtUtc, incidentEvidenceDue))
                         {
                             var id = _incident.Value<string>("Id")!;
                             _samplerStage = "PersistTenants";
@@ -203,6 +205,25 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
         ["Boundary"] = "执行分配量和采样栈不是存活堆/RSS。异常退出不等于已证明 OOM；无归属、溢出、采集降级必须一并判断。"
     };
 
+    private void RecordCompletedIncident(DateTime at)
+    {
+        if (_incident == null) return;
+        _incident["UpdatedAtUtc"] = at;
+        _incident["Status"] = "Recorded";
+        PersistTenants(_incident);
+        _incident = null;
+        TryLocal(() => File.Delete(Path.Combine(_directory, "incident-state.json")));
+    }
+
+    private bool ShouldPersistCapturingIncident(DateTime now, bool immediate)
+    {
+        // 事故边界直接写入。周期写入到期后才读取压力，堵塞时只读取轻量内核计数器。
+        if (immediate) return true;
+        if (!MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(_lastIncidentWrite, now, false, false)) return false;
+        return MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(
+            _lastIncidentWrite, now, false, Microi.MemoryDiagnostics.HostIoPressure.IsHigh());
+    }
+
     private void MergeIncident(JObject incident, JObject checkpoint)
     {
         MemoryDiagnosticsStore.RetainWaitEvidence(incident, checkpoint);
@@ -255,7 +276,7 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
         }
         else
         {
-            // 首次证据和主租户的节点现场立即写。其余按最久未更新优先轮转，避免每十秒重写全部历史参与者。
+            // 每轮优先保存首次出现的租户和主租户。其余按最久未更新优先轮转。
             var immediate = observed.Where(t => !attempts.ContainsKey(t) || string.Equals(t, primary, StringComparison.OrdinalIgnoreCase));
             var refresh = observed.Where(t => !string.Equals(t, primary, StringComparison.OrdinalIgnoreCase)
                 && attempts.TryGetValue(t, out var last) && (at < last || at - last >= TenantRefreshInterval))
@@ -557,6 +578,10 @@ public sealed class MemoryDiagnosticsService : BackgroundService, IMemoryDiagnos
     {
         ["EnabledByDefault"] = true, ["IndependentOfV8Limits"] = true, ["SampleIntervalSeconds"] = SampleIntervalSeconds,
         ["CheckpointIntervalSeconds"] = (int)CheckpointInterval.TotalSeconds,
+        ["IncidentQuietWindowSeconds"] = MemoryDiagnosticIncidentTimeline.QuietWindowSeconds,
+        ["IncidentMaximumDurationSeconds"] = MemoryDiagnosticIncidentTimeline.MaximumDurationSeconds,
+        ["IncidentWriteIntervalSeconds"] = MemoryDiagnosticIncidentTimeline.CapturingWriteIntervalSeconds,
+        ["IncidentIoPressureWriteIntervalSeconds"] = MemoryDiagnosticIncidentTimeline.IoPressureWriteIntervalSeconds,
         ["TenantIncidentRefreshIntervalSeconds"] = (int)TenantRefreshInterval.TotalSeconds,
         ["TenantIncidentRefreshesPerPass"] = TenantRefreshLimit,
         ["RetentionDays"] = 14, ["LocalBudgetBytes"] = 256L * 1024 * 1024, ["PendingUploads"] = _pending,

@@ -80,9 +80,9 @@ MEMINFO
       `docker() {
   case "$1:$2" in
     ps:-a) printf '%s\\n' microi-install-api microi-api mysql8.0 reports-worker ;;
-    inspect:microi-install-api) echo '1073741824|1073741824|microi.slice|false|running' ;;
-    inspect:microi-api|inspect:mysql8.0) echo '0|0||false|running' ;;
-    inspect:reports-worker) echo '0|0||true|exited' ;;
+    inspect:microi-install-api) echo '1073741824|1073741824|microi.slice|false|running|0' ;;
+    inspect:microi-api|inspect:mysql8.0) echo '0|0||false|running|0' ;;
+    inspect:reports-worker) echo '0|0||true|exited|0' ;;
     *) return 99 ;;
   esac
 }`,
@@ -96,6 +96,58 @@ MEMINFO
   assert.match(run.stdout, /reports-worker .*true\|exited/);
   assert.match(run.stdout, /SwapTotal=\s*0 kB/);
   assert.match(run.stdout, /MemAvailable=\s*646232 kB/);
+});
+
+test('resource audit reports the live cgroup v2 leaf and its shared ancestor limits once', () => {
+  const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
+  const diagnostic = source.match(/^audit_cgroup_v2_ancestors\(\) \{[\s\S]*?^\}/m)?.[0];
+  const audit = source.match(/^audit_existing_resource_limits\(\) \{[\s\S]*?^\}/m)?.[0];
+  assert(diagnostic, 'resource audit must inspect actual cgroup ancestry');
+  assert(audit);
+  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    input: [
+      `docker() {
+  case "$1:$2" in
+    ps:-a) printf '%s\\n' main-api main-db stopped-api ;;
+    inspect:main-api) echo '0|0|configured.slice|false|running|101' ;;
+    inspect:main-db) echo '10737418240|10737418240|configured.slice|false|running|102' ;;
+    inspect:stopped-api) echo '0|0||false|exited|0' ;;
+    *) return 99 ;;
+  esac
+}`,
+      `fixture=$(mktemp -d)
+trap 'rm -rf -- "$fixture"' EXIT
+mkdir -p "$fixture/proc/101" "$fixture/proc/102" "$fixture/cg/microi.slice/prod.slice/api.scope" "$fixture/cg/microi.slice/prod.slice/mysql.scope"
+: > "$fixture/cg/cgroup.controllers"
+printf '%s\\n' '0::/microi.slice/prod.slice/api.scope' > "$fixture/proc/101/cgroup"
+printf '%s\\n' '0::/microi.slice/prod.slice/mysql.scope' > "$fixture/proc/102/cgroup"
+printf '%s\\n' '15032400000' > "$fixture/cg/microi.slice/prod.slice/memory.current"
+printf '%s\\n' '15032385536' > "$fixture/cg/microi.slice/prod.slice/memory.high"
+printf '%s\\n' '17179869184' > "$fixture/cg/microi.slice/prod.slice/memory.max"
+printf '%s\\n' 'max' > "$fixture/cg/microi.slice/prod.slice/api.scope/memory.max"
+printf '%s\\n' '10737418240' > "$fixture/cg/microi.slice/prod.slice/mysql.scope/memory.max"
+printf '%s\\n' '30064771072' > "$fixture/cg/microi.slice/memory.max"
+printf '%s\\n' 'high 4321' 'max 12' 'oom 1' 'oom_kill 1' > "$fixture/cg/microi.slice/prod.slice/memory.events.local"
+printf '%s\\n' 'anon 14200000000' 'file 200000000' 'workingset_refault_file 24300' 'pgscan_direct 72300' > "$fixture/cg/microi.slice/prod.slice/memory.stat"
+printf '%s\\n' 'some avg10=10.50 avg60=2.00 avg300=0.33 total=12523241' 'full avg10=8.50 avg60=1.00 avg300=0.11 total=512323' > "$fixture/cg/microi.slice/prod.slice/io.pressure"
+printf '%s\\n' '250000 100000' > "$fixture/cg/microi.slice/prod.slice/cpu.max"
+printf '%s\\n' 'nr_periods 126' 'nr_throttled 9' 'throttled_usec 3300' > "$fixture/cg/microi.slice/prod.slice/cpu.stat"`,
+      diagnostic, audit,
+      'audit_existing_resource_limits "$fixture/cg" "$fixture/proc"'
+    ].join('\n')
+  });
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stderr, '');
+  assert.match(run.stdout, /main-api ActualCgroup=\/microi\.slice\/prod\.slice\/api\.scope/);
+  assert.match(run.stdout, /main-db ActualCgroup=\/microi\.slice\/prod\.slice\/mysql\.scope/);
+  assert.doesNotMatch(run.stdout, /stopped-api ActualCgroup=/);
+  assert.equal(run.stdout.match(/Cgroup=\/microi\.slice\/prod\.slice MemoryCurrentBytes=/g)?.length, 1);
+  assert.match(run.stdout, /Cgroup=\/microi\.slice\/prod\.slice MemoryCurrentBytes=15032400000 MemoryHighBytes=15032385536 MemoryMaxBytes=17179869184/);
+  assert.match(run.stdout, /workingset_refault_file=24300 pgscan_direct=72300/);
+  assert.match(run.stdout, /high=4321 max=12 oom=1 oom_kill=1/);
+  assert.match(run.stdout, /CpuMax=250000 100000/);
+  assert.match(run.stdout, /IoPressureFull=avg10=8\.50 avg60=1\.00 avg300=0\.11 total=512323/);
 });
 
 test('real Compose templates expand every core and model leaf cap and contain no missing parent', () => {
