@@ -127,7 +127,11 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 
 每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。节点早期退出或长时间处于磁盘压力中时，可能只有摘要和事故检查点。
 
-新参与租户立即留取首份事故快照，主租户继续每 10 秒更新节点现场。其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次独立快照，`LastTenantEvidenceAtUtc` 标明它的证据时间。重启恢复的 `Stacks.CaptureWindows` 逐段给出实际采样区间，两段之间可能有空档。
+每轮事故持久化为新参与租户留取首份快照。主租户的完整事故正文通常每 30 秒更新，
+Linux I/O PSI `full avg10` 达到 10% 时，周期写入间隔延长为 60 秒。
+其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。
+事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次快照，
+`LastTenantEvidenceAtUtc` 标明取证时间。`Stacks.CaptureWindows` 逐段给出实际采样区间。
 
 本地事故正文持久化后，系统生成列表摘要缓存。摘要缺失、损坏或早于正文时，列表从同一个租户的正文重建摘要。
 
@@ -206,7 +210,11 @@ Linux 后端同时观察宿主余量和最多16层真实可见的cgroup边界。
 | `CgroupOomKillObserved` | cgroup 的 OOM kill 计数增加；仍需核对具体被杀进程 |
 | `DiskSpacePressure` | 诊断目录所在磁盘可用空间低于 256 MiB |
 
-当前压力窗口最多 60 帧，正常每 2 秒采样。持续事故合并更新，压力消退超过 60 秒或单次记录超过 5 分钟后封存。采集与解析进程另有内存和运行时限，诊断故障会显示降级；不能把这套有界采集当成持续全量性能分析器。
+当前压力窗口最多 60 帧，每 2 秒采样。分钟任务重复触发同类压力时继续更新同一事故，
+避免反复为参与租户生成首末快照。压力消退超过 90 秒或持续约 15 分钟后封存。
+首次、结束及出现新的故障类型（例如 cgroup OOM）时立即保存证据。
+`Evidence.IncidentQuietWindowSeconds` 和 `Evidence.IncidentMaximumDurationSeconds` 显示实际策略。
+`Evidence.IncidentWriteIntervalSeconds` 和 `Evidence.IncidentIoPressureWriteIntervalSeconds` 显示事故正文的周期写入间隔。
 
 `Memory.Current` 和事故 `Current`/`Frames` 另记录 `ThreadPoolThreads`、`ThreadPoolPendingWorkItems`、`ThreadPoolCompletedWorkItems`、`ThreadPoolAvailableWorkers`、`ThreadPoolMaxWorkers`。结合请求排队、外部 HTTP 耗时和 CPU 同窗分析；单帧队列值不足以断言线程池饥饿。
 

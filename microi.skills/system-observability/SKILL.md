@@ -206,6 +206,7 @@ MongoDB 恢复后，在同一时间窗比对租户 `sys_log_{OsClient}` 当前�
 - 诊断始终独立于 V8 内存/语句保护；不能为了留证默认开启 `V8Limit`，也不能把正常复杂业务报错当成问题已解决。
 - 先核对包含独立采集器的 API 二进制、可写持久 `logs` 卷和本机 .NET 诊断通道；仅升级商城微服务不代表底层已经上线。
 - 每 2 秒采样，完整检查点常态每 10 秒持久化，事故首末立即写入。独立采集器常态每 8 秒批量写入分配摘要，保留 2 秒窗口。用 `Evidence.SampleIntervalSeconds`、`Evidence.CheckpointIntervalSeconds`、`Collector.PublishIntervalSeconds` 和文件写入增量一起验证。API 被强杀后由独立采集器保存末段证据，再由重启节点恢复。极快崩溃、线程调度停顿、磁盘满或丢失会扩大末段缺口。
+- 分钟级同类压力在 90 秒静默窗内归入同一事故，持续约 15 分钟后封存。完整事故正文每 30 秒更新，Linux I/O PSI `full avg10` 达到 10% 时延长至 60 秒。新故障类型立即保存。核对 `Evidence.IncidentQuietWindowSeconds`、`Evidence.IncidentMaximumDurationSeconds`、`Evidence.IncidentWriteIntervalSeconds`、`Evidence.IncidentIoPressureWriteIntervalSeconds` 及每租户首末快照和同窗写入量。
 - 原始分配栈仅由事故触发，同一采集器至少间隔 10 分钟。Linux 宿主 I/O PSI `full avg10` 达到 10% 时延后，每 5 秒复核一次。`RawCaptureStatus` 和原始文件增量用于验收，等待期间继续采集摘要。只有已存在的原始片段可以提供退出后的完整栈。
 - 优化版使用执行边界计量与单独后台线程约 200 ms 身份刷新，不挂载诊断专用的 Jint 逐语句 Constraint，也不依赖可能耗尽的业务线程池定时回调。后台事件必须携带原始 OS 线程 Id 和递增版本；运行中长循环的实时分配看 EventPipe 样本，不能把边界累计值的暂时不变或身份刷新误判成业务没有分配/已经取得进展。
 - `Memory` 动作兼容不变；核对 `Executions.ObservationMode/IdentityRegistryOverflowCount/NativeThreadIdentityUnavailableCount/IdentityRefreshFailureCount` 和 `Collector.ObservedIdentityProtocolVersion/BackgroundIdentityRefreshes/RejectedStaleIdentityMarkers`。字段缺失按旧版/未知处理，不按零故障处理。性能数据与完整边界见下方内存诊断参考文件。
