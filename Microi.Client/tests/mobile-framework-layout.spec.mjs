@@ -57,8 +57,8 @@ test("2、手机表单同时开启全屏、关闭拖动，并忽略桌面固定�
     assert.equal(mobile.height, "100dvh");
     assert.equal(mobile["border-radius"], "0");
     const touch = mobileDeclarations("views/form-engine/styles/diy-form-full.global.scss", ".diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer)");
-    assert.equal(touch["--mci-ui-control-height"], "44px");
-    assert.equal(touch["--mci-ui-base-font"], "14px");
+    assert.equal(touch["--mci-ui-control-height"], "var(--mci-touch-target, 44px)");
+    assert.equal(touch["--mci-ui-base-font"], "var(--mci-mobile-body-font, 14px)");
 });
 
 test("3、AI历史在桌面默认展开，首屏主动加载，折叠入口具有可访问状态", () => {

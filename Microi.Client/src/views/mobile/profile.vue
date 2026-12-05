@@ -9,13 +9,6 @@
             </div>
             <div class="profile-hero__safe-top"></div>
 
-            <!-- <div class="profile-hero__topbar">
-                <span class="profile-hero__title"></span>
-                <span class="profile-hero__theme" @click="toggleDark">
-                    <el-icon><component :is="darkModeIcon" /></el-icon>
-                </span>
-            </div> -->
-
             <template v-if="loading">
                 <div class="profile-skeleton">
                     <div class="sk-avatar-lg"></div>
@@ -56,10 +49,10 @@
         <div class="function-list" v-if="!loading">
             <!-- 图标网格快捷操作 -->
             <div class="quick-grid mci-stagger-item" :style="{ '--mci-index': 0 }">
-                <div class="quick-grid__item" @click="showThemePanel = true">
+                <button type="button" class="quick-grid__item quick-grid__item--theme" @click="themePanel?.open()">
                     <div class="quick-grid__icon quick-grid__icon--primary"><el-icon><Brush /></el-icon></div>
                     <span class="quick-grid__label">{{ $t("Msg.Mobile.profile.theme") }}</span>
-                </div>
+                </button>
                 <div class="quick-grid__item" @click="showLangSelect = true">
                     <div class="quick-grid__icon quick-grid__icon--cyan"><fa-icon icon="fas fa-globe" /></div>
                     <span class="quick-grid__label">{{ $t("Msg.Mobile.profile.language") }}</span>
@@ -102,41 +95,7 @@
             </button>
         </div>
 
-        <!-- 主题色面板 -->
-        <el-drawer v-model="showThemePanel" direction="btt" size="auto" :title="$t('Msg.Mobile.profile.themeSettings')" class="mci-drawer mci-drawer--above-tabbar" :z-index="2001">
-            <!-- 显示模式切换 -->
-            <div class="mode-section">
-                <div class="mode-section__label">{{ $t("Msg.Mobile.profile.displayMode") }}</div>
-                <div class="mode-switch">
-                    <div class="mode-switch__item" :class="{ active: darkMode === 'light' }" @click="changeMode('light')">
-                        <el-icon :size="20"><Sunny /></el-icon>
-                        <span>{{ $t("Msg.Mobile.profile.light") }}</span>
-                    </div>
-                    <div class="mode-switch__item" :class="{ active: darkMode === 'dark' }" @click="changeMode('dark')">
-                        <el-icon :size="20"><Moon /></el-icon>
-                        <span>{{ $t("Msg.Mobile.profile.dark") }}</span>
-                    </div>
-                </div>
-            </div>
-            <!-- 主题色 -->
-            <div class="mode-section">
-                <div class="mode-section__label">{{ $t("Msg.Mobile.profile.themeColor") }}</div>
-            </div>
-            <div class="theme-grid">
-                <div
-                    v-for="theme in themeColors"
-                    :key="theme.value"
-                    class="theme-item"
-                    :class="{ active: currentTheme.toUpperCase() === theme.value, 'is-white': theme.key === 'white' }"
-                    @click="changeTheme(theme.value)"
-                >
-                    <div class="theme-color" :style="{ background: theme.swatch, color: theme.onPrimary }">
-                        <el-icon v-if="currentTheme.toUpperCase() === theme.value" class="check-icon"><Check /></el-icon>
-                    </div>
-                    <span class="theme-name">{{ theme.name }}</span>
-                </div>
-            </div>
-        </el-drawer>
+        <ThemeSelect ref="themePanel" mobile-sheet :show-trigger="false" />
 
         <!-- 关于 -->
         <el-dialog v-model="showAbout" :title="$t('Msg.Mobile.profile.aboutSystem')" width="92%" class="mci-submenu-dialog" draggable align-center>
@@ -243,23 +202,17 @@ import { DiyCommon } from "@/utils/diy.common.js";
 import { buildMicroAppFriendlyPath } from "@/router/micro-app-route.js";
 import { ref, computed, reactive, onMounted, watch } from 'vue';
 import BluetoothPrinterEntry from '@/components/BluetoothPrinterEntry/index.vue';
+import ThemeSelect from '@/layout/components/ThemeSelect.vue';
 import { useRouter } from 'vue-router';
 import { useDiyStore, useUserStore, useTagsViewStore, useAppStore } from '@/pinia';
 import {
-    Brush, Lock, InfoFilled, SwitchButton, ArrowRight, Check, Connection, Sunny, Moon
+    Brush, Lock, InfoFilled, SwitchButton, ArrowRight, Check, Connection
 } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { removeToken } from '@/utils/auth';
 import LocalStorageManager from '@/utils/localStorage-manager';
 import { useI18n } from 'vue-i18n';
 import { setI18nLocale, SUPPORTED_LOCALES, normalizeLocale } from '@/lang';
-import {
-    getThemePalettes,
-    setThemeColor as applyThemeColor,
-    setThemeMode,
-    getThemeMode
-} from '@/utils/theme-color.js';
-
 defineOptions({ name: 'mobile_profile' });
 import { version as appVersion } from '../../../package.json';
 
@@ -342,34 +295,15 @@ const loginBottomContent = computed(() => {
         .replace('$CompanyName$', companyName.value);
 });
 
-const currentTheme = computed(() => diyStore.themeColor || diyStore.SysConfig?.ThemeColor || '#409eff');
-
 const language = computed(() => normalizeLocale(appStore.language) || 'zh-CN');
 const currentLang = computed(() => {
     const found = SUPPORTED_LOCALES.find(l => l.value === language.value);
     return found ? found.label : language.value;
 });
 
-const showThemePanel = ref(false);
+const themePanel = ref(null);
 const showAbout = ref(false);
 const showLangSelect = ref(false);
-
-// === 深色模式切换（与 PC 端 ThemeSelect.vue 同步逻辑）===
-const darkMode = ref(getThemeMode());
-// 与 PC 面板一致：每种模式固定 12 色，暗色不展示白色主色。
-const themeColors = computed(() => getThemePalettes(darkMode.value));
-const darkModeIcon = computed(() => darkMode.value === 'dark' ? Sunny : Moon);
-function toggleDark() {
-    const next = darkMode.value === 'dark' ? 'light' : 'dark';
-    changeMode(next);
-}
-function changeMode(mode) {
-    darkMode.value = mode;
-    const appliedColor = setThemeMode(mode);
-    if (appliedColor && appliedColor.toUpperCase() !== currentTheme.value.toUpperCase()) {
-        diyStore.setThemeColor(appliedColor);
-    }
-}
 
 // === iOS 检测 ===
 const isIos = ref(
@@ -428,14 +362,6 @@ const openPersonalSettings = (action = '') => {
         path: buildMicroAppFriendlyPath({ osClient: DiyCommon.GetOsClient(), appKey: 'microi-platform-service', routePath: '/personal-settings' }),
         query: { section: 'security', action }
     }).catch(() => {});
-};
-
-const changeTheme = (color) => {
-    // 使用中心化 setter，同时写入 Legacy + Element Plus + MCI 令牌
-    const appliedColor = applyThemeColor(color);
-    diyStore.setThemeColor(appliedColor || color);
-    showThemePanel.value = false;
-    ElMessage.success(t('Msg.Mobile.profile.themeChanged'));
 };
 
 const handleSetLanguage = (lang) => {
@@ -806,90 +732,19 @@ function isMiniProgram() {
     }
 }
 
-/* === 主题色面板样式移至非 scoped 块 === */
+.quick-grid__item--theme {
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
 
-
-/* === 显示模式切换 === */
-.mode-section {
-    margin-bottom: var(--mci-space-3);
-
-    &__label {
-        font-size: var(--mci-text-sm);
-        color: var(--mci-text-secondary);
-        font-weight: var(--mci-font-medium);
-        margin-bottom: var(--mci-space-2);
+    &:focus-visible {
+        outline: 2px solid var(--el-color-primary);
+        outline-offset: 2px;
     }
-}
-
-.mode-switch {
-    display: flex;
-    gap: var(--mci-space-2);
-
-    &__item {
-        flex: 1;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: var(--mci-space-2);
-        padding: var(--mci-space-3);
-        border-radius: var(--mci-radius-md);
-        border: 2px solid var(--mci-border-color);
-        background: var(--mci-bg-card, var(--el-bg-color));
-        color: var(--mci-text-secondary);
-        cursor: pointer;
-        transition: all var(--mci-duration-base);
-        font-size: var(--mci-text-sm);
-
-        &:active { transform: scale(0.96); }
-
-        &.active {
-            border-color: var(--mci-color-primary);
-            color: var(--mci-color-primary);
-            background: var(--mci-color-primary-bg, rgba(var(--mci-color-primary-rgb, 64, 158, 255), 0.08));
-        }
-    }
-}
-
-.theme-grid {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: var(--mci-space-2);
-}
-
-.theme-item {
-    display: flex; flex-direction: column; align-items: center;
-    gap: var(--mci-space-2);
-    cursor: pointer;
-    padding: var(--mci-space-2) 0;
-    border-radius: var(--mci-radius-md);
-    transition: transform var(--mci-duration-fast);
-
-    &:active { transform: scale(0.94); }
-
-    &.active .theme-color {
-        box-shadow: 0 0 0 3px var(--mci-color-primary), 0 4px 16px var(--mci-color-primary-glow);
-    }
-}
-
-.theme-color {
-    width: 44px; height: 44px;
-    border-radius: 50%;
-    display: flex; align-items: center; justify-content: center;
-    color: var(--mci-text-on-primary, #fff);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-    transition: box-shadow var(--mci-duration-base);
-}
-
-.theme-item.is-white .theme-color {
-    border: 1px solid var(--mci-border-strong, #cbd5e1);
 }
 
 .check-icon { color: currentColor; font-size: 18px; }
-
-.theme-name {
-    font-size: var(--mci-text-xs);
-    color: var(--mci-text-secondary);
-}
 
 /* === 关于内容 === */
 .about-content {

@@ -82,7 +82,7 @@ test('compact mobile styles compile within the phone breakpoint, keep touch acti
     assert.equal(find(list, '.card-mobile-more')['min-height'], '44px');
     assert.equal(find(list, '.card-mobile-detail')['min-height'], '44px');
     assert.equal(find(list, '.table-card-el-row').background, 'transparent');
-    assert.equal(find(list, '.card-create-time')['font-size'], '12px');
+    assert.equal(find(list, '.card-create-time')['font-size'], 'var(--mci-mobile-caption-font, 12px)');
     assert.equal(find(list, '.card-create-time').color, 'var(--el-text-color-regular)');
     assert.equal(find(list, '.keyword-search .search-input-group .keyword-input')['--mci-keyword-action-width'], '44px');
     assert.equal(find(list, '.mobile-header-center')['margin-inline'], '4px 108px');

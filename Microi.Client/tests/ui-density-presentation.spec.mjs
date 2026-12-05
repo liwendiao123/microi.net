@@ -96,7 +96,7 @@ test("表格式按平台密度排列连续的标签和值", () => {
     const label = `${scope} .diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.is-field-container) > .el-form-item__label`;
     assert.deepEqual(declaration(path, scope, "--mci-form-table-font"), [
         "var(--mci-ui-base-font, 13px)",
-        "max(14px, var(--mci-text-base, 15px))"
+        "var(--mci-mobile-body-font, 14px)"
     ]);
     assert.deepEqual(declaration(path, item, "margin-bottom", { important: true }), ["0"]);
     assert.deepEqual(declaration(path, label, "font-size", { important: true }), ["var(--mci-form-table-font)"]);
@@ -132,8 +132,55 @@ test("表格式的分组页签和子表标题使用平台密度与主题", () =>
     assert.deepEqual(declaration(path, `${nativeHeader} .el-tabs__item.is-active`, "background"), ["var(--mci-form-table-tab-selection)"]);
     assert.deepEqual(declaration(path, `${nativeHeader} .el-tabs__active-bar`, "display"), ["none"]);
     assert.deepEqual(declaration(path, childLabel, "width", { important: true }), ["100%"]);
-    assert.deepEqual(declaration(path, childLabel, "min-height", { important: true }), ["var(--mci-ui-tab-height, 34px)"]);
+    assert.deepEqual(declaration(path, childLabel, "min-height", { important: true }), ["var(--mci-ui-label-height, 28px)"]);
     assert.deepEqual(declaration(path, childLabel, "color", { important: true }), ["var(--el-text-color-primary)"]);
+});
+
+test("表格式 Banner 的指标保持单行，记录值补齐不改变 Banner 的行高", () => {
+    const path = "views/form-engine/form-view-blocks/standard-form-banner.vue";
+    const banner = ".diy-standard-form-banner.is-tabular";
+    assert.deepEqual(declaration(path, `${banner} .diy-standard-form-banner__content`, "min-height"), [
+        "calc(46px * var(--mci-ui-scale, 1))"
+    ]);
+    assert.deepEqual(declaration(path, `${banner} .diy-standard-form-banner__content`, "grid-template-columns"), [
+        "minmax(0, 1fr) fit-content(60%)"
+    ]);
+    assert.deepEqual(declaration(path, `${banner} .diy-standard-form-banner__metrics`, "flex-wrap"), ["nowrap"]);
+    assert.deepEqual(declaration(path, `${banner} .diy-standard-form-banner__metric`, "flex"), ["0 0 auto"]);
+});
+
+test("手机字号跟随界面密度并保留阅读下限", () => {
+    assert.deepEqual(declaration("styles/ui-density.scss", "html", "--mci-mobile-body-font"), [
+        "max(14px, var(--mci-text-base, 15px))"
+    ]);
+    assert.deepEqual(declaration("styles/ui-density.scss", "html", "--mci-mobile-caption-font"), [
+        "max(12px, var(--mci-text-sm, 13px))"
+    ]);
+    const shell = ".diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer)";
+    assert.deepEqual(declaration("views/form-engine/styles/diy-form-full.global.scss", shell, "--mci-ui-base-font"), [
+        "var(--mci-mobile-body-font, 14px)"
+    ]);
+    const input = ".itdos-diy-form:not(.diy-form--design-mode) .el-input__inner";
+    assert.deepEqual(declaration("views/form-engine/styles/diy-form.scss", input, "--mci-ui-base-font").filter(value => value.startsWith("max(")), [
+        "max(16px, var(--mci-mobile-body-font, 14px))"
+    ]);
+    assert.deepEqual(declaration("layout/components/UiDensitySelect.vue", ".ui-density-panel .el-slider", "min-height"), ["44px"]);
+    rulesFor("layout/components/UiDensitySelect.vue").walkDecls("--el-slider-height", () => {
+        assert.fail("滑杆触控区不能通过加厚轨道实现");
+    });
+});
+
+test("表格式的标题栏沿用对话框和抽屉各自的表面", () => {
+    const path = "views/form-engine/styles/diy-form-full.global.scss";
+    for (const type of ["dialog", "drawer"]) {
+        const header = `.diy-form-container.el-${type}.diy-form-modern-${type} > .el-${type}__header`;
+        assert.match(declaration(path, header, "background").join(" "), /var\(--diy-dialog-surface\)/);
+    }
+    rulesFor(path).walkRules(rule => {
+        if (rule.selector.includes(".diy-form-shell--table") && rule.selector.includes("__header")) {
+            rule.walkDecls(/^background(?:-color|-image)?$/, () => assert.fail("表格式标题栏不能覆盖弹层表面"));
+        }
+    });
 });
 
 test("移动折叠标题缩小后仍保留44px触控目标，重控件不使用全画布缩放", () => {

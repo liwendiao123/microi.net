@@ -5,6 +5,15 @@ html { --mci-ui-topbar-height: 50px; }
 @media (min-width: 769px) {
     html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) { --mci-ui-topbar-height: 44px; }
 }
+
+@media (max-width: 768px) {
+    html {
+        // 手机字号有阅读下限，标准和大字档沿用同一用户密度。
+        --mci-mobile-body-font: max(14px, var(--mci-text-base, 15px));
+        --mci-mobile-caption-font: max(12px, var(--mci-text-sm, 13px));
+    }
+}
+
 html,
 body,
 #app {

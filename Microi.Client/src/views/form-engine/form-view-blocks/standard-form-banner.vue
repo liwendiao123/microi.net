@@ -130,9 +130,10 @@ export default {
         },
         visible() {
             if (!hasFormBannerConfig(this.banner) || this.banner.Enabled === false) return false;
-            // 为异步统计和图片预留摘要行，减少完整数据返回时的网格位移。
-            return !this.tabular || this.title.trim() !== this.hostTitle.trim() || !!(
-                this.displaySubtitle || this.tags.length || this.banner.ImageField
+            // 表格式由摘要配置决定是否占位，避免字段值回填后才插入整条 Banner。
+            return !this.tabular || !this.banner._TitleInferred || !this.hostTitle.trim() || !!(
+                this.banner.SubtitleField || this.banner.Subtitle || this.banner.Meta
+                || this.banner.Tags?.length || this.banner.ImageField
                 || this.banner.Background || this.banner.BackgroundField
                 || this.banner.Metrics?.length || this.autoRelatedFields.length
             );
@@ -166,7 +167,7 @@ export default {
                     value = compactInferred ? getInferredFormBannerTagValue(this.form, field)
                         : getFormFieldDisplayValue(this.form, field, { emptyText: "" });
                 }
-                if (!value) return null;
+                if (!value || (compactInferred && value.trim() === this.title.trim())) return null;
                 return {
                     ...tag,
                     Key: tag.Key || tag.Field || `tag-${index}`,
@@ -700,51 +701,72 @@ export default {
 }
 
 .diy-standard-form-banner.is-tabular {
-    margin-bottom: var(--mci-space-3, 12px);
+    margin-bottom: var(--mci-space-2, 8px);
     border-radius: min(6px, var(--mci-shape-panel, 6px));
     box-shadow: none;
 
     .diy-standard-form-banner__content {
-        display: flex;
-        flex-wrap: wrap;
+        box-sizing: border-box;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) fit-content(60%);
         align-items: center;
-        justify-content: space-between;
-        gap: var(--mci-space-2, 8px) var(--mci-space-4, 16px);
-        min-height: calc(58px * var(--mci-ui-scale, 1));
-        padding: var(--mci-space-2, 8px) var(--mci-space-4, 16px) !important;
+        gap: var(--mci-space-2, 8px);
+        min-height: calc(46px * var(--mci-ui-scale, 1));
+        padding: calc(4px * var(--mci-ui-scale, 1)) var(--mci-space-3, 12px);
     }
     .diy-standard-form-banner__header {
-        flex: 1 1 calc(245px * var(--mci-ui-scale, 1));
-        flex-wrap: wrap;
         justify-content: flex-start;
-        gap: var(--mci-space-2, 8px) var(--mci-space-3, 12px);
+        gap: var(--mci-space-2, 8px);
+    }
+    .diy-standard-form-banner__identity {
+        flex: 0 1 auto;
+        gap: var(--mci-space-2, 8px);
     }
     .diy-standard-form-banner__avatar {
-        flex-basis: calc(36px * var(--mci-ui-scale, 1));
-        width: calc(36px * var(--mci-ui-scale, 1));
-        height: calc(36px * var(--mci-ui-scale, 1));
+        flex-basis: calc(34px * var(--mci-ui-scale, 1));
+        width: calc(34px * var(--mci-ui-scale, 1));
+        height: calc(34px * var(--mci-ui-scale, 1));
         border-radius: min(6px, var(--mci-shape-button, 6px));
     }
     .diy-standard-form-banner__copy h2 {
         font-size: var(--mci-text-lg, 17px);
-        line-height: calc(23px * var(--mci-ui-scale, 1));
+        line-height: calc(20px * var(--mci-ui-scale, 1));
     }
-    .diy-standard-form-banner__tags { justify-content: flex-start; }
+    .diy-standard-form-banner__copy p {
+        margin-top: 0;
+        line-height: calc(13px * var(--mci-ui-scale, 1));
+    }
+    .diy-standard-form-banner__tags {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
     .diy-standard-form-banner__tag {
-        max-width: min(100%, calc(180px * var(--mci-ui-scale, 1)));
+        flex: 0 0 auto;
+        max-width: calc(160px * var(--mci-ui-scale, 1));
         border-radius: min(4px, var(--mci-shape-button, 4px));
     }
     .diy-standard-form-banner__metrics {
         display: flex;
-        flex-wrap: wrap;
+        // 指标值的宽度会在详情回填时变化，单行内滚动保持下方表单的起点稳定。
+        flex-wrap: nowrap;
         min-width: 0;
         gap: var(--mci-space-1, 4px);
+        overflow-x: auto;
+        scrollbar-width: none;
     }
     .diy-standard-form-banner__metric {
+        flex: 0 0 auto;
         min-height: calc(36px * var(--mci-ui-scale, 1));
-        min-width: min(100%, calc(68px * var(--mci-ui-scale, 1)));
-        padding: var(--mci-space-1, 4px) var(--mci-space-2, 8px);
+        min-width: calc(76px * var(--mci-ui-scale, 1));
+        max-width: calc(136px * var(--mci-ui-scale, 1));
+        padding: calc(2px * var(--mci-ui-scale, 1)) var(--mci-space-2, 8px);
         border-radius: min(5px, var(--mci-shape-panel, 5px));
+    }
+    .diy-standard-form-banner__metric-copy small {
+        margin-top: 0;
+        line-height: calc(13px * var(--mci-ui-scale, 1));
     }
     .diy-standard-form-banner__avatar,
     .diy-standard-form-banner__tag,
@@ -752,7 +774,6 @@ export default {
         box-shadow: none;
         backdrop-filter: none;
     }
-    .diy-standard-form-banner__metric-copy small { white-space: normal; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 720px) {

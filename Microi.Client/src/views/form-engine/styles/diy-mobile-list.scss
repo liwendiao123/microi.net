@@ -190,9 +190,12 @@
             .card-body { padding: 6px 8px 8px; }
             .card-title-row { min-height: 32px; margin: 0; padding: 0; border: 0; gap: 4px; }
             .card-title-main { grid-template-columns: minmax(0, 1fr) minmax(0, 42%); }
-            .card-title-text { display: -webkit-box; font-size: 14px; line-height: 20px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+            .card-title-text { display: -webkit-box; font-size: var(--mci-mobile-body-font, 14px); line-height: 1.4; font-weight: 600; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+            .card-field-row,
+            .card-subtitle-row,
+            .card-right-fields { font-size: var(--mci-mobile-body-font, 14px); }
             .card-title-tags { max-width: none; flex-wrap: wrap; overflow: visible; gap: 3px; }
-            .card-title-tag { min-height: 22px; max-width: 100%; padding: 2px 6px; font-size: 12px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .card-title-tag { min-height: 22px; max-width: 100%; padding: 2px 6px; font-size: var(--mci-mobile-caption-font, 12px); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             .card-title-tag.is-neutral { background: var(--el-fill-color-light); color: var(--el-text-color-regular); }
             .card-title-tag-label { min-width: 0; overflow: hidden; color: inherit; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
             .mobile-card-select-toggle {
@@ -210,9 +213,9 @@
                 margin-top: 4px;
                 border-top: 1px solid var(--el-border-color-lighter);
             }
-            .card-bottom-tags { flex: 1 1 auto; font-size: 12px; color: var(--el-text-color-secondary); }
+            .card-bottom-tags { flex: 1 1 auto; font-size: var(--mci-mobile-caption-font, 12px); color: var(--el-text-color-secondary); }
             .card-update-time,
-            .card-create-time { color: var(--el-text-color-regular); font-size: 12px; }
+            .card-create-time { color: var(--el-text-color-regular); font-size: var(--mci-mobile-caption-font, 12px); }
             .card-bottom-tags:empty { display: none; }
             .card-create-time { display: none; }
             .card-bottom-row:not(:has(.card-update-time)) .card-create-time {

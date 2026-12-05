@@ -130,9 +130,9 @@
         box-sizing: border-box;
         width: 100% !important;
         height: auto;
-        min-height: var(--mci-ui-tab-height, 34px) !important;
+        min-height: var(--mci-ui-label-height, 28px) !important;
         margin: 0 !important;
-        padding: var(--mci-space-1, 4px) var(--mci-space-3, 12px) !important;
+        padding: calc(var(--mci-space-1, 4px) / 2) var(--mci-space-3, 12px) !important;
         border-block-end: 1px solid var(--mci-form-table-line);
         background: color-mix(in srgb, var(--mci-form-table-accent) 5%, var(--mci-form-table-label));
         // 分区标题在查看态也使用正文色，避免普通只读标签的灰色降低对比度。
@@ -155,6 +155,23 @@
     }
     :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item > .el-form-item__content > .table-child) {
         margin-block-end: 0;
+
+        @media (min-width: 769px) {
+            // 子表已有标题栏，直接收紧它所属的工具栏和分页，保留外部列表的留白。
+            > .table-rowlist-tabs > .el-tabs__content > .box-card-table-row-list > .el-card__body {
+                padding-block: 0;
+
+                > .keyword-search {
+                    min-height: 0;
+                    margin-block: 0 var(--mci-space-1, 4px) !important;
+                    padding-block: var(--mci-space-1, 4px);
+                }
+
+                > .el-pagination {
+                    margin-block: var(--mci-space-1, 4px) 0 !important;
+                }
+            }
+        }
     }
 
     :deep(.field-form:has(> .el-form > .diy-form-table-fields)) {
@@ -212,6 +229,10 @@
         padding: var(--mci-form-table-cell-block-padding) var(--mci-form-table-cell-inline-padding);
         align-content: center;
         line-height: 1.5;
+    }
+
+    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item > .el-form-item__content) {
+        padding-block: 0;
     }
 
     :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container)) {
@@ -307,7 +328,7 @@
 
     @media (max-width: 768px) {
         // 手机基础表单会把控件字号固定为可读尺寸，表格正文以相同的 14px 为下限继续随密度放大。
-        --mci-form-table-font: max(14px, var(--mci-text-base, 15px));
+        --mci-form-table-font: var(--mci-mobile-body-font, 14px);
         :deep(.diy-form-table-fields > .el-col) { grid-column: span 24; }
         > .diy-form-presentation-layout > .diy-form-section-nav .diy-form-section-nav__item,
         > .diy-form-presentation-layout > .diy-form-presentation-main >
