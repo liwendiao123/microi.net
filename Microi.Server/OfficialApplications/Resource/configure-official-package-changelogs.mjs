@@ -7,8 +7,8 @@ const webosIconReleaseTime = '2026-09-02 12:05:00';
 const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
-const observabilityReleaseTime = '2026-12-03 13:19:00';
-const observabilityRuntimeContent = '同步平台内置微服务 v2.0.58，交付网卡与磁盘 I/O、采集开关和系统日志留存界面。';
+const observabilityReleaseTime = '2026-12-05 11:39:23';
+const observabilityRuntimeContent = '同步内置平台服务 v2.0.59 的数据库内嵌运行包与源码清单。';
 
 // 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
 export const localMediaReleaseDefinitions = Object.freeze({
@@ -33,7 +33,7 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.5",
+  "version": "v7.8.6",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
   "title": "表单引擎平台微服务同步",
@@ -50,7 +50,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-12 19:07:17"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.3.7",
+  "version": "v9.3.8",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
   "title": "应用商城平台微服务同步",
@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.62",
+  "version": "v8.8.63",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "图片 OCR 预处理",
+  "title": "SaaS 引擎平台微服务同步",
   "changeType": "Update",
-  "content": "图片 OCR 可按已知方向、原图像素裁剪或有条件放大小图。同步及持久任务回读原生能力并保留原图坐标。",
-  "releaseTime": "2026-12-04 16:38:50"
+  "content": observabilityRuntimeContent,
+  "releaseTime": observabilityReleaseTime
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -93,7 +93,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.15",
+  "version": "v8.8.16",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
@@ -110,7 +110,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.17",
+  "version": "v8.8.18",
   "serverMinVersion": "9.3.9",
   "title": "减少 CDN 持久操作空轮询的数据库写入",
   "changeType": "Fix",
