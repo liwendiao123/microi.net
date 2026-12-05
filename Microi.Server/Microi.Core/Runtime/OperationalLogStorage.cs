@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 using Dos.Common;
@@ -28,6 +29,9 @@ namespace Microi.net
         private static readonly Regex SignedPrivateAccess = new Regex(
             @"[?&](?:X-Amz-(?:Credential|Signature|Security-Token)|X-Oss-(?:Credential|Signature|Security-Token)|OSSAccessKeyId|Signature)=|/api/HDFS/OpenPrivateFile\?(?:[^#\s]*&)?t=",
             RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
+        private readonly record struct ScheduleLogPartition(IMongoDB Store, string Tenant, int Month);
+        private static readonly TimedPersistenceBatch<ScheduleLogPartition, SysLogParam> ScheduleLogs =
+            new(64, TimeSpan.FromMilliseconds(18), (partition, logs) => WriteMongoAsync(partition.Store, logs));
 
         public static string SanitizeContent(string value) => SanitizeContent(value, MaximumInputLength);
 
@@ -93,19 +97,54 @@ namespace Microi.net
 
         public static async Task<bool> WriteAsync(SysLogParam log, Func<Task<DosResult>> writeMySql)
         {
+            if (!PrepareLog(log, writeMySql)) return false;
+            if (await WriteMongoAsync(FindMongo(), new[] { log }).ConfigureAwait(false))
+                return true;
+            return await WriteRelationalAsync(writeMySql).ConfigureAwait(false);
+        }
+
+        internal static async Task<bool> WriteScheduleAsync(SysLogParam log, Func<Task<DosResult>> writeMySql)
+        {
+            if (!PrepareLog(log, writeMySql)) return false;
+            var mongo = FindMongo();
+            if (mongo != null)
+            {
+                var time = log.OccurredAt.Value;
+                // AddSysLogs 以租户与月份返回确认。保持写入分区一致，避免某租户失败导致其它租户进入关系库兜底。
+                var key = new ScheduleLogPartition(mongo, log.OsClient.ToLowerInvariant(), time.Year * 100 + time.Month);
+                var receipt = ScheduleLogs.TryWriteAsync(key, log) ?? WriteMongoAsync(mongo, new[] { log });
+                if (await receipt.ConfigureAwait(false)) return true;
+            }
+            return await WriteRelationalAsync(writeMySql).ConfigureAwait(false);
+        }
+
+        private static bool PrepareLog(SysLogParam log, Func<Task<DosResult>> writeMySql)
+        {
             if (log == null || string.IsNullOrWhiteSpace(log.OsClient) || writeMySql == null) return false;
             if (string.IsNullOrWhiteSpace(log.EventId)) log.EventId = Guid.NewGuid().ToString("N");
             if (!log.OccurredAt.HasValue) log.OccurredAt = DateTime.Now;
+            return true;
+        }
+
+        private static IMongoDB FindMongo()
+        {
+            try { return MicroiEngine.TryGetService<IMongoDB>(); }
+            catch { return null; } // 依赖创建失败时仍尝试原关系库。
+        }
+
+        private static async Task<bool> WriteMongoAsync(IMongoDB mongo, IReadOnlyCollection<SysLogParam> logs)
+        {
             try
             {
-                // AddSysLog only enqueues in a Web host. AddSysLogs performs an acknowledged,
-                // idempotent MongoDB upsert and returns the actual persistence outcome.
-                var mongo = MicroiEngine.TryGetService<IMongoDB>();
-                var stored = mongo == null ? null : await mongo.AddSysLogs(new[] { log }).ConfigureAwait(false);
-                if (stored?.Code == 1) return true;
+                // 使用已确认的 EventId 幂等写入，不能以宿主接收异步日志的回执代替存储确认。
+                var stored = mongo == null ? null : await mongo.AddSysLogs(logs).ConfigureAwait(false);
+                return stored?.Code == 1;
             }
-            catch { /* MongoDB is unavailable; try the tenant's relational log table. */ }
+            catch { return false; }
+        }
 
+        private static async Task<bool> WriteRelationalAsync(Func<Task<DosResult>> writeMySql)
+        {
             try
             {
                 var fallback = await writeMySql().ConfigureAwait(false);

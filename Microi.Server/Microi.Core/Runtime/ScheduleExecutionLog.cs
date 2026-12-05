@@ -138,7 +138,7 @@ namespace Microi.net
             {
                 var content = FormatContent(result);
                 var duration = Math.Max(0, durationMs);
-                var saved = await OperationalLogStorage.WriteAsync(new SysLogParam
+                var saved = await OperationalLogStorage.WriteScheduleAsync(new SysLogParam
                 {
                     OsClient = tenant, EventId = eventId, OccurredAt = occurredAt,
                     Category = "JobExecution", Type = "Job", Source = "Quartz",

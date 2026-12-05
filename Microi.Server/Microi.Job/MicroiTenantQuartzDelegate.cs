@@ -100,6 +100,27 @@ namespace Microi.net
     /// <summary>保留 Quartz MySQL 方言和 LIMIT，只增加节点租户选择范围。</summary>
     public class MicroiTenantMySqlDelegate : MySQLDelegate, IMicroiLegacyQuartzOwners
     {
+        internal async Task<HashSet<string>> SelectOwnedFireIds(ConnectionAndTransactionHolder connection,
+            string schedulerName, string instanceId, IEnumerable<string> fireIds, CancellationToken cancellationToken)
+        {
+            var entries = fireIds.Distinct(StringComparer.Ordinal).ToArray();
+            var arguments = entries.Select((_, index) => "entry" + index).ToArray();
+            var sql = ReplaceTablePrefix("SELECT ENTRY_ID FROM {0}FIRED_TRIGGERS "
+                + "WHERE SCHED_NAME = @scheduler AND INSTANCE_NAME = @instance AND ENTRY_ID IN ("
+                + string.Join(",", arguments.Select(name => "@" + name)) + ")");
+            using var command = PrepareCommand(connection, sql);
+            AddCommandParameter(command, "scheduler", schedulerName);
+            AddCommandParameter(command, "instance", instanceId);
+            for (var index = 0; index < entries.Length; index++)
+                AddCommandParameter(command, arguments[index], entries[index]);
+
+            var owned = new HashSet<string>(StringComparer.Ordinal);
+            using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                owned.Add(reader.GetString(0));
+            return owned;
+        }
+
         Task<Dictionary<string, string>> IMicroiLegacyQuartzOwners.ReadLegacyOwners(
             ConnectionAndTransactionHolder connection, string schedulerName, CancellationToken cancellationToken)
             => CanUseProperties

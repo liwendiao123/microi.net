@@ -20,6 +20,7 @@ namespace Microi.net
     public class MicroiTaskSchedulingJobStore : JobStoreTX
     {
         private readonly SemaphoreSlim legacyCatalogLock = new SemaphoreSlim(1, 1);
+        private readonly TimedPersistenceBatch<int, CompletedCron> completionBatches;
         private Dictionary<string, string> legacyOwners = new Dictionary<string, string>();
         private DateTimeOffset legacyCatalogAt = DateTimeOffset.MinValue;
         private int previousPollClaimedWork;
@@ -27,6 +28,58 @@ namespace Microi.net
         protected virtual Task<bool> IsSchedulingDisabled(string tenant) => MicroiTaskSchedulingPolicy.IsDisabledAsync(tenant);
         protected virtual Task WriteSchedulingSkip(string tenant, IOperableTrigger trigger) => MicroiDisabledScheduleObserver.WriteSkip(
             tenant, trigger.JobKey, trigger.Key, trigger.GetNextFireTimeUtc() ?? DateTimeOffset.UtcNow, InstanceId);
+
+        public MicroiTaskSchedulingJobStore()
+        {
+            completionBatches = new(8, TimeSpan.FromMilliseconds(12), (_, batch) => PersistCompletionsAsync(batch));
+        }
+
+        private readonly record struct CompletedCron(IOperableTrigger Trigger, IJobDetail Job);
+
+        public override async Task TriggeredJobComplete(IOperableTrigger trigger, IJobDetail jobDetail,
+            SchedulerInstruction instruction, CancellationToken cancellationToken = default)
+        {
+            if (Delegate is not MicroiTenantMySqlDelegate || cancellationToken.CanBeCanceled
+                || instruction != SchedulerInstruction.NoInstruction || jobDetail.JobType != typeof(MicroiApiEngineJob)
+                || jobDetail.PersistJobDataAfterExecution || trigger is not ICronTrigger
+                || !trigger.GetNextFireTimeUtc().HasValue || string.IsNullOrEmpty(trigger.FireInstanceId))
+            {
+                await base.TriggeredJobComplete(trigger, jobDetail, instruction, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            // 只合并 MySQL 原生周期任务的常规完成确认。Quartz 仍按原事务释放阻塞状态、处理失火和删除执行记录。
+            var item = new CompletedCron(trigger, jobDetail);
+            if (await completionBatches.TryWriteAsync(0, item).ConfigureAwait(false)) return;
+
+            // 批写失败后各任务按 Quartz 原重试策略独立收尾。必须先确认旧执行记录仍属于本节点，
+            // 防止提交结果未知时迟到的重试解锁已被其它节点领取的新一轮任务。
+            await RetryExecuteInNonManagedTXLock(LockTriggerAccess,
+                conn => CompleteOwnedCronsAsync(conn, new[] { item }, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        private async Task<bool> PersistCompletionsAsync(IReadOnlyList<CompletedCron> batch)
+        {
+            await ExecuteInNonManagedTXLock(LockTriggerAccess,
+                conn => CompleteOwnedCronsAsync(conn, batch, CancellationToken.None), CancellationToken.None)
+                .ConfigureAwait(false);
+            return true;
+        }
+
+        private async Task CompleteOwnedCronsAsync(ConnectionAndTransactionHolder conn,
+            IReadOnlyList<CompletedCron> batch, CancellationToken cancellationToken)
+        {
+            var driver = (MicroiTenantMySqlDelegate)Delegate;
+            var ids = await driver.SelectOwnedFireIds(conn, InstanceName, InstanceId,
+                batch.Select(item => item.Trigger.FireInstanceId), cancellationToken).ConfigureAwait(false);
+            foreach (var item in batch)
+            {
+                if (ids.Remove(item.Trigger.FireInstanceId))
+                    await base.TriggeredJobComplete(conn, item.Trigger, item.Job,
+                        SchedulerInstruction.NoInstruction, cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         /// <summary>
         /// 调度器就绪前再补一次 MySQL 触发器领取索引。应用启动入口已显式执行过一次，
