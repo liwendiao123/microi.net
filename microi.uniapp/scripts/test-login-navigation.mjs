@@ -335,9 +335,11 @@ for (const fixture of AUTHENTICATED_NATIVE_PAGES) {
       assert.match(child, /<template(?:\s|>)/, `Vue child component ${name}: ${relative}`)
       return [name, { name }]
     }))
+    const storageReads = []
     const page = vm.runInNewContext(`(${script.trim()})`, {
       ...childViews, themeMixin: {}, initializeAuthenticatedPage, requireLogin: () => loggedIn,
-      getUser: () => currentUser, decodeURIComponent
+      getUser: () => currentUser, decodeURIComponent,
+      uni: { getStorageSync(key) { storageReads.push(key); return 'test-receipt' } }
     })
     const state = { authInitialized: false, authInitializing: false, loading: true, canEdit: true }
     for (const [name, method] of Object.entries(page.methods)) state[name] = method.bind(state)
@@ -353,17 +355,23 @@ for (const fixture of AUTHENTICATED_NATIVE_PAGES) {
     for (const [key, value] of Object.entries(fixture.expected)) assert.equal(state[key], value)
     assert.equal(loadCount, 0)
     assert.equal(state.loading, true)
+    assert.deepEqual(storageReads, [])
 
     loggedIn = true
     const returnToPage = page.onShow.call(state)
     await page.onShow.call(state)
     assert.equal(loadCount, 1)
+    assert.deepEqual(storageReads, [])
     finish()
     await returnToPage
     assert.equal(state.loading, false)
     assert.equal(state.authInitialized, true)
     await page.onShow.call(state)
     assert.equal(loadCount, 1)
+    if (fixture.file === 'repair') {
+      assert.deepEqual(storageReads, ['xjy:last-scan-repair:session-user'])
+      assert.equal(state.lastReceiptRequestId, 'test-receipt')
+    }
     if (fixture.file === 'casebook' || fixture.file === 'member-edit') assert.equal(state.currentUser, currentUser)
   })
 }
