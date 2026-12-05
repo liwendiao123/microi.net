@@ -290,9 +290,9 @@
                             v-model:commentContent="CommentContent"
                             :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                             :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                            :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                            :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
-                            :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
+                            :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                            :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
+                            :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -702,9 +702,9 @@
                         v-model:commentContent="CommentContent"
                         :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                         :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                        :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                        :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
-                        :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
+                        :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                        :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
+                        :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -1133,9 +1133,9 @@
                         v-model:commentContent="CommentContent"
                         :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                         :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                        :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                        :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
-                        :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
+                        :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                        :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
+                        :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -1277,9 +1277,9 @@
                 v-model:commentContent="CommentContent"
                 :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                 :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
-                :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
+                :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
+                :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -1656,6 +1656,9 @@ export default {
         ClearListFormOpen() {
             if (!this.ListFormOpen) return;
             this.ListFormOpen = null;
+            // 详情拒绝或失败时，撤下由预热元数据提前构造的标题和关联面板。
+            this.CurrentDiyTableModel = {};
+            this.DiyFieldList = [];
             this._sysMenuModelIdentity = null;
             this.SysMenuModel = {};
         },
