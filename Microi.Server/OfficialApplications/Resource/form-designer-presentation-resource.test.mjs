@@ -101,6 +101,28 @@ test("form designer presentation is stored in semantic diy_table fields and peer
     assertPresentationResource(parseResource(resourceUrl), parseResource(moduleResourceUrl));
 });
 
+test("the native form style property installs with the official field and nullable column", () => {
+    const resource = parseResource(resourceUrl);
+    const table = resource.DiyTables.find(row => row.Id === tableId);
+    const tab = JSON.parse(table.Tabs).find(tab => tab.Name === "工作台与分组");
+    const fields = resource.DiyFields.filter(field => field.TableId === tableId && field.Name === "FormStyle");
+    assert.equal(fields.length, 1);
+    const [field] = fields;
+    assert.equal(field.Tab, tab.Id);
+    assert.equal(field.Label, "表单样式");
+    assert.equal(field.Component, "Radio");
+    assert.equal(field.DefaultValue, "Table");
+    assert.equal(field.Visible, 1);
+    assert.deepEqual(JSON.parse(field.Data).map(option => option.Key), ["Table", "Card"]);
+    assert.equal(JSON.parse(field.Config).SelectSaveField, "Key");
+    const column = resource.PhysicalColumns.find(column => column.TABLE_NAME === "diy_table" && column.COLUMN_NAME === field.Name);
+    assert.equal(column.COLUMN_TYPE.toLowerCase(), "varchar(25)");
+    assert.equal(column.IS_NULLABLE, "YES");
+    assert.equal(column.COLUMN_DEFAULT, null);
+    const ddl = resource.DDLStatements.find(statement => statement.TableId === tableId).DDL;
+    assert.match(ddl, /`FormStyle` varchar\(25\) NULL\b/i);
+});
+
 test("DiyTable model projects every semantic presentation field", () => {
     const model = fs.readFileSync(modelUrl, "utf8");
     for (const names of Object.values(expectedFieldsByTab)) {

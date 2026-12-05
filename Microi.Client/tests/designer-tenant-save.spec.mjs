@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parse as parseSfc } from '@vue/compiler-sfc';
 import { parse } from '@babel/parser';
+import { formMetadataCache, formSessionKey } from '../src/views/form-engine/form-metadata-cache.js';
 
 const filename = new URL('../src/views/form-engine/diy-design.vue', import.meta.url);
 const code = parseSfc(fs.readFileSync(filename, 'utf8')).descriptor.script.content;
@@ -17,6 +18,8 @@ const designerMethods = vm.runInNewContext(
     }).join(',')}})`,
     {
         lodash: { cloneDeep: structuredClone },
+        formMetadataCache,
+        formSessionKey,
         persistFieldValueChangeV8() {},
         isDiyFieldUniqueEnabled: () => false
     }
@@ -64,7 +67,12 @@ for (const [value, expected] of [[false, 0], [true, 1], [0, 0], [1, 1], [2, 2], 
 for (const name of ['UptDiyTable', 'SaveAllDiyField']) {
     test(`${name} 不使用迁移表定义中的旧租户作为会话路由`, () => {
         const node = methods.find(node => node.key.name === name);
-        const method = vm.runInNewContext(`({${code.slice(node.start, node.end)}})`, { lodash: { cloneDeep: structuredClone }, persistFieldValueChangeV8() {} })[name];
+        const method = vm.runInNewContext(`({${code.slice(node.start, node.end)}})`, {
+            lodash: { cloneDeep: structuredClone },
+            formMetadataCache,
+            formSessionKey,
+            persistFieldValueChangeV8() {}
+        })[name];
         const sent = [], original = { Id: 'table-id', Name: 'projects', OsClient: 'old-tenant' };
         const ctx = {
             CurrentDiyTableModel: original, DiyFieldList: [{ Id: 'field-id', Name: 'Name', OsClient: 'old-tenant' }], $refs: {},

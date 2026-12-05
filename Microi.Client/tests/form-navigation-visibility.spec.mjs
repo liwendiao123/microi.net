@@ -6,6 +6,7 @@ import * as Vue from 'vue';
 import { renderToString } from '@vue/server-renderer';
 import { buildFormPresentationSections, resolveFormPresentationConfig } from '../src/views/form-engine/form-presentation-runtime.js';
 import { isWorkbenchPropertyTab, setFormDescriptionIconVisibility, setFormNavigationVisibility, setFormSectionDescriptionMode } from '../src/views/form-engine/form-navigation-settings.js';
+import { formMetadataCache, formSessionKey } from '../src/views/form-engine/form-metadata-cache.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const navigationTemplate = source.slice(source.indexOf('<aside '), source.indexOf('</aside>') + '</aside>'.length);
@@ -132,11 +133,11 @@ test('designer renders both switches only inside workbench properties and change
 test('actual designer handler and save path send only the existing presentation column', () => {
     const designer = fs.readFileSync(new URL('../src/views/form-engine/diy-design.vue', import.meta.url), 'utf8');
     const method = (start, end) => designer.slice(designer.indexOf(`        ${start}(`), designer.indexOf(`        ${end}(`)).trim().replace(/,$/, '');
-    const methods = new Function('setFormNavigationVisibility', 'lodash', `return ({
+    const methods = new Function('setFormNavigationVisibility', 'lodash', 'formSessionKey', 'formMetadataCache', `return ({
         ${method('SetFormNavigationVisibility', 'CallbackFormValueChange_DiyTable')},
         ${method('UptDiyTable', 'SaveAllDiyField')},
         ${method('DiyTableJsonToStr', 'DiyFieldJsonToStr')}
-    });`)(setFormNavigationVisibility, { cloneDeep: structuredClone });
+    });`)(setFormNavigationVisibility, { cloneDeep: structuredClone }, formSessionKey, formMetadataCache);
     const table = { Id: 't1', OsClient: 'old-tenant', FormPresentation: '{"Navigation":{"Title":"档案"}}' };
     const propertyModel = { ...table };
     const writes = [];

@@ -7,6 +7,17 @@ import {
     hasFormBannerConfig
 } from "../src/views/form-engine/field-display-value.js";
 
+test("read-only rendering preserves code text and masks password-style fields", () => {
+    const code = '[\n  {"value": 0}\n]';
+    assert.equal(getFormFieldDisplayValue({ Code: code }, { Name: "Code", Component: "CodeEditor" }), code);
+    const password = { Name: "Secret", Component: "Text", Config: { TextShowPassword: true } };
+    const title = { Name: "Name", Component: "Text" };
+    const row = { Secret: "sample-value", Name: "业务标题" };
+    assert.equal(getFormFieldDisplayValue(row, password), "••••••");
+    assert.equal(getFormFieldDisplayValue({}, password), "—");
+    assert.equal(getFormRecordDisplayTitle(row, [], [password, title]), "业务标题");
+});
+
 test("standard view resolves stored option ids to labels", function () {
     const field = {
         Name: "Status",

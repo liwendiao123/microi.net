@@ -1,0 +1,152 @@
+.itdos-diy-form.diy-form--table-style {
+    --mci-form-table-line: var(--mci-border-color, var(--el-border-color-lighter));
+    --mci-form-table-surface: var(--mci-bg-card, var(--el-bg-color));
+    --mci-form-table-label: color-mix(in srgb, var(--el-fill-color) 55%, var(--mci-form-table-surface));
+    --mci-form-table-cell-px: calc(12px * var(--mci-ui-scale, 1));
+
+    // 复用正式表单的字段顺序、可见性、分组和渲染节点。容器变窄时重排同一组字段。
+    > .diy-form-presentation-layout > .diy-form-presentation-main {
+        container: diy-tabular-form / inline-size;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    > .diy-form-presentation-layout > .diy-form-presentation-main > .diy-form-section-head {
+        margin-block-end: 8px;
+        padding: 6px 0;
+        border: 0;
+
+        .diy-form-section-head__icon,
+        .diy-form-section-head__eyebrow { display: none; }
+    }
+
+    > .diy-form-presentation-layout > .diy-form-section-nav {
+        border-radius: min(8px, var(--mci-shape-panel, 8px));
+        background: var(--mci-form-table-surface);
+        box-shadow: none;
+    }
+
+    :deep(.field-form:has(> .el-form > .diy-form-table-fields)) {
+        padding: 0;
+        min-height: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    :deep(.diy-form-table-fields) {
+        display: grid;
+        grid-template-columns: repeat(24, minmax(0, 1fr));
+        align-items: stretch;
+        border-block-start: 1px solid var(--mci-form-table-line);
+        border-inline-start: 1px solid var(--mci-form-table-line);
+    }
+
+    :deep(.diy-form-table-fields > .el-col) {
+        grid-column: span var(--mci-form-grid-span, 24);
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        border-inline-end: 1px solid var(--mci-form-table-line);
+        border-block-end: 1px solid var(--mci-form-table-line);
+        background: var(--mci-form-table-surface);
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item) {
+        display: flex;
+        height: 100%;
+        min-height: 0;
+        flex-direction: column;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item) {
+        flex: 1 0 auto;
+        margin: 0;
+        min-width: 0;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content) {
+        min-width: 0;
+        margin: 0 !important;
+        padding: calc(6px * var(--mci-ui-scale, 1)) var(--mci-form-table-cell-px);
+        align-content: center;
+        line-height: 1.5;
+    }
+
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container)) {
+        display: grid;
+        grid-template-columns: minmax(0, min(10em, 37%)) minmax(0, 1fr);
+        align-items: stretch;
+    }
+
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.is-field-container) > .el-form-item__label) {
+        display: flex;
+        width: auto !important;
+        height: auto;
+        min-height: 0;
+        margin: 0;
+        padding: calc(6px * var(--mci-ui-scale, 1)) var(--mci-form-table-cell-px);
+        align-self: stretch;
+        align-items: center;
+        justify-content: flex-start;
+        border-inline-end: 1px solid var(--mci-form-table-line);
+        background: var(--mci-form-table-label);
+        color: var(--el-text-color-primary);
+        font-size: max(14px, var(--mci-ui-base-font, 14px));
+        font-weight: 650;
+        line-height: 1.4;
+        text-align: start;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label__text) {
+        overflow-wrap: anywhere;
+        white-space: normal !important;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .diy-readonly-value) {
+        min-height: calc(25px * var(--mci-ui-scale, 1));
+        padding: 0;
+        color: var(--el-text-color-primary);
+        font-size: max(14px, var(--mci-ui-base-font, 14px));
+        font-weight: 450;
+        line-height: 1.5;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .diy-readonly-value.is-empty) {
+        color: var(--el-text-color-secondary);
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .el-form-item__error) {
+        position: static;
+        flex-basis: 100%;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .diy-field-description--below) {
+        margin: 0;
+        padding: 0 var(--mci-form-table-cell-px) 5px;
+    }
+
+    @container diy-tabular-form (max-width: 860px) {
+        :deep(.diy-form-table-fields > .el-col) {
+            grid-column: span max(12, var(--mci-form-grid-span, 24));
+        }
+    }
+
+    @container diy-tabular-form (max-width: 540px) {
+        :deep(.diy-form-table-fields > .el-col) { grid-column: span 24; }
+    }
+
+    @media (max-width: 768px) {
+        --mci-form-table-cell-px: 9px;
+        :deep(.diy-form-table-fields > .el-col) { grid-column: span 24; }
+    }
+}

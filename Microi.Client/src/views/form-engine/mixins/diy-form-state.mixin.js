@@ -9,6 +9,7 @@ import {
     getFormSectionBadgeRefreshSeconds,
     localizeDefaultFormPresentationText,
     resolveFormPresentationConfig,
+    resolveFormStyle,
     resolveFormSectionBadgeValue
 } from "../form-presentation-runtime.js";
 
@@ -49,6 +50,10 @@ export default {
         HideFieldsSignature() {
             return this.GetFieldFilterSignature(this.HideFields);
         },
+        UseTabularFormStyle() {
+            return this.LoadMode !== "Design" && !this.RawMetadata
+                && resolveFormStyle(this.DiyTableModel.FormStyle) === "Table";
+        },
         // ==================== 性能优化：预计算根元素 class ====================
         rootClass() {
             var self = this;
@@ -68,6 +73,7 @@ export default {
             }
             if (self.PrintAllSections) classes.push('diy-form--print-all-sections');
             if (self.FormMode === 'View') classes.push('diy-form--view-mode');
+            if (self.UseTabularFormStyle) classes.push('diy-form--table-style');
             var presentation = String(self.EffectivePresentationMode || '').trim().toLowerCase();
             classes.push(presentation === 'classic' || presentation === 'legacy' ? 'diy-form--classic' : 'diy-form--modern');
             if (self.LoadMode === 'Design') classes.push('diy-form--design-mode');

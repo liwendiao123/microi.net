@@ -3,6 +3,7 @@
         v-if="visible"
         class="diy-standard-form-banner"
         :class="{
+            'is-tabular': tabular,
             'has-background-image': Boolean(resolvedBackgroundImage),
             'has-custom-background': Boolean(resolvedBackgroundImage || resolvedBackgroundCss),
             'has-metrics': metrics.length > 0
@@ -98,6 +99,7 @@ export default {
         table: { type: Object, default: () => ({}) },
         tableRowId: { type: String, default: "" },
         recordPending: { type: Boolean, default: false },
+        tabular: { type: Boolean, default: false },
         sysMenuId: { type: String, default: "" },
         getServerPath: { type: Function, default: null },
         getPrivateFileUrl: { type: Function, default: null },
@@ -453,7 +455,7 @@ export default {
     margin-bottom: calc(9px * var(--mci-ui-scale, 1));
     overflow: hidden;
     border: 0;
-    border-radius: var(--mci-radius-xl, 18px);
+    border-radius: min(8px, var(--mci-shape-panel, 8px));
     color: var(--banner-text);
     background:
         radial-gradient(circle at 88% -12%, rgba(var(--banner-accent-rgb), var(--banner-radial-alpha)) 0%, transparent 44%),
@@ -467,6 +469,14 @@ export default {
         inset 0 1px 0 rgba(255, 255, 255, .14);
     background-position: center;
     background-size: cover;
+
+    &.is-tabular {
+        box-shadow: none;
+        &:not(.has-custom-background) {
+            background: color-mix(in srgb, var(--banner-accent) 49%, #142238);
+        }
+        &:not(.has-custom-background)::before { content: none; }
+    }
 
     &::before {
         content: "";

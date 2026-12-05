@@ -16,6 +16,10 @@ const RECORD_TITLE_EXCLUDED_COMPONENTS = new Set([
 ]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
+function isPasswordField(field, config) {
+    return field.Component === "Password" || [true, 1, "1", "true"].includes(config.TextShowPassword);
+}
+
 function isBlank(value) {
     return value === undefined || value === null || value === "" ||
         (Array.isArray(value) && value.length === 0) ||
@@ -231,6 +235,7 @@ function mergeFieldDescriptor(descriptor, fields) {
 
 function canUseRecordTitleField(field) {
     if (!field || typeof field !== "object") return false;
+    if (isPasswordField(field, parseObject(field.Config))) return false;
     if (field._baseIsShow === false || [false, 0, "0"].includes(field.Visible)) return false;
     if (field._isShow === false && field._collapseHidden !== true && field._fieldTabsHidden !== true) return false;
     // 主键及数值列是定位/计算数据，不能因为排在查询列前面就抢占记录名称。
@@ -294,6 +299,9 @@ export function getFormFieldDisplayValue(form, field, options = {}) {
     const rawValue = source[fieldName] !== undefined ? source[fieldName] : source[definition.Name];
     const translated = source._BusinessTranslations && source._BusinessTranslations[fieldName];
     const emptyText = options.emptyText === undefined ? "—" : String(options.emptyText);
+    if (isPasswordField(definition, config)) return isBlank(rawValue) ? emptyText : "••••••";
+    // 代码只读视图保留原缩进和 JSON 全文，无需启动编辑器或按业务对象解析。
+    if (definition.Component === "CodeEditor" && typeof rawValue === "string") return rawValue || emptyText;
     if (options.requireOptionLabel && !hasReadableOptionTitle(source, definition)) return emptyText;
     if (!isBlank(translated)) return String(translated);
     const switchValue = definition.Component === "Switch"

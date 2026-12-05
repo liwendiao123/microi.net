@@ -667,6 +667,37 @@
     flex: 0 0 auto;
 }
 
+.diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer).diy-form-shell--table {
+    --mci-form-table-heading: color-mix(in srgb, var(--diy-dialog-accent) 40%, #101b2a);
+
+    &.el-dialog:not(.is-fullscreen):not(.diy-form-mobile-fullscreen) {
+        border-radius: min(10px, var(--mci-shape-panel, 10px));
+    }
+    > :is(.el-dialog__header, .el-drawer__header) {
+        border-top: 0 !important;
+        background: var(--mci-form-table-heading);
+    }
+    > :is(.el-dialog__body, .el-drawer__body) {
+        background: var(--diy-dialog-surface);
+    }
+    .diy-form-dialog-title__eyebrow { display: none; }
+    .diy-form-dialog-title :is(.diy-form-dialog-title__heading, .diy-form-dialog-title__description) {
+        color: #fff;
+    }
+    .diy-form-dialog-actions :is(.diy-form-record-count, .diy-form-field-search-count) {
+        color: #fff;
+    }
+    .diy-form-dialog-actions .diy-form-record-count {
+        border-color: rgba(255, 255, 255, .28);
+        background: rgba(255, 255, 255, .12);
+    }
+    .diy-form-dialog-actions .el-button,
+    .diy-form-dialog-actions .el-dropdown .el-button {
+        border-radius: min(6px, var(--mci-shape-button, 6px));
+        box-shadow: none;
+    }
+}
+
 .diy-form-dialog-title__heading > span {
     display: block;
     min-width: 0;

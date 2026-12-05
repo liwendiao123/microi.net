@@ -131,6 +131,38 @@ test("late metadata from the previous session cannot replace a same-menu respons
     assert.equal(f.calls.length, 6);
 });
 
+test("saving one table clears its cached and pending form layouts across menus", async () => {
+    let release;
+    const pendingTable = new Promise(resolve => { release = resolve; });
+    let formStyle = "Table";
+    const f = fixture(async ({ url, data }) => {
+        const result = reply(url, data);
+        if (url === routes.GetDiyTableModel) {
+            result.Data.FormStyle = formStyle;
+            if (data._SysMenuId === "pending-menu") await pendingTable;
+        }
+        return result;
+    });
+    const cache = createFormMetadataCache();
+    const context = f.context();
+    const pending = standardFormMetadataContext({ ...f.vm, SysMenuId: "pending-menu" });
+    const other = standardFormMetadataContext({ ...f.vm, TableId: "other-table" });
+    await Promise.all([cache.load(context), cache.load(other)]);
+    const beforeSave = cache.load(pending);
+    cache.invalidateTable("different-session", context.tableId);
+    assert.equal(cache.peek(context).table.Data.FormStyle, "Table");
+
+    formStyle = "Card";
+    cache.invalidateTable(context.scope, context.tableId);
+    assert.equal(cache.peek(context), null);
+    assert.equal(cache.peek(other).table.Data.FormStyle, "Table");
+    release();
+    assert.equal(await beforeSave, null);
+    for (const saved of [context, pending]) {
+        assert.equal((await cache.load(saved)).table.Data.FormStyle, "Card");
+    }
+});
+
 test("a 120-menu session stays at 16 entries and refreshes the least-recently-used choice", async () => {
     const f = fixture();
     const cache = createFormMetadataCache();

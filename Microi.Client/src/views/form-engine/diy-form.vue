@@ -13,6 +13,7 @@
             :config="EffectivePresentationConfig.Banner"
             :form="ListFormPreview?.values || FormDiyTableModel"
             :record-pending="!!ListFormPreview"
+            :tabular="UseTabularFormStyle"
             :fields="DiyFieldList"
             :table="DiyTableModel"
             :table-row-id="TableRowId"
@@ -334,7 +335,7 @@
                             <!-- 普通模式：使用原生 el-row 以获得最佳性能。 
                                     如果这里设置:gutter="10"会导致折叠组件标题和内容对不齐，
                                     但如果不设置又会导致表单字段与字段直接挨在一起了-->
-                            <el-row v-else @click="handleFieldClick">
+                            <el-row v-else :class="{ 'diy-form-table-fields': UseTabularFormStyle }" @click="handleFieldClick">
                                 <el-col
                                     v-for="field in GetRenderedTabFields(tab.Id || tab.Name)"
                                     v-show="field._isShow && MatchesPresentationFieldSearch(field)"
@@ -342,6 +343,7 @@
                                     :key="'el_col_fieldid_' + field.Id"
                                     :span="field._span"
                                     :xs="24"
+                                    :style="UseTabularFormStyle ? { '--mci-form-grid-span': field._span } : undefined"
                                     :data-field-id="field.Id"
                                 >
                                     <div class="container-form-item diy-description-hover-area">
@@ -2837,3 +2839,6 @@ export default {
 </script>
 <style lang="scss" scoped src="./styles/diy-form.scss"></style>
 <style lang="scss" scoped src="./styles/diy-mobile-form.scss"></style>
+<style lang="scss" scoped>
+@use "./styles/diy-form-table.scss";
+</style>

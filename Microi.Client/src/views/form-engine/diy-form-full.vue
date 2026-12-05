@@ -402,6 +402,7 @@
             :class="{
                 'diy-form-mobile-fullscreen': diyStore.IsPhoneView,
                 'diy-form-fixed-height': !!ResolvedDialogHeight || !!Height,
+                'diy-form-shell--table': UseTabularFormStyle,
                 'diy-form-print-target': IsPrinting,
                 'is-webos-form-maximized': IsWebosWindowMaximized(),
                 'is-webos-form-minimized': WebosFormMinimized
@@ -841,7 +842,7 @@
         <el-drawer
             v-if="ShowFieldFormDrawer"
             class="diy-form-container diy-form-modern-drawer"
-            :class="{ 'diy-form-print-target': IsPrinting, 'diy-form-mobile-fullscreen': diyStore.IsPhoneView }"
+            :class="{ 'diy-form-print-target': IsPrinting, 'diy-form-mobile-fullscreen': diyStore.IsPhoneView, 'diy-form-shell--table': UseTabularFormStyle }"
             :modal-class="GetModernOverlayClass()"
             :modal="true"
             :size="GetOpenFormWidth()"
@@ -1451,7 +1452,7 @@ import _ from "underscore";
 import { isFormMaskBlurEnabled } from "@/utils/form-mask-blur.js";
 import { sanitizeHtml } from "@/utils/safe-html.js";
 import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCode, runV8ButtonVisibilityCodeAsync } from "@/utils/v8-button-visibility";
-import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
+import { resolveFormPresentationConfig, resolveFormStyle } from "./form-presentation-runtime.js";
 import { isModuleBannerHidden } from "./utils/module-banner-visibility.js";
 import { getFormRecordDisplayTitle } from "./field-display-value.js";
 import { getFormFieldSuggestions, revealFormField } from "./form-field-search.js";
@@ -1506,6 +1507,9 @@ export default {
             // 统一由 DiyForm 承载 Detail/Edit/View。历史 ViewSchema 继续保留在
             // 数据库中作为迁移源，但不再分叉字段事件、权限和表单呈现链。
             return false;
+        },
+        UseTabularFormStyle() {
+            return resolveFormStyle(this.CurrentDiyTableModel?.FormStyle) === "Table";
         },
         ShowDesktopFormRight() {
             if (this.diyStore.IsPhoneView || !this.ShowFormRight()) return false;
