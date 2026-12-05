@@ -3,7 +3,7 @@
   "sourceHashFormat": "UTF-8 with LF newlines",
   "boundary": "PC 前端静态配置目录。designerFieldType 是历史设计器默认值，不是服务器允许的建模类型。configPaths 为源码静态路径，动态键、外部 API 语义及跨端支持须查看 sourceFiles 和责任 Skill。defaultConfig 是源码字面量，不是业务推荐值，也不能整体覆盖存量字段。",
   "sources": {
-    "Microi.Client/src/utils/diy.common.js": "8d0b984eb471def8cfabeabe3dcc014db17a0c3ba6c503814e90d9f905bb2804",
+    "Microi.Client/src/utils/diy.common.js": "6f55038964c320141a2ab8be9f6fbf9ba547f5c160cfc8f325d89be47ae62645",
     "Microi.Client/src/utils/file-role-permission.js": "3e802215aa5c6bb06fa389c1f68db9818d53906f3aa4c0c52cd3bfd5461ddd7c",
     "Microi.Client/src/utils/form-switch-value.js": "ca59354805ab14d16b11e6283287ec525b54fb592adef0acecc7748a8a39ad19",
     "Microi.Client/src/views/form-engine/diy-field-component/AiChatPanel.vue": "5699abfe2e9145be5a5e807940a9fe6f85336e2a3f37e2f28d445e805b31f19f",
