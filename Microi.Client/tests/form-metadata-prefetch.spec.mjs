@@ -201,6 +201,7 @@ test("form preview shows available field values and leaves missing, denied and c
                 field("Enabled", { Component: "Switch" }), field("OtherTab", { Tab: "next" }),
                 field("Hidden"), field("AccessLimited"), field("Password"), field("Photo", { Component: "ImgUpload" }),
                 field("Metadata"), field("Template", { V8TmpEngineForm: "return 1" }),
+                field("MaskedValue", { V8TmpEngineTable: "return '***'" }), field("ApiKey"),
                 field("Status", { Component: "Select", Data: '[{"Key":"active","Label":"启用"}]' }),
                 field("Owner", { Component: "Select" })
             ],
@@ -211,7 +212,8 @@ test("form preview shows available field values and leaves missing, denied and c
     const row = {
         Id: "row-1", Name: "列表名称", Count: 0, Enabled: false, Hidden: "隐藏",
         AccessLimited: "受限", Password: "敏感", Photo: "https://file.example.test/private",
-        Metadata: { Key: "复杂内容" }, Template: "列表模板结果", Status: "active", Owner: "foreign-key"
+        Metadata: { Key: "复杂内容" }, Template: "列表模板结果", MaskedValue: "原值", ApiKey: "内部凭据",
+        Status: "active", Owner: "foreign-key"
     };
     const options = { hideFields: ["Hidden"] };
     const preview = buildListFormPreview(metadata, row, options);
@@ -219,7 +221,8 @@ test("form preview shows available field values and leaves missing, denied and c
     assert.deepEqual(preview.tabs, ["基本资料", "其他"]);
     assert.deepEqual(preview.fields.map(item => [item.name, item.value]), [
         ["Name", "列表名称"], ["Count", "0"], ["Notes", ""], ["Enabled", "否"],
-        ["Password", ""], ["Photo", ""], ["Metadata", ""], ["Template", ""], ["Status", "启用"], ["Owner", ""]
+        ["Password", ""], ["Photo", ""], ["Metadata", ""], ["Template", ""],
+        ["MaskedValue", ""], ["ApiKey", ""], ["Status", "启用"], ["Owner", ""]
     ]);
     assert.equal(preview.fields[0].span, 12);
     metadata.table.Data.InFormV8 = "cached-code";

@@ -40,13 +40,14 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
     const values = Object.create(null);
     // 只取普通字段的短标量值。列表装饰、文件地址、选项保存键、模板和自定义控件不进入预览。
     for (const field of visibleFields) {
-        if (!PREVIEW_VALUE_COMPONENTS.has(field.Component) || field.V8TmpEngineForm || !row || !Object.hasOwn(row, field.Name)) continue;
+        if (!PREVIEW_VALUE_COMPONENTS.has(field.Component) || field.V8TmpEngineForm || field.V8TmpEngineTable
+            || !row || !Object.hasOwn(row, field.Name)) continue;
         const config = parseJson(field.Config, {});
         const value = row[field.Name];
         if (config.DevComponentName || config.Password || config.ShowPassword
             || [config.InputType, config.Type, config.TextType, config.Text?.Type]
                 .some(type => typeof type === "string" && type.toLowerCase() === "password")
-            || /pwd|password|passphrase|secret|token|credential|privatekey/i.test(field.Name)
+            || /pwd|password|passphrase|secret|token|credential|(?:api|access|client|private)[_-]?key|connectionstring/i.test(field.Name)
             || !["number", "string", "boolean"].includes(typeof value)
             || (typeof value === "string" && /^\s*[\[{]/.test(value))) continue;
         values[field.Name] = typeof value === "string" ? value.slice(0, 240) : value;
