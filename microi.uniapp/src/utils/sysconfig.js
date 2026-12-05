@@ -2,6 +2,7 @@
  * 系统配置缓存工具
  * 提供 SysConfig 的获取、缓存和读取
  */
+import { computed, shallowRef } from 'vue'
 import { applyRuntimeSysConfig, getPlatformSysConfigResult } from './request.js'
 import appConfig from '../config.js'
 import {
@@ -31,10 +32,11 @@ let aiFlagState = {
   checkedAt: 0,
   enabled: true
 }
-let messageTabBarFlagState = {
+const messageTabBarFlagState = shallowRef({
   checkedAt: 0,
-  enabled: true
-}
+  enabled: null
+})
+export const messageTabBarEnabled = computed(() => messageTabBarFlagState.value.enabled === true)
 let inviteEntryFlagState = {
   checkedAt: 0,
   enabled: true
@@ -51,7 +53,7 @@ export function resetSysConfigRuntimeCache() {
   inviteEntryFlagRequest = null
   aiModelFlagRequest = null
   aiFlagState = { checkedAt: 0, enabled: true }
-  messageTabBarFlagState = { checkedAt: 0, enabled: true }
+  messageTabBarFlagState.value = { checkedAt: 0, enabled: null }
   inviteEntryFlagState = { checkedAt: 0, enabled: true }
   aiModelFlagState = { checkedAt: 0, enabled: false }
   try { uni.removeStorageSync(CACHE_KEY) } catch (error) {}
@@ -155,21 +157,22 @@ export async function getAiAssistantEnabled(options = {}) {
  */
 export async function getMessageTabBarEnabled(options = {}) {
   const force = options === true || (options && options.refresh === true)
-  const fresh = messageTabBarFlagState.checkedAt && Date.now() - messageTabBarFlagState.checkedAt < AI_FLAG_EXPIRE
-  if (!force && fresh) return messageTabBarFlagState.enabled
+  const { checkedAt, enabled: cachedEnabled } = messageTabBarFlagState.value
+  const fresh = checkedAt && Date.now() - checkedAt < AI_FLAG_EXPIRE
+  if (!force && fresh) return cachedEnabled
   if (messageTabBarFlagRequest) return messageTabBarFlagRequest
 
   messageTabBarFlagRequest = (async () => {
     const config = await getSysConfig({ refresh: true })
     const enabled = isMessageTabBarVisible(config)
-    messageTabBarFlagState = { checkedAt: Date.now(), enabled }
+    messageTabBarFlagState.value = { checkedAt: Date.now(), enabled }
     return enabled
   })()
 
   try {
     return await messageTabBarFlagRequest
   } catch (error) {
-    messageTabBarFlagState = { checkedAt: Date.now(), enabled: true }
+    messageTabBarFlagState.value = { checkedAt: Date.now(), enabled: true }
     return true
   } finally {
     messageTabBarFlagRequest = null

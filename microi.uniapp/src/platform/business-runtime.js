@@ -5,6 +5,7 @@ import { getBusinessEntry, getBusinessModule, getRoleProfile } from '@/platform/
 import { cachedRequest } from '@/platform/cache.js'
 import { formatRegionValue, formatStructuredValue } from '@/platform/display.js'
 import {
+  isBusinessEntryVisibleForRole,
   requiresAuthorizedMenuContext,
   resolveBusinessMenuPermission,
   selectAuthorizedMenu
@@ -171,6 +172,52 @@ export function buildModuleFilterPayload(moduleConfig, options = {}) {
   return payload
 }
 
+function moduleListKey(config, menuId, authorizedMenu) {
+  return String(config.moduleEngineKey || config.ModuleEngineKey || authorizedMenu?.ModuleEngineKey ||
+    menuId || config.key || config.table || '').trim()
+}
+
+function buildStandardModuleListPayload(moduleConfig, options, moduleEngineKey, menuId) {
+  const payload = { ...buildModuleFilterPayload(moduleConfig, options), ModuleEngineKey: moduleEngineKey }
+  if (menuId) payload._SysMenuId = menuId
+  if (options.tableChildAuth) payload._TableChildAuth = options.tableChildAuth
+  if (options.countOnly && menuId && !options.tableChildAuth) {
+    return { ...payload, Action: 'GetTableDataCount' }
+  }
+  if (Array.isArray(moduleConfig.selectFields) && moduleConfig.selectFields.length) {
+    payload._SelectFields = moduleConfig.selectFields
+  }
+  return {
+    ...payload,
+    Action: 'GetTableData',
+    _PageIndex: Number(options.pageIndex || 1),
+    _PageSize: Number(options.pageSize || moduleConfig.pageSize || 15),
+    _OrderBy: options.orderBy || moduleConfig.defaultOrderBy || 'CreateTime',
+    _OrderByType: options.orderType || moduleConfig.defaultOrderType || 'DESC'
+  }
+}
+
+function firstModulePageKey(config, payload) {
+  const { _SelectFields, ...criteria } = payload
+  return JSON.stringify([currentIdentityKey(), String(config.table || '').toLowerCase(), criteria])
+}
+
+export function prefetchFirstModulePage(config, options = {}) {
+  // 已授权表模型确定查询替换后才发起请求。自定义查询和子表继续等待完整配置。
+  if (!config.menuId || !config.tableModel?.Id || options.tableChildAuth || config.listApiEngineKey) return null
+  try {
+    if (resolveListReadApi(config)) return null
+  } catch {
+    return null
+  }
+  const firstPage = { ...options, pageIndex: 1 }
+  const payload = buildStandardModuleListPayload(config, firstPage, moduleListKey(config, config.menuId), config.menuId)
+  return {
+    key: firstModulePageKey(config, payload),
+    pending: loadModuleRows(config, firstPage).then(result => ({ result }), error => ({ error }))
+  }
+}
+
 export async function loadModuleRows(moduleConfig, options = {}) {
   const pageIndex = Number(options.pageIndex || 1)
   const pageSize = Number(options.pageSize || moduleConfig.pageSize || 15)
@@ -216,43 +263,20 @@ export async function loadModuleRows(moduleConfig, options = {}) {
   if (!delegatedTableChildModuleQuery && requiresAuthorizedMenuContext(moduleConfig) && !menuId) {
     throw new Error('当前账号无权查看该业务数据')
   }
-  const moduleEngineKey = String(
-    moduleConfig.moduleEngineKey ||
-    moduleConfig.ModuleEngineKey ||
-    authorizedMenu && authorizedMenu.ModuleEngineKey ||
-    // 本地业务代号只用于页面路由；后端查询优先使用真实授权菜单，避免把
-    // 静态入口 key 误当 ModuleEngineKey。无菜单上下文的旧入口保留原有回退。
-    menuId ||
-    moduleConfig.key ||
-    moduleConfig.table ||
-    ''
-  ).trim()
+  // 保留实际授权菜单标识，无菜单上下文的旧入口仍使用原有模块 Key。
+  const moduleEngineKey = moduleListKey(moduleConfig, menuId, authorizedMenu)
   if (!moduleEngineKey) throw new Error('业务模块未配置菜单标识')
-  const payload = {
-    ...buildModuleFilterPayload(moduleConfig, options),
-    ModuleEngineKey: moduleEngineKey,
-    _PageIndex: pageIndex,
-    _PageSize: pageSize,
-    _OrderBy: options.orderBy || moduleConfig.defaultOrderBy || 'CreateTime',
-    _OrderByType: options.orderType || moduleConfig.defaultOrderType || 'DESC'
+  const payload = buildStandardModuleListPayload(moduleConfig, options, moduleEngineKey, menuId)
+  const prefetched = options.prefetchedPage
+  if (prefetched && prefetched.key === firstModulePageKey(moduleConfig, payload)) {
+    const { result, error } = await prefetched.pending
+    if (error) throw error
+    // 卡片字段由完整配置决定。预取结果缺字段时按实际投影重新加载。
+    if (!result.stale && result.rows.every(row =>
+      (moduleConfig.selectFields || []).every(field => Object.prototype.hasOwnProperty.call(row, field)))) return result
   }
-  if (menuId) payload._SysMenuId = menuId
-  if (Array.isArray(moduleConfig.selectFields) && moduleConfig.selectFields.length) {
-    payload._SelectFields = moduleConfig.selectFields
-  }
-  if (options.tableChildAuth) payload._TableChildAuth = options.tableChildAuth
-  const requestKey = [
-    'module', currentIdentityKey(), moduleEngineKey, menuId, delegatedTableChildModuleQuery ? 'table-child' : '', moduleConfig.table,
-    pageIndex, pageSize, options.keyword || '', options.status ?? '',
-    options.period || 'all', options.orderBy || '', options.orderType || '',
-    JSON.stringify(moduleConfig.selectFields || []),
-    JSON.stringify(options.customRange || []), JSON.stringify(payload._Where),
-    JSON.stringify(options.tableChildAuth || {})
-  ].join(':')
-  const cached = await cachedRequest(requestKey, () => post('/apiengine/platform-module-data', {
-    ...payload,
-    Action: 'GetTableData'
-  }, true), {
+  const requestKey = `module:${JSON.stringify([currentIdentityKey(), moduleConfig.table, payload])}`
+  const cached = await cachedRequest(requestKey, () => post('/apiengine/platform-module-data', payload, true), {
     maxAge: Number(options.cacheAge ?? (pageIndex === 1 ? 45 * 1000 : 10 * 1000)),
     refresh: options.refresh === true,
     allowStale: true
@@ -261,16 +285,21 @@ export async function loadModuleRows(moduleConfig, options = {}) {
   if (!response || response.Code !== 1) {
     throw new Error((response && response.Msg) || '业务数据加载失败')
   }
+  const count = Number(response.DataCount ?? 0)
+  if (payload.Action === 'GetTableDataCount' &&
+      (!/^\d+$/.test(String(response.DataCount)) || !Number.isSafeInteger(count))) {
+    throw new Error('列表计数未返回有效总数')
+  }
   return {
     rows: Array.isArray(response.Data) ? response.Data : [],
-    count: Number(response.DataCount || 0),
+    count,
     append: response.DataAppend || {},
     stale: cached.stale === true
   }
 }
 
 export async function loadModulePeriodCounts(moduleConfig, options = {}, settings = {}) {
-  const { knownCounts = {}, isCurrent = () => true, concurrency = 3 } = settings
+  const { knownCounts = {}, isCurrent = () => true, concurrency = 3, countOnly = false, onCount } = settings
   const periods = PERIOD_OPTIONS.filter((item) =>
     (item.value !== 'custom' || options.customRange) && !Object.prototype.hasOwnProperty.call(knownCounts, item.value)
   )
@@ -282,12 +311,16 @@ export async function loadModulePeriodCounts(moduleConfig, options = {}, setting
       try {
         const result = await loadModuleRows(moduleConfig, {
           ...options,
+          countOnly,
           pageIndex: 1,
           pageSize: 1,
           period: item.value,
           customRange: item.value === 'custom' ? options.customRange : null
         })
-        counts[item.value] = Number(result.count || 0)
+        if (!countOnly || !result.stale) {
+          counts[item.value] = result.count
+          if (isCurrent()) onCount?.(item.value, result.count)
+        }
       } catch (error) {}
     }
   }
@@ -437,6 +470,7 @@ export async function findPreferredMenu(aliases = [], tableName = '', refresh = 
 export async function canOpenBusinessEntry(key, refresh = false) {
   if (!requireLogin()) return false
   const entry = getBusinessEntry(key) || {}
+  if (entry.visibleForRole && !isBusinessEntryVisibleForRole(entry, getRoleProfile(getUser() || {}))) return false
   const moduleConfig = getBusinessModule(key) || {}
   const permission = resolveBusinessMenuPermission(entry, moduleConfig)
   if (!permission) return true

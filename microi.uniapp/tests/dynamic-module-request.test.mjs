@@ -7,11 +7,11 @@ import { requiresAuthorizedMenuContext, selectAuthorizedMenu } from '../src/plat
 const source = fs.readFileSync(new URL('../src/platform/business-runtime.js', import.meta.url), 'utf8')
   .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
   .replace(/export default[\s\S]*$/, '').replace(/export /g, '')
-function createRuntime({ menus = [], response = { Code: 1, Data: [], DataCount: 0 } } = {}) {
+function createRuntime({ menus = [], response = { Code: 1, Data: [], DataCount: 0 }, readApi = () => '' } = {}) {
   const calls = []
   const context = {
     appConfig: {}, getUser: () => ({ Id: 'employee' }), tenantRuntime: {},
-    resolveListReadApi: () => '', requiresAuthorizedMenuContext, selectAuthorizedMenu,
+    resolveListReadApi: readApi, requiresAuthorizedMenuContext, selectAuthorizedMenu,
     uni: { getStorageSync: () => '', setStorageSync() {} },
     cachedRequest: async (_key, run) => ({ data: await run() }),
     post: async (url, body) => {
@@ -106,6 +106,76 @@ test('筛选变化后，尚未发出的旧日期统计无需继续查询', async
   assert.equal(calls.length, 1)
 })
 
+test('日期角标可在原菜单内只查询总数，保留筛选、时间字段和真实零值', async () => {
+  const { context, calls } = createRuntime({ response: body => ({
+    Code: 1, Data: null, DataCount: body._SearchDateTime ? 0 : 12
+  }) })
+  const config = {
+    menuId: 'proposal-menu', table: 'proposal', statusField: 'State', periodField: 'BusinessDate',
+    defaultOrderBy: 'CreateTime', selectFields: ['Id', 'Title'], fixedWhere: [{ Name: 'Owner', Type: '=', Value: 'visible' }]
+  }
+  const counts = await context.loadModulePeriodCounts(config, {
+    keyword: '方案', status: '进行中',
+    customRange: ['2026-11-01 00:00:00', '2026-11-30 23:59:59']
+  }, { countOnly: true, knownCounts: { today: 4 }, concurrency: 1 })
+  assert.equal(counts.today, 4)
+  assert.equal(counts.all, 12)
+  assert.equal(counts.custom, 0)
+  assert.equal(calls.length, 7)
+  assert.ok(calls.every(body => body.Action === 'GetTableDataCount' &&
+    body._SysMenuId === 'proposal-menu' && body.ModuleEngineKey === 'proposal-menu' &&
+    body._Keyword === '方案' && body._Where[0].Name === 'Owner' && body._Where[1].Name === 'State' &&
+    !('_PageSize' in body) && !('_SelectFields' in body) && !('_OrderBy' in body)))
+  assert.deepEqual(Array.from(calls.at(-1)._SearchDateTime.BusinessDate),
+    ['2026-11-01 00:00:00', '2026-11-30 23:59:59'])
+})
+
+test('日期计数失败或缺少总数时不显示伪造的零值', async () => {
+  const { context, calls } = createRuntime({ response: body => body._SearchDateTime
+    ? { Code: 0, Msg: '无权读取' }
+    : { Code: 1, Data: null } })
+  const counts = await context.loadModulePeriodCounts({ menuId: 'proposal-menu', table: 'proposal' }, {},
+    { countOnly: true, knownCounts: { today: 0 }, concurrency: 1 })
+  assert.deepEqual(Object.entries(counts), [['today', 0]])
+  assert.equal(calls.length, 6)
+})
+
+test('首屏预取复用相同菜单、排序和筛选，并核对配置后的字段', async () => {
+  const { context, calls } = createRuntime({
+    response: { Code: 1, Data: [{ Id: 'first', Title: '方案' }], DataCount: 16 }
+  })
+  const config = { table: 'proposal', menuId: 'proposal-menu', tableModel: { Id: 'table' } }
+  const options = { keyword: '方案', orderBy: 'CreateTime' }
+  const prefetchedPage = context.prefetchFirstModulePage(config, options)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]._PageIndex, 1)
+  const first = await context.loadModuleRows({ ...config, selectFields: ['Id', 'Title'] }, { ...options, prefetchedPage })
+  assert.equal(first.rows[0].Id, 'first')
+  assert.equal(first.count, 16)
+  assert.equal(calls.length, 1)
+  await context.loadModuleRows(config, { ...options, pageIndex: 2, prefetchedPage })
+  assert.equal(calls[1]._PageIndex, 2)
+  await context.loadModuleRows(config, { ...options, keyword: '新筛选', prefetchedPage })
+  assert.equal(calls[2]._Keyword, '新筛选')
+  await context.loadModuleRows({ ...config, selectFields: ['Id', 'OtherField'] }, { ...options, prefetchedPage })
+  assert.deepEqual(Array.from(calls[3]._SelectFields), ['Id', 'OtherField'])
+})
+
+test('预取必须有授权表模型，自定义查询保留原入口，权限失败不重复发请求', async () => {
+  const { context, calls } = createRuntime({
+    response: { Code: 0, Msg: '无权读取' },
+    readApi: config => config.tableModel?.ApiReplace || ''
+  })
+  const config = { table: 'proposal', menuId: 'proposal-menu', tableModel: { Id: 'table' } }
+  assert.equal(context.prefetchFirstModulePage({ ...config, menuId: '' }), null)
+  assert.equal(context.prefetchFirstModulePage({ ...config, tableModel: undefined }), null)
+  assert.equal(context.prefetchFirstModulePage({ ...config, tableModel: { Id: 'table', ApiReplace: 'custom' } }), null)
+  assert.equal(calls.length, 0)
+  const prefetchedPage = context.prefetchFirstModulePage(config)
+  await assert.rejects(context.loadModuleRows(config, { prefetchedPage }), /无权读取/)
+  assert.equal(calls.length, 1)
+})
+
 test('当前业务菜单仅查询本表定义，关联字段并行加载，并复用旧菜单补查到的表模型', async () => {
   const registry = fs.readFileSync(new URL('../src/platform/module-registry.js', import.meta.url), 'utf8')
     .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
@@ -122,6 +192,7 @@ test('当前业务菜单仅查询本表定义，关联字段并行加载，并�
     } } },
     loadNativeFormDefinition: (table, refresh, options) => {
       calls.push(['definition', table, refresh, options.menuId, options.moduleEngineKey, options.tableModel])
+      options.onTableModel?.(tableModel)
       return definitionReady
     },
     loadNativeModuleFields: async (menu, options) => {
@@ -138,12 +209,14 @@ test('当前业务菜单仅查询本表定义，关联字段并行加载，并�
   }
   vm.runInNewContext(registry, context)
   const pending = context.loadModuleDefinition('device-menu', true, {
-    authorizedMenu: { Id: 'device-menu', DiyTableId: 'device-table', ModuleEngineKey: 'device-module' }
+    authorizedMenu: { Id: 'device-menu', DiyTableId: 'device-table', ModuleEngineKey: 'device-module' },
+    onTableModel: config => calls.push(['ready', config.menuId, config.tableModel])
   })
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(calls, [
     ['table', 'device-table', 'device-menu'],
     ['definition', 'Diy_KehuSB', true, 'device-menu', 'device-module', tableModel],
+    ['ready', 'device-menu', tableModel],
     ['joined', 'device-menu', 'device-module']
   ])
   resolveDefinition({ fields: [] })

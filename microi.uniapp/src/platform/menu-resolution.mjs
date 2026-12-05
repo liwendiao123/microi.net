@@ -52,6 +52,10 @@ export function requiresAuthorizedMenuContext(moduleConfig = {}) {
     !normalize(moduleConfig.listApiEngineKey)
 }
 
+export function isBusinessEntryVisibleForRole(entry, role) {
+  return entry?.visibleForRole?.(role) !== false
+}
+
 export function resolveBusinessMenuPermission(entry = {}, moduleConfig = {}) {
   const explicit = entry.menuPermission || moduleConfig.menuPermission
   if (explicit) return explicit
