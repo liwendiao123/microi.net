@@ -19,6 +19,56 @@ namespace Microi.Tests.Common;
 public class MicroiTaskSchedulingSharedStoreTests
 {
     [Fact]
+    public async Task IdleQuartzPollReadsNoTenantSettingsAndNewDueWorkIsClaimedOnTheNextPoll()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var connection = Environment.GetEnvironmentVariable("MICROI_TEST_SCHEDULE_MYSQL");
+        Assert.False(string.IsNullOrWhiteSpace(connection), "空闲领取回归需要本任务独立的 MySQL 调度夹具。");
+        await ScheduleFixtureGuard.VerifyMySqlOwnerAsync(new MySqlConnectionStringBuilder(connection));
+
+        var scheduler = "schedule-idle-" + Guid.NewGuid().ToString("N");
+        var modern = new GateStore { States = new() { ["running"] = false } };
+        var legacy = new JobStoreTX();
+        try
+        {
+            await Initialize(modern, connection!, scheduler, "new", typeof(MicroiTenantMySqlDelegate));
+            await Initialize(legacy, connection!, scheduler, "old", typeof(MySQLDelegate));
+            var time = DateTimeOffset.UtcNow;
+            var group = MicroiQuartzScheduledTask.GetTenantGroup("running");
+            await Add(legacy, "running", group, time.AddMinutes(5));
+
+            for (var i = 0; i < 3; i++)
+                Assert.Empty(await modern.AcquireNextTriggers(time, 8, TimeSpan.Zero, cancellation));
+            Assert.Equal(0, modern.SettingsReads);
+
+            // 模拟其它节点插入一个到期作业且没有发送本地 Signal。
+            var due = await Add(legacy, "running", group, time.AddSeconds(-2));
+            var claim = Assert.Single(await modern.AcquireNextTriggers(time, 8, TimeSpan.Zero, cancellation));
+            Assert.Equal(due, claim.Key);
+            Assert.Equal(1, modern.SettingsReads);
+            Assert.Empty(await legacy.AcquireNextTriggers(time, 8, TimeSpan.Zero, cancellation));
+
+            var simultaneous = new HashSet<TriggerKey>();
+            for (var i = 0; i < 24; i++)
+                simultaneous.Add(await Add(legacy, "running", group, time.AddSeconds(-2)));
+            for (var i = 0; i < 3; i++)
+            {
+                var batch = await modern.AcquireNextTriggers(time, 8, TimeSpan.Zero, cancellation);
+                Assert.Equal(8, batch.Count);
+                Assert.All(batch, trigger => Assert.True(simultaneous.Remove(trigger.Key)));
+            }
+            Assert.Empty(simultaneous);
+            Assert.Empty(await legacy.AcquireNextTriggers(time, 8, TimeSpan.Zero, cancellation));
+        }
+        finally
+        {
+            await modern.ClearAllSchedulingData(cancellation);
+            await modern.Shutdown(cancellation);
+            await legacy.Shutdown(cancellation);
+        }
+    }
+
+    [Fact]
     public async Task SharedQuartz_BatchesDueTriggersWithoutDuplicateClaimsOrEarlyFiring()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -321,9 +371,14 @@ public class MicroiTaskSchedulingSharedStoreTests
     private sealed class GateStore : MicroiTaskSchedulingJobStore
     {
         public Dictionary<string, bool> States = new();
+        public int SettingsReads;
         public int SkipLogs;
         public int ReleaseCalls;
-        protected override Task<Dictionary<string, bool>> ReadSchedulingSettings() => Task.FromResult(new Dictionary<string, bool>(States));
+        protected override Task<Dictionary<string, bool>> ReadSchedulingSettings()
+        {
+            SettingsReads++;
+            return Task.FromResult(new Dictionary<string, bool>(States));
+        }
         protected override Task<bool> IsSchedulingDisabled(string tenant) => Task.FromResult(States[tenant]);
         protected override Task WriteSchedulingSkip(string tenant, IOperableTrigger trigger) { SkipLogs++; return Task.CompletedTask; }
         protected override Task ReleaseAcquiredTrigger(ConnectionAndTransactionHolder conn,

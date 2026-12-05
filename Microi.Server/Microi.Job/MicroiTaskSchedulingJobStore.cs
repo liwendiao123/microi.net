@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Quartz;
@@ -21,6 +22,7 @@ namespace Microi.net
         private readonly SemaphoreSlim legacyCatalogLock = new SemaphoreSlim(1, 1);
         private Dictionary<string, string> legacyOwners = new Dictionary<string, string>();
         private DateTimeOffset legacyCatalogAt = DateTimeOffset.MinValue;
+        private int previousPollClaimedWork;
         protected virtual Task<Dictionary<string, bool>> ReadSchedulingSettings() => MicroiTaskSchedulingPolicy.ReadTenantsAsync();
         protected virtual Task<bool> IsSchedulingDisabled(string tenant) => MicroiTaskSchedulingPolicy.IsDisabledAsync(tenant);
         protected virtual Task WriteSchedulingSkip(string tenant, IOperableTrigger trigger) => MicroiDisabledScheduleObserver.WriteSkip(
@@ -111,6 +113,45 @@ namespace Microi.net
                 if (job != null) owners[key.Name] = MicroiTaskSchedulingPolicy.GetTenant(job);
             }
             return owners;
+        }
+
+        public override async Task<IReadOnlyCollection<IOperableTrigger>> AcquireNextTriggers(
+            DateTimeOffset noLaterThan, int maxCount, TimeSpan timeWindow,
+            Dictionary<string, int?> executionLimits, CancellationToken cancellationToken = default)
+        {
+            // 空库轮询仍用原时间窗口。主库只读确认没有到期触发器时，省掉抢占事务及所有租户设置读取。
+            if (Volatile.Read(ref previousPollClaimedWork) == 0 && Delegate is MicroiTenantMySqlDelegate mySql
+                && await ConfirmNoDueMySqlTrigger(mySql, noLaterThan + timeWindow, cancellationToken).ConfigureAwait(false))
+                return Array.Empty<IOperableTrigger>();
+
+            // 连续有活时直接沿用原批量领取能力，避免繁忙节点每轮多发一条探测 SQL。
+            var claimed = await base.AcquireNextTriggers(noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken)
+                .ConfigureAwait(false);
+            Volatile.Write(ref previousPollClaimedWork, claimed.Count == 0 ? 0 : 1);
+            return claimed;
+        }
+
+        private async Task<bool> ConfirmNoDueMySqlTrigger(MicroiTenantMySqlDelegate driver,
+            DateTimeOffset limit, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrEmpty(TablePrefix) || !Regex.IsMatch(TablePrefix, @"\A[A-Za-z0-9_]+\z")) return false;
+            try
+            {
+                using var connection = ConnectionManager.GetConnection(DataSource);
+                await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT 1 FROM {TablePrefix}TRIGGERS WHERE SCHED_NAME=@scheduler "
+                    + "AND TRIGGER_STATE='WAITING' AND NEXT_FIRE_TIME<=@until LIMIT 1";
+                command.CommandTimeout = 1;
+                driver.AddCommandParameter(command, "scheduler", InstanceName);
+                driver.AddCommandParameter(command, "until", limit.UtcTicks);
+                return await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) == null;
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // 数据库异常与未知结果沿用 Quartz 的重试和证据，不能因探测失败误报空闲。
+                return false;
+            }
         }
 
         protected override async Task<IReadOnlyCollection<IOperableTrigger>> AcquireNextTrigger(
