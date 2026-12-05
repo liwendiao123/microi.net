@@ -110,12 +110,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.16",
+  "version": "v8.8.17",
   "serverMinVersion": "9.3.9",
-  "title": "采集与留存设置、网卡与磁盘 I/O",
-  "changeType": "Feature",
-  "content": `${observabilityRuntimeContent} 默认采集开启、日志永久保留。新功能配套 API 9.3.9 和 SaaS 引擎 v8.8.56。`,
-  "releaseTime": observabilityReleaseTime
+  "title": "减少 CDN 持久操作空轮询的数据库写入",
+  "changeType": "Fix",
+  "content": "CDN 调度先从当前租户主库检查是否有可执行、待核实或已到期的操作。空轮次只读，不写入租约。实际操作仍使用原租约、确认与自动解封规则。",
+  "releaseTime": "2026-12-05 11:39:23"
 })
 });
 

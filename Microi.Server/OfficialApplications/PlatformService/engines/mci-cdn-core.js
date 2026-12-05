@@ -1,5 +1,5 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
- * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.1
+ * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.2
  * StopHttp=1。业务编排、持久化操作、白名单、规则评估。云厂商协议由适配器实现。
  * FormEngine 不传 DbTrans，操作状态独立提交，避免云端成功后外层事务回滚丢失回执。
  */
@@ -7,7 +7,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-core
- * Version: v1.2.1
+ * Version: v1.2.2
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -221,7 +221,27 @@ function cmsSubmit(){['Url','Urls','ObjectPath','ObjectType','Command','Domain',
 }
 function cmsStatus(){var op=one('mci_cdn_operation',txt(p.Id));if(!op||obj(op.PayloadJson).Action!=='RefreshCmsMedia')fail('CMS_CDN_OPERATION_NOT_FOUND');return ok(['Running','Unknown','AwaitingVerification'].indexOf(op.Status)>=0?cmsReconcile(op):op);}
 
+function hasDueWorkerOperation(){
+    // 定时任务在多数租户没有待办。先从主库按既有租户和状态索引探测一条，
+    // 避免空轮次写租约。真正处理前仍在取得租约后重新读取操作。
+    return Number(V8.Db.FromSql(
+        'SELECT CASE WHEN EXISTS (SELECT 1 FROM mci_cdn_operation WHERE Tenant=@tenant'
+        + ' AND (IsDeleted=0 OR IsDeleted IS NULL) AND (Status=@pending'
+        + ' OR (Status IN (@running,@unknown,@verifying) AND StartedAt<@stale)'
+        + ' OR (Status=@succeeded AND ExpireAt>0 AND ExpireAt<=@now)))'
+        + ' THEN 1 ELSE 0 END'
+    ).AddInParameter('@tenant',tenant)
+        .AddInParameter('@pending','Pending')
+        .AddInParameter('@running','Running')
+        .AddInParameter('@unknown','Unknown')
+        .AddInParameter('@verifying','AwaitingVerification')
+        .AddInParameter('@succeeded','Succeeded')
+        .AddInParameter('@stale',now-300)
+        .AddInParameter('@now',now).ToScalar())===1;
+}
+
 function worker(){
+    if(!hasDueWorkerOperation())return ok({Idle:true});
     var owner=V8.Method.NewGuid();if(!lease('__worker__','aliyun',owner))return ok({Skipped:'另一个节点正在运行'});
     try {
         var pending=rows('mci_cdn_operation',[['Status','=','Pending']],['Id','Status','PayloadJson','BeforeHash'],1);if(pending.length)return ok(execute(pending[0]));
