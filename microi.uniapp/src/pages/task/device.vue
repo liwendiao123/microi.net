@@ -297,21 +297,27 @@ export default {
         if (!confirmed) return
       }
       this.submitting = true; uni.showLoading({ title: '正在同步', mask: true })
+      let toast
+      let submitted = false
       try {
-        await saveTaskDevice(this.id, this.taskType, {
+        const receipt = await saveTaskDevice(this.id, {
           ...this.form,
           _LocationUpdated: this.locationUpdated
-        }, this.device)
+        }, this.photoFileContext('JieguoTP'))
+        this.device = { ...this.device, FuwuZT: '已完成', FuwuZTZ: '1' }
         let cleared = true
         try { removeTaskDraft(`device:${this.id}`) } catch (error) { cleared = false }
         this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''
         uni.$emit('xjy:task-changed', { id: this.taskId })
-        uni.showToast({ title: cleared ? '设备处理完成' : '设备已提交，草稿清理失败', icon: cleared ? 'success' : 'none' })
-        setTimeout(() => this.goBack(), 650)
+        const message = receipt?.alreadySubmitted ? '设备已提交' : '设备处理完成'
+        toast = { title: cleared ? message : '设备已提交，草稿清理失败', icon: cleared ? 'success' : 'none' }
+        submitted = true
       } catch (error) {
         const saved = this.saveDraft(false)
-        uni.showToast({ title: saved === false ? '提交失败，草稿未保存，请勿退出' : error.message || error.Msg || '提交失败，草稿已保留', icon: 'none' })
+        toast = { title: saved === false ? '提交失败，草稿未保存，请勿退出' : error.message || error.Msg || '提交失败，草稿已保留', icon: 'none' }
       } finally { uni.hideLoading(); this.submitting = false }
+      uni.showToast(toast)
+      if (submitted) setTimeout(() => this.goBack(), 650)
     },
     goBack() { uni.navigateBack() }
   }

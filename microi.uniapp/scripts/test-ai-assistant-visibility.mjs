@@ -85,3 +85,11 @@ test('mobile entry switches are wired to both tabBar runtimes and the profile in
   assert.match(app, /mciMessageTabBarEnabled: true/)
   assert.match(theme, /tabBar\.syncSelectedFromRoute\(\)/)
 })
+
+test('the workspace header uses the resolved message tabBar visibility for rendering and navigation', async () => {
+  const workspace = await readFile(resolve(projectRoot, 'src/pages/workspace/index.vue'), 'utf8')
+
+  assert.match(workspace, /<view v-if="messagesVisible"[^>]+@tap="goMessages"/)
+  assert.match(workspace, /messagesVisible\(\)\s*\{\s*return this\.featureEnabled\('messages'\) && messageTabBarEnabled\.value/)
+  assert.match(workspace, /goMessages\(\)\s*\{\s*if \(!this\.messagesVisible\) return/)
+})

@@ -6,6 +6,16 @@
       <text>{{ error }}</text>
       <view @tap="loadData"><text>重新加载</text></view>
     </view>
+    <scroll-view v-else-if="receiptRequestId" class="repair-scroll" scroll-y>
+      <view class="section-band receipt-section">
+        <view class="section-head"><text>本次报修回执</text><text>{{ receipt.Status || '待查询' }}</text></view>
+        <view v-if="receipt.Number" class="form-row"><text>售后服务编号</text><text>{{ receipt.Number }}</text></view>
+        <view v-if="receipt.CreatedAt" class="form-row"><text>提交时间</text><text>{{ receipt.CreatedAt }}</text></view>
+        <text v-if="receiptError" class="selected-device-note">{{ receiptError }}</text>
+        <button class="scan-repair-button" :disabled="receiptLoading" @tap="loadReceipt">{{ receiptLoading ? '正在刷新' : '刷新进度' }}</button>
+        <button class="scan-repair-button" @tap="closeReceipt">返回报修</button>
+      </view>
+    </scroll-view>
     <scroll-view v-else class="repair-scroll" scroll-y>
       <view v-if="!directRepair" class="device-band">
         <image src="/static/xjy/business/shebei.png" mode="aspectFit" />
@@ -17,23 +27,29 @@
       </view>
 
       <view v-if="directRepair" class="section-band device-section">
-        <view class="form-row form-row--picker" hover-class="type-option--pressed" @tap="openDevicePicker">
+        <view class="form-row form-row--picker device-model-row" :class="{ 'device-model-row--scan': scanAvailable }" hover-class="type-option--pressed" @tap="openDevicePicker">
           <text><text class="required">*</text>设备型号</text>
           <text :class="{ placeholder: !deviceId }">{{ deviceLoading ? '正在加载设备…' : deviceLabel || '请选择报修设备' }}</text>
-          <text>›</text>
+          <text class="device-model-arrow">›</text>
+          <button v-if="scanAvailable" class="device-scan-button" :disabled="scanning || deviceLoading || submitting" aria-label="扫码报修" @tap.stop="scanDevice">
+            <image class="repair-scan-icon" :src="repairScanIcon" mode="aspectFit" aria-hidden="true" />
+          </button>
         </view>
-        <text v-if="deviceId" class="selected-device-note">{{ [device.ShebeiBH, device.KehuMC, device.AnzhuangWZ].filter(Boolean).join(' · ') }}</text>
-        <text v-else class="selected-device-note">请从当前账号有权查看的设备中选择</text>
+        <text v-if="deviceId" class="selected-device-note">{{ [device.ShebeiBH, device.AnzhuangWZ].filter(Boolean).join(' · ') }}</text>
+        <view v-if="lastReceiptRequestId" class="repair-device-actions">
+          <button v-if="lastReceiptRequestId" class="scan-repair-button" @tap="showReceipt(lastReceiptRequestId)">上次报修进度</button>
+        </view>
       </view>
 
       <view class="section-band">
         <view class="section-head"><text>联系信息</text><text>用于售后人员上门联系</text></view>
-        <view class="form-row"><text><text class="required">*</text>联系人</text><input v-model="form.contact" placeholder="请输入联系人" /></view>
-        <view class="form-row"><text>手机号码</text><input v-model="form.phone" type="number" maxlength="11" placeholder="请输入手机号码" /></view>
+        <view class="form-row"><text><text class="required">*</text>联系人</text><input v-model="form.contact" :disabled="!deviceId || !!scanSelection" :placeholder="scanSelection ? '请完善本人姓名' : '请输入联系人'" maxlength="50" /></view>
+        <view class="form-row"><text><text v-if="scanSelection" class="required">*</text>手机号码</text><input v-model="form.phone" :disabled="!deviceId || !!scanSelection" :placeholder="scanSelection ? '请绑定本人手机号' : '请输入手机号码'" type="number" maxlength="11" /></view>
+        <text v-if="scanSelection && repairProtocolReady && (!form.contact || !form.phone)" class="selected-device-note">请在「我的」→「个人资料」补全账号资料</text>
         <mci-region-picker v-model="form.region">
           <view class="form-row form-row--picker"><text><text class="required">*</text>省市区</text><text :class="{ placeholder: !form.region.length }">{{ regionText || '请选择所在省市区' }}</text><text>›</text></view>
         </mci-region-picker>
-        <view class="form-row"><text><text class="required">*</text>详细地址</text><input v-model="form.address" placeholder="请输入详细地址" /></view>
+        <view class="form-row"><text><text class="required">*</text>详细地址</text><textarea v-model="form.address" class="repair-address" auto-height maxlength="200" placeholder="请输入详细地址" /></view>
       </view>
 
       <view class="section-band">
@@ -68,9 +84,9 @@
     </scroll-view>
 
     <template #fixed>
-      <view v-if="!loading && !error" class="submit-bar">
-        <view class="submit-tip"><text>提交后可在“售后任务”跟踪进度</text></view>
-        <view class="submit-button" :class="{ disabled: submitting || deviceLoading || !deviceId }" :aria-disabled="submitting || deviceLoading || !deviceId" hover-class="submit-button--pressed" @tap="submit">
+      <view v-if="!loading && !error && !receiptRequestId" class="submit-bar">
+        <view class="submit-tip"><text>{{ scanSelection ? '提交后可查看本次报修回执' : '提交后可在“售后任务”跟踪进度' }}</text></view>
+        <view class="submit-button" :class="{ disabled: submitting || scanning || deviceLoading || !deviceId }" :aria-disabled="submitting || scanning || deviceLoading || !deviceId" hover-class="submit-button--pressed" @tap="submit">
           <image src="/static/xjy/user/my-baoxiu.png" mode="aspectFit" />
           <text>{{ submitting ? '提交中' : '提交报修' }}</text>
         </view>
@@ -109,12 +125,27 @@
 </template>
 
 <script>
+import appConfig from '@/config.js'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
-import { V8, getUser, post } from '@/utils/request.js'
+import { getUser, post } from '@/utils/request.js'
 import { callApiEngine, findMenu, loadModuleRows, requireLogin } from '@/platform/business-runtime.js'
 import { initializeAuthenticatedPage } from '@/platform/login-navigation.mjs'
 import { getBusinessModule } from '@/platform/business.js'
+import { publicAssetUrl } from '@/platform/display.js'
+
+function parseRepairQr(value) {
+  const match = String(value || '').trim().match(/^https:\/\/qr2xcx\.jifulii\.com\/?\?shebeiId=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-hjkmnp-tv-z]{26})(?:&repairCode=([a-f0-9]{64}))?$/i)
+  return match ? { RepairDeviceId: match[1], RepairCode: match[2] || '' } : null
+}
+
+function scanPreviewError(result) {
+  const message = String(result?.Msg || '')
+  if (message.includes('登录信息或设备编号无效，请重新进入设备列表后报修')) {
+    return '当前服务器尚未启用扫码报修，请稍后再试'
+  }
+  return message || '无法识别该设备'
+}
 
 function parseRegion(value) {
   if (!value) return []
@@ -140,6 +171,8 @@ export default {
       deviceId: '',
       device: {},
       deviceLoading: false,
+      scanning: false,
+      scanSelection: null,
       deviceRequestId: 0,
       devicePickerVisible: false,
       deviceKeyword: '',
@@ -151,7 +184,6 @@ export default {
       deviceListError: '',
       deviceListRequestId: 0,
       deviceSearchTimer: null,
-      customer: {},
       repairTypes: [],
       loading: true,
       authInitialized: false,
@@ -159,6 +191,13 @@ export default {
       submitting: false,
       repairRequestId: '',
       repairRequestPayload: '',
+      repairProtocolReady: false,
+      profileRequestId: 0,
+      lastReceiptRequestId: '',
+      receiptRequestId: '',
+      receiptLoading: false,
+      receipt: {},
+      receiptError: '',
       error: '',
       form: { contact: '', phone: '', region: [], address: '', types: [], otherType: '', reason: '', images: '', videos: '' },
       uncommittedFileContext: UNCOMMITTED_PRIVATE_FILE_CONTEXT
@@ -166,7 +205,14 @@ export default {
   },
   computed: {
     deviceLabel() { return this.device.ShebeiXH || this.device.ShebeiMC || this.device.ShangpinMC || this.device.ShebeiBH || '' },
-    regionText() { return this.form.region.join(' / ') }
+    regionText() { return this.form.region.join(' / ') },
+    repairScanIcon() { return publicAssetUrl(appConfig.cdnAssets.scan) },
+    scanAvailable() {
+      // #ifdef H5
+      return false
+      // #endif
+      return typeof uni.scanCode === 'function'
+    }
   },
   onLoad(options) {
     // 显式入口标记隔离新流程，设备详情/列表原有的 deviceId、id 链接继续展示设备信息。
@@ -174,11 +220,16 @@ export default {
     this.deviceId = this.directRepair ? '' : decodeURIComponent(options.deviceId || options.id || '')
     return this.initializeAfterLogin()
   },
-  onShow() { if (!this.authInitialized) return this.initializeAfterLogin() },
+  onShow() {
+    if (!this.authInitialized) return this.initializeAfterLogin()
+    this.refreshReceiptLink()
+    if (this.scanSelection) return this.fillAccountContact()
+  },
   onUnload() {
     clearTimeout(this.deviceSearchTimer)
     this.deviceRequestId += 1
     this.deviceListRequestId += 1
+    this.profileRequestId += 1
   },
   methods: {
     initializeAfterLogin() { return initializeAuthenticatedPage(this, requireLogin, this.loadData) },
@@ -197,7 +248,7 @@ export default {
       return config
     },
     openDevicePicker() {
-      if (this.submitting || this.deviceLoading) return
+      if (this.submitting || this.deviceLoading || this.scanning) return
       this.devicePickerVisible = true
       this.deviceKeyword = ''
       this.searchDevices()
@@ -253,37 +304,113 @@ export default {
     clearDevice() {
       this.deviceId = ''
       this.device = {}
-      this.customer = {}
+      this.scanSelection = null
       Object.assign(this.form, { contact: '', phone: '', region: [], address: '' })
     },
-    fillContact() {
-      const source = { ...this.device, ...this.customer }
-      // 报修录入的是本次上门联系信息，与任务列表使用同一组安装联系字段。
-      this.form.contact = source.AnzhuangLXR || ''
-      this.form.phone = source.AnzhuangLXRDH || ''
-      this.form.region = parseRegion(source.Chengshi)
-      this.form.address = source.XiangxiDZ || source.Dizhi || source.AnzhuangWZ || ''
+    refreshReceiptLink() {
+      const user = getUser() || {}
+      this.lastReceiptRequestId = user.Id && typeof uni.getStorageSync === 'function'
+        ? uni.getStorageSync(this.receiptStorageKey(user.Id)) || '' : ''
+    },
+    async fillAccountContact() {
+      const selection = this.scanSelection
+      if (!selection) return
+      const user = getUser() || {}
+      const refreshId = ++this.profileRequestId
+      this.repairProtocolReady = false
+      this.form.contact = ''
+      this.form.phone = ''
+      try {
+        const result = await callApiEngine('shenqing_shouhou', { Action: 'Profile' })
+        if (refreshId !== this.profileRequestId || selection !== this.scanSelection || user.Id !== (getUser() || {}).Id) return
+        if (Number(result?.Code) !== 1 || result.Data?.Protocol !== 'AccountRepair/1' || result.Data.Id !== user.Id) return
+        this.form.contact = String(result.Data.Name || '').trim()
+        this.form.phone = String(result.Data.Phone || '').trim()
+        this.repairProtocolReady = true
+      } catch (error) {}
+    },
+    receiptStorageKey(userId) { return `xjy:last-scan-repair:${userId}` },
+    async loadManualDevice(id) {
+      const result = await callApiEngine('shenqing_shouhou', { Action: 'ManualPreview', RepairDeviceId: id })
+      if (Number(result?.Code) !== 1 || String(result.Data?.Id || '') !== id) {
+        throw new Error(result?.Msg || '设备订单安装资料加载失败')
+      }
+      return result.Data
+    },
+    applyManualDevice(id, device) {
+      this.deviceId = id
+      this.device = device
+      this.scanSelection = null
+      Object.assign(this.form, {
+        contact: String(device.Contact || ''),
+        phone: String(device.Phone || ''),
+        region: parseRegion(device.Region),
+        address: String(device.Address || '')
+      })
+    },
+    confirmDeviceChange(nextId) {
+      if (!this.deviceId || this.deviceId === nextId) return Promise.resolve(true)
+      const { reason, types, otherType, images, videos } = this.form
+      if (!reason && !types.length && !otherType && ['', '[]'].includes(images) && ['', '[]'].includes(videos)) return Promise.resolve(true)
+      return new Promise(resolve => uni.showModal({
+        title: '更换报修设备',
+        content: '已填写的故障描述和附件将保留，请确认这些资料适用于新设备。',
+        confirmText: '确认更换',
+        success: result => resolve(result.confirm === true),
+        fail: () => resolve(false)
+      }))
+    },
+    async scanDevice() {
+      if (this.scanning || this.deviceLoading || this.submitting || !this.scanAvailable || !requireLogin()) return
+      const requestId = ++this.deviceRequestId
+      this.scanning = true
+      try {
+        const scanned = await new Promise((resolve, reject) => uni.scanCode({
+          onlyFromCamera: false, scanType: ['qrCode'], success: resolve, fail: reject
+        }))
+        if (requestId !== this.deviceRequestId) return
+        const selection = parseRepairQr(scanned.result)
+        if (!selection) throw new Error('请扫描设备列表生成的设备二维码')
+        this.deviceLoading = true
+        const result = await callApiEngine('shenqing_shouhou', { Action: 'ScanPreview', ...selection })
+        if (requestId !== this.deviceRequestId) return
+        if (!result || Number(result.Code) !== 1 || String(result.Data?.Id || '').toLowerCase() !== selection.RepairDeviceId.toLowerCase()) {
+          throw new Error(scanPreviewError(result))
+        }
+        if (!await this.confirmDeviceChange(result.Data.Id) || requestId !== this.deviceRequestId) return
+        const sameScan = this.scanSelection && this.deviceId === result.Data.Id
+        this.closeDevicePicker()
+        this.deviceId = result.Data.Id
+        this.device = { ShebeiXH: result.Data.ShebeiXH, ShebeiBH: result.Data.ShebeiBH, AnzhuangWZ: result.Data.Address }
+        this.scanSelection = selection
+        if (!sameScan) {
+          this.form.region = parseRegion(result.Data.Region)
+          this.form.address = result.Data.Address || ''
+        }
+        await this.fillAccountContact()
+      } catch (error) {
+        if (requestId === this.deviceRequestId && !String(error?.errMsg || '').includes('cancel')) {
+          uni.showToast({ title: error.message || '无法打开扫码，请检查相机权限后重试', icon: 'none' })
+        }
+      } finally {
+        if (requestId === this.deviceRequestId) {
+          this.scanning = false
+          this.deviceLoading = false
+        }
+      }
     },
     async selectDevice(row) {
-      if (this.deviceLoading || this.submitting || !row.Id) return
+      if (this.deviceLoading || this.submitting || this.scanning || !row.Id) return
       this.closeDevicePicker()
-      this.clearDevice()
       const requestId = ++this.deviceRequestId
       this.deviceLoading = true
       try {
         const id = String(row.Id)
-        const config = await this.checkSelectedDevice(id)
-        const [deviceResult, customerResult] = await Promise.all([
-          V8.FormEngine.GetFormData(config.table, { Id: id, _SysMenuId: config.menuId }),
-          callApiEngine('repair_customer', { Id: id })
-        ])
-        if (!deviceResult || Number(deviceResult.Code) !== 1) throw new Error(deviceResult && deviceResult.Msg || '设备信息加载失败')
-        if (!customerResult || Number(customerResult.Code) !== 1) throw new Error(customerResult && customerResult.Msg || '联系信息加载失败，请重新选择设备')
+        if (!await this.confirmDeviceChange(id) || requestId !== this.deviceRequestId) return
+        await this.checkSelectedDevice(id)
+        const device = await this.loadManualDevice(id)
         if (requestId !== this.deviceRequestId) return
-        this.device = deviceResult.Data || {}
-        this.customer = customerResult.Data || {}
-        this.deviceId = id
-        this.fillContact()
+        this.applyManualDevice(id, device)
       } catch (error) {
         if (requestId === this.deviceRequestId) uni.showToast({ title: error.message || '设备加载失败，请重试', icon: 'none' })
       } finally {
@@ -295,23 +422,20 @@ export default {
       this.loading = true
       this.error = ''
       try {
-        const [deviceResult, customerResult, typeResult] = await Promise.allSettled([
-          this.directRepair ? Promise.resolve(null) : V8.FormEngine.GetFormData('Diy_KehuSB', { Id: this.deviceId }),
-          this.directRepair ? Promise.resolve(null) : callApiEngine('repair_customer', { Id: this.deviceId }),
+        this.refreshReceiptLink()
+        const deviceId = this.deviceId
+        const [deviceResult, typeResult] = await Promise.allSettled([
+          this.directRepair ? Promise.resolve(null) : this.loadManualDevice(deviceId),
           post('/apiengine/platform-sys-base-data?Action=GetSysBaseData', { ParentKey: 'BaoxiuLX' }, true)
         ])
-        if (!this.directRepair && (deviceResult.status !== 'fulfilled' || !deviceResult.value || Number(deviceResult.value.Code) !== 1)) {
-          throw new Error('设备信息加载失败')
+        if (!this.directRepair) {
+          if (deviceResult.status === 'rejected') throw deviceResult.reason
+          this.applyManualDevice(deviceId, deviceResult.value)
         }
-        this.device = deviceResult.value && deviceResult.value.Data || {}
-        this.customer = customerResult.status === 'fulfilled' && customerResult.value && Number(customerResult.value.Code) === 1
-          ? (customerResult.value.Data || {})
-          : {}
         const baseRows = typeResult.status === 'fulfilled' && typeResult.value && Number(typeResult.value.Code) === 1
           ? (typeResult.value.Data || [])
           : []
         this.repairTypes = baseRows.map((item) => ({ value: item.Key || item.Id, name: item.Value || item.Name || item.Key })).filter((item) => item.name)
-        this.fillContact()
       } catch (error) {
         this.error = error.message || '报修信息加载失败'
       } finally {
@@ -324,12 +448,18 @@ export default {
       else this.form.types.push(name)
     },
     validate() {
-      if (this.deviceLoading) return '设备信息加载中，请稍候'
+      if (this.deviceLoading || this.scanning) return '设备信息加载中，请稍候'
       if (!this.deviceId) return this.directRepair ? '请选择设备型号' : '缺少设备编号'
-      if (!this.form.contact.trim()) return '请输入联系人'
-      if (this.form.phone && !/^1\d{10}$/.test(this.form.phone)) return '请输入正确的手机号码'
+      if (this.scanSelection) {
+        if (!this.repairProtocolReady) return '本人联系方式加载失败，请重新扫码'
+        if (!this.form.contact.trim() || !/^1\d{10}$/.test(this.form.phone)) return '请在个人资料中补全姓名和手机号'
+      } else {
+        if (!this.form.contact.trim()) return '请输入联系人'
+        if (this.form.phone && !/^1\d{10}$/.test(this.form.phone)) return '请输入正确的手机号码'
+      }
       if (this.form.region.length < 2) return '请选择所在省市区'
       if (!this.form.address.trim()) return '请输入详细地址'
+      if (this.form.address.trim().length > 200) return '详细地址最多200字'
       if (!this.form.types.length && !this.form.otherType.trim()) return '请选择或填写报修类型'
       return ''
     },
@@ -340,26 +470,25 @@ export default {
       this.submitting = true
       uni.showLoading({ title: '正在提交', mask: true })
       try {
-        if (this.directRepair) {
+        const scanSelection = this.scanSelection
+        if (this.directRepair && !scanSelection) {
           try { await this.checkSelectedDevice(this.deviceId) }
           catch (error) { this.clearDevice(); throw error }
         }
         const user = getUser() || {}
         const payload = {
-          KehuSBID: this.deviceId,
-          AnzhuangLXR: this.form.contact.trim(),
-          AnzhuangLXRDH: this.form.phone.trim(),
+          Action: 'Submit',
+          RepairDeviceId: this.deviceId,
+          ...(scanSelection
+            ? { RepairSource: 'Scan', RepairCode: scanSelection.RepairCode }
+            : { RepairSource: 'Manual', AnzhuangLXR: this.form.contact.trim(), AnzhuangLXRDH: this.form.phone.trim() }),
           Chengshi: JSON.stringify(this.form.region),
           Dizhi: this.form.address.trim(),
           BaoxiuLX: JSON.stringify(this.form.types),
           Neirong: this.form.reason.trim(),
           KehuSCZP: this.form.images || '[]',
           ShouhouLX: this.form.otherType.trim(),
-          ShifouZQXSH: 0,
-          TenantName: this.device.TenantName || this.customer.TenantName || user.TenantName || '',
-          TenantId: this.device.TenantId || this.customer.TenantId || user.TenantId || '',
-          Shipin: this.form.videos || '[]',
-          KehuGLZH: this.customer.KehuGLZH || this.device.KehuGLZH || ''
+          Shipin: this.form.videos || '[]'
         }
         // 网络重试复用请求号；用户修改内容后视为新的提交，服务端仍负责并发和载荷核验。
         const payloadText = JSON.stringify(payload)
@@ -377,6 +506,18 @@ export default {
           }
           throw new Error((result && result.Msg) || '报修提交失败')
         }
+        if (scanSelection) {
+          this.lastReceiptRequestId = this.repairRequestId
+          if (user.Id) {
+            try { uni.setStorageSync(this.receiptStorageKey(user.Id), this.repairRequestId) } catch (error) {}
+          }
+          this.clearDevice()
+          Object.assign(this.form, { types: [], otherType: '', reason: '', images: '', videos: '' })
+          this.repairRequestId = ''
+          this.repairRequestPayload = ''
+          await this.showReceipt(this.lastReceiptRequestId)
+          return
+        }
         const taskId = String(result.Data && (result.Data.TaskId || result.Data.Id) || '').trim()
         const targetUrl = taskId
           ? `/pages/task/list?scope=all&focusTaskId=${encodeURIComponent(taskId)}`
@@ -390,12 +531,47 @@ export default {
         this.submitting = false
       }
     },
-    goBack() { uni.navigateBack() }
+    showReceipt(requestId) {
+      this.receiptRequestId = requestId
+      this.receipt = {}
+      return this.loadReceipt()
+    },
+    async loadReceipt() {
+      if (!this.receiptRequestId || this.receiptLoading) return
+      const requestId = this.receiptRequestId
+      this.receiptLoading = true
+      this.receiptError = ''
+      try {
+        const result = await callApiEngine('shenqing_shouhou', { Action: 'Receipt', RequestId: requestId })
+        if (Number(result?.Code) !== 1) throw new Error(result?.Msg || '暂时无法读取回执')
+        if (this.receiptRequestId === requestId) this.receipt = result.Data || {}
+      } catch (error) {
+        if (this.receiptRequestId === requestId) this.receiptError = error.message || '加载失败，请刷新重试'
+      } finally {
+        if (this.receiptRequestId === requestId) this.receiptLoading = false
+      }
+    },
+    closeReceipt() {
+      this.receiptRequestId = ''
+      this.receiptLoading = false
+    },
+    goBack() { this.receiptRequestId ? this.closeReceipt() : uni.navigateBack() }
   }
 }
 </script>
 
 <style scoped>
+.repair-device-actions{display:flex;gap:12rpx;flex-wrap:wrap}
+.device-section .device-model-row--scan{grid-template-columns:190rpx minmax(0,1fr) 24rpx 88rpx;column-gap:8rpx}
+.device-model-row .device-model-arrow{color:#9aaab0;font-size:31rpx;text-align:right}
+.device-scan-button{display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:72rpx;height:72rpx;margin:0 0 0 auto;padding:0;border:0;background:transparent;color:var(--mci-primary,#087dad);line-height:1}
+.device-scan-button::after{border:0}
+.device-scan-button[disabled]{opacity:.45}
+.scan-repair-button{display:inline-flex;align-items:center;justify-content:center;gap:12rpx;min-height:76rpx;margin:12rpx 0 0;padding:0 24rpx;border:1px solid var(--mci-line,#dce8ed);border-radius:8rpx;background:var(--mci-surface,#f4f8fa);color:var(--mci-primary,#087dad);font-size:24rpx;line-height:1.3}
+.scan-repair-button::after{border:0}
+.repair-scan-icon{display:block;width:48rpx;height:48rpx}
+.repair-address{box-sizing:border-box;width:100%;min-height:72rpx;padding:18rpx 0;font-size:24rpx;line-height:36rpx;text-align:right;color:var(--mci-text,#294b57)}
+.receipt-section{padding-bottom:32rpx}
 .device-section{padding-bottom:18rpx}.selected-device-note{display:block;margin-top:12rpx;color:#7a9099;font-size:21rpx;line-height:32rpx;word-break:break-all}
 .device-picker-mask{position:fixed;inset:0;z-index:9999;display:flex;align-items:flex-end;background:rgba(9,29,37,.48)}
 /* root-portal 会脱离页面变量继承链：弹层显式接入主题，安全区缺省时也保留左右留白。 */

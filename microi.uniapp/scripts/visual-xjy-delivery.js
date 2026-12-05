@@ -324,6 +324,7 @@ let visualScheduleDraft = null;
 let visualScheduleCalendar = null;
 let visualScheduleReportUpdated = false;
 let visualTaskTypeCounts = false;
+let visualTaskOrderAccess = '';
 const visualAuthorizedTaskTypeCounts = { '安装': 8, '维修': 2, '保养': 37, '换芯': 5, '换芯+保养': 96, '档案呈现': 20, '回访': 29, '水质检测': 2, '收款': 29 };
 const deviceIotFields = [
   { Id: 'control-group', Name: 'LotAN', Label: 'loT按钮', Component: 'CollapseGroup', Visible: 1, AppVisible: 1, Sort: 0, Tab: 'device-iot', Config: '{"CollapseGroup":{"DefaultCollapsed":false,"ShowFieldCount":true}}' },
@@ -584,6 +585,8 @@ function visualFields(tableKey) {
   }));
   if (normalized === 'diy_shouhoudd') fields.push(
     visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100),
+    { Id: 'visual-task-source-order', Name: 'ViewSourceOrder', Label: '查看订单', Component: 'Button',
+      Visible: 1, AppVisible: 0, BindRole: visualTaskOrderAccess === 'excluded-role' ? '["other-role"]' : '["role-iot"]', Sort: 4600, Config: '{}' },
     ...['JieguoTP', 'ShipinSC'].map(Name => ({ Id: `visual-task-${Name}`, Name, Component: Name === 'JieguoTP' ? 'ImgUpload' : 'FileUpload', Visible: 1, AppVisible: 1, Config: '{}' }))
   );
   if (normalized === 'diy_shouhoudd') {
@@ -866,10 +869,37 @@ const targets = [
   },
   {
     name: 'task-detail-payment', route: '/#/pages/task/detail?id=task-payment', selector: '.detail-page .metadata-section', selectorAfterClick: '.detail-page',
+    taskOrderAccess: 'configured-role',
     clickSelector: '.metadata-section + .metadata-section .metadata-section__heading', afterSelector: '.metadata-field',
     scrollSelector: '.metadata-section + .metadata-section',
     required: ['.metadata-section__body', '.metadata-field__value'],
-    expectedText: ['服务信息', '预计收款时间', '开票时间', '收款到账时间', '2026-11-20', '2026-11-19', '2026-11-21']
+    expectedText: ['查看订单', '服务信息', '预计收款时间', '开票时间', '收款到账时间', '2026-11-20', '2026-11-19', '2026-11-21'],
+    forbiddenText: ['任务设备']
+  },
+  {
+    name: 'task-detail-archive', route: '/#/pages/task/detail?id=task-archive', selector: '.detail-page .action-band',
+    required: ['.action-band--four', '.quick-action:nth-child(4)'],
+    expectedText: ['客户详情', '查看订单', '档案结果'], forbiddenText: ['任务设备']
+  },
+  {
+    name: 'task-source-order', route: '/#/pages/task/detail?id=task-archive', selector: '.detail-page .action-band',
+    taskOrderAccess: 'configured-role',
+    clickSelector: '.action-band .quick-action:nth-child(2)', afterSelector: '.order-overview__item',
+    selectorAfterClick: '.detail-page', required: ['.order-overview__item'], expectedText: ['合同订单详情', 'DD202512080032']
+  },
+  {
+    name: 'task-source-order-maintenance', route: '/#/pages/task/detail?id=task-maintenance', selector: '.detail-page .action-band',
+    clickSelector: '.action-band .quick-action:nth-child(2)', afterSelector: '.order-overview__item',
+    selectorAfterClick: '.detail-page', required: ['.order-overview__item'], expectedText: ['合同订单详情', 'DD202512080032']
+  },
+  {
+    name: 'task-source-order-without-menu', route: '/#/pages/task/detail?id=task-archive', selector: '.detail-page .action-band',
+    taskOrderAccess: 'no-menu', clickSelector: '.action-band .quick-action:nth-child(2)', afterSelector: '.detail-page .hero-title',
+    selectorAfterClick: '.detail-page', required: ['.hero-title'], expectedText: ['合同订单详情', 'DD202512080032']
+  },
+  {
+    name: 'task-source-order-excluded-role', route: '/#/pages/task/detail?id=task-archive', selector: '.detail-page .action-band',
+    taskOrderAccess: 'excluded-role', required: ['.quick-action:nth-child(3)'], expectedText: ['档案结果'], forbiddenText: ['查看订单']
   },
   {
     name: 'task-list', route: '/#/pages/task/list', selector: '.task-page',
@@ -1647,6 +1677,13 @@ function buildMockResponse(request) {
     return { Code: 1, Data: moduleRows.Diy_LianxiR.rows, DataCount: moduleRows.Diy_LianxiR.count };
   }
   if (lowerUrl.includes('getformdata') && (table === 'Diy_ShouhouDD' || lowerUrl.includes('diy_shouhoudd'))) {
+    if (body.Id === 'task-archive') return { Code: 1, Data: {
+      ...taskDetail, Id: body.Id, Leixing: '档案呈现', LeixingZ: 6, DingdanBH: null, ServiceRecordId: 'archive-001'
+    } };
+    if (body.Id === 'task-maintenance') return { Code: 1, Data: {
+      ...taskDetail, Id: body.Id, Leixing: '保养', LeixingZ: 2, DingdanID: null, DingdanBH: null,
+      TaskSourceOrders: JSON.stringify([{ Id: 'order-001', OrderNo: 'DD202512080032' }])
+    } };
     if (body.Id === 'task-visit' || body.Id === 'task-payment') return { Code: 1, Data: {
       ...taskDetail, Id: body.Id, Leixing: body.Id === 'task-visit' ? '回访' : '收款', GenjinFS: '电话', GenjinFSZ: '1', ShouhouFY: 258.50,
       YujiSKSJ: '2026-11-20', KaipiaoSJ: '2026-11-19', ShoukuanDZSJ: '2026-11-21',
@@ -1717,7 +1754,7 @@ function buildMockResponse(request) {
   }
   if (lowerUrl.includes('getsysmenustep')) {
     // 复现生产的主菜单无表名、隐藏续签子表排前；首页必须仍按精确业务别名进入主订单。
-    const menus = visualMenus.map(menu => menu.DiyTableName === 'Diy_Dingdan'
+    const menus = visualMenus.filter(menu => visualTaskOrderAccess !== 'no-menu' || menu.DiyTableName !== 'Diy_Dingdan').map(menu => menu.DiyTableName === 'Diy_Dingdan'
       ? { ...menu, DiyTableName: '' }
       : menu.DiyTableName === 'diy_dingdanxq_relation'
         ? { ...menu, Name: '合同订单相关续签订单', Display: 0, AppDisplay: 0 } : menu);
@@ -2168,7 +2205,10 @@ async function setLoggedInState(cdp, options = {}) {
   }
   if (options.controlAdmin) user.Level = 9999;
   await cdp.send('Runtime.evaluate', {
-    expression: `localStorage.setItem('microi_token', 'xjy-visual-token'); localStorage.setItem('microi_user', ${JSON.stringify(JSON.stringify(user))});`,
+    expression: `localStorage.setItem('microi_token', 'xjy-visual-token'); localStorage.setItem('microi_user', ${JSON.stringify(JSON.stringify(user))});
+      if (${JSON.stringify(Boolean(options.freshFormDefinition))}) Object.keys(localStorage)
+        .filter(key => key.includes('form-definition-version:'))
+        .forEach(key => localStorage.removeItem(key));`,
     returnByValue: true
   });
 }
@@ -3132,6 +3172,7 @@ async function main() {
         visualScheduleCalendar = null;
         visualScheduleReportUpdated = false;
         visualTaskTypeCounts = target.taskTypeCounts === true;
+        visualTaskOrderAccess = target.taskOrderAccess || '';
         if (target.renewalFlow) resetRenewalFixture();
         if (target.name === 'directory') directoryCardRevision = 1;
         currentContext = `${target.name}/${viewport.name}`;
@@ -3142,7 +3183,7 @@ async function main() {
             returnByValue: true
           });
         } else {
-          await setLoggedInState(cdp, { renewal: target.renewalFlow === true, orderAdd: visualOrderAdd, controlAdmin: Boolean(target.iotControlMode) });
+          await setLoggedInState(cdp, { renewal: target.renewalFlow === true, orderAdd: visualOrderAdd, controlAdmin: Boolean(target.iotControlMode), freshFormDefinition: Boolean(target.taskOrderAccess) });
         }
         const route = target.route.startsWith('/#') ? target.route.slice(1) : target.route;
         const safe = viewport.safe || {};

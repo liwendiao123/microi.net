@@ -481,6 +481,7 @@ async function requestFullDefinition(tableName, options = {}) {
   const table = options.tableModel && options.tableModel.Id
     ? options.tableModel
     : await loadNativeTableModel(tableName, options)
+  options.onTableModel?.(table)
   const fieldResult = await V8.FormEngine.GetDiyFieldList({
     TableId: table.Id,
     TableName: table.Name || tableName,
@@ -506,7 +507,11 @@ export async function loadNativeFormDefinition(tableName, refresh = false, optio
   const cachedVersion = refresh ? null : readCache(keys.version, FORM_VERSION_MAX_AGE)
   if (cachedVersion && !cachedVersion.stale) {
     const cachedDefinition = readCache(keys.definition(cachedVersion.data), FORM_DEFINITION_MAX_AGE)
-    if (cachedDefinition) return JSON.parse(JSON.stringify(cachedDefinition.data))
+    if (cachedDefinition) {
+      const definition = JSON.parse(JSON.stringify(cachedDefinition.data))
+      options.onTableModel?.(definition.table)
+      return definition
+    }
   }
 
   const staleVersion = readCache(keys.version, FORM_DEFINITION_MAX_AGE)

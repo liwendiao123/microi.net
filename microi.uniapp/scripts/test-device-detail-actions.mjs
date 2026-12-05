@@ -176,8 +176,10 @@ test('设备动作即使底层 Promise 不返回也会自动解除等待', async
   )
 })
 
-test('设备信息分组包含两个图标按钮并复用平台业务链路', () => {
+test('设备信息分组只有原设备二维码生成入口，复用平台业务链路', () => {
   assert.match(detailSource, /section\.key === deviceActionSectionKey[\s\S]*?@tap\.stop="previewDeviceProduct"[\s\S]*?@tap\.stop="generateDeviceQrCode"/)
+  assert.equal((detailSource.match(/@tap\.stop="generateDeviceQrCode"/g) || []).length, 1)
+  assert.doesNotMatch(detailSource, /生成专用报修码|generateRepairLabel/)
   assert.match(detailSource, /resolveDeviceProductId\(this\.detail[\s\S]*?Diy_DingdanSP[\s\S]*?ShangpinID/)
   assert.match(detailSource, /\/pages\/mall\/detail\?id=/)
   assert.match(detailSource, /executeBusinessRowAction\('device-qrcode'/)

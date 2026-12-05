@@ -54,8 +54,10 @@
 <script>
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
-import { businessGroups } from '@/platform/business.js'
+import { getUser } from '@/utils/request.js'
+import { businessGroups, getRoleProfile } from '@/platform/business.js'
 import { openBusiness } from '@/platform/business-runtime.js'
+import { isBusinessEntryVisibleForRole } from '@/platform/menu-resolution.mjs'
 
 const descriptions = {
   customers: '客户档案、负责人及跟进状态', contacts: '客户联系人与电话快速拨打', visits: '拜访过程与下次跟进安排',
@@ -79,15 +81,18 @@ export default {
   onShareTimeline() { return buildTimelineShare(this, 'pages/business/catalog') },
   mixins: [themeMixin],
   data() {
-    return { statusBarHeight: 0, keyword: '', businessGroups }
+    return { statusBarHeight: 0, keyword: '', businessGroups, currentUser: {} }
   },
   computed: {
     filteredGroups() {
       const keyword = this.keyword.trim().toLowerCase()
-      if (!keyword) return this.businessGroups
+      const role = getRoleProfile(this.currentUser)
       return this.businessGroups.map((group) => ({
         ...group,
-        items: group.items.filter((item) => `${item.title}${descriptions[item.key] || ''}`.toLowerCase().includes(keyword))
+        items: group.items.filter((item) =>
+          isBusinessEntryVisibleForRole(item, role) &&
+          (!keyword || `${item.title}${descriptions[item.key] || ''}`.toLowerCase().includes(keyword))
+        )
       })).filter((group) => group.items.length)
     }
   },
@@ -98,6 +103,9 @@ export default {
     } catch (e) {
       try { this.statusBarHeight = uni.getSystemInfoSync().statusBarHeight || 0 } catch (error) {}
     }
+  },
+  onShow() {
+    this.currentUser = getUser() || {}
   },
   methods: {
     getDescription(key) { return descriptions[key] || '打开业务功能' },
