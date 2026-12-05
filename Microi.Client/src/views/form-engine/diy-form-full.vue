@@ -101,7 +101,7 @@
                         <el-button v-if="ShowWfTopSubmitBtn" size="small" :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" @click="TriggerWfSubmit()">
                             {{ WfTopSubmitBtnText }}
                         </el-button>
-                        <el-button v-if="FormMode != 'View' && !ShowWfTopSubmitBtn" size="small" :loading="SaveDiyTableCommonLoding" type="primary" :icon="SuccessFilled" @click="SaveDiyTableCommonPage(!IsEmbeddedMode)">
+                        <el-button v-if="FormMode != 'View' && !ShowWfTopSubmitBtn" size="small" :loading="SaveDiyTableCommonLoding" :disabled="!!ListFormOpen || ListFormPagePending" type="primary" :icon="SuccessFilled" @click="SaveDiyTableCommonPage(!IsEmbeddedMode)">
                             {{ $t("Msg.Save") }}
                         </el-button>
                         <div v-if="$slots['workspace-actions']" class="diy-form-toolbar__extensions">
@@ -231,8 +231,9 @@
                         </el-autocomplete>
                             <span v-if="FormFieldSearchQuery" class="diy-form-field-search-count">{{ $t('Msg.FormPresentation.matchingFields', { count: FormFieldSearchMatchCount }) }}</span>
                         </div>
+                        <small v-if="ListFormPagePending" role="status">{{ $t("Msg.DataLoading") }}</small>
                         <DiyForm
-                            v-if="TableId && TableRowId"
+                            v-else-if="TableId && TableRowId"
                             v-show="!UseViewSchemaDetail"
                             ref="fieldFormPage"
                             :AutoInit="!IsEmbeddedMode"
@@ -243,12 +244,14 @@
                             :SysMenuId="SysMenuId"
                             :SysMenuModel="SysMenuModel"
                             :TableRowId="TableRowId"
+                            :ListFormOpen="ListFormOpen"
                             :FieldSearchKeyword="FormFieldSearchKeyword"
                             :PresentationMode="PresentationMode"
                             :PresentationConfig="PresentationConfig"
                             :HideTopBanner="IsFormTopBannerHidden()"
                             @CallbackFormSubmit="CallbackFormSubmitPage"
                             @CallbackSetFormData="CallbackSetFormData"
+                            @CallbackFormLoadFailed="ClearListFormOpen"
                             @CallbackSetDiyTableModel="CallbackSetDiyTableModel"
                             @CallbackGetDiyField="CallbackGetDiyFieldPage"
                             @CallbackReloadForm="CallbackReloadFormPage"
@@ -287,6 +290,7 @@
                             v-model:commentContent="CommentContent"
                             :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                             :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
+                            :record-pending="!!ListFormOpen"
                             :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
                             :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
                             :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
@@ -419,7 +423,6 @@
             :destroy-on-close="true"
             @open="HandleModernOverlayOpen"
             @close="HandleModernOverlayClose"
-            @closed="onDialogClosed"
         >
             <template #header>
                 <div class="diy-form-dialog-title">
@@ -657,6 +660,7 @@
                             :SysMenuModel="SysMenuModel"
                         :TableName="TableName"
                         :TableRowId="TableRowId"
+                        :ListFormOpen="ListFormOpen"
                         :FieldSearchKeyword="FormFieldSearchKeyword"
                         :PresentationMode="PresentationMode"
                         :PresentationConfig="PresentationConfig"
@@ -679,6 +683,7 @@
                         :TableChildAuth="TableChildAuth"
                         @ParentFormSet="ParentFormSet"
                         @CallbackSetFormData="CallbackSetFormData"
+                        @CallbackFormLoadFailed="ClearListFormOpen"
                         @CallbackSetDiyTableModel="CallbackSetDiyTableModel"
                         @CallbackGetDiyField="CallbackGetDiyField"
                         @CallbackFormSubmit="CallbackFormSubmit"
@@ -697,6 +702,7 @@
                         v-model:commentContent="CommentContent"
                         :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                         :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
+                        :record-pending="!!ListFormOpen || ClosingFieldForm"
                         :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
                         :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
                         :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
@@ -849,7 +855,6 @@
             :destroy-on-close="true"
             @open="HandleModernOverlayOpen"
             @close="HandleModernOverlayClose"
-            @closed="onDrawerClosed"
             @opened="onDrawerOpened"
         >
             <template #header>
@@ -1086,6 +1091,7 @@
                             :SysMenuModel="SysMenuModel"
                         :TableName="TableName"
                         :TableRowId="TableRowId"
+                        :ListFormOpen="ListFormOpen"
                         :FieldSearchKeyword="FormFieldSearchKeyword"
                         :PresentationMode="PresentationMode"
                         :PresentationConfig="PresentationConfig"
@@ -1108,6 +1114,7 @@
                         :TableChildAuth="TableChildAuth"
                         @ParentFormSet="ParentFormSet"
                         @CallbackSetFormData="CallbackSetFormData"
+                        @CallbackFormLoadFailed="ClearListFormOpen"
                         @CallbackSetDiyTableModel="CallbackSetDiyTableModel"
                         @CallbackGetDiyField="CallbackGetDiyField"
                         @CallbackFormSubmit="CallbackFormSubmit"
@@ -1126,6 +1133,7 @@
                         v-model:commentContent="CommentContent"
                         :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                         :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
+                        :record-pending="!!ListFormOpen || ClosingFieldForm"
                         :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
                         :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
                         :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
@@ -1270,6 +1278,7 @@
                 v-model:commentContent="CommentContent"
                 :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                 :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
+                :record-pending="!!ListFormOpen || ClosingFieldForm"
                 :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
                 :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
                 :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
@@ -1435,7 +1444,7 @@
 <script>
 import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { normalizeFormOpenMode } from './form-open-mode.js';
-import { defineAsyncComponent, computed } from "vue";
+import { defineAsyncComponent, computed, markRaw } from "vue";
 import { Refresh, Search } from "@element-plus/icons-vue";
 import { useDiyStore, useTagsViewStore } from "@/pinia";
 import _ from "underscore";
@@ -1447,6 +1456,8 @@ import { isModuleBannerHidden } from "./utils/module-banner-visibility.js";
 import { getFormRecordDisplayTitle } from "./field-display-value.js";
 import { getFormFieldSuggestions, revealFormField } from "./form-field-search.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
+import { formMetadataCache, standardFormMetadataContext } from "./form-metadata-cache.js";
+import { listFormOpenMatches, makeListFormOpen } from "./form-list-preview.js";
 import {
     diyFormFullCleanupMixin,
     diyFormFullMobileMixin,
@@ -1639,6 +1650,20 @@ export default {
     //  3) ParentV8_Data 闭包持有
     //  4) Element Plus 子组件 ref（fieldForm、refWFHistory 等）
     methods: {
+        GetListFormPreviewTitle() {
+            if (!this.ListFormOpen?.preview?.title) return "";
+            const context = standardFormMetadataContext(this, this.FieldFormSelectFields);
+            return listFormOpenMatches(this.ListFormOpen, context, this.TableRowId) ? this.ListFormOpen.preview.title : "";
+        },
+        ClearListFormOpen() {
+            if (!this.ListFormOpen) return;
+            this.ListFormOpen = null;
+            // 详情拒绝或失败时，撤下由预热元数据提前构造的标题和关联面板。
+            this.CurrentDiyTableModel = {};
+            this.DiyFieldList = [];
+            this._sysMenuModelIdentity = null;
+            this.SysMenuModel = {};
+        },
         IsFormTopBannerHidden() {
             return isModuleBannerHidden(this.SysMenuModel?.HideFormBanner);
         },
@@ -1651,8 +1676,9 @@ export default {
         GetWorkspaceRecordLabel(record) {
             if (!record) return "";
             const presentation = this.GetFormPresentation();
-            const configured = this.EffectiveRecordNavigator.LabelFields
-                || presentation?.RecordSelector?.LabelFields;
+            const configured = [
+                this.EffectiveRecordNavigator.LabelFields, presentation?.RecordSelector?.LabelFields
+            ].find(fields => Array.isArray(fields) && fields.length) || this.GetOpenRecordTitleFields();
             const title = getFormRecordDisplayTitle(record, configured, this.DiyFieldList || []);
             if (title) return title;
             const id = this.GetWorkspaceRecordId(record);
@@ -1693,6 +1719,7 @@ export default {
                 this.FormFieldSearchKeyword = "";
                 this.FormFieldSearchQuery = "";
                 this.TableRowId = recordId;
+                this.ListFormOpen = null;
                 this.CurrentRowModel = {};
                 this.FormRelatedCounts = { DataLog: 0, DataComment: 0, DataVersion: 0 };
 
@@ -1715,7 +1742,7 @@ export default {
             }
         },
         async PrintCurrentForm() {
-            if (this.IsPrinting) return;
+            if (this.IsPrinting || this.ListFormOpen || this.ListFormPagePending) return;
             if (typeof window === "undefined" || typeof document === "undefined" || typeof window.print !== "function") {
                 this.DiyCommon.Tips("当前浏览器不支持打印。", false);
                 return;
@@ -2002,6 +2029,7 @@ export default {
             param = { ...param, FormMode: normalizeFormOpenMode(param.FormMode, param.Id || param.TableRowId) };
             self._formFullInitRequestToken = (self._formFullInitRequestToken || 0) + 1;
             var initRequestToken = self._formFullInitRequestToken;
+            self.ListFormOpen = null;
             self.ResetWorkflowFieldPermissions(param.IsOpenWorkFlowForm === true && ["StartWork", "DoWork"].includes(param.WFParam?.WorkType));
 
             // 每次打开一条新记录都从完整字段视图开始，避免沿用上一条记录的筛选状态。
@@ -2089,22 +2117,45 @@ export default {
             var isDefaultOpen = param.IsDefaultOpen;
             var isOpenWorkFlowForm = param.IsOpenWorkFlowForm;
             var wfParam = param.WFParam;
+            const metadataContext = param.UseListFormMetadata
+                ? standardFormMetadataContext(self, self.FieldFormSelectFields)
+                : null;
 
             self.$nextTick(async function () {
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken) { return; }
                 var menuIdentity = self.GetSysMenuModelIdentity();
-                var menuLoaded = await self.EnsureSysMenuModel();
+                const metadata = metadataContext ? await formMetadataCache.load(metadataContext) : null;
+                if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken
+                    || menuIdentity !== self.GetSysMenuModelIdentity()
+                    || (metadataContext && !metadataContext.current())) return;
+                var menuLoaded = await self.EnsureSysMenuModel({ preloaded: metadata?.menu });
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken
                     || menuIdentity !== self.GetSysMenuModelIdentity()) { return; }
                 if (!menuLoaded && !self.DiyCommon.IsNull(self.SysMenuId)) return;
                 try {
-                    if (!(await self.PrepareDialogSizeMetadata(initRequestToken))) return;
+                    if (!(await self.PrepareDialogSizeMetadata(initRequestToken, metadata))) return;
                 } catch (error) {
                     if (initRequestToken === self._formFullInitRequestToken) {
                         self.BtnLoading = false;
                         self.DiyCommon.Tips(error.message || '表单布局读取失败，请重试。', false);
                     }
                     return;
+                }
+                if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken
+                    || menuIdentity !== self.GetSysMenuModelIdentity()
+                    || (metadataContext && !metadataContext.current())) return;
+                if (metadata) {
+                    self.CurrentRowModel = {};
+                    self.CallbackSetFormDataFinish = false;
+                    self.ListFormOpen = markRaw(makeListFormOpen(metadataContext, metadata, tableRowModel.Id,
+                        param.ListFormPreviewRow, {
+                            user: self.GetCurrentUser,
+                            phone: self.diyStore.IsPhoneView,
+                            hideFields: self.FieldFormHideFields,
+                            titleFields: self.SysMenuModel.SelectFields,
+                            auditFields: self.DiyCommon.DefaultFieldNames,
+                            listFieldIds: param.ListFormPreviewFieldIds
+                        }));
                 }
                 self.OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam);
             });
@@ -2219,6 +2270,7 @@ export default {
 
             if (dialogType == "Dialog") {
                 var dialogOpenToken = self._beginFieldFormOpen();
+                self._fieldFormOverlayInitToken = self._formFullInitRequestToken;
                 self.ShowFieldForm = true;
                  // 移动端：推入历史记录，拦截返回键关闭弹窗而非路由回退
                                 // if (self.diyStore.IsPhoneView && window.history && window.history.pushState) {
@@ -2308,7 +2360,9 @@ export default {
                     });
                     return;
                 }
+                self._fieldFormOverlayInitToken = self._formFullInitRequestToken;
                 self.ShowFieldFormDrawer = true;
+                if (self.ListFormOpen) self.onDrawerOpened();
                 // 移动端：推入历史记录，拦截返回键关闭抽屉而非路由回退
                                 // if (self.diyStore.IsPhoneView && window.history && window.history.pushState) {
                                 //     window.history.pushState({ drawerOpen: true }, '');
@@ -2623,7 +2677,7 @@ export default {
             self._sysMenuModelRequest = request;
             request.promise = (async function () {
                 try {
-                    var result = await self.DiyCommon.PostAsync("/api/FormEngine/GetSysMenuModel", {
+                    var result = options.preloaded ? structuredClone(options.preloaded) : await self.DiyCommon.PostAsync("/api/FormEngine/GetSysMenuModel", {
                         Id: self.SysMenuId,
                         _TableChildAuth: self.TableChildAuth || undefined
                     }, null, null, null, { suppressErrorNotification: true });

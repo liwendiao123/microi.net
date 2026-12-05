@@ -1,14 +1,18 @@
 <template>
-    <div :class="[rootClass, { 'mci-form-load-failed': !!FormLoadError }]" v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError">
+    <div :class="[rootClass, { 'mci-form-load-failed': !!FormLoadError }]"
+        :inert="!!ListFormPreview"
+        v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError && !ListFormPreview && !FormContentClosing">
         <section v-if="FormLoadError" class="mci-form-load-error" role="alert">
             <strong>表单内容暂时无法加载</strong>
             <p>{{ FormLoadError }}</p>
             <el-button type="primary" @click="Init(true)">重新加载</el-button>
         </section>
+        <template v-else-if="!FormContentClosing">
         <StandardFormBanner
             v-if="ShowStandardFormBanner"
             :config="EffectivePresentationConfig.Banner"
-            :form="FormDiyTableModel"
+            :form="ListFormPreview?.values || FormDiyTableModel"
+            :record-pending="!!ListFormPreview"
             :fields="DiyFieldList"
             :table="DiyTableModel"
             :table-row-id="TableRowId"
@@ -18,7 +22,7 @@
             :run-api-engine="RunFormBannerApiEngine"
             :load-related-metrics="LoadFormBannerRelatedMetrics"
         />
-        <div :class="presentationLayoutClass">
+        <div :class="presentationLayoutClass" :aria-busy="ListFormPreview ? 'true' : undefined">
             <aside v-if="ShowPresentationSectionNavigation" class="diy-form-section-nav" aria-label="表单分组导航">
                 <div class="diy-form-section-nav__head">
                     <span>{{ PresentationNavigationTitle }}</span>
@@ -406,7 +410,7 @@
                                                 :ApiReplace="ApiReplace"
                                                 :DevComponents="DevComponents"
                                                 :pageLifetimes="pageLifetimes"
-                                                :ParentV8="GetV8(field)"
+                                                :ParentV8="ListFormPreview ? null : GetV8(field)"
                                                 :ParentFormLoadFinish="GetDiyTableRowModelFinish"
                                                  :DiyFieldList="DiyFieldList"
                                                  :TableChildAuth="TableChildAuth"
@@ -459,6 +463,7 @@
             </section>
         </div>
         <DiyCustomDialog
+            v-if="!ListFormPreview"
             :DataAppend="GetDiyCustomDialogDataAppend()"
             :OpenType="DiyCustomDialogConfig.OpenType"
             :title="DiyCustomDialogConfig.Title"
@@ -471,6 +476,7 @@
         ></DiyCustomDialog>
         <!--抽屉或弹窗打开完整的Form（延迟渲染，防止 Page 模式下无限嵌套）-->
         <DiyFormDialog v-if="_shouldRenderDiyFormDialog" ref="refDiyTable_DiyFormDialog" :ParentV8="GetV8()" @ParentFormSet="ParentFormSet"></DiyFormDialog>
+        </template>
     </div>
 </template>
 
@@ -497,7 +503,9 @@ import DiyReadonlyValue from "./diy-field-component/diy-readonly-value.vue";
 import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vue";
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
-import { beginFormContentLoad } from "./form-content-load.js";
+import { beginFormContentLoad, cancelFormContentLoad } from "./form-content-load.js";
+import { formMetadataCache, standardFormMetadataContext } from "./form-metadata-cache.js";
+import { listFormOpenMatches } from "./form-list-preview.js";
 import { openMciLoading } from "@/utils/mci-loading.js";
 
 const formBannerChildMetadataCache = new Map();
@@ -646,6 +654,7 @@ export default {
                 return {};
             }
         },
+        ListFormOpen: { type: Object, default: null },
         BatchHourseAllPath: {
             default: "",
             type: String
@@ -753,8 +762,15 @@ export default {
             default: false
         }
     },
-    // Vue 3: 使用 unmounted 替代 destroyed
-    // Vue 3: 使用 beforeUnmount 替代 beforeDestroy（这是最关键的修复！）
+    beforeMount() {
+        if (!this.ListFormPreview) return;
+        try {
+            this._preparedListFormLayout = this.PrepareListFormLayout(this.ListFormOpen);
+        } catch {
+            // 旧版本元数据的解析错误留给正常初始化回报，避免挂载时直接白屏。
+            this._preparedListFormLayout = null;
+        }
+    },
     created() {
         var self = this;
         self._handleLangChange = function () {
@@ -779,7 +795,69 @@ export default {
         };
         window.addEventListener("microi:lang-change", self._handleLangChange);
     },
+    computed: {
+        ListFormPreview() {
+            if (!this.ListFormOpen?.preview || this.FormLoadError
+                || (this._consumedListFormOpen === this.ListFormOpen.id
+                    && this.GetDiyTableRowModelFinish && this.LoadDiyFieldList)) return null;
+            return this.MatchesListFormOpen(standardFormMetadataContext(this)) ? this.ListFormOpen.preview : null;
+        }
+    },
     methods: {
+        CancelPendingFormLoad() {
+            this.FormContentClosing = true;
+            this._preparedListFormLayout = null;
+            cancelFormContentLoad(this);
+        },
+        PrepareListFormLayout(open) {
+            const results = structuredClone([open.metadata.table, open.metadata.fields]);
+            const [, fields] = results;
+            // 首帧使用正式表单的分组和字段定义。只准备元数据，记录读取及 V8 初始化由 GetAllData 执行。
+            this.ApplyFormTableMetadata(results[0].Data);
+            this.PrepareFormFieldMetadata(fields.Data);
+            this.ModuleResolvedFieldAccess = fields.DataAppend?.FieldAccess || null;
+            this.DiyFieldList = fields.Data;
+            this.RefreshDiyFieldRuntimeState();
+            return { openId: open.id, results };
+        },
+        ApplyFormTableMetadata(table) {
+            this.DiyCommon.DiyTableStrToJson(table);
+            this.DiyCommon.Base64DecodeDiyTable(table);
+            this.DiyTableModel = table;
+            if (this.FixedTabs.length) {
+                this.FormTabs = this.FixedTabs;
+            } else {
+                this.FormTabs = table.Tabs;
+                const tab = this.FormTabs[table.TabsTop ? this.currentTabIndex + 1 : this.currentTabIndex];
+                this.FieldActiveTab = tab?.Id || tab?.Name;
+            }
+            this.CollapseGroupState = {};
+            this.FieldTabsState = {};
+            this._collapseRuntimeScope = undefined;
+            this._collapseInitialTabs = {};
+
+            Object.values(this._tabRenderTimers || {}).forEach(timer => clearTimeout(timer));
+            this._tabRenderTimers = {};
+            const cancelFrame = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout;
+            Object.values(this._tabActivationFrames || {}).forEach(frame => cancelFrame(frame));
+            this._tabActivationFrames = {};
+            this.renderedFieldCounts = {};
+            this.renderedTabs.clear();
+            const first = this.FormTabs[0];
+            const firstKey = first?.Id || first?.Name;
+            this._initialRenderedTabKey = firstKey ? (this.FieldActiveTab || firstKey) : "";
+            if (firstKey) this.renderedTabs.add(firstKey);
+            if (this._initialRenderedTabKey) this.renderedTabs.add(this._initialRenderedTabKey);
+        },
+        PrepareFormFieldMetadata(fields) {
+            fields.forEach(field => {
+                this.DiyCommon.DiyFieldConfigStrToJson(field);
+                this.DiyCommon.Base64DecodeDiyField(field);
+            });
+        },
+        MatchesListFormOpen(context) {
+            return listFormOpenMatches(this.ListFormOpen, context, this.TableRowId);
+        },
         ResolveFormBannerPrivateFileUrl(filePathName, options) {
             return this.DiyCommon.GetPrivateFileUrl(filePathName, options);
         },
@@ -1380,6 +1458,7 @@ export default {
         GetAllData(param, callback) {
             var self = this;
             self._v8FormGeneration = (self._v8FormGeneration || 0) + 1;
+            self.FormContentClosing = false;
             const loadRequest = beginFormContentLoad(self, callback);
             self.ModuleResolvedFieldAccess = null;
             formTrace("diy-form:get-all-data-start", {
@@ -1390,6 +1469,21 @@ export default {
                 tableRowId: self.TableRowId
             });
             self.GetDiyTableRowModelFinish = false;
+            const listContext = self.ListFormOpen ? standardFormMetadataContext(self) : null;
+            const initialOpen = self.ListFormOpen?.id !== self._consumedListFormOpen
+                && self.MatchesListFormOpen?.(listContext) ? self.ListFormOpen : null;
+            if (initialOpen) {
+                // 已消费的快照只用于这次打开，主动刷新和重试按现有路径重新读元数据。
+                self._consumedListFormOpen = initialOpen.id;
+                self.LoadDiyFieldList = false;
+            }
+            const fail = error => {
+                if (initialOpen && loadRequest.current()) {
+                    formMetadataCache.invalidate(listContext);
+                    self.$emit("CallbackFormLoadFailed");
+                }
+                loadRequest.fail(error);
+            };
             var apiGetDiyTableModel = self.DiyApi.GetDiyTableModel;
             if (!self.DiyCommon.IsNull(self.ApiReplace.GetDiyTableModel)) {
                 apiGetDiyTableModel = self.ApiReplace.GetDiyTableModel;
@@ -1461,16 +1555,15 @@ export default {
                     }
                 });
             }
-            var loadingObj = openMciLoading({
+            var loadingObj = initialOpen ? null : openMciLoading({
                 // 同表可能同时打开多个表单；加载租约只能属于当前实例，不能 querySelector 到旧弹窗。
                 target: self.$el,
                 variant: "form",
                 label: "加载DIY表单..."
             });
 
-            try {
-            self.DiyCommon.PostAll(param, async function (results) {
-                loadingObj.close();
+            const applyMetadata = async function (results, layoutPrepared = false) {
+                loadingObj?.close();
                 if (!loadRequest.current()) return;
                 try {
                 formTrace("diy-form:postall-return", {
@@ -1480,60 +1573,12 @@ export default {
                     result1: results && results[1] && results[1].Code
                 });
                 if (self.DiyCommon.Result(results[0]) && self.DiyCommon.Result(results[1])) {
-                    // GetDiyTableModel
-                    var result1 = results[0];
-                    _.sortBy(result1.Data.Tabs, "Sort");
-                    self.DiyCommon.DiyTableStrToJson(result1.Data);
-
-                    self.DiyCommon.Base64DecodeDiyTable(result1.Data);
-
-                    self.DiyTableModel = result1.Data;
+                    if (!layoutPrepared) self.ApplyFormTableMetadata(results[0].Data);
                     formTrace("diy-form:table-model-ready", {
                         table: self.DiyTableModel && self.DiyTableModel.Name,
                         tableId: self.DiyTableModel && self.DiyTableModel.Id,
                         tabs: self.DiyTableModel && self.DiyTableModel.Tabs ? self.DiyTableModel.Tabs.length : 0
                     });
-
-                    if (self.FixedTabs.length > 0) {
-                        self.FormTabs = self.FixedTabs;
-                    } else {
-                        self.FormTabs = self.DiyTableModel.Tabs;
-                        if (self.DiyTableModel.TabsTop) {
-                            self.FieldActiveTab = self.FormTabs[self.currentTabIndex + 1]?.Id || self.FormTabs[self.currentTabIndex + 1]?.Name;
-                        } else {
-                            self.FieldActiveTab = self.FormTabs[self.currentTabIndex]?.Id || self.FormTabs[self.currentTabIndex]?.Name;
-                        }
-                    }
-
-                    self.CollapseGroupState = {};
-                    self.FieldTabsState = {};
-                    self._collapseRuntimeScope = undefined;
-                    self._collapseInitialTabs = {};
-
-                    // 性能优化：初始化第一个 tab 为已渲染（懒加载优化）
-                    Object.values(self._tabRenderTimers || {}).forEach((timer) => clearTimeout(timer));
-                    self._tabRenderTimers = {};
-                    if (self._tabActivationFrames) {
-                        const cancelFrame = typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : clearTimeout;
-                        Object.values(self._tabActivationFrames).forEach((frame) => cancelFrame(frame));
-                    }
-                    self._tabActivationFrames = {};
-                    self.renderedFieldCounts = {};
-                    self.renderedTabs.clear(); // 清空之前的记录
-                    if (self.FormTabs && self.FormTabs.length > 0) {
-                        // Bug修复：标记第一个tab和当前激活的tab都为已渲染
-                        const firstTab = self.FormTabs[0];
-                        const firstTabKey = firstTab.Id || firstTab.Name;
-                        self.renderedTabs.add(firstTabKey);
-                        self._initialRenderedTabKey = self.FieldActiveTab || firstTabKey;
-
-                        // 如果当前激活的不是第一个tab，也要标记为已渲染
-                        if (self.FieldActiveTab && self.FieldActiveTab !== firstTabKey) {
-                            self.renderedTabs.add(self.FieldActiveTab);
-                        }
-                    } else {
-                        self._initialRenderedTabKey = "";
-                    }
 
                     var resultGetDiyField = results[1];
                     self.ModuleResolvedFieldAccess = resultGetDiyField.DataAppend?.FieldAccess || null;
@@ -1583,12 +1628,18 @@ export default {
                         if (!param.FormEngineKey) {
                             param.FormEngineKey = self.TableId;
                         }
-                        var roeModelResult = await self.DiyCommon.PostAsync(getDiyTableRowModelUrl, param);
+                        var roeModelResult = await self.DiyCommon.PostAsync(getDiyTableRowModelUrl, param,
+                            undefined, undefined, undefined, { signal: loadRequest.signal });
                         if (!loadRequest.current()) return;
                         if (self.DiyCommon.Result(roeModelResult)) {
                             self.ModuleResolvedFieldAccess = roeModelResult.DataAppend?.FieldAccess || self.ModuleResolvedFieldAccess;
                             if (!roeModelResult.Data.Id && (roeModelResult.Data.id || roeModelResult.Data.ID)) {
                                 roeModelResult.Data.Id = roeModelResult.Data.id || roeModelResult.Data.ID;
+                            }
+                            if (initialOpen && roeModelResult.Data.Id
+                                && String(roeModelResult.Data.Id).toLowerCase() !== String(self.TableRowId).toLowerCase()) {
+                                fail("详情响应与当前记录不一致，请重新加载。");
+                                return;
                             }
                             // GetDiyTableRowModel、GetDiyField
                             // var formData = self.FormMode != 'Add' ? results[2].Data : {} // 之前默认的是null，后来改成了{}  //!self.DiyCommon.IsNull(self.TableRowId)
@@ -1598,12 +1649,16 @@ export default {
                                 self.NotSaveField = roeModelResult.DataAppend.NotSaveField;
                             }
                         } else {
-                            loadRequest.fail(roeModelResult);
+                            fail(roeModelResult);
                             return;
                         }
                     }
                     // 2020-07-16新增：DefaultValues 父组件传过来的默认值。 取数据值优先还是DefaultValues优先？
                     // 以取到的数据优先
+                    if (initialOpen) {
+                        // 记录投影从未写进编辑模型；以权威重读重新建立本次字段值及审计字段。
+                        Object.keys(self.FormDiyTableModel).forEach(key => { delete self.FormDiyTableModel[key]; });
+                    }
                     for (const key in self.DefaultValues) {
                         if (self.DiyCommon.IsNull(formData[key])) { //以取到的数据优先
                             formData[key] = self.DefaultValues[key];
@@ -1620,7 +1675,7 @@ export default {
                     });
                     await self.GetAllDataAfter(resultGetDiyField, formData, function (callbackObj) {
                         if (loadRequest.current()) self.$emit("CallbackSetFormData", callbackObj.CurrentRowModel);
-                    }, loadRequest.current);
+                    }, loadRequest.current, layoutPrepared);
                     if (!loadRequest.current()) return;
                     formTrace("diy-form:get-all-data-after-end", {
                         table: self.DiyTableModel && self.DiyTableModel.Name,
@@ -1771,27 +1826,34 @@ export default {
                         });
                     });
                 } else {
-                    loadRequest.fail(results?.find(result => result?.Code !== 1) || '表单配置暂时无法读取。');
+                    fail(results?.find(result => result?.Code !== 1) || '表单配置暂时无法读取。');
                 }
                 } catch (error) {
-                    loadRequest.fail(error);
+                    fail(error);
                 }
-            }, function (error) {
-                loadingObj.close();
-                loadRequest.fail(error);
-            });
+            };
+            try {
+                if (initialOpen) {
+                    const prepared = self._preparedListFormLayout?.openId === initialOpen.id
+                        ? self._preparedListFormLayout
+                        : self.PrepareListFormLayout(initialOpen);
+                    self._preparedListFormLayout = null;
+                    applyMetadata(prepared.results, true);
+                } else {
+                    self.DiyCommon.PostAll(param, applyMetadata, function (error) {
+                        loadingObj.close();
+                        fail(error);
+                    });
+                }
             } catch (error) {
-                loadingObj.close();
-                loadRequest.fail(error);
+                loadingObj?.close();
+                fail(error);
             }
         },
-        async GetAllDataAfter(resultGetDiyField, formData, callback, isCurrent = () => true) {
+        async GetAllDataAfter(resultGetDiyField, formData, callback, isCurrent = () => true, layoutPrepared = false) {
             var self = this;
             if (!isCurrent()) return;
-            resultGetDiyField.Data.forEach((field) => {
-                self.DiyCommon.DiyFieldConfigStrToJson(field);
-                self.DiyCommon.Base64DecodeDiyField(field);
-            });
+            if (!layoutPrepared) self.PrepareFormFieldMetadata(resultGetDiyField.Data);
             // 字段数据源移动位置
             // self.DiyCommon.SetFieldsData(resultGetDiyField.Data, formData);
 

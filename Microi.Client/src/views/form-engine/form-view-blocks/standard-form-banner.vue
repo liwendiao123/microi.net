@@ -97,6 +97,7 @@ export default {
         fields: { type: Array, default: () => [] },
         table: { type: Object, default: () => ({}) },
         tableRowId: { type: String, default: "" },
+        recordPending: { type: Boolean, default: false },
         sysMenuId: { type: String, default: "" },
         getServerPath: { type: Function, default: null },
         getPrivateFileUrl: { type: Function, default: null },
@@ -165,7 +166,7 @@ export default {
                 if (metric.ApiEngineKey) {
                     value = Object.prototype.hasOwnProperty.call(this.metricRuntimeValues, key)
                         ? this.metricRuntimeValues[key]
-                        : (metric.DefaultValue ?? (this.metricsLoading ? "…" : undefined));
+                        : (this.recordPending ? "—" : (metric.DefaultValue ?? (this.metricsLoading ? "…" : undefined)));
                 } else if (metric.Field) {
                     const rawValue = this.rawFieldValue(metric.Field);
                     if (rawValue === undefined || rawValue === null || rawValue === "") return null;
@@ -196,6 +197,7 @@ export default {
             return this.resolvedBackgroundCss ? { background: this.resolvedBackgroundCss } : {};
         },
         mediaSignature() {
+            if (this.recordPending) return null;
             return JSON.stringify({
                 id: this.form?.Id || this.tableRowId,
                 imageField: this.banner.ImageField,
@@ -207,6 +209,7 @@ export default {
             });
         },
         metricSignature() {
+            if (this.recordPending) return null;
             return JSON.stringify({
                 id: this.form?.Id || this.tableRowId,
                 // 关联统计包含子表翻译后的字段名，已打开表单也需要按新语言重新读取。
@@ -304,6 +307,12 @@ export default {
                 ? this.rawFieldValue(this.banner.BackgroundField)
                 : this.banner.Background;
             const backgroundCss = safeCssBackground(backgroundValue);
+            if (this.recordPending) {
+                this.resolvedImage = "";
+                this.resolvedBackgroundImage = "";
+                this.resolvedBackgroundCss = backgroundCss;
+                return;
+            }
             try {
                 const [image, backgroundImage] = await Promise.all([
                     this.resolveMediaValue(this.rawFieldValue(this.banner.ImageField), imageField),
@@ -356,8 +365,8 @@ export default {
             const groups = collectFormBannerMetricApiGroups(this.banner.Metrics);
             const relatedFields = this.autoRelatedFields;
             const generation = ++this.metricGeneration;
-            const canLoadApiMetrics = groups.size > 0 && Boolean(this.runApiEngine);
-            const canLoadRelatedMetrics = relatedFields.length > 0 && Boolean(this.loadRelatedMetrics)
+            const canLoadApiMetrics = !this.recordPending && groups.size > 0 && Boolean(this.runApiEngine);
+            const canLoadRelatedMetrics = !this.recordPending && relatedFields.length > 0 && Boolean(this.loadRelatedMetrics)
                 && Boolean(this.form?.Id || this.tableRowId);
             if (!canLoadApiMetrics && !canLoadRelatedMetrics) {
                 this.metricRuntimeValues = Object.create(null);

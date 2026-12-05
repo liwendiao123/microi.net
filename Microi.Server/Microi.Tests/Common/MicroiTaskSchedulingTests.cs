@@ -62,6 +62,9 @@ public class MicroiTaskSchedulingTests
         using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptions<QuartzOptions>>().Value;
         Assert.Contains(nameof(MicroiTaskSchedulingJobStore), options["quartz.jobStore.type"]);
+        Assert.Equal("8", options["quartz.scheduler.batchTriggerAcquisitionMaxCount"]);
+        Assert.Equal("0", options["quartz.scheduler.batchTriggerAcquisitionFireAheadTimeWindow"]);
+        Assert.Equal("true", options["quartz.jobStore.acquireTriggersWithinLock"]);
         Assert.Contains(options, entry => entry.Key.EndsWith(".provider", StringComparison.Ordinal)
             && string.Equals(entry.Value, "MySqlConnector", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(services, x => x.ServiceType == typeof(IHostedService) && x.ImplementationType == typeof(MicroiDisabledScheduleObserver));

@@ -73,7 +73,7 @@ test("table, form and menu navigation expose skeletons before empty content", ()
     assert.match(diyTable, /class="table-card-el-row"[\s\S]*?:aria-busy="tableLoading \? 'true' : 'false'"/);
     assert.match(diyTable, /v-if="!tableLoading"[^>]*>\{\{ \$t\('Msg\.NoData'\)/);
     assert.doesNotMatch(diyTable, /tableLoading \? \$t\('Msg\.DataLoading'\)/);
-    assert.match(diyForm, /v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError"/);
+    assert.match(diyForm, /v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError && !ListFormPreview"/);
     assert.match(diyForm, /v-if="FormLoadError"[^>]+class="mci-form-load-error"[^>]+role="alert"/);
     assert.doesNotMatch(diyForm, /form-skeleton-container/);
     assert.match(permission, /startRouteLoading\(\)/);

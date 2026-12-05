@@ -1,6 +1,7 @@
 import _ from "underscore";
 import { getFormFieldDisplayValue } from "../field-display-value.js";
 
+const NATIVE_LAYOUT_COMPONENTS = new Set(["CollapseGroup", "Tabs", "Divider"]);
 const VIEW_COMPONENTS_REQUIRING_RUNTIME = new Set([
     "Button", "Divider", "CollapseGroup", "Tabs", "Alert", "StaticText", "Html",
     "RichText", "CodeEditor", "JsonTable", "ImgUpload", "FileUpload", "TableChild",
@@ -15,13 +16,18 @@ export default {
             return getFormFieldDisplayValue(source, field, { emptyText: "" });
         },
         GetReadonlyFieldDisplayValue(field) {
-            return getFormFieldDisplayValue(this.FormDiyTableModel, field);
+            const preview = this.ListFormPreview;
+            return preview
+                ? getFormFieldDisplayValue(preview.values, field, { requireOptionLabel: true })
+                : getFormFieldDisplayValue(this.FormDiyTableModel, field);
         },
         ShouldRenderReadonlyValue(field) {
-            if (this.FormMode !== "View" || this.LoadMode === "Design" || !field) return false;
-            if (!this.DiyCommon.IsNull(field.V8TmpEngineForm)) return false;
-            var config = field.Config && typeof field.Config === "object" ? field.Config : {};
-            if (!this.DiyCommon.IsNull(config.DevComponentName)) return false;
+            if (!field || this.LoadMode === "Design") return false;
+            const customized = !this.DiyCommon.IsNull(field.V8TmpEngineForm)
+                || !this.DiyCommon.IsNull(field.Config?.DevComponentName);
+            // 首帧允许纯布局组件绘制边界，编辑器、数据子表和业务模板等到详情就绪后挂载。
+            if (this.ListFormPreview) return customized || !NATIVE_LAYOUT_COMPONENTS.has(field.Component);
+            if (this.FormMode !== "View" || customized) return false;
             return !VIEW_COMPONENTS_REQUIRING_RUNTIME.has(field.Component);
         },
         async GetDiyFieldListObjectFunc(field) {

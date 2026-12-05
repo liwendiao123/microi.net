@@ -2256,6 +2256,7 @@ var DiyCommon = {
                 skipAuthorization: requestConfig.skipAuthorization === true,
                 suppressAuthFailure: requestConfig.suppressAuthFailure === true,
                 suppressErrorNotification: requestConfig.suppressErrorNotification === true,
+                signal: requestConfig.signal ?? requestOptions.signal,
                 timeout: requestConfig.timeout
             });
         } else {
@@ -2285,6 +2286,7 @@ var DiyCommon = {
                 skipAuthorization: requestOptions.skipAuthorization === true,
                 suppressAuthFailure: requestOptions.suppressAuthFailure === true,
                 suppressErrorNotification: requestOptions.suppressErrorNotification === true,
+                signal: requestOptions.signal,
                 timeout: requestOptions.timeout
             });
         });
@@ -2424,6 +2426,7 @@ var DiyCommon = {
         if (Number(params.timeout) > 0) {
             axiosOption.timeout = Number(params.timeout);
         }
+        if (params.signal) axiosOption.signal = params.signal;
         if (method == "post") {
             axiosOption.data = param;
         } else if (method == "get") {
@@ -2434,6 +2437,10 @@ var DiyCommon = {
         }
         axios(axiosOption)
             .then(async function (req, b, c) {
+                if (params.signal?.aborted) {
+                    reject?.(params.signal.reason);
+                    return;
+                }
                 reportApiServiceRecovered({
                     apiBase: DiyCommon.GetApiBase(),
                     url: url,
@@ -2460,6 +2467,11 @@ var DiyCommon = {
                 }
             })
             .catch(function (error) {
+                // 关闭界面触发的取消不是接口故障，也不应再调旧记录的业务回调。
+                if (params.signal?.aborted) {
+                    reject?.(error);
+                    return;
+                }
                 reportApiServiceFailure(error, {
                     apiBase: DiyCommon.GetApiBase(),
                     osClient: DiyCommon.GetOsClient(),

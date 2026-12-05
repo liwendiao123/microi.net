@@ -80,7 +80,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | 通用 V8/低代码工具 | `src/utils/diy.common.js`、`src/utils/v8-*.js` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=437022056a243c7a9e427030e43394ef13c94d4e05c6ea270f5b27140bf5a9b2 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=cb800b0d91f34f4733b83f31d4f0a5a3af2fb1d9c4c3c97765b3f5ae2e1f38b1 -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -122,6 +122,9 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 仅90/95启用额外紧凑留白，覆盖 Banner、FORM SECTION、字段间距、子表标题、折叠和 Tab；其余档位沿常规密度缩放，手机目标仍至少44px。修改运行 `form-workspace-tools.spec.mjs`、`field-display-value.spec.mjs`、`ui-density-presentation.spec.mjs`，再做真实几何与主题验收；静态回归不等于截图通过。
 - TableChild 详情的菜单元数据和关联数据请求都要携带完整 `_TableChildAuth`，嵌套子表保留 `Parent` 链；后端 `FormRelatedDataService` 的父记录授权参数也必须转交。不能以隐藏子菜单普遍授予 Read 代替父模块权限、父行范围、配置绑定和子行归属校验。
 - 同次打开按服务器、租户、菜单、表、完整授权上下文和打开代次合并菜单请求；初始化失败后的记录回调不重复请求/提示，但主动重试、重开和切记录仍可重试。关闭或切记录后旧响应不得覆盖新状态。
+- 标准列表成功渲染后，`form-metadata-cache.js` 预热运行态表、完整字段和菜单。按 API、租户、会话、身份范围、语言、表及菜单隔离，2 分钟、16 项和约 4 MiB 序列化文本预算共同限制容量。同一目标合并在途请求，后台仅一批加一个等待目标。设计态、投影字段、元数据替换和父子委托走各自授权读取。
+- Dialog 定尺寸、Drawer 与从列表进入的 Page 共用本次元数据。`DiyForm` 挂载时由缓存准备正式横幅、分组、字段网格及右侧面板，详情回填复用同一套布局。`form-list-preview.js` 只投影为只读展示的数据，有 `InFormV8` 时使用实际展示的列表字段与表单权限的交集。编辑器、业务模板、私有文件、统计和 V8 在权威数据就绪后初始化或读取。
+- 预热保存组件模块与有界元数据。弹窗和抽屉关闭时销毁表单内容、取消仍在途的详情读取。外壳随菜单保活，监听可见状态统一清理记录、字段和菜单引用，释放列表引用时保留父表格的数据。迟到的关闭或读取回调只能处理原打开代次。运行 `form-metadata-prefetch.spec.mjs`、`form-content-load.spec.mjs`、`tablechild-detail-context.spec.mjs`、`workflow-field-permissions.spec.mjs`，再在真实列表暂停详情，核对等待和回填时的 Banner、分组、字段位置与关联面板，并复测关闭、切换记录和取消。
 - 关联 Counts 等真实表元数据与记录回调完成再调度；日志、评论、代码版本全部关闭时跳过。相同上下文在途读取可合并，菜单与 Counts 的错误提示按各自分支判断。修改时运行 `tests/tablechild-detail-context.spec.mjs`，并用只有父模块 Read 的真实账号验证正常详情、嵌套、重开、重试及伪造/跨父记录拒绝。
 
 表单外壳，不直接渲染字段。它负责：

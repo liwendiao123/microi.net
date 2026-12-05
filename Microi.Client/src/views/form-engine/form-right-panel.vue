@@ -1,5 +1,6 @@
 <template>
-    <div class="form-right-panel" :class="{ 'is-mobile-drawer': isMobileDrawer }">
+    <div class="form-right-panel" :class="{ 'is-mobile-drawer': isMobileDrawer }"
+        :aria-busy="recordPending ? 'true' : undefined" :inert="recordPending">
         <el-tabs v-model="innerActiveTab" class="form-right-tabs mci-tabs mci-tabs--right-panel" @update:model-value="OnTabChange">
             <el-tab-pane v-if="openDiyFormWorkFlow" name="WorkFlow">
                 <template #label>
@@ -97,8 +98,10 @@
                             </el-timeline-item>
                         </el-timeline>
                         <div v-else-if="!dataLogListLoading" class="panel-empty">
-                            <el-icon><Document /></el-icon>
-                            <span>{{ $t ? $t('Msg.NoData') : '暂无数据' }}</span>
+                            <template v-if="!recordPending">
+                                <el-icon><Document /></el-icon>
+                                <span>{{ $t ? $t('Msg.NoData') : '暂无数据' }}</span>
+                            </template>
                         </div>
                     </div>
                 </div>
@@ -317,6 +320,7 @@ export default {
         enableDataLog: { type: Boolean, default: false },
         enableDataComment: { type: Boolean, default: false },
         enableDataVersion: { type: Boolean, default: false },
+        recordPending: { type: Boolean, default: false },
         dataLogTitle: { type: String, default: "" },
         dataCommentTitle: { type: String, default: "" },
         dataVersionTitle: { type: String, default: "" },
@@ -398,6 +402,9 @@ export default {
         },
         enableDataVersion() {
             this.EnsureActiveTab();
+        },
+        recordPending(pending) {
+            if (!pending) this.EnsureActiveTab();
         }
     },
     mounted() {
@@ -413,6 +420,7 @@ export default {
             return translated && translated !== key ? translated : fallback;
         },
         GetRelatedCount(type) {
+            if (this.recordPending) return "—";
             if (this.relatedCounts?.[type] === null) return "—";
             var value = Number(this.relatedCounts && this.relatedCounts[type]);
             return Number.isFinite(value) && value > 0 ? value : 0;
@@ -441,6 +449,7 @@ export default {
             this.RefreshActiveTabData(nextTab);
         },
         RefreshActiveTabData(tabName) {
+            if (this.recordPending) return;
             if (tabName === "DataLog" && !this.dataLogListLoading && (!this.dataLogList || this.dataLogList.length === 0)) {
                 this.$emit("refresh-data-log");
             } else if (tabName === "DataComment" && !this.dataCommentListLoading && (!this.dataCommentList || this.dataCommentList.length === 0)) {

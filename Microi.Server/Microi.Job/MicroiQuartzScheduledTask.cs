@@ -178,6 +178,7 @@ namespace Microi.net
                         ["quartz.dataSource.default.connectionString"] = normalizedConnectionString,
                         ["quartz.dataSource.default.provider"] = MicroiJobExtension.GetProviderName(databaseType, normalizedConnectionString)
                     };
+                    MicroiJobExtension.ConfigureTriggerAcquisition((key, value) => properties[key] = value);
 
                     // 与 DI 宿主入口保持同一自愈动作：Quartz 3.19 的 MySQL 方言依赖
                     // IDX_microi_job_T_NFT_ST / ..._MISFIRE，缺失时所有任务都领不到触发器。

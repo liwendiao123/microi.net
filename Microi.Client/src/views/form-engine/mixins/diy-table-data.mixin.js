@@ -2,6 +2,7 @@ import _u from "underscore";
 import { markRaw } from "vue";
 import { debounce } from "lodash";
 import { appendPresentationSelectFields } from "../utils/table-presentation-query.js";
+import { formMetadataCache, standardFormMetadataContext } from "../form-metadata-cache.js";
 import {
     appendWhereList,
     buildSearchWhere,
@@ -21,6 +22,18 @@ import {
 
 export default {
     methods: {
+        GetListFormMetadataContext() {
+            if (this._isDestroyed || this.IsTableChild() || this.PropsEmbedded || this.PropsIsJoinTable || this.PropsTableType === "OpenTable"
+                || this.IsTrashMode || this.LoadMode === "Design") return null;
+            return standardFormMetadataContext(this, []);
+        },
+        GetListFormPreviewRow(rowId, context) {
+            const source = this._listFormPreviewSource;
+            if (!rowId || !source || source.scope !== context.scope || source.key !== context.key
+                || source.rows !== this.DiyTableRowList) return null;
+            const row = this.DiyCommon.ArrayDeepSearch(source.rows, "_Child", "Id", rowId);
+            return row && !row._IsInTableAdd ? row : null;
+        },
         cloneWhereItem(item) {
             return cloneWhereItem(item);
         },
@@ -496,7 +509,11 @@ export default {
 
                     //2022-05-14 新增：全部After处理好了再获取数据
                     var isInit = param && param.IsInit ? true : false;
-                    self.GetDiyTableRow({ _PageIndex: param.IsLangChange ? self.DiyTableRowPageIndex || 1 : 1, IsInit: isInit });
+                    self.GetDiyTableRow({
+                        _PageIndex: param.IsLangChange ? self.DiyTableRowPageIndex || 1 : 1,
+                        IsInit: isInit,
+                        WarmFormMetadata: true
+                    });
                     self.moduleShellLoading = false;
                     self.pageTabSwitching = false;
                     self.$nextTick(function () {
@@ -968,6 +985,11 @@ export default {
                     }
                 });
             }
+            const formContext = self.GetListFormMetadataContext();
+            const listRoute = self.$route.path;
+            const standardRows = !!formContext && !self.SysMenuModel?.SelectApi && !self.PropsSelectApi
+                && !self.ActiveListQueryOption && !(self.CurrentDiyTableModel.ReportId && self.CurrentDiyTableModel.DataSourceId)
+                && !Object.keys(self.PropsRequestParams || {}).length;
             // 普通列表、移动卡片和自定义 SelectApi 与树懒加载使用同一展示字段投影。
             // 放在外部参数合并之后，避免卡片配置在常规列表路径中被静默漏取。
             appendPresentationSelectFields(param, self.SysMenuModel, self.PresentationRequiredFieldNames);
@@ -1340,6 +1362,22 @@ export default {
 
                         if (result.DataAppend && result.DataAppend.NotSaveField) {
                             self.NotSaveField = result.DataAppend.NotSaveField;
+                        }
+
+                        const listIsCurrent = () => !self._isDestroyed && !self._moduleViewDeactivated
+                            && self._paginationVersion === currentVersion && self.$route.path === listRoute
+                            && formContext?.tableId === String(self.TableId) && formContext?.menuId === String(self.SysMenuId)
+                            && formContext.current();
+                        if (listIsCurrent()) {
+                            // 只有本次正常列表返回的数据可作为投影来源；不会为每条记录复制快照。
+                            self._listFormPreviewSource = standardRows
+                                ? { scope: formContext.scope, key: formContext.key, rows: self.DiyTableRowList }
+                                : null;
+                            if (recParam?.WarmFormMetadata === true) {
+                                self.$nextTick(() => {
+                                    if (listIsCurrent()) formMetadataCache.prefetch(formContext, listIsCurrent);
+                                });
+                            }
                         }
 
                         //2025-08-07 --anderson

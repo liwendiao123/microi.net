@@ -6,9 +6,18 @@ import { resolveFormDialogHeight } from '../form-dialog-size.js';
 
 export default {
     methods: {
-        async PrepareDialogSizeMetadata(initToken) {
-            if (['Drawer', 'Page', 'Embedded'].includes(this.DialogType)) return true;
+        async PrepareDialogSizeMetadata(initToken, metadata) {
             const self = this;
+            const needsHeight = !['Drawer', 'Page', 'Embedded'].includes(self.DialogType);
+            if (metadata) {
+                self.CurrentDiyTableModel = metadata.table.Data;
+                self.DiyFieldList = metadata.fields.Data;
+                if (needsHeight) self.ResolvedDialogHeight = resolveFormDialogHeight({
+                    height: self.Height, table: self.CurrentDiyTableModel, fields: self.DiyFieldList
+                });
+                return true;
+            }
+            if (!needsHeight) return true;
             const currentIdentity = () => JSON.stringify([self.DiyCommon?.GetApiBase?.(), self.DiyCommon?.GetOsClient?.(), self.DiyCommon?.GetCurrentUser?.()?.Id, self.TableId, self.TableName, self.SysMenuId, self.TableChildAuth]);
             const identity = currentIdentity();
             const context = { _SysMenuId: self.SysMenuId, _TableChildAuth: self.TableChildAuth };
@@ -275,6 +284,7 @@ export default {
         _beginFieldFormOpen() {
             var self = this;
             self._clearFieldFormInitTimer();
+            self.ClosingFieldForm = false;
             self._fieldFormOpenToken = (self._fieldFormOpenToken || 0) + 1;
             formTrace("diy-form-full:begin-open", {
                 tableId: self.TableId,
@@ -291,6 +301,8 @@ export default {
             self._sysMenuCloseGeneration = (self._sysMenuCloseGeneration || 0) + 1;
             self._sysMenuOpeningRowId = undefined;
             self._pendingDrawerContext = null;
+            if (self.ListFormOpen) self._getFieldFormRef?.()?.CancelPendingFormLoad?.();
+            self.ListFormOpen = null;
             self.BtnLoading = false;
         },
         _clearFieldFormInitTimer() {
@@ -387,6 +399,7 @@ export default {
         // ========== 抽屉打开动画完成后初始化表单 ==========
         onDrawerOpened() {
             var self = this;
+            if (!self._pendingDrawerContext) return;
             var formMode = self._pendingDrawerContext?.formMode;
             var isOpenWorkFlowForm = self._pendingDrawerContext?.isOpenWorkFlowForm;
             var wfParam = self._pendingDrawerContext?.wfParam;
@@ -403,36 +416,40 @@ export default {
 
             self._pendingDrawerContext = null;
         },
-        // ========== 抽屉关闭动画完成后的清理 ==========
-        onDrawerClosed() {
-            var self = this;
-            self._cancelFieldFormOpen();
-            self.ResetWorkflowFieldPermissions();
-            self.showMobileFabMenu = false;
-            self.CurrentRowModel = {};
-            self.CloseFormNeedConfirm = false;
-            self._pendingDrawerContext = null;
-            self.OpenDiyFormWorkFlow = false;
-            self.OpenDiyFormWorkFlowType = {};
-            self.StartWorkSubmited = false;
-            // 清理移动端返回键拦截
-            self._cleanupDrawerPopstate();
+        ReleaseClosedFormData() {
+            // 外壳随菜单保活。内容销毁后也要解除对详情、字段和整页记录列表的引用。
+            this.CurrentRowModel = {};
+            this.CurrentDiyTableModel = {};
+            this.DiyFieldList = [];
+            this.DiyTableRowList = [];
+            this.RecordNavigatorContext = {};
+            this.SysMenuModel = {};
+            this.ParentV8_Data = null;
+            this.DataAppend = {};
+            this.FormWF = {};
+            this.FieldFormDefaultValues = {};
+            this.DraftList = [];
+            this.DraftListLoading = false;
+            this.ShowDraftDialog = false;
+            this.CurrentDraftId = "";
+            this._sysMenuModelIdentity = null;
+            this.ResetFormRelatedData?.();
         },
-        // ========== 弹窗关闭动画完成后的清理 ==========
-        onDialogClosed() {
-            var self = this;
-            self._cancelFieldFormOpen();
-            self.ResetWorkflowFieldPermissions();
-            self.WebosFormMaximized = false;
-            self.WebosFormMinimized = false;
-            self.showMobileFabMenu = false;
-            self.CurrentRowModel = {};
-            self.CloseFormNeedConfirm = false;
-            self.OpenDiyFormWorkFlow = false;
-            self.OpenDiyFormWorkFlowType = {};
-            self.StartWorkSubmited = false;
-            // 清理移动端返回键拦截
-            self._cleanupDialogPopstate();
+        ReleaseClosedFieldFormOverlay() {
+            // v-if 卸载可以跳过 Element Plus 的 closed 事件。可见状态关闭后统一清理，并核对新一轮 Init。
+            if (this.HasFieldFormOverlay || this._fieldFormOverlayInitToken !== this._formFullInitRequestToken) return;
+            this._cancelFieldFormOpen();
+            this.ResetWorkflowFieldPermissions();
+            this.WebosFormMaximized = false;
+            this.WebosFormMinimized = false;
+            this.showMobileFabMenu = false;
+            this.ReleaseClosedFormData();
+            this.CloseFormNeedConfirm = false;
+            this.OpenDiyFormWorkFlow = false;
+            this.OpenDiyFormWorkFlowType = {};
+            this.StartWorkSubmited = false;
+            this._cleanupDialogPopstate();
+            this._cleanupDrawerPopstate();
         },
         // ========== 清理移动端Drawer返回键拦截 ==========
         // Fix 2026-04-28：仅在全局堆栈为空时才卸载全局 popstate 处理器与重置保护计数，
@@ -565,7 +582,7 @@ export default {
             if (self.UseViewSchemaDetail) {
                 return "far fa-eye";
             }
-            return self.DiyCommon.IsNull(self.CurrentRowModel) || self.DiyCommon.IsNull(self.CurrentRowModel.Id) ? "fas fa-plus" : "far fa-edit";
+            return self.CurrentRowModel?.Id || self.GetListFormPreviewTitle?.() ? "far fa-edit" : "fas fa-plus";
         },
         GetOpenRecordTitleFields() {
             var self = this;
@@ -596,7 +613,7 @@ export default {
                 ? "View"
                 : (["Add", "Insert"].includes(self.FormMode) ? "Add" : self.FormMode);
             var modeTitle = self.$t("Msg." + normalizeFormOpenMode(effectiveMode, self.TableRowId));
-            var recordTitle = hasRecord ? self.GetOpenRecordTitleValue() : "";
+            var recordTitle = hasRecord ? self.GetOpenRecordTitleValue() : self.GetListFormPreviewTitle?.();
             var tableTitle = self.DiyCommon.IsNull(self.CurrentDiyTableModel)
                 || self.DiyCommon.IsNull(self.CurrentDiyTableModel.Description)
                 ? ""
@@ -648,8 +665,13 @@ export default {
         },
         async CloseFieldFormHandler(dialogId, actionType, tableRowId, isPopstate) {
             var self = this;
+            const hadPendingRecord = !!self.ListFormOpen;
+            self.ClosingFieldForm = true;
             self.TrackDetailClose(tableRowId);
             self._cancelFieldFormOpen();
+            const closeToken = self._fieldFormOpenToken;
+            const initToken = self._formFullInitRequestToken;
+            const isCurrentClose = () => closeToken === self._fieldFormOpenToken && initToken === self._formFullInitRequestToken;
             // 退出 V8 可能异步等待；关闭完成前保留当前限制，只作废旧节点回调。
             self.WorkflowInitToken = (self.WorkflowInitToken || 0) + 1;
             // 移动端关闭Drawer时：如果是通过代码关闭（非popstate触发），需要回退pushState推入的历史记录
@@ -737,14 +759,16 @@ export default {
                     } catch (e) {}
                 }
             } catch (e) {}
-            if (self.$refs.fieldForm) {
+            if (!hadPendingRecord && self.$refs.fieldForm) {
                 await self.$refs.fieldForm.FormOutAction(actionType, "Close", tableRowId, null);
             }
 
+            if (!isCurrentClose()) return;
             if (self.$refs.fieldForm) {
                 self.$refs.fieldForm.SetDiyTableRowModelFinish(false);
             }
             self.$nextTick(function () {
+                if (!isCurrentClose()) return;
                 if (self.$refs.fieldForm) {
                     self.$refs.fieldForm.Clear();
                 }
@@ -752,6 +776,7 @@ export default {
                     self[dialogId] = false;
                 }
                 self.$nextTick(function () {
+                    if (!isCurrentClose()) return;
                     self.CurrentRowModel = {};
                     self.CloseFormNeedConfirm = false;
                 });
@@ -810,6 +835,7 @@ export default {
         },
         GotoEdit() {
             var self = this;
+            if (self.ListFormOpen || self.ListFormPagePending) return;
             self.FormMode = 'Edit';
             self.$nextTick(function () {
                 // FormMode变化后DiyForm会自动响应

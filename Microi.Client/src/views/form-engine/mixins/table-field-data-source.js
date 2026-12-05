@@ -64,6 +64,15 @@ export function mergeTableColumnMetadata(field, selection) {
     };
 }
 
+export function getDisplayedTableFields(table) {
+    const groups = table.TableDisplayMode === "Card"
+        ? [table.CardShowDiyFieldList, table.CardSubtitleFieldList, table.CardTopFieldList,
+            table.CardRightFieldList, table.CardContentFieldList, table.CardMetaFieldList,
+            [table.CardPrimaryField, table.CardAvatarField]]
+        : [table.ShowDiyFieldList, table.PresentationListFieldList];
+    return groups.flat().filter(field => field?.Id);
+}
+
 /**
  * 表格页会加载主表与 JoinTable 的完整字段元数据。主表字段仍需全部初始化，
  * 以保证后续打开表单时下拉数据可用；跨表字段只初始化菜单实际引用的字段，

@@ -110,12 +110,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.18",
+  "version": "v8.8.19",
   "serverMinVersion": "9.3.9",
-  "title": "减少 CDN 持久操作空轮询的数据库写入",
+  "title": "存量库补齐网络流量汇总索引",
   "changeType": "Fix",
-  "content": "CDN 调度先从当前租户主库检查是否有可执行、待核实或已到期的操作。空轮次只读，不写入租约。实际操作仍使用原租约、确认与自动解封规则。",
-  "releaseTime": "2026-12-05 11:39:23"
+  "content": "系统日志应用随包安装流量汇总的五个索引，使节点汇总和历史查询按时间、节点或维度定位记录。已有同名等价索引继续复用。",
+  "releaseTime": "2026-12-05 22:13:04"
 })
 });
 

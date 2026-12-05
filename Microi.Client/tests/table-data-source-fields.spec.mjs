@@ -10,6 +10,7 @@ import { createSelectedOptionHydrator } from "../src/utils/selected-option-hydra
 
 import {
     collectMenuFieldReferenceIds,
+    getDisplayedTableFields,
     hasFieldReference,
     selectTableDataSourceFields
 } from "../src/views/form-engine/mixins/table-field-data-source.js";
@@ -22,7 +23,7 @@ test("visible column copies and JOIN aliases share one lookup; hidden fields do 
     const ast = parse(source, { sourceType: 'module' });
     const methods = ast.program.body.find(n => n.type === 'ExportDefaultDeclaration').declaration.properties.find(n => n.key.name === 'methods').value.properties;
     const node = methods.find(n => n.key.name === 'ResolveTableSelectedOptions');
-    const resolve = vm.runInNewContext(`({${source.slice(node.start, node.end)}})`).ResolveTableSelectedOptions;
+    const resolve = vm.runInNewContext(`({${source.slice(node.start, node.end)}})`, { getDisplayedTableFields }).ResolveTableSelectedOptions;
     const original = { Id: 'owner', Name: 'Owner', Component: 'Select', Data: [], Config: { DataSource: 'Sql', Sql: 'select Id,Name from users limit 20', SelectSaveField: 'Id', SelectLabel: 'Name' } };
     let calls = 0;
     const hydrate = createSelectedOptionHydrator({ identity: () => 'test', sqlUrl: '/sql', request: async (_, body) => {
@@ -110,7 +111,7 @@ test("loads asynchronous field data only after the table field list is reactive"
         { selectTableDataSourceFields }
     ).GetDiyFieldAfter;
     const lookupMethod = methods.find((node) => node.key.name === "ResolveTableSelectedOptions");
-    const lookup = vm.runInNewContext(`({${source.slice(lookupMethod.start, lookupMethod.end)}})`, { selectTableDataSourceFields }).ResolveTableSelectedOptions;
+    const lookup = vm.runInNewContext(`({${source.slice(lookupMethod.start, lookupMethod.end)}})`, { getDisplayedTableFields }).ResolveTableSelectedOptions;
     const rawFields = [
         { Id: "main-select", TableId: "main", Config: {}, Data: [] },
         { Id: "department", TableId: "sys-user", Config: {}, Data: [] },

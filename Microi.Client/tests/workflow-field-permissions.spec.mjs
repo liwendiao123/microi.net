@@ -216,9 +216,17 @@ test('普通表单 Init 清除上一次审批权限并作废在途节点回调',
     assert.deepEqual(fixture.current.WorkflowShowFields, []);
 });
 
-test('异步退出 V8 等待及关闭动画期间保留审批限制，关闭后再重置', async () => {
+async function watchFieldFormOverlay(current) {
+    const state = await loadOptions('views/form-engine/mixins/diy-form-full-state.mixin.js');
+    const overlay = Vue.computed(() => state.computed.HasFieldFormOverlay.call(current));
+    Object.defineProperty(current, 'HasFieldFormOverlay', { get: () => overlay.value });
+    const { handler, flush } = state.watch.HasFieldFormOverlay;
+    return Vue.watch(overlay, visible => handler.call(current, visible), { flush });
+}
+
+test('异步退出 V8 等待期间保留审批限制，弹窗卸载后再重置', async () => {
     const dialog = await loadOptions('views/form-engine/mixins/diy-form-full-dialog.mixin.js');
-    for (const [dialogId, closedMethod] of [['ShowFieldForm', 'onDialogClosed'], ['ShowFieldFormDrawer', 'onDrawerClosed']]) {
+    for (const dialogId of ['ShowFieldForm', 'ShowFieldFormDrawer']) {
         const fixture = await parentFixture();
         const current = fixture.current;
         current.InitWorkFlow({ WorkType: 'DoWork', FlowDesignId: 'design', CurrentNodeId: 'old' });
@@ -226,10 +234,13 @@ test('异步退出 V8 等待及关闭动画期间保留审批限制，关闭后�
         let release;
         const exit = new Promise(resolve => { release = resolve; });
         Object.assign(current, {
+            ...dialog.methods,
             [dialogId]: true,
             TrackDetailClose() {}, _cancelFieldFormOpen() {},
-            _cleanupDialogPopstate() {}, _cleanupDrawerPopstate() {}
+            _cleanupDialogPopstate() {}, _cleanupDrawerPopstate() {},
+            $nextTick: Vue.nextTick
         });
+        const stopWatch = await watchFieldFormOverlay(current);
         current.$refs.fieldForm = { FormOutAction: () => exit, SetDiyTableRowModelFinish() {}, Clear() {} };
         const close = dialog.methods.CloseFieldFormHandler.call(current, dialogId, 'Edit', 'row', false);
         assert.equal(current[dialogId], true);
@@ -239,13 +250,82 @@ test('异步退出 V8 等待及关闭动画期间保留审批限制，关闭后�
         assert.deepEqual(current.WorkflowShowFields, ['Code', 'Engineer'], '开始关闭即应作废在途节点回调');
         release();
         await close;
+        await Vue.nextTick();
         assert.equal(current[dialogId], false);
-        assert.equal(current.WorkflowFieldsRestricted, true, '关闭动画完成前继续保留权限');
-        dialog.methods[closedMethod].call(current);
         assert.equal(current.WorkflowFieldsRestricted, false);
         assert.deepEqual(current.WorkflowShowFields, []);
         assert.deepEqual(current.WorkflowReadonlyFields, []);
+        stopWatch();
     }
+});
+
+test('关闭保活菜单的弹窗或抽屉会释放记录引用，且不修改父列表', async () => {
+    const dialog = await loadOptions('views/form-engine/mixins/diy-form-full-dialog.mixin.js');
+    const current = Vue.reactive({
+        ...dialog.methods,
+        ShowFieldForm: false,
+        ShowFieldFormDrawer: false,
+        _cleanupDialogPopstate() {},
+        _cleanupDrawerPopstate() {},
+        ResetWorkflowFieldPermissions() {}
+    });
+    const stopWatch = await watchFieldFormOverlay(current);
+    for (let index = 0; index < 120; index++) {
+        const row = { Id: `row-${index}` };
+        const rows = [row];
+        const showOverlay = index % 2 === 0 ? 'ShowFieldForm' : 'ShowFieldFormDrawer';
+        Object.assign(current, {
+            _fieldFormOverlayInitToken: index, _formFullInitRequestToken: index,
+            [showOverlay]: true, CurrentRowModel: row, CurrentDiyTableModel: { Id: `table-${index}` },
+            DiyFieldList: [{ Name: 'Name' }], DiyTableRowList: rows, ParentV8_Data: { Form: row },
+            RecordNavigatorContext: { Rows: rows }, SysMenuModel: { Id: `menu-${index}` },
+            DataAppend: { row }, DraftList: [row]
+        });
+        await Vue.nextTick();
+        current[showOverlay] = false;
+        await Vue.nextTick();
+        assert.deepEqual(current.CurrentRowModel, {});
+        assert.deepEqual(current.CurrentDiyTableModel, {});
+        assert.deepEqual(current.DiyFieldList, []);
+        assert.deepEqual(current.DiyTableRowList, []);
+        assert.deepEqual(current.RecordNavigatorContext, {});
+        assert.deepEqual(current.SysMenuModel, {});
+        assert.equal(current.ParentV8_Data, null);
+        assert.deepEqual(current.DataAppend, {});
+        assert.deepEqual(current.DraftList, []);
+        assert.deepEqual(rows, [row]);
+    }
+    stopWatch();
+});
+
+test('旧弹窗卸载时保留已经开始初始化的下一次打开上下文', async () => {
+    const dialog = await loadOptions('views/form-engine/mixins/diy-form-full-dialog.mixin.js');
+    const current = Vue.reactive({
+        ...dialog.methods,
+        ShowFieldForm: true, ShowFieldFormDrawer: false,
+        _fieldFormOverlayInitToken: 1, _formFullInitRequestToken: 1,
+        RecordNavigatorContext: { Rows: [{ Id: 'previous' }] },
+        _cleanupDialogPopstate() {},
+        _cleanupDrawerPopstate() {},
+        ResetWorkflowFieldPermissions() {}
+    });
+    const stopWatch = await watchFieldFormOverlay(current);
+    current.ShowFieldForm = false;
+    current._formFullInitRequestToken = 2;
+    current.RecordNavigatorContext = { Rows: [{ Id: 'next' }] };
+    await Vue.nextTick();
+    assert.deepEqual(current.RecordNavigatorContext.Rows, [{ Id: 'next' }]);
+    stopWatch();
+});
+
+test('菜单淘汰时表单外壳只释放列表引用', async () => {
+    const cleanup = await loadOptions('views/form-engine/mixins/diy-form-full-cleanup.mixin.js');
+    const rows = [{ Id: 'row' }];
+    const current = { DiyTableRowList: rows, RecordNavigatorContext: { Rows: rows } };
+    cleanup.beforeUnmount.call(current);
+    assert.deepEqual(rows, [{ Id: 'row' }]);
+    assert.deepEqual(current.DiyTableRowList, []);
+    assert.deepEqual(current.RecordNavigatorContext, {});
 });
 
 test('字段运行态遵守空白名单、保留已有模块限制，管理员显示隐藏字段也不能越过审批限制', async () => {
