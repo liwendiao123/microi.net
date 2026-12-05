@@ -16,12 +16,9 @@ namespace Microi.net
     /// <summary>供后端 V8 读取 PDF 自带的文本层。</summary>
     public sealed class V8Pdf
     {
-        internal const int MaximumFileBytes = 8 * 1024 * 1024;
-        internal const int MaximumPagesPerCall = 50;
         internal const int MaximumCharacters = 256_000;
 
         private const string PdfDataUri = "data:application/pdf;base64,";
-        private const int MaximumBase64Length = ((MaximumFileBytes + 2) / 3) * 4;
         private static readonly SemaphoreSlim NodeParses = new(2, 2);
 
         /// <summary>
@@ -33,7 +30,7 @@ namespace Microi.net
                 ?? CancellationToken.None;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
                 MicroiV8ExecutionScope.CurrentCancellationToken, requestToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
             if (!NodeParses.Wait(0))
                 return Failure("PDF_BUSY", "PDF 提取繁忙，请稍后重试。");
 
@@ -58,25 +55,29 @@ namespace Microi.net
                 if (file?.Type != JTokenType.String)
                     return Failure("PDF_INVALID_INPUT", "FileByteBase64 必须是 PDF 文件的 Base64。");
 
+                // 文件和页数一律绑定可信 V8 执行租户，本次解析使用同一配置快照。
+                var limits = PdfTextExtractionLimits.Resolve(V8TenantContext.Current?.OsClient);
+                var maxBase64Length = ((limits.MaxFileBytes + 2) / 3) * 4;
                 var encoded = file.Value<string>().AsSpan();
-                if (encoded.Length > MaximumBase64Length + PdfDataUri.Length)
-                    return Failure("PDF_FILE_TOO_LARGE", "PDF 文件不能超过 8 MiB。");
+                if (encoded.Length > maxBase64Length + PdfDataUri.Length)
+                    return FileTooLarge(limits);
                 encoded = encoded.Trim();
                 if (encoded.StartsWith(PdfDataUri.AsSpan(), StringComparison.OrdinalIgnoreCase))
                     encoded = encoded[PdfDataUri.Length..];
-                if (encoded.Length > MaximumBase64Length)
-                    return Failure("PDF_FILE_TOO_LARGE", "PDF 文件不能超过 8 MiB。");
+                if (encoded.Length > maxBase64Length)
+                    return FileTooLarge(limits);
 
                 // 先限制编码长度再分配解码缓冲。只识别 PDF 文件头，永远不会按输入打开路径或 URL。
-                var bytes = new byte[encoded.Length / 4 * 3];
+                timeout.Token.ThrowIfCancellationRequested();
+                var bytes = GC.AllocateUninitializedArray<byte>(encoded.Length / 4 * 3);
                 if (!Convert.TryFromBase64Chars(encoded, bytes, out var byteCount) || byteCount == 0)
                     return Failure("PDF_INVALID_INPUT", "FileByteBase64 不是有效的 PDF Base64。");
-                if (byteCount > MaximumFileBytes)
-                    return Failure("PDF_FILE_TOO_LARGE", "PDF 文件不能超过 8 MiB。");
+                if (byteCount > limits.MaxFileBytes)
+                    return FileTooLarge(limits);
                 if (!bytes.AsSpan(0, byteCount).StartsWith("%PDF-"u8))
                     return Failure("PDF_INVALID_INPUT", "文件内容缺少 PDF 文件头。");
 
-                return ReadDocument(bytes.AsMemory(0, byteCount), startPage ?? 1, endPage, timeout.Token);
+                return ReadDocument(bytes.AsMemory(0, byteCount), startPage ?? 1, endPage, limits.MaxPagesPerCall, timeout.Token);
             }
             catch (OperationCanceledException)
             {
@@ -102,7 +103,7 @@ namespace Microi.net
         }
 
         private static DosResult<V8PdfTextResult> ReadDocument(
-            ReadOnlyMemory<byte> bytes, int startPage, int? endPage, CancellationToken token)
+            ReadOnlyMemory<byte> bytes, int startPage, int? endPage, int maxPages, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             var filters = new PdfTextFilterBudget(token);
@@ -120,8 +121,9 @@ namespace Microi.net
             var lastPage = endPage ?? pageCount;
             if (startPage > pageCount || lastPage > pageCount)
                 return Failure("PDF_PAGE_RANGE_INVALID", "页码超出文档实际范围。", pageCount);
-            if (lastPage - startPage + 1 > MaximumPagesPerCall)
-                return Failure("PDF_PAGE_LIMIT", "单次最多处理 50 页，请指定较小的页码范围。", pageCount);
+            if (lastPage - startPage + 1 > maxPages)
+                return new DosResult<V8PdfTextResult>(0, null, $"当前租户单次最多处理 {maxPages} 页，请缩小页码范围。",
+                    new { ErrorCode = "PDF_PAGE_LIMIT", PageCount = pageCount, MaxPagesPerCall = maxPages });
 
             var pages = new List<V8PdfTextPage>(lastPage - startPage + 1);
             var ocrPages = new List<int>();
@@ -189,6 +191,10 @@ namespace Microi.net
 
         private static DosResult<V8PdfTextResult> Failure(string code, string message, int? pageCount = null) =>
             new(0, null, message, new { ErrorCode = code, PageCount = pageCount });
+
+        private static DosResult<V8PdfTextResult> FileTooLarge(PdfTextExtractionLimits limits) =>
+            new(0, null, $"PDF 文件不能超过当前租户的 {limits.MaxFileMiB} MiB 上限。",
+                new { ErrorCode = "PDF_FILE_TOO_LARGE", PageCount = (int?)null, limits.MaxFileMiB });
     }
 
     /// <summary>单页原始页码、文本层和 OCR 建议。</summary>

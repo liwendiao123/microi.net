@@ -62,7 +62,7 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.64",
+  "version": "v8.8.66",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
   "title": moduleFormSearchTitle,

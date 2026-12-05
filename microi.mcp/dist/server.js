@@ -3169,7 +3169,7 @@ function buildInstructions(ctx) {
 
 ## 工具与知识按需发现
 microi_codex action=list_tools 支持 keyword、pageSize、cursor、maxChars；按领域发现工具，对不熟悉工具调用 describe_tool 查看完整参数。工具返回 Paging.hasMore=true 时，用相同筛选及 nextCursor 继续；连接/快照变化游标失败后重读。工具结果中的完整性和错误字段必须保留，详细回执可按证据引用读取。
-PDF 电子文本使用后端 V8.PDF.ExtractText。先用 microi_get_status 确认 PdfTextExtractionSupported=true，再用 microi_run_engine 调用已授权的接口引擎。参数和返回值见 v8-export-import Skill，扫描件参见 ocr-engine Skill。
+PDF 电子文本使用后端 V8.PDF.ExtractText。先用 microi_get_status 确认 PdfTextExtractionSupported=true 并读取 PdfTextExtractionLimits，再用 microi_run_engine 调用已授权的接口引擎。参数和返回值见 v8-export-import Skill，扫描件参见 ocr-engine Skill。
 应用开发先 microi_list_applications 摘要发现，再对目标调用 microi_get_application_context 选择文件；microi_get_application_file 支持行范围与纯文本搜索。二进制默认引用，需要正文时显式 detail=full。部分源码不能覆盖保存成完整源码。
 修改已有前端微应用或后端微服务前，调用 microi_prepare_microservice_edit，取得 readyToEdit=true 及实际完整下载回执后开始。同步或部署沿用 editId 和回执中的原始基线。并行编辑或远端变化时提示可能有两位开发者在改同一服务，建议一方暂停，保留双方改动并处理冲突。
 OSS/CDN 费用、高下载模型/JS/图片/视频与 FileServerBak：读取 v8-file-upload 及 references/hotspot-offload-operations.md、system-observability。复用 microi_run_engine 的 mci-file-resource-runtime / mci-cdn-manager；系统设置阈值按完整北京时间自然日，可信达标后持续 NAS 偏好。MinIO 凭据只经 microi_manage_saas_minio 的 Inspect→Revision CAS Save→Probe；复制、消费者选址、请求下降和完整日节省分别验收。
@@ -3356,7 +3356,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 获取服务器状态
     // ========================
-    server.tool('microi_get_status', `Check connection status to Microi server (OsClient: ${osClient}, API: ${context.apiBaseUrl}). PdfTextExtractionSupported=true means this backend has V8.PDF.ExtractText for local PDF text-layer extraction.`, {}, async () => {
+    server.tool('microi_get_status', `Check connection status to Microi server (OsClient: ${osClient}, API: ${context.apiBaseUrl}). PdfTextExtractionSupported=true means this backend has V8.PDF.ExtractText. PdfTextExtractionLimits reports the active tenant file size and page limits when supported.`, {}, async () => {
         try {
             const result = await client.getStatus();
             if (result.Code === 1) {
@@ -4844,7 +4844,7 @@ export function createMcpServer(client, context) {
             .optional()
             .describe([
             '接口引擎参数，原样传入 V8.Param。',
-            '已授权的 PDF 接口引擎可接收 FileByteBase64、FileName、StartPage、EndPage 并显式传给 V8.PDF.ExtractText。页码从 1 开始，PDF 原始文件上限 8 MiB，单次最多 50 页。扫描页由业务按 OcrPageNumbers 决定是否另行识别。',
+            '已授权的 PDF 接口引擎可接收 FileByteBase64、FileName、StartPage、EndPage 并显式传给 V8.PDF.ExtractText。页码从 1 开始，原始文件和单次页数的实际限制见 microi_get_status 的 PdfTextExtractionLimits。默认 50 MiB、100 页。扫描页由业务按 OcrPageNumbers 决定是否另行识别。',
             '商城 export-microi-store-package / ai_app_publish_store 的 DataSelections 支持按 {TableId,SelectionMode:"Ids",RowIds:[...]} 或 {TableId,SelectionMode:"Where",Where:[[字段,操作符,值]]} 显式打包业务记录。制包时将实际记录固化到 DataSets.Rows，每个选集最多 5000 条。默认 UpsertById 可更新同 Id 记录。种子数据需要保留目标已有值时使用 InsertIfMissing 并声明 ConflictFields。',
             '源租户 sys_role、sys_rolelimit、sys_user、sys_config、sys_osclients 等受保护记录由目标租户单独管理。应用构建资产可随包，业务数据里的附件地址只是字段值，附件本体须单独迁移或保留可访问地址。',
             '标准商城 export-microi-store-package / ai_app_publish_store 支持 SparseTableSelections:[{TableId,FieldIds}]：仅选既有共享表的权威字段，不接受任意正文覆盖；V3仍要求 CommittedProof + ExpectedResourceSnapshotHash，历史稀疏选集必须显式刷新。安装前先升级商城安装器并具备共享表责任包，RuntimeAssetsOnly 禁止稀疏资源和随包数据。',
