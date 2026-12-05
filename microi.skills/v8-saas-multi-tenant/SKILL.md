@@ -333,6 +333,8 @@ GET /apiengine/get-products--OsClient--tenant_demo--OsClientType--App--
 
 普通 V8 的 `FormEngine`、`DataSourceEngine`、`TranslateEngine`、`WFEngine`、`Cache`、`HDFS`、MQ/MQTT、Search 和 `Dbs` 都必须绑定当前 Token/V8 上下文中的 `OsClient`。请求 body/query 里传入其它租户不能切换连接，也不能读取其它租户凭据。
 
+定时任务及嵌套 V8 调用省略 `OsClient` 时，接口引擎和表单记录操作先使用已绑定的执行租户。显式指定另一租户时继续执行隔离检查。登录身份仍按实际选定的租户复验，真实跨租户告警保留。排查重复隔离告警时，按引擎和时间窗核对调用是否省略了租户，并覆盖真实显式跨租户请求。
+
 租户开通、迁移、备份或平台管理员代维只能走明确的控制面服务/接口引擎：
 
 - 调用者必须是 `Level >= 9999`，并再次校验目标租户白名单和操作类型；

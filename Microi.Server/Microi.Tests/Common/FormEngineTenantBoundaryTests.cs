@@ -24,6 +24,21 @@ public class FormEngineTenantBoundaryTests
     }
 
     [Fact]
+    public async Task ScheduledFormEngineArgumentsInheritTenantWithoutAFalseCrossTenantWarning()
+    {
+        var parent = GetNonMasterTenant();
+        // 该夹具不修改共享 Console 或默认租户的静态配置，直接走真实参数转换。
+        var engine = new FormEngine();
+        using var scope = V8TenantContext.Enter(parent, "scheduled-list");
+        var result = await engine.DynamicToDiyTableRowParam(new JObject { ["FormEngineKey"] = "test" });
+        var parameters = await engine.DynamicToDiyTableRowParamList(new JArray(
+            new JObject { ["FormEngineKey"] = "test" },
+            new JObject { ["FormEngineKey"] = "test", ["OsClient"] = "foreign_tenant" }));
+        Assert.Equal(parent, result.OsClient);
+        Assert.All(parameters, row => Assert.Equal(parent, row.OsClient));
+    }
+
+    [Fact]
     public void BackendV8SysConfigReturn_IsCompleteDeepCopyWithoutMutatingRawModel()
     {
         var engine = new ExposedFormEngine();
