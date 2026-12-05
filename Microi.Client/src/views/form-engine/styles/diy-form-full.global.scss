@@ -671,7 +671,7 @@
     --mci-form-table-heading: color-mix(in srgb, var(--diy-dialog-accent) 40%, #101b2a);
 
     &.el-dialog:not(.is-fullscreen):not(.diy-form-mobile-fullscreen) {
-        border-radius: min(10px, var(--mci-shape-panel, 10px));
+        border-radius: min(8px, var(--mci-shape-panel, 8px));
     }
     > :is(.el-dialog__header, .el-drawer__header) {
         border-top: 0 !important;
@@ -679,6 +679,20 @@
     }
     > :is(.el-dialog__body, .el-drawer__body) {
         background: var(--diy-dialog-surface);
+    }
+    @media (min-width: 769px) {
+        > :is(.el-dialog__header, .el-drawer__header) {
+            min-height: calc(var(--mci-ui-toolbar-height, 34px) + 2 * var(--mci-space-1, 4px));
+            padding: var(--mci-space-1, 4px) var(--mci-space-4, 16px);
+            gap: var(--mci-ui-form-gap, 8px);
+        }
+        > :is(.el-dialog__body, .el-drawer__body) {
+            padding: var(--mci-space-4, 16px);
+        }
+        .diy-form-dialog-title__heading {
+            font-size: calc(16px * var(--mci-ui-scale, 1));
+            line-height: 1.4;
+        }
     }
     .diy-form-dialog-title__eyebrow { display: none; }
     .diy-form-dialog-title :is(.diy-form-dialog-title__heading, .diy-form-dialog-title__description) {

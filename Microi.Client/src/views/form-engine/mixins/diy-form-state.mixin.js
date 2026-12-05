@@ -249,6 +249,18 @@ export default {
                     CountLabel: this.$t('Msg.FormPresentation.itemCount', { count: 0 }), RequiredLabel: '', Index: 0
                 };
         },
+        ShowStandaloneSectionBadge() {
+            return !this.ShowPresentationSectionNavigation
+                && !this.EffectivePresentationConfig.Navigation.HideBadge
+                && !!this.ActivePresentationSection.Badge?.Enabled;
+        },
+        ShowPresentationSectionHeader() {
+            if (!this.IsControlCenterPresentation) return false;
+            const section = this.ActivePresentationSection;
+            // 表格式用导航呈现分组名称，仅为独立标题、业务说明或独立统计留出空间。
+            return !this.UseTabularFormStyle || section.SectionTitle !== section.Title
+                || !!section.SectionSubtitleHtml || this.ShowStandaloneSectionBadge;
+        },
         ShowActivePresentationSectionHint() {
             return !this.PrintAllSections
                 && this.ActivePresentationSection.DescriptionMode === 'tooltip'

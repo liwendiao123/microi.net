@@ -22,7 +22,7 @@ function rulesFor(path) {
     return root;
 }
 
-function declaration(path, selector, property) {
+function declaration(path, selector, property, { important = false } = {}) {
     const values = [];
     rulesFor(path).walkRules(rule => {
         for (let parent = rule.parent; parent; parent = parent.parent) {
@@ -30,7 +30,11 @@ function declaration(path, selector, property) {
         }
         // 验证真实 Sass/Vue 编译结果，防止 scoped 或后续断点规则使密度失效。
         const selectors = rule.selectors.map(value => value.replace(/\[data-v-density\]/g, ""));
-        if (selectors.includes(selector)) rule.walkDecls(property, item => values.push(item.value));
+        if (selectors.includes(selector)) {
+            rule.walkDecls(property, item => {
+                if (!important || item.important) values.push(item.value);
+            });
+        }
     });
     assert.ok(values.length, `${path}: ${selector} 缺少 ${property}`);
     return values;
@@ -82,6 +86,26 @@ for (const [path, selector, property] of cases) {
         }
     });
 }
+
+test("表格式按平台密度排列连续的标签和值", () => {
+    const path = "views/form-engine/styles/diy-form-table.scss";
+    const scope = ".itdos-diy-form.diy-form--table-style";
+    const item = `${scope} .diy-form-table-fields > .el-col > .container-form-item > .el-form-item`;
+    const content = `${item} > .el-form-item__content`;
+    const label = `${scope} .diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.is-field-container) > .el-form-item__label`;
+    assert.deepEqual(declaration(path, scope, "--mci-form-table-font"), [
+        "var(--mci-ui-base-font, 13px)",
+        "max(14px, var(--mci-text-base, 15px))"
+    ]);
+    assert.deepEqual(declaration(path, item, "margin-bottom", { important: true }), ["0"]);
+    assert.deepEqual(declaration(path, label, "font-size", { important: true }), ["var(--mci-form-table-font)"]);
+    assert.deepEqual(declaration(path, content, "min-height"), ["var(--mci-form-table-row-height)"]);
+    assert.deepEqual(declaration(path, scope, "--mci-form-table-row-height"), [
+        "calc(var(--mci-ui-label-height, 28px) + 2 * var(--mci-form-table-cell-block-padding))"
+    ]);
+    assert.deepEqual(declaration(path, scope, "--mci-form-table-cell-block-padding"), ["var(--mci-ui-table-cell-padding, 4px)"]);
+    assert.deepEqual(declaration(path, `${content} > .diy-readonly-value`, "font-size"), ["var(--mci-form-table-font)"]);
+});
 
 test("移动折叠标题缩小后仍保留44px触控目标，重控件不使用全画布缩放", () => {
     const collapse = readFileSync(new URL("../src/views/form-engine/diy-field-component/diy-collapse-group.vue", import.meta.url), "utf8");

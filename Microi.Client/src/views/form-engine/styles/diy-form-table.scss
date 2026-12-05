@@ -1,8 +1,15 @@
 .itdos-diy-form.diy-form--table-style {
     --mci-form-table-line: var(--mci-border-color, var(--el-border-color-lighter));
     --mci-form-table-surface: var(--mci-bg-card, var(--el-bg-color));
-    --mci-form-table-label: color-mix(in srgb, var(--el-fill-color) 55%, var(--mci-form-table-surface));
-    --mci-form-table-cell-px: calc(12px * var(--mci-ui-scale, 1));
+    --mci-form-table-label: color-mix(in srgb, var(--el-fill-color-light) 65%, var(--mci-form-table-surface));
+    --mci-form-table-font: var(--mci-ui-base-font, 13px);
+    --mci-form-table-cell-inline-padding: var(--mci-space-2, 8px);
+    --mci-form-table-cell-block-padding: var(--mci-ui-table-cell-padding, 4px);
+    --mci-form-table-row-height: calc(var(--mci-ui-label-height, 28px) + 2 * var(--mci-form-table-cell-block-padding));
+
+    > .diy-form-presentation-layout.is-control-center {
+        gap: var(--mci-ui-form-gap, 8px);
+    }
 
     // 复用正式表单的字段顺序、可见性、分组和渲染节点。容器变窄时重排同一组字段。
     > .diy-form-presentation-layout > .diy-form-presentation-main {
@@ -16,22 +23,53 @@
     }
 
     > .diy-form-presentation-layout > .diy-form-presentation-main > .diy-form-section-head {
-        margin-block-end: 8px;
-        padding: 6px 0;
+        min-height: 0;
+        margin-block-end: var(--mci-space-1, 4px);
+        padding: var(--mci-space-1, 4px) 0;
         border: 0;
 
         .diy-form-section-head__icon,
         .diy-form-section-head__eyebrow { display: none; }
+        h3 {
+            margin: 0;
+            font-size: var(--mci-form-table-font);
+            line-height: 1.4;
+        }
     }
 
     > .diy-form-presentation-layout > .diy-form-section-nav {
-        border-radius: min(8px, var(--mci-shape-panel, 8px));
-        background: var(--mci-form-table-surface);
+        gap: var(--mci-space-1, 4px);
+        padding: 0;
+        border: 0;
+        background: transparent;
         box-shadow: none;
+
+        .diy-form-section-nav__items { gap: var(--mci-space-1, 4px); }
+        .diy-form-section-nav__item {
+            min-width: 0;
+            min-height: var(--mci-ui-control-height, 28px);
+            gap: var(--mci-space-1, 4px);
+            padding: calc(var(--mci-space-1, 4px) / 2) var(--mci-space-2, 8px);
+            border-radius: min(5px, var(--mci-shape-button, 5px));
+        }
+        .diy-form-section-nav__item.active {
+            background: var(--el-color-primary-light-9);
+            box-shadow: none;
+
+            &::before { display: none; }
+        }
+        .diy-form-section-nav__icon {
+            width: 1em;
+            height: 1em;
+            flex-basis: 1em;
+            background: transparent;
+        }
+        .diy-form-section-nav__copy b { font-size: var(--mci-form-table-font); }
     }
 
     :deep(.field-form:has(> .el-form > .diy-form-table-fields)) {
-        padding: 0;
+        // 通用紧凑规则会给表单容器加内边距。表格式从同一条网格边线起排。
+        padding: 0 !important;
         min-height: 0;
         border-radius: 0;
         background: transparent;
@@ -69,41 +107,48 @@
     }
 
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item) {
-        flex: 1 0 auto;
+        flex: 1 1 auto;
         margin: 0;
+        // 平台表单项的密度间距带有 !important；网格的行间距由单元格边线负责。
+        margin-bottom: 0 !important;
         min-width: 0;
     }
 
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content) {
         min-width: 0;
+        min-height: var(--mci-form-table-row-height);
+        box-sizing: border-box;
         margin: 0 !important;
-        padding: calc(6px * var(--mci-ui-scale, 1)) var(--mci-form-table-cell-px);
+        padding: var(--mci-form-table-cell-block-padding) var(--mci-form-table-cell-inline-padding);
         align-content: center;
         line-height: 1.5;
     }
 
     :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container)) {
         display: grid;
-        grid-template-columns: minmax(0, min(10em, 37%)) minmax(0, 1fr);
+        grid-template-columns: minmax(0, min(9.25em, 38%)) minmax(0, 1fr);
+        column-gap: 0;
         align-items: stretch;
     }
 
     :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.is-field-container) > .el-form-item__label) {
         display: flex;
+        box-sizing: border-box;
         width: auto !important;
         height: auto;
         min-height: 0;
         margin: 0;
-        padding: calc(6px * var(--mci-ui-scale, 1)) var(--mci-form-table-cell-px);
+        padding: var(--mci-form-table-cell-block-padding) var(--mci-form-table-cell-inline-padding);
         align-self: stretch;
         align-items: center;
         justify-content: flex-start;
         border-inline-end: 1px solid var(--mci-form-table-line);
         background: var(--mci-form-table-label);
         color: var(--el-text-color-primary);
-        font-size: max(14px, var(--mci-ui-base-font, 14px));
+        font-size: var(--mci-form-table-font) !important;
         font-weight: 650;
-        line-height: 1.4;
+        // 多行标签使用正文行距，行高仍由密度和内容共同决定。
+        line-height: 1.4 !important;
         text-align: start;
     }
 
@@ -113,11 +158,11 @@
     }
 
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .diy-readonly-value) {
-        min-height: calc(25px * var(--mci-ui-scale, 1));
+        min-height: 0;
         padding: 0;
         color: var(--el-text-color-primary);
-        font-size: max(14px, var(--mci-ui-base-font, 14px));
-        font-weight: 450;
+        font-size: var(--mci-form-table-font);
+        font-weight: 400;
         line-height: 1.5;
     }
 
@@ -132,7 +177,7 @@
 
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .diy-field-description--below) {
         margin: 0;
-        padding: 0 var(--mci-form-table-cell-px) 5px;
+        padding: 0 var(--mci-form-table-cell-inline-padding) var(--mci-form-table-cell-block-padding);
     }
 
     @container diy-tabular-form (max-width: 860px) {
@@ -146,7 +191,11 @@
     }
 
     @media (max-width: 768px) {
-        --mci-form-table-cell-px: 9px;
+        // 手机基础表单会把控件字号固定为可读尺寸，表格正文以相同的 14px 为下限继续随密度放大。
+        --mci-form-table-font: max(14px, var(--mci-text-base, 15px));
         :deep(.diy-form-table-fields > .el-col) { grid-column: span 24; }
+        > .diy-form-presentation-layout > .diy-form-section-nav .diy-form-section-nav__item {
+            min-height: var(--mci-touch-target, 44px);
+        }
     }
 }

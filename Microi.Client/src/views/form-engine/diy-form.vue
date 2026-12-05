@@ -14,6 +14,7 @@
             :form="ListFormPreview?.values || FormDiyTableModel"
             :record-pending="!!ListFormPreview"
             :tabular="UseTabularFormStyle"
+            :host-title="HostTitle"
             :fields="DiyFieldList"
             :table="DiyTableModel"
             :table-row-id="TableRowId"
@@ -25,9 +26,9 @@
         />
         <div :class="presentationLayoutClass" :aria-busy="ListFormPreview ? 'true' : undefined">
             <aside v-if="ShowPresentationSectionNavigation" class="diy-form-section-nav" aria-label="表单分组导航">
-                <div class="diy-form-section-nav__head">
+                <div v-if="!UseTabularFormStyle || EffectivePresentationConfig.Navigation.Title !== '表单分组'" class="diy-form-section-nav__head">
                     <span>{{ PresentationNavigationTitle }}</span>
-                    <small>{{ PresentationNavigationCountText }}</small>
+                    <small v-if="!UseTabularFormStyle">{{ PresentationNavigationCountText }}</small>
                 </div>
                 <div class="diy-form-section-nav__items">
                     <div
@@ -57,10 +58,12 @@
                                     />
                                 </span>
                             </span>
-                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)"
-                                v-safe-html="section.NavigationSubtitleHtml"></small>
+                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)
+                                && (!UseTabularFormStyle || section.NavigationDescriptionHtml)"
+                                v-safe-html="UseTabularFormStyle ? section.NavigationDescriptionHtml : section.NavigationSubtitleHtml"></small>
                         </span>
-                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge" class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
+                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge && (!UseTabularFormStyle || section.Badge?.Enabled)"
+                            class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
                     </div>
                 </div>
                 <div v-if="PresentationNavigationFooter.Visible" class="diy-form-section-nav__footer">
@@ -70,7 +73,7 @@
             </aside>
             <section class="diy-form-presentation-main">
                 <header
-                    v-if="IsControlCenterPresentation"
+                    v-if="ShowPresentationSectionHeader"
                     class="diy-form-section-head diy-description-hover-area"
                     :class="{ 'has-description-hint': ShowActivePresentationSectionHint }"
                 >
@@ -96,10 +99,10 @@
                             ></div>
                         </div>
                     </div>
-                    <div class="diy-form-section-head__tags">
+                    <div v-if="!UseTabularFormStyle || ShowStandaloneSectionBadge" class="diy-form-section-head__tags">
                         <el-tag effect="plain">{{ ActivePresentationSection.CountLabel }}</el-tag>
                         <el-tag
-                            v-if="ActivePresentationSection.RequiredCount > 0"
+                            v-if="!UseTabularFormStyle && ActivePresentationSection.RequiredCount > 0"
                             type="danger"
                             effect="plain"
                         >{{ ActivePresentationSection.RequiredLabel }}</el-tag>
@@ -596,6 +599,10 @@ export default {
         HideTopBanner: {
             type: Boolean,
             default: false
+        },
+        HostTitle: {
+            type: String,
+            default: ""
         },
         TableChildAuth: {
             type: Object,

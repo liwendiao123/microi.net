@@ -13,15 +13,15 @@
     >
         <div class="diy-standard-form-banner__content">
             <header class="diy-standard-form-banner__header">
-                <div class="diy-standard-form-banner__identity">
-                    <div class="diy-standard-form-banner__avatar" aria-hidden="true">
+                <div v-if="showTitle || displaySubtitle || (resolvedImage && !imageFailed)" class="diy-standard-form-banner__identity">
+                    <div v-if="showTitle || (resolvedImage && !imageFailed)" class="diy-standard-form-banner__avatar" aria-hidden="true">
                         <img v-if="resolvedImage && !imageFailed" :src="resolvedImage" alt="" @error="imageFailed = true" />
                         <fa-icon v-else-if="banner.Icon" :icon="banner.Icon" />
                         <span v-else>{{ titleInitial }}</span>
                     </div>
                     <div class="diy-standard-form-banner__copy">
-                        <h2 :title="title">{{ title }}</h2>
-                        <p v-if="subtitle" :title="subtitle">{{ subtitle }}</p>
+                        <h2 v-if="showTitle" :title="title">{{ title }}</h2>
+                        <p v-if="displaySubtitle" :title="displaySubtitle">{{ displaySubtitle }}</p>
                     </div>
                 </div>
 
@@ -100,6 +100,7 @@ export default {
         tableRowId: { type: String, default: "" },
         recordPending: { type: Boolean, default: false },
         tabular: { type: Boolean, default: false },
+        hostTitle: { type: String, default: "" },
         sysMenuId: { type: String, default: "" },
         getServerPath: { type: Function, default: null },
         getPrivateFileUrl: { type: Function, default: null },
@@ -128,7 +129,13 @@ export default {
             return normalizeFormBannerConfig(this.config, this.fields, this.table);
         },
         visible() {
-            return hasFormBannerConfig(this.banner) && this.banner.Enabled !== false;
+            if (!hasFormBannerConfig(this.banner) || this.banner.Enabled === false) return false;
+            // 为异步统计和图片预留摘要行，减少完整数据返回时的网格位移。
+            return !this.tabular || this.showTitle || !!(
+                this.displaySubtitle || this.tags.length || this.banner.ImageField
+                || this.banner.Background || this.banner.BackgroundField
+                || this.banner.Metrics?.length || this.autoRelatedFields.length
+            );
         },
         title() {
             return this.fieldText(this.banner.TitleField)
@@ -137,6 +144,13 @@ export default {
         subtitle() {
             return this.fieldText(this.banner.SubtitleField)
                 || String(this.banner.Subtitle || this.banner.Meta || "");
+        },
+        showTitle() {
+            return !this.tabular || this.title.trim() !== this.hostTitle.trim();
+        },
+        displaySubtitle() {
+            const subtitle = this.subtitle;
+            return this.tabular && this.tags.some((tag) => tag.Value === subtitle) ? "" : subtitle;
         },
         titleInitial() {
             return [...String(this.title || "详")][0] || "详";
@@ -470,14 +484,6 @@ export default {
     background-position: center;
     background-size: cover;
 
-    &.is-tabular {
-        box-shadow: none;
-        &:not(.has-custom-background) {
-            background: color-mix(in srgb, var(--banner-accent) 49%, #142238);
-        }
-        &:not(.has-custom-background)::before { content: none; }
-    }
-
     &::before {
         content: "";
         position: absolute;
@@ -685,6 +691,83 @@ export default {
     .diy-standard-form-banner.has-metrics .diy-standard-form-banner__content {
         grid-template-columns: max-content minmax(0, 1fr);
         align-items: center;
+    }
+}
+
+.diy-standard-form-banner.is-tabular {
+    margin-bottom: var(--mci-space-1, 4px);
+    box-shadow: none;
+
+    &:not(.has-custom-background) {
+        --banner-text: var(--el-text-color-primary);
+        --banner-muted: var(--el-text-color-secondary);
+        background: transparent;
+
+        &::before { content: none; }
+    }
+
+    .diy-standard-form-banner__content {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--mci-space-1, 4px) var(--mci-space-3, 12px);
+        min-height: var(--mci-ui-control-height, 28px);
+        padding: 0 var(--mci-space-1, 4px) !important;
+    }
+
+    .diy-standard-form-banner__header,
+    .diy-standard-form-banner__identity,
+    .diy-standard-form-banner__metrics,
+    .diy-standard-form-banner__metric-copy {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--mci-space-1, 4px);
+        min-width: 0;
+    }
+
+    .diy-standard-form-banner__header:empty { display: none; }
+    .diy-standard-form-banner__tags { justify-content: flex-start; }
+    .diy-standard-form-banner__copy :is(h2, p),
+    .diy-standard-form-banner__metric-copy :is(strong, small) {
+        margin: 0;
+        font-size: var(--mci-ui-base-font, 13px);
+        line-height: var(--mci-ui-table-line-height, 22px);
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .diy-standard-form-banner__copy h2 { font-weight: 650; }
+    .diy-standard-form-banner__avatar {
+        flex-basis: var(--mci-ui-table-line-height, 22px);
+        width: var(--mci-ui-table-line-height, 22px);
+        height: var(--mci-ui-table-line-height, 22px);
+        border-radius: min(4px, var(--mci-shape-button, 4px));
+        color: var(--banner-text);
+        font-size: var(--mci-ui-base-font, 13px);
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+    .diy-standard-form-banner__tag,
+    .diy-standard-form-banner__metric {
+        min-height: 0;
+        padding: 0 var(--mci-space-1, 4px);
+        border-radius: min(4px, var(--mci-shape-button, 4px));
+        color: var(--banner-text);
+        box-shadow: none;
+        backdrop-filter: none;
+        font-size: var(--mci-ui-base-font, 13px);
+        line-height: var(--mci-ui-table-line-height, 22px);
+    }
+    .diy-standard-form-banner__metric { background: transparent; }
+    &:not(.has-custom-background) .diy-standard-form-banner__tag:not(.is-success, .is-warning, .is-danger) {
+        background: var(--el-fill-color-light);
+    }
+    .diy-standard-form-banner__metric-icon {
+        flex-basis: 1em;
+        width: 1em;
+        height: 1em;
+        color: var(--banner-muted);
+        background: transparent;
     }
 }
 

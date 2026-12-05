@@ -80,7 +80,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | 通用 V8/低代码工具 | `src/utils/diy.common.js`、`src/utils/v8-*.js` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=1e58f99841cfecef22bca23eba3583952fb8b90efd41acbc985e83e274fcd3a3 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=aaf12f2c4404e47f6c5c775770c8e3c7349c743141a1b64ccdcddedb24560f63 -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -117,6 +117,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 ### `diy-form-full.vue`
 
 - 原生表单通过可空 `diy_table.FormStyle` 使用 `Table`（默认）或 `Card`。表格式复用 `DiyForm` 的字段、权限、Tab 和缓存，只使用单套字段 DOM。查看态用只读值，复杂附件、子表和模板继续使用专用展示。保存表单属性后，作废当前会话中同表所有菜单的元数据，避免重新打开仍显示旧样式。
+- 表格式在 `diy-form-table.scss` 复用平台密度字号、标签高度和表格单元格内边距。仅网格直接字段清零通用表单项底部留缝，多行、校验和复杂字段由内容撑高。弹层标题只出现一次，已配置的分组、说明、摘要和统计继续可见。用真实 90%/100%/110% 核对查看和编辑尺寸，窄屏确认标签与值的可读字号及至少 44px 的分组触控区域。
 - 顶部保存/工作流主操作优先于业务按钮和 `workspace-actions` 插槽；记录选择、数量、字段搜索及按钮共用 `--mci-form-toolbar-height`。Page/Dialog/Drawer 与手机分支一起验收，不移动或删除业务 V8 保存链路。
 - 标题和记录选择复用 `field-display-value.js` 的可读标题解析：配置优先后按可见字段顺序兜底，跳过媒体、数值和 Id/GUID/ULID；下拉只用真实显示值，不借用未解析保存键。无合理业务值显示友好序号，禁止截取记录 Id。
 - `form-field-search.js` 提供模糊建议与定位：只展开目标 Tab/分组，先计算未访问 Tab 的运行态归属，再滚动/聚焦当前表单内字段。不得通过搜索恢复权限/V8隐藏字段；切记录、关闭后的旧定位响应作废，不修改业务值。

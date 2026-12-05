@@ -605,20 +605,24 @@ export default {
                 this.DiyFieldList || []
             ) || this.GetWorkspaceRecordLabel?.(this.CurrentRowModel || {}) || "";
         },
-        GetOpenTitle() {
+        GetOpenTitleSuffix() {
             var self = this;
             var hasRecord = !self.DiyCommon.IsNull(self.CurrentRowModel)
                 && !self.DiyCommon.IsNull(self.CurrentRowModel.Id);
-            var effectiveMode = self.UseViewSchemaDetail
-                ? "View"
-                : (["Add", "Insert"].includes(self.FormMode) ? "Add" : self.FormMode);
-            var modeTitle = self.$t("Msg." + normalizeFormOpenMode(effectiveMode, self.TableRowId));
             var recordTitle = hasRecord ? self.GetOpenRecordTitleValue() : self.GetListFormPreviewTitle?.();
             var tableTitle = self.DiyCommon.IsNull(self.CurrentDiyTableModel)
                 || self.DiyCommon.IsNull(self.CurrentDiyTableModel.Description)
                 ? ""
                 : String(self.CurrentDiyTableModel.Description);
-            var suffix = recordTitle || tableTitle;
+            return String(recordTitle || tableTitle);
+        },
+        GetOpenTitle() {
+            var self = this;
+            var effectiveMode = self.UseViewSchemaDetail
+                ? "View"
+                : (["Add", "Insert"].includes(self.FormMode) ? "Add" : self.FormMode);
+            var modeTitle = self.$t("Msg." + normalizeFormOpenMode(effectiveMode, self.TableRowId));
+            var suffix = self.GetOpenTitleSuffix();
             return modeTitle + (suffix ? " - " + suffix : "");
         },
         // ========== 判断右侧面板是否显示 ==========
