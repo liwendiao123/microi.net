@@ -303,6 +303,8 @@ namespace Microi.net
                     queue.Dropped,
                     queue.SkippedUnconfigured,
                     queue.FailedBatches,
+                    queue.StorageRetryDeferredBatches,
+                    queue.StorageRetrySkippedSpoolReads,
                     queue.LastError,
                     queue.LastPersistedAt
                 },

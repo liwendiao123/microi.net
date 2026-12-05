@@ -481,7 +481,7 @@ namespace Microi.net
                     var host = CreateTenantMongoHost(group.First().OsClient, "log_" + group.Key.Month);
                     var circuitKey = BuildSysLogCircuitKey(host);
                     if (_sysLogCircuitOpenUntil.TryGetValue(circuitKey, out var openUntil) && openUntil > DateTime.UtcNow)
-                        return new DosResult(0, null, "MongoDB sys log is temporarily unavailable.");
+                        return SysLogRetry(openUntil, "MongoDB sys log is temporarily unavailable.");
 
                     var collection = MongodbClient<SysLog>.MongodbInfoClient(host);
                     var writes = new List<WriteModel<SysLog>>();
@@ -501,7 +501,7 @@ namespace Microi.net
                     {
                         var writeResult = await collection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }).ConfigureAwait(false);
                         if (!writeResult.IsAcknowledged)
-                            return new DosResult(0, null, "MongoDB did not acknowledge sys log persistence.");
+                            return OpenSysLogCircuit(circuitKey, "MongoDB did not acknowledge sys log persistence.");
                         // 索引维护发生在已确认持久化之后；索引失败不能把成功写入
                         // 误报成 MongoDB 故障，进而让运行日志重复写入 MySQL 兜底表。
                         try { await EnsureSysLogIndexesAsync(host).ConfigureAwait(false); }
@@ -509,10 +509,9 @@ namespace Microi.net
                         _sysLogCircuitOpenUntil.TryRemove(circuitKey, out _);
                         persisted += writes.Count;
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        _sysLogCircuitOpenUntil[circuitKey] = DateTime.UtcNow.Add(SysLogCircuitBreakDuration);
-                        throw;
+                        return OpenSysLogCircuit(circuitKey, ex.Message);
                     }
                 }
 
@@ -523,6 +522,17 @@ namespace Microi.net
                 return new DosResult(0, null, ex.Message);
             }
         }
+
+        private static DosResult OpenSysLogCircuit(string circuitKey, string message)
+        {
+            var retryAt = DateTime.UtcNow.Add(SysLogCircuitBreakDuration);
+            _sysLogCircuitOpenUntil[circuitKey] = retryAt;
+            return SysLogRetry(retryAt, message);
+        }
+
+        // 上层队列用同一个截止时间跳过旧文件，不必重复解析、调用已熔断的驱动并重写暂存。
+        private static DosResult SysLogRetry(DateTime retryAt, string message)
+            => new DosResult(0, null, message) { DataAppend = new SysLogStorageRetry(retryAt) };
 
         /// <summary>直接批量写/无Web队列也必须脱敏；只修改新映射的日志，不更改执行中的调用者参数。</summary>
         private static void RedactSysLogForPersistence(SysLog model)

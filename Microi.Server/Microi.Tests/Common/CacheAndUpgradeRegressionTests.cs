@@ -1191,6 +1191,128 @@ public class CacheAndUpgradeRegressionTests
     }
 
     [Fact]
+    public async Task SysLogReplay_StorageRetryDeadlineAvoidsOpeningBlockedFilesAndAllowsHealthyWrites()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-replay-storage-retry-");
+        try
+        {
+            var cancellation = TestContext.Current.CancellationToken;
+            var clock = new SysLogTestClock(new DateTimeOffset(2026, 12, 5, 8, 0, 0, TimeSpan.Zero));
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            var deadline = clock.GetUtcNow().AddMinutes(1);
+            recorder.StorageRetry = new SysLogStorageRetry(deadline.UtcDateTime);
+            // 每份已成批的故障日志必须保留原件，不能通过压实掩盖再次打开或写入。
+            for (var file = 0; file < 8; file++)
+            {
+                var entries = Enumerable.Range(0, 4).Select(row => new
+                {
+                    OsClient = "badTenant",
+                    EventId = $"blocked-{file}-{row}",
+                    OccurredAt = "2026-12-05"
+                });
+                await File.WriteAllTextAsync(Path.Combine(spool.FullName, $"{file:D2}.json"),
+                    Newtonsoft.Json.JsonConvert.SerializeObject(entries), cancellation);
+            }
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions
+                {
+                    SpoolDirectory = spool.FullName,
+                    BatchSize = 4,
+                    PersistenceConfigured = _ => true,
+                    Clock = clock
+                });
+            await service.FlushAsync(cancellation);
+            var callsBeforeCooldown = recorder.TenantCalls.Count;
+            Assert.True(callsBeforeCooldown > 0);
+
+            await File.WriteAllTextAsync(Path.Combine(spool.FullName, "new-healthy.json"),
+                "[{\"OsClient\":\"goodTenant\",\"EventId\":\"healthy\",\"OccurredAt\":\"2026-12-05\"}]", cancellation);
+            for (var i = 0; i < 4; i++) await service.FlushAsync(cancellation);
+            Assert.Equal(callsBeforeCooldown + 1, recorder.TenantCalls.Count);
+            Assert.Equal("healthy", Assert.Single(recorder.Events));
+            Assert.Equal(8, spool.GetFiles("*.json").Length);
+            Assert.True(service.GetHealth().StorageRetrySkippedSpoolReads >= 8);
+
+            recorder.FailBadTenant = false;
+            clock.Now = deadline;
+            await service.FlushAsync(cancellation);
+            Assert.Empty(spool.GetFiles("*.json"));
+            Assert.Equal(33, recorder.Events.Distinct().Count());
+            Assert.Equal(33, service.GetHealth().Retried);
+            Assert.Equal(0, service.GetHealth().Dropped);
+        }
+        finally { spool.Delete(true); }
+    }
+
+    private sealed class SysLogTestClock(DateTimeOffset initial) : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = initial;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public async Task SysLogQueue_StorageRetryRetainsLiveEventsAndIsolatesTenantAndMonth()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-live-storage-retry-");
+        try
+        {
+            var cancellation = TestContext.Current.CancellationToken;
+            var clock = new SysLogTestClock(new DateTimeOffset(2026, 12, 5, 8, 0, 0, TimeSpan.Zero));
+            var deadline = clock.GetUtcNow().AddMinutes(1);
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            recorder.StorageRetry = new SysLogStorageRetry(deadline.UtcDateTime);
+            recorder.BadTenantFailureFilter = row => row.OccurredAt?.Month == 11;
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions
+                {
+                    SpoolDirectory = spool.FullName,
+                    PersistenceConfigured = _ => true,
+                    Clock = clock
+                });
+
+            await service.StartAsync(cancellation);
+            try
+            {
+                Enqueue("badTenant", "old-month-first", 11);
+                await service.FlushAsync(cancellation);
+                Assert.Single(recorder.TenantCalls);
+
+                Enqueue("BADTENANT", "old-month-next", 11);
+                Enqueue("badTenant", "current-month", 12);
+                Enqueue("goodTenant", "other-tenant", 11);
+                await service.FlushAsync(cancellation);
+                Assert.Equal(3, recorder.TenantCalls.Count);
+                Assert.Equal(new[] { "current-month", "other-tenant" }, recorder.Events.OrderBy(id => id));
+                Assert.True(service.GetHealth().StorageRetryDeferredBatches >= 1);
+                Assert.Equal(0, service.GetHealth().Dropped);
+                var pending = spool.GetFiles("*.json").SelectMany(file =>
+                    JArray.Parse(File.ReadAllText(file.FullName)).Select(x => x.Value<string>("EventId")))
+                    .OrderBy(id => id);
+                Assert.Equal(new[] { "old-month-first", "old-month-next" }, pending);
+
+                recorder.FailBadTenant = false;
+                clock.Now = deadline;
+                await service.FlushAsync(cancellation);
+                Assert.Equal(4, recorder.Events.Count);
+                Assert.Equal(4, recorder.Events.Distinct().Count());
+                Assert.Equal(4, service.GetHealth().Persisted);
+                Assert.Empty(spool.GetFiles("*.json"));
+            }
+            finally { await service.StopAsync(cancellation); }
+
+            void Enqueue(string tenant, string identity, int month) => Assert.True(service.Enqueue(new SysLogParam
+            {
+                OsClient = tenant,
+                EventId = identity,
+                OccurredAt = new DateTime(2026, month, 5, 8, 0, 0)
+            }));
+        }
+        finally { spool.Delete(true); }
+    }
+
+    [Fact]
     public async Task SysLogQueue_GroupsLowRateTrafficIntoOneDurableBatchDuringOutage()
     {
         var spool = Directory.CreateTempSubdirectory("microi-log-batch-");
@@ -1433,6 +1555,8 @@ public class PartitionedMongoProxy : DispatchProxy
     public List<string> Events { get; } = new();
     public volatile bool FailBadTenant = true;
     public bool ThrowOnBadTenant { get; set; }
+    public SysLogStorageRetry? StorageRetry { get; set; }
+    public Predicate<SysLogParam>? BadTenantFailureFilter { get; set; }
     public TaskCompletionSource FirstFailed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource FirstSucceeded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1443,11 +1567,12 @@ public class PartitionedMongoProxy : DispatchProxy
             var batch = Assert.IsAssignableFrom<IReadOnlyCollection<SysLogParam>>(args![0]);
             var tenant = batch.First().OsClient;
             TenantCalls.Add(tenant);
-            if (FailBadTenant && string.Equals(tenant, "badTenant", StringComparison.OrdinalIgnoreCase))
+            if (FailBadTenant && string.Equals(tenant, "badTenant", StringComparison.OrdinalIgnoreCase)
+                && (BadTenantFailureFilter?.Invoke(batch.First()) ?? true))
             {
                 FirstFailed.TrySetResult();
                 if (ThrowOnBadTenant) throw new IOException("simulated tenant failure");
-                return Task.FromResult(new DosResult(0, null, "simulated tenant failure"));
+                return Task.FromResult(new DosResult(0, null, "simulated tenant failure") { DataAppend = StorageRetry });
             }
             Events.AddRange(batch.Select(item => item.EventId));
             FirstSucceeded.TrySetResult();

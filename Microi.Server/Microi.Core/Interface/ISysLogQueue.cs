@@ -14,6 +14,9 @@ namespace Microi.net
         Task FlushAsync(CancellationToken cancellationToken = default);
     }
 
+    /// <summary>日志存储端下一次可接受该分区写入的 UTC 时间，不携带连接或凭据信息。</summary>
+    public sealed record SysLogStorageRetry(DateTime NotBeforeUtc);
+
     public sealed class SysLogQueueHealth
     {
         public string NodeId { get; set; }
@@ -28,6 +31,8 @@ namespace Microi.net
         public long Dropped { get; set; }
         public long SkippedUnconfigured { get; set; }
         public long FailedBatches { get; set; }
+        public long StorageRetryDeferredBatches { get; set; }
+        public long StorageRetrySkippedSpoolReads { get; set; }
         public string LastError { get; set; }
         public DateTime? LastPersistedAt { get; set; }
         public string SpoolDirectory { get; set; }

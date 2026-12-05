@@ -31,6 +31,7 @@ internal static class IncidentDurabilityFixture
         var other = (JObject)value.DeepClone(); other["Tenant"] = "replay-b"; repository.Save("replay-b", other);
         if (repository.Read("replay-b", id).Count != 1 || repository.Read("replay-a", id).Count != 1) throw new Exception("TenantIdentityCollision");
         try { repository.Save("replay-b", value); throw new Exception("AcceptedTenantMismatch"); } catch (ArgumentException) { }
+        VerifyRetentionOnInsert(busy, repository);
         var spoolRoot = Path.Combine(Path.GetTempPath(), "microi-mysql-spool-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -46,7 +47,47 @@ internal static class IncidentDurabilityFixture
         }
         finally { if (Directory.Exists(spoolRoot)) Directory.Delete(spoolRoot, true); }
         Console.WriteLine(new JObject { ["Passed"] = true, ["OldReplayIgnored"] = true, ["TenantIsolation"] = true,
-            ["BusinessPoolExhaustedButEvidenceWritten"] = true, ["BusinessRollbackDidNotRollbackEvidence"] = true, ["PersistedSpoolReplayedToMySqlAfterWriterRestart"] = true }.ToString(Newtonsoft.Json.Formatting.None));
+            ["BusinessPoolExhaustedButEvidenceWritten"] = true, ["BusinessRollbackDidNotRollbackEvidence"] = true,
+            ["PersistedSpoolReplayedToMySqlAfterWriterRestart"] = true,
+            ["RepeatedSnapshotsAvoidRetentionSweep"] = true, ["NewIncidentEnforcesRetention"] = true }.ToString(Newtonsoft.Json.Formatting.None));
+    }
+
+    private static void VerifyRetentionOnInsert(MySql.Data.MySqlClient.MySqlConnection connection, RelationalIncidentRepository repository)
+    {
+        const string tenant = "retention-fixture";
+        var now = DateTime.UtcNow;
+        var value = new JObject
+        {
+            ["Id"] = Guid.NewGuid().ToString("N"),
+            ["Tenant"] = tenant,
+            ["OccurredAtUtc"] = now,
+            ["UpdatedAtUtc"] = now,
+            ["Status"] = "first"
+        };
+        repository.Save(tenant, value);
+        using var sql = connection.CreateCommand();
+        sql.CommandText = "INSERT INTO mci_runtime_incident (Id,Tenant,IncidentId,OccurredAtUtc,UpdatedVersion,Payload,Summary) VALUES "
+            + string.Join(",", Enumerable.Range(1, 513).Select(i =>
+                $"('{i:x32}','{tenant}','{i:x32}',{(i == 1 ? "@expired" : "@recent")},0,'{{}}','{{}}')"));
+        sql.Parameters.AddWithValue("@expired", now.AddDays(-15).ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture));
+        sql.Parameters.AddWithValue("@recent", now.AddMinutes(-1).ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture));
+        sql.ExecuteNonQuery();
+
+        sql.Parameters.Clear();
+        sql.CommandText = "SELECT COUNT(*) FROM mci_runtime_incident WHERE Tenant=@tenant";
+        sql.Parameters.AddWithValue("@tenant", tenant);
+        value["UpdatedAtUtc"] = now.AddSeconds(1);
+        value["Status"] = "updated";
+        repository.Save(tenant, value);
+        repository.Save(tenant, value);
+        if (Convert.ToInt32(sql.ExecuteScalar()) != 514) throw new Exception("RepeatedSnapshotRanRetention");
+        if (repository.Read(tenant, value.Value<string>("Id")).Single().Value<string>("Status") != "updated")
+            throw new Exception("SnapshotUpdateNotAcknowledged");
+
+        // 新行应立即移除超期和超过上限的旧行，即使更新快照刚复用了冷却期限。
+        value["Id"] = Guid.NewGuid().ToString("N");
+        repository.Save(tenant, value);
+        if (Convert.ToInt32(sql.ExecuteScalar()) != 512) throw new Exception("NewIncidentBypassedRetention");
     }
 
     public static async Task Run(string root, bool unwritable, string listen)
