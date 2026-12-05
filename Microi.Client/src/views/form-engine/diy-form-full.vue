@@ -155,7 +155,7 @@
                             </el-select>
                             <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
                         </div>
-                        <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
+                        <div v-if="ShowWorkspaceFieldSearch" class="diy-form-header-search">
                             <el-autocomplete
                                 v-model="FormFieldSearchQuery"
                                 clearable
@@ -219,7 +219,7 @@
                             :get-server-path="DiyCommon.GetServerPath"
                             @action="HandleViewAction"
                         />
-                        <div v-if="!UseViewSchemaDetail && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
+                        <div v-if="ShowWorkspaceFieldSearch && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
                             <el-autocomplete
                                 v-model="FormFieldSearchQuery"
                                 clearable
@@ -245,7 +245,7 @@
                             :SysMenuModel="SysMenuModel"
                             :TableRowId="TableRowId"
                             :ListFormOpen="ListFormOpen"
-                            :FieldSearchKeyword="FormFieldSearchKeyword"
+                            :FieldSearchKeyword="WorkspaceFieldSearchKeyword"
                             :PresentationMode="PresentationMode"
                             :PresentationConfig="PresentationConfig"
                             :HideTopBanner="IsFormTopBannerHidden()"
@@ -595,7 +595,7 @@
                         </el-select>
                         <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
                     </div>
-                    <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
+                    <div v-if="ShowWorkspaceFieldSearch" class="diy-form-header-search">
                         <el-autocomplete
                             v-model="FormFieldSearchQuery"
                             clearable
@@ -635,7 +635,7 @@
                         :get-server-path="DiyCommon.GetServerPath"
                         @action="HandleViewAction"
                     />
-                    <div v-if="!UseViewSchemaDetail && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
+                    <div v-if="ShowWorkspaceFieldSearch && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
                         <el-autocomplete
                             v-model="FormFieldSearchQuery"
                             clearable
@@ -662,7 +662,7 @@
                         :TableName="TableName"
                         :TableRowId="TableRowId"
                         :ListFormOpen="ListFormOpen"
-                        :FieldSearchKeyword="FormFieldSearchKeyword"
+                        :FieldSearchKeyword="WorkspaceFieldSearchKeyword"
                         :PresentationMode="PresentationMode"
                         :PresentationConfig="PresentationConfig"
                         :HideTopBanner="IsFormTopBannerHidden()"
@@ -1026,7 +1026,7 @@
                         </el-select>
                         <span v-if="WorkspaceRecordCount !== null" class="diy-form-record-count">{{ $t('Msg.FormPresentation.totalRecords', { count: WorkspaceRecordCount }) }}</span>
                     </div>
-                    <div v-if="!UseViewSchemaDetail" class="diy-form-header-search">
+                    <div v-if="ShowWorkspaceFieldSearch" class="diy-form-header-search">
                         <el-autocomplete
                             v-model="FormFieldSearchQuery"
                             clearable
@@ -1067,7 +1067,7 @@
                         :get-server-path="DiyCommon.GetServerPath"
                         @action="HandleViewAction"
                     />
-                    <div v-if="!UseViewSchemaDetail && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
+                    <div v-if="ShowWorkspaceFieldSearch && diyStore.IsPhoneView" class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile">
                         <el-autocomplete
                             v-model="FormFieldSearchQuery"
                             clearable
@@ -1094,7 +1094,7 @@
                         :TableName="TableName"
                         :TableRowId="TableRowId"
                         :ListFormOpen="ListFormOpen"
-                        :FieldSearchKeyword="FormFieldSearchKeyword"
+                        :FieldSearchKeyword="WorkspaceFieldSearchKeyword"
                         :PresentationMode="PresentationMode"
                         :PresentationConfig="PresentationConfig"
                         :HideTopBanner="IsFormTopBannerHidden()"
@@ -1456,6 +1456,7 @@ import { sanitizeHtml } from "@/utils/safe-html.js";
 import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCode, runV8ButtonVisibilityCodeAsync } from "@/utils/v8-button-visibility";
 import { resolveFormPresentationConfig, resolveFormStyle } from "./form-presentation-runtime.js";
 import { isModuleBannerHidden } from "./utils/module-banner-visibility.js";
+import { normalizeFormSwitchValue } from "@/utils/form-switch-value.js";
 import { getFormRecordDisplayTitle } from "./field-display-value.js";
 import { getFormFieldSuggestions, revealFormField } from "./form-field-search.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
@@ -1517,6 +1518,13 @@ export default {
             if (this.diyStore.IsPhoneView || !this.ShowFormRight()) return false;
             return !this.UseViewSchemaDetail || this.showDesktopRightPanel;
         },
+        ShowWorkspaceFieldSearch() {
+            return !this.UseViewSchemaDetail && !normalizeFormSwitchValue(this.SysMenuModel?.HideFormFieldSearch);
+        },
+        WorkspaceFieldSearchKeyword() {
+            // 从其它模块复用表单宿主时，隐藏的搜索框不能继续过滤当前表单。
+            return this.ShowWorkspaceFieldSearch ? this.FormFieldSearchKeyword : "";
+        },
         FormFieldSearchMatchCount() {
             const form = this.GetActiveFieldForm?.();
             return getFormFieldSuggestions(form?.DiyFieldList || this.DiyFieldList, this.FormFieldSearchQuery, { tabs: form?.FormTabs, limit: Infinity }).length;
@@ -1558,6 +1566,7 @@ export default {
         },
         ShowWorkspaceRecordSelector() {
             if (this.FormMode === "Add" || this.FormMode === "Insert" || this.IsWorkflowReviewContext) return false;
+            if (normalizeFormSwitchValue(this.SysMenuModel?.HideFormRecordSearch)) return false;
             if (this.EffectiveRecordNavigator.Enabled === false) return false;
             return this.WorkspaceRecordOptions.length > 0;
         }
@@ -1693,10 +1702,12 @@ export default {
             return id ? `第 ${ordinal} 条记录` : "";
         },
         QueryFormFieldSuggestions(query, callback) {
+            if (!this.ShowWorkspaceFieldSearch) return callback([]);
             const form = this.GetActiveFieldForm?.();
             callback(getFormFieldSuggestions(form?.DiyFieldList || this.DiyFieldList, query, { tabs: form?.FormTabs }));
         },
         async SelectFormFieldSuggestion(suggestion) {
+            if (!this.ShowWorkspaceFieldSearch) return;
             const form = this.GetActiveFieldForm?.();
             const recordId = this.TableRowId;
             this.FormFieldSearchQuery = suggestion?.value || "";

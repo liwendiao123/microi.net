@@ -91,18 +91,16 @@ export default {
         // ========== 加载数据日志（可重复调用：保存后、切换 Tab 时） ==========
         LoadDataLog(force) {
             var self = this;
-            // 角色权限检查
-            self.isCheckDataLog = false;
-            if (self.CurrentDiyTableModel && self.CurrentDiyTableModel.DataLogRole && self.CurrentDiyTableModel.DataLogRole.length > 0) {
-                var DataLogRole = self.CurrentDiyTableModel.DataLogRole;
-                DataLogRole.forEach((item) => {
-                    if (self.GetCurrentUser.RoleIds && self.GetCurrentUser.RoleIds.indexOf(item) != -1) {
-                        self.isCheckDataLog = true;
-                    }
-                });
-            } else {
-                self.isCheckDataLog = true;
+            // 预热和正式表单分别提供原始角色 JSON 与解析好的数组。无效配置不能当作不限制角色。
+            let logRoles = self.CurrentDiyTableModel?.DataLogRole;
+            if (typeof logRoles === "string") {
+                try { logRoles = logRoles.trim() ? JSON.parse(logRoles) : null; }
+                catch { logRoles = false; }
             }
+            const userRoleIds = self.GetCurrentUser?.RoleIds;
+            self.isCheckDataLog = logRoles == null || (Array.isArray(logRoles) && (
+                !logRoles.length || (Array.isArray(userRoleIds) && logRoles.some(id => userRoleIds.includes(id)))
+            ));
 
             if (!self.CurrentDiyTableModel || !self.CurrentDiyTableModel.EnableDataLog || !self.isCheckDataLog) {
                 self.DataLogListLoading = false;

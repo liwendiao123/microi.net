@@ -135,7 +135,7 @@ test("form and designer dialogs share the modern draggable themed treatment", as
     assert.equal((full.match(/class="diy-form-field-search-toolbar diy-form-field-search-toolbar--mobile"/g) || []).length, 3);
     assert.equal((full.match(/:placeholder="\$t\('Msg\.FormPresentation\.searchFields'\)"/g) || []).length, 6);
     assert.equal((full.match(/<el-icon><Refresh \/><\/el-icon>[\s\S]*?刷新当前记录/g) || []).length >= 3, true);
-    assert.equal((full.match(/:FieldSearchKeyword="FormFieldSearchKeyword"/g) || []).length, 3);
+    assert.equal((full.match(/:FieldSearchKeyword="WorkspaceFieldSearchKeyword"/g) || []).length, 3);
     assert.match(full, /FormFieldSearchMatchCount/);
     assert.match(full, /async RefreshCurrentForm\(\)[\s\S]*?await formRef\.Init\(\)/);
     assert.match(full, /Init\(param\)[\s\S]*?FormFieldSearchKeyword = ""/);

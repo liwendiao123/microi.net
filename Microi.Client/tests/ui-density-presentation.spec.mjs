@@ -107,6 +107,14 @@ test("表格式按平台密度排列连续的标签和值", () => {
     assert.deepEqual(declaration(path, `${content} > .diy-readonly-value`, "font-size"), ["var(--mci-form-table-font)"]);
 });
 
+test("带说明的表格字段继续沿用同一列宽和标签底色", () => {
+    const path = "views/form-engine/styles/diy-form-table.scss";
+    const note = ".itdos-diy-form.diy-form--table-style .diy-form-table-fields > .diy-modern-field-card > .container-form-item:has(> .el-form-item:not(.hide-label, .is-field-container) > .el-form-item__label) > .diy-field-description--below";
+    assert.deepEqual(declaration(path, note, "max-width", { important: true }), ["none"]);
+    assert.deepEqual(declaration(path, `${note}::before`, "width"), ["var(--mci-form-table-label-width)"]);
+    assert.deepEqual(declaration(path, `${note}::before`, "background"), ["var(--mci-form-table-label)"]);
+});
+
 test("移动折叠标题缩小后仍保留44px触控目标，重控件不使用全画布缩放", () => {
     const collapse = readFileSync(new URL("../src/views/form-engine/diy-field-component/diy-collapse-group.vue", import.meta.url), "utf8");
     assert.match(collapse, /min-height:\s*max\(var\(--mci-touch-target, 44px\)/);

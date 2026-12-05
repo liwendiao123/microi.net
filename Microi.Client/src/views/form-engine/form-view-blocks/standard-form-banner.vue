@@ -42,7 +42,7 @@
 
             <div v-if="metrics.length" class="diy-standard-form-banner__metrics" aria-label="记录统计">
                 <div v-for="metric in metrics" :key="metric.Key" class="diy-standard-form-banner__metric">
-                    <span v-if="metric.Icon" class="diy-standard-form-banner__metric-icon" aria-hidden="true">
+                    <span v-if="metric.Icon && !tabular" class="diy-standard-form-banner__metric-icon" aria-hidden="true">
                         <fa-icon :icon="metric.Icon" />
                     </span>
                     <div class="diy-standard-form-banner__metric-copy">
@@ -60,7 +60,7 @@
 </template>
 
 <script>
-import { getFormFieldDisplayValue, hasFormBannerConfig } from "../field-display-value.js";
+import { getFormFieldDisplayValue, getInferredFormBannerTagValue, hasFormBannerConfig } from "../field-display-value.js";
 import {
     getFormBannerChildRelationFields,
     collectFormBannerMetricApiGroups,
@@ -146,28 +146,36 @@ export default {
                 || String(this.banner.Subtitle || this.banner.Meta || "");
         },
         showTitle() {
-            return !this.tabular || this.title.trim() !== this.hostTitle.trim();
+            const hostTitle = this.hostTitle.trim();
+            if (!this.tabular || !hostTitle) return true;
+            // 标题栏已显示记录名称时，推断出的记录编号不再占用 Banner 标题位。
+            return this.title.trim() !== hostTitle && !(this.banner._TitleInferred && this.subtitle.trim() === hostTitle);
         },
         displaySubtitle() {
             const subtitle = this.subtitle;
-            return this.tabular && this.tags.some((tag) => tag.Value === subtitle) ? "" : subtitle;
+            return this.tabular && (subtitle.trim() === this.hostTitle.trim() || this.tags.some(tag => tag.Value === subtitle))
+                ? ""
+                : subtitle;
         },
         titleInitial() {
             return [...String(this.title || "详")][0] || "详";
         },
         tags() {
             return (Array.isArray(this.banner.Tags) ? this.banner.Tags : []).map((tag, index) => {
-                const field = this.findField(tag.Field);
-                const value = tag.Field
-                    ? getFormFieldDisplayValue(this.form, field || { Name: tag.Field }, { emptyText: "" })
-                    : String(tag.Value ?? "");
+                const field = this.findField(tag.Field) || { Name: tag.Field };
+                const compactInferred = this.tabular && tag.Auto === true;
+                let value = String(tag.Value ?? "");
+                if (tag.Field) {
+                    value = compactInferred ? getInferredFormBannerTagValue(this.form, field)
+                        : getFormFieldDisplayValue(this.form, field, { emptyText: "" });
+                }
                 if (!value) return null;
                 return {
                     ...tag,
                     Key: tag.Key || tag.Field || `tag-${index}`,
                     Label: tag.Label || field?.Label || "",
                     Value: `${tag.Prefix || ""}${value}${tag.Suffix || ""}`,
-                    ShowLabel: tag.ShowLabel === true
+                    ShowLabel: tag.ShowLabel === true || (compactInferred && /^(?:是|否|yes|no)$/i.test(value))
                 };
             }).filter(Boolean);
         },
@@ -758,16 +766,13 @@ export default {
         font-size: var(--mci-ui-base-font, 13px);
         line-height: var(--mci-ui-table-line-height, 22px);
     }
-    .diy-standard-form-banner__metric { background: transparent; }
+    .diy-standard-form-banner__metric {
+        padding-inline: 0 var(--mci-space-2, 8px);
+        background: transparent;
+    }
+    .diy-standard-form-banner__metric-copy small { order: -1; }
     &:not(.has-custom-background) .diy-standard-form-banner__tag:not(.is-success, .is-warning, .is-danger) {
         background: var(--el-fill-color-light);
-    }
-    .diy-standard-form-banner__metric-icon {
-        flex-basis: 1em;
-        width: 1em;
-        height: 1em;
-        color: var(--banner-muted);
-        background: transparent;
     }
 }
 

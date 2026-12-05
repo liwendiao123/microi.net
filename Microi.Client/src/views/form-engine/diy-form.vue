@@ -44,7 +44,7 @@
                             :aria-current="section.Key === FieldActiveTab ? 'page' : undefined"
                             @click="ActivatePresentationSection(section)"
                         ></button>
-                        <span class="diy-form-section-nav__icon" aria-hidden="true">
+                        <span v-if="!UseTabularFormStyle || (section.Icon && section.Icon !== 'far fa-folder-open')" class="diy-form-section-nav__icon" aria-hidden="true">
                             <fa-icon :icon="section.Icon || 'far fa-folder-open'" />
                         </span>
                         <span class="diy-form-section-nav__copy">
@@ -119,8 +119,8 @@
                 <el-tab-pane :key="'tab_name_' + tab.Name" :name="tab.Id || tab.Name" v-if="tab.Display !== false">
                     <template #label>
                         <span class="diy-form-tab-label">
-                            <fa-icon class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />{{ tab.Name }}
-                            <small v-if="IsControlCenterPresentation" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
+                            <fa-icon v-if="!UseTabularFormStyle || (tab.Icon && tab.Icon !== 'far fa-folder-open')" class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />{{ tab.Name }}
+                            <small v-if="IsControlCenterPresentation && !UseTabularFormStyle" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
                         </span>
                     </template>
                     <!-- 性能优化：只渲染已访问过的 tab，实现懒加载 -->

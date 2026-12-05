@@ -17,6 +17,14 @@ test("all three form modes use a suggestion combobox that locates a field", () =
     assert.match(source, /revealFormField\(/);
 });
 
+test("各类表单工具栏分别遵循模块的字段搜索与记录切换开关", () => {
+    const template = descriptor.template.content;
+    assert.equal((template.match(/v-if="ShowWorkspaceFieldSearch[^"]*" class="diy-form-(?:header-search|field-search-toolbar)/g) || []).length, 6);
+    assert.equal((template.match(/v-if="[^"]*ShowWorkspaceRecordSelector"/g) || []).length, 4);
+    assert.match(source, /ShowWorkspaceFieldSearch\(\)[\s\S]*?normalizeFormSwitchValue\(this\.SysMenuModel\?\.HideFormFieldSearch\)/);
+    assert.match(source, /ShowWorkspaceRecordSelector\(\)[\s\S]*?normalizeFormSwitchValue\(this\.SysMenuModel\?\.HideFormRecordSearch\)/);
+});
+
 test("page workspace puts primary save before injected business actions", () => {
     const start = source.indexOf('class="form-actions diy-form-dialog-actions diy-form-toolbar"');
     const end = source.indexOf('<!--移动端底部固定操作条', start);

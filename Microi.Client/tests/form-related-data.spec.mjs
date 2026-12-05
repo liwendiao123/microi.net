@@ -12,6 +12,29 @@ const dialog=load(source('mixins/diy-form-full-dialog.mixin.js')).methods;
 const data=load(source('mixins/diy-form-full-data.mixin.js')).methods;
 const panel=load(parse(panelSource).descriptor.script.content);
 
+test('logs recognize role arrays from the form and JSON from prefetched metadata', () => {
+  for (const [roles, expected] of [
+    [['log-reader'], true],
+    ['["log-reader"]', true],
+    ['["other-role"]', false],
+    ['[broken JSON', false],
+    ['[]', true],
+  ]) {
+    let calls = 0;
+    const context = {
+      CurrentDiyTableModel: { EnableDataLog: 1, DataLogRole: roles },
+      GetCurrentUser: { RoleIds: ['log-reader'] },
+      FormMode: 'View',
+      TableRowId: 'row',
+      DiyCommon: { IsNull: value => !value },
+      GetFormRelatedData: () => calls++,
+    };
+    dialog.LoadDataLog.call(context);
+    assert.equal(context.isCheckDataLog, expected);
+    assert.equal(calls, expected ? 1 : 0);
+  }
+});
+
 test('Counts retains unavailable null and reason instead of displaying zero',()=>{
   const context={TableRowId:'qa-row',FormMode:'View',DiyCommon:{IsNull:x=>!x},GetFormRelatedData:(_,callback)=>callback({Code:1,Data:{DataLog:2,DataComment:null,DataVersion:1},DataAppend:{DataCommentUnavailableReason:'CommentParentTableBindingUnavailable',DataCommentUnavailableMessage:'需要升级',HistoryContentMode:'MetadataOnly'}})};
   dialog.LoadFormRelatedCounts.call(context);

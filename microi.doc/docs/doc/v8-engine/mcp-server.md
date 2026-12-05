@@ -283,6 +283,11 @@ microi doctor
 
 模块 `modules[].tableHeaders` 可配置合并表头，例如 `[{"Label":"人数（人）","Fields":["Total","Male","Female"]}]`；字段名须与相邻的可见表格列一致。嵌套分组使用 `Children`。设置 `hideTableBanner: 1` 或 `hideFormBanner: 1` 可分别关闭顶部列表和表单 Banner，省略或设为 `0` 则保持显示。已有模块可用 `microi_update_module` 更新 `TableHeaders`、`HideTableBanner`、`HideFormBanner` 并回读，完整字段说明见[模块引擎](/doc/system-engine/module-engine.html)。
 
+在同一 `modules[]` 项中设置 `hideFormFieldSearch: 1` 可隐藏表单字段定位框，
+设置 `hideFormRecordSearch: 1` 可隐藏表单记录搜索、切换和条数。两个属性独立生效，省略时继续显示。
+已有模块用 `microi_update_module` 传入 `HideFormFieldSearch` 或 `HideFormRecordSearch`，
+还可通过 `microi_admin_table_data` 精确回读 `sys_menu` 对应字段。
+
 `TableChild` 的回查索引必须对应真实物理列。默认独立租户库不自动创建 `OsClient` 列，例如子表外键为 `OrderId` 时使用 `columns:["OrderId"]`；只有显式声明了 `OsClient` 物理列的共享表，才使用 `columns:["OsClient","OrderId"]`。平台固定物理列是 `Id/CreateTime/UpdateTime/UserId/UserName/IsDeleted`；`CreateUser` 不是默认字段，`TableChild` 与布局控件本身也不能建索引。新版计划检查在远端写入前拒绝这些无效索引，存量工具出现错误的租户列要求时应更新 MCP，不应为通过计划而虚构字段。
 
 ## 读取、写入与高风险操作

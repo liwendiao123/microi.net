@@ -22,6 +22,7 @@ export function reconcileFormPresentation(input, mother, specs = requirements) {
     const columns = mother.PhysicalColumns.filter(c => sameTable(c.TABLE_NAME, spec.table) && c.COLUMN_NAME === spec.field);
     assert.equal(fields.length, 1, `母版字段不唯一：${spec.field}`); assert.equal(columns.length, 1, `母版物理列不唯一：${spec.field}`);
     const expectedType = spec.type || 'varchar(20)';
+    const physicalType = spec.physicalType || expectedType;
     assert.equal(fields[0].Component, spec.component || 'Radio'); assert.equal(fields[0].Type.toLowerCase(), expectedType);
     if (spec.label) assert.equal(fields[0].Label, spec.label, '母版事件中文名称与协议不一致');
     for (const property of ['Visible', 'AppVisible', 'Readonly']) if (spec[property] !== undefined) assert.equal(fields[0][property], spec[property], `母版字段 ${property} 与协议不一致`);
@@ -31,7 +32,7 @@ export function reconcileFormPresentation(input, mother, specs = requirements) {
       const options = typeof fields[0].Data === 'string' ? JSON.parse(fields[0].Data) : fields[0].Data;
       assert.deepEqual(options.map(x => x.Key), spec.values);
     }
-    assert.equal(columns[0].IS_NULLABLE, 'YES'); assert.equal(columns[0].COLUMN_TYPE.toLowerCase(), expectedType);
+    assert.equal(columns[0].IS_NULLABLE, 'YES'); assert.equal(columns[0].COLUMN_TYPE.toLowerCase(), physicalType);
     const ownsTable = model.DiyTables?.some(t => sameTable(t.Name, spec.table));
     if (ownsTable) {
       const existing = model.DiyFields.filter(f => f.TableId === tables[0].Id && f.Name === spec.field);
@@ -54,7 +55,7 @@ export function reconcileFormPresentation(input, mother, specs = requirements) {
       if (!sameTable(ddl.TableName, spec.table) || !/^CREATE TABLE\b/i.test(ddl.DDL) || ddl.DDL.includes('`' + spec.field + '`')) continue;
       const at = ddl.DDL.lastIndexOf('\n) ENGINE'); assert.ok(at > 0, '无法定位建表声明结尾');
       const comment = String(columns[0].COLUMN_COMMENT || fields[0].Label).replaceAll("'", "''");
-      ddl.DDL = ddl.DDL.slice(0, at).replace(/,?\s*$/, '') + `,\n  \`${spec.field}\` ${expectedType} NULL COMMENT '${comment}'` + ddl.DDL.slice(at);
+      ddl.DDL = ddl.DDL.slice(0, at).replace(/,?\s*$/, '') + `,\n  \`${spec.field}\` ${physicalType} NULL COMMENT '${comment}'` + ddl.DDL.slice(at);
       changed.push(`${spec.table}.${spec.field}:ddl`);
     }
   }

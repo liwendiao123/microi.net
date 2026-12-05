@@ -1,12 +1,12 @@
 {
   "PackageInfo": {
     "Name": "模块引擎",
-    "Version": "v8.4.12",
+    "Version": "v8.4.13",
     "CreateTime": "2026-09-29T03:30:15.720698Z",
     "CreateUser": "管理员",
     "OsClient": "iTdos",
     "Description": "模块字段权限与树形、普通列表拖动排序。快照使用无写锁读取，保存时校验版本；可编辑子表限定当前父记录，保留表单事件与事务回滚。拖动图标及普通列表入口需配套新版 PC 前端。",
-    "ChangeHistory": "2026-11-12 v8.4.12 新增platform-left-tree-scope固定Managed入口，在后端9.0.5按当前有效用户、原菜单与组织树配置解析受权后代范围。客户端不能传SQL或声明权限，默认不展开后代；保留原菜单身份、模块字段、权限和个性化扩展，安装不替客户修改组织或业务记录。\n2026-11-11 v8.4.11 可选后端9.0.2菜单恢复支持对缺少实体的固定个人设置报表证明存储映射，将完整报表定义与当前两个正式接口源码绑定同一摘要；未知虚拟引用拒绝恢复。失败返回安全诊断ID并记录阶段，不泄露SQL、配置或凭据。保留Inspect与ExpectedHash事务恢复原身份流程；普通模块功能不提高全包最低版本，不自动恢复菜单或修改业务数据。\n2026-11-11 v8.4.10 声明后端9.0.1新增的正式MCP菜单恢复能力：管理员先Inspect固定菜单及重复项、权限和引用摘要，再凭ExpectedHash在同一事务恢复软删除原菜单身份；只允许显式重复入口及其管理员链接退役，保留原菜单权限与历史。该可选运维功能需要9.0.1，不提高普通模块配置的全包最低版本，不自动恢复菜单或修改业务数据。\n2026-11-05 v8.4.9 同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，配套新版前端按类型对齐并隐藏无值复合标签；保留显式复合列 Align、零值、布尔值、权限及业务数据。应用包本身不替换客户端。\n2026-10-30 v8.4.8 上传字段统一使用大文本，修复系统设置图标、背景图及附件描述超出列长度；保留原数据和控件配置。\n2026-10-29 v8.4.7 排序快照不再取得写锁，移动时保留锁定与快照冲突检查，仅写实际变化的行。新增普通列表及嵌套子表排序，按完整父记录授权链限定明细，保留原表单事件和事务回滚；只读报表不开放排序。拖动图标和普通列表入口需配套新版 PC 前端，应用包本身不替换前端。\n2026-10-17 v8.4.6 新增 DataCommentTitle、DataLogTitle、DataVersionTitle 三个模块字段及可空 varchar(100) 物理列；留空使用原标签，自定义文字同步作用于页签和工具栏。保留现有模块和租户值，需配套新版平台前端与 MCP。\n2026-10-16 v8.4.5 数据表格更多功能改为简约入口，并支持模块级隐藏更多功能。\n2026-10-07 v8.4.4 新增角色、人员、部门与岗位的字段可见/可编辑权限设计器，表单引擎校验读取、筛选、统计、导出和写入；树形模块可按指定数值字段拖动排序，接口引擎将旧、新父级全部同级按间隔10重排，维护祖先链并拒绝循环、过期快照与越权写入。需配套更新平台。\n2026-09-29 v8.4.3 数据源配置支持 TableHeaders 多级合并表头；模块新增独立关闭表格、表单顶部 Banner 的开关，默认继续显示。新版客户端在关闭时跳过对应统计请求。\n2026-09-29 v8.4.2 模块保存后按当前租户真实管理员角色同步菜单权限，移除官网专属固定菜单 ID 和角色名分支，避免跨租户升级回退。\n2026-09-29 v8.4.1 模块保存后按当前租户真实管理员角色同步菜单权限，移除官网专属固定菜单 ID 和角色名分支，避免跨租户升级回退。\n2026-09-28 v8.4.0 新增 CodeForm 菜单打开方式，选择微服务及其页面时保留绑定表，使生成的 Vue 3 页面继续使用当前菜单、表与角色权限。\n2026-09-27 v7.6.8 新增 CodeForm 菜单打开方式，选择微服务及其页面时保留绑定表，使生成的 Vue 3 页面继续使用当前菜单、表与角色权限。\n2026-09-27 v7.6.8 模块打开方式增加表单代码（Vue 3），绑定已发布微服务页面时保留 DiyTableId，继续使用原菜单和表单权限。\n2026-09-21 v7.6.7 增加 sys_menu.DetailCodeShowV8 物理字段与设计器配置，可单独隐藏通用详情按钮而保留自定义行按钮。\n2026-09-15 v7.6.6 补齐导入、导出按钮显示条件；新增、编辑、删除和详情代码字段显式采用按钮模式，字段默认显示方式与实际一致。\n2026-09-07 v7.6.5 修复新增菜单时调用前端时间函数导致的服务端异常；按当前租户实际管理员角色在共享事务内授权，更新菜单保留完整按钮权限，删除时清理授权。官网个人版规则限定官网租户，当前登录权限在提交后刷新。\n2026-09-05 v7.6.4 修复导出器无条件混入未使用的工作流物理字段，基础应用在未安装工作流的旧租户也能独立安装；导入器兼容旧包，实际工作流资源和显式表依赖继续严格校验。发布前自动阻止同类未使用插件依赖。\n2026-09-02 v7.6.3 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。\n2026-09-01 v7.6.2 声明 NotShowFields 前后端规范化能力：新版平台会在菜单通用读写、缓存与 SysMenuLogic 边界过滤 null、空字符串和非法对象，客户端同时保留空值防护，避免列表或子表因单条损坏配置停止渲染。\n2026-08-25 v7.6.1 补齐模块引擎官方包的 ResourcePolicies 结构并与 V8 优先应用所有权契约对齐；菜单、展示和子租户维护继续由低代码资源交付，同时增加结构化更新日志与发布硬门禁。\n2026-08-25 v7.6.0 补齐模块引擎官方包的 ResourcePolicies 结构并与 V8 优先应用所有权契约对齐；菜单、展示和子租户维护继续由低代码资源与接口引擎交付，不新增 Controller 业务。\n2026-08-23 v7.5.5 顶栏标签右键新增表单设计入口，优先读取路由 DiyTableId，缺失时按当前 sys_menu.Id 回查绑定表单并缓存结果。\n2026-08-22 v7.5.2 新增 sys_menu.MenuBadgeTooltip，左侧菜单数字角标可显示自定义悬停说明，旧菜单未配置时保持原有标题提示。\n2026-08-21 v7.5.1 将“进入模块默认打开第一条记录”迁移为 sys_menu.OpenFirstRecord 物理字段；模块设置与表单设置各归其所属引擎，旧 ViewSchema 配置继续兼容读取。\n2026-08-21 v7.5.0 移除模块侧独立表单工作台配置入口，统一使用 diy_table.FormPresentation；记录直达、表格弹层和跨模块记录页复用同一 DiyForm。\n",
+    "ChangeHistory": "2026-12-06 v8.4.13 模块设计新增隐藏表单字段搜索和隐藏表单数据搜索切换两个独立开关。默认继续显示搜索，开启后仅影响当前模块的表单工具栏。\n2026-11-12 v8.4.12 新增platform-left-tree-scope固定Managed入口，在后端9.0.5按当前有效用户、原菜单与组织树配置解析受权后代范围。客户端不能传SQL或声明权限，默认不展开后代；保留原菜单身份、模块字段、权限和个性化扩展，安装不替客户修改组织或业务记录。\n2026-11-11 v8.4.11 可选后端9.0.2菜单恢复支持对缺少实体的固定个人设置报表证明存储映射，将完整报表定义与当前两个正式接口源码绑定同一摘要；未知虚拟引用拒绝恢复。失败返回安全诊断ID并记录阶段，不泄露SQL、配置或凭据。保留Inspect与ExpectedHash事务恢复原身份流程；普通模块功能不提高全包最低版本，不自动恢复菜单或修改业务数据。\n2026-11-11 v8.4.10 声明后端9.0.1新增的正式MCP菜单恢复能力：管理员先Inspect固定菜单及重复项、权限和引用摘要，再凭ExpectedHash在同一事务恢复软删除原菜单身份；只允许显式重复入口及其管理员链接退役，保留原菜单权限与历史。该可选运维功能需要9.0.1，不提高普通模块配置的全包最低版本，不自动恢复菜单或修改业务数据。\n2026-11-05 v8.4.9 同步字段呈现和日志/评论/版本写入事件的可空共享物理快照，配套新版前端按类型对齐并隐藏无值复合标签；保留显式复合列 Align、零值、布尔值、权限及业务数据。应用包本身不替换客户端。\n2026-10-30 v8.4.8 上传字段统一使用大文本，修复系统设置图标、背景图及附件描述超出列长度；保留原数据和控件配置。\n2026-10-29 v8.4.7 排序快照不再取得写锁，移动时保留锁定与快照冲突检查，仅写实际变化的行。新增普通列表及嵌套子表排序，按完整父记录授权链限定明细，保留原表单事件和事务回滚；只读报表不开放排序。拖动图标和普通列表入口需配套新版 PC 前端，应用包本身不替换前端。\n2026-10-17 v8.4.6 新增 DataCommentTitle、DataLogTitle、DataVersionTitle 三个模块字段及可空 varchar(100) 物理列；留空使用原标签，自定义文字同步作用于页签和工具栏。保留现有模块和租户值，需配套新版平台前端与 MCP。\n2026-10-16 v8.4.5 数据表格更多功能改为简约入口，并支持模块级隐藏更多功能。\n2026-10-07 v8.4.4 新增角色、人员、部门与岗位的字段可见/可编辑权限设计器，表单引擎校验读取、筛选、统计、导出和写入；树形模块可按指定数值字段拖动排序，接口引擎将旧、新父级全部同级按间隔10重排，维护祖先链并拒绝循环、过期快照与越权写入。需配套更新平台。\n2026-09-29 v8.4.3 数据源配置支持 TableHeaders 多级合并表头；模块新增独立关闭表格、表单顶部 Banner 的开关，默认继续显示。新版客户端在关闭时跳过对应统计请求。\n2026-09-29 v8.4.2 模块保存后按当前租户真实管理员角色同步菜单权限，移除官网专属固定菜单 ID 和角色名分支，避免跨租户升级回退。\n2026-09-29 v8.4.1 模块保存后按当前租户真实管理员角色同步菜单权限，移除官网专属固定菜单 ID 和角色名分支，避免跨租户升级回退。\n2026-09-28 v8.4.0 新增 CodeForm 菜单打开方式，选择微服务及其页面时保留绑定表，使生成的 Vue 3 页面继续使用当前菜单、表与角色权限。\n2026-09-27 v7.6.8 新增 CodeForm 菜单打开方式，选择微服务及其页面时保留绑定表，使生成的 Vue 3 页面继续使用当前菜单、表与角色权限。\n2026-09-27 v7.6.8 模块打开方式增加表单代码（Vue 3），绑定已发布微服务页面时保留 DiyTableId，继续使用原菜单和表单权限。\n2026-09-21 v7.6.7 增加 sys_menu.DetailCodeShowV8 物理字段与设计器配置，可单独隐藏通用详情按钮而保留自定义行按钮。\n2026-09-15 v7.6.6 补齐导入、导出按钮显示条件；新增、编辑、删除和详情代码字段显式采用按钮模式，字段默认显示方式与实际一致。\n2026-09-07 v7.6.5 修复新增菜单时调用前端时间函数导致的服务端异常；按当前租户实际管理员角色在共享事务内授权，更新菜单保留完整按钮权限，删除时清理授权。官网个人版规则限定官网租户，当前登录权限在提交后刷新。\n2026-09-05 v7.6.4 修复导出器无条件混入未使用的工作流物理字段，基础应用在未安装工作流的旧租户也能独立安装；导入器兼容旧包，实际工作流资源和显式表依赖继续严格校验。发布前自动阻止同类未使用插件依赖。\n2026-09-02 v7.6.3 将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。\n2026-09-01 v7.6.2 声明 NotShowFields 前后端规范化能力：新版平台会在菜单通用读写、缓存与 SysMenuLogic 边界过滤 null、空字符串和非法对象，客户端同时保留空值防护，避免列表或子表因单条损坏配置停止渲染。\n2026-08-25 v7.6.1 补齐模块引擎官方包的 ResourcePolicies 结构并与 V8 优先应用所有权契约对齐；菜单、展示和子租户维护继续由低代码资源交付，同时增加结构化更新日志与发布硬门禁。\n2026-08-25 v7.6.0 补齐模块引擎官方包的 ResourcePolicies 结构并与 V8 优先应用所有权契约对齐；菜单、展示和子租户维护继续由低代码资源与接口引擎交付，不新增 Controller 业务。\n2026-08-23 v7.5.5 顶栏标签右键新增表单设计入口，优先读取路由 DiyTableId，缺失时按当前 sys_menu.Id 回查绑定表单并缓存结果。\n2026-08-22 v7.5.2 新增 sys_menu.MenuBadgeTooltip，左侧菜单数字角标可显示自定义悬停说明，旧菜单未配置时保持原有标题提示。\n2026-08-21 v7.5.1 将“进入模块默认打开第一条记录”迁移为 sys_menu.OpenFirstRecord 物理字段；模块设置与表单设置各归其所属引擎，旧 ViewSchema 配置继续兼容读取。\n2026-08-21 v7.5.0 移除模块侧独立表单工作台配置入口，统一使用 diy_table.FormPresentation；记录直达、表格弹层和跨模块记录页复用同一 DiyForm。\n",
     "RequiredPlatformCapabilities": [
       "ClientFeature:FormPresentation",
       "ServerField:DiyTable.FormPresentation",
@@ -23,22 +23,22 @@
     ],
     "MenuCount": 1,
     "TableCount": 1,
-    "FieldCount": 123,
+    "FieldCount": 125,
     "FlowCount": 0,
     "NodeCount": 0,
     "LineCount": 0,
     "DDLCount": 1,
-    "PhysicalColumnCount": 273,
+    "PhysicalColumnCount": 275,
     "ApiEngineCount": 2,
     "DataSetCount": 0,
     "DataRowCount": 0,
     "AiApplicationCount": 0,
     "ChangeLog": {
-      "Version": "v8.4.12",
-      "Title": "菜单组织树后代范围的受权Managed入口",
+      "Version": "v8.4.13",
+      "Title": "增加表单搜索独立开关",
       "ChangeType": "Feature",
-      "Content": "新增platform-left-tree-scope固定Managed入口，在后端9.0.5按当前有效用户、原菜单与组织树配置解析受权后代范围。客户端不能传SQL或声明权限，默认不展开后代；保留原菜单身份、模块字段、权限和个性化扩展，安装不替客户修改组织或业务记录。",
-      "ReleaseTime": "2026-11-12 19:07:17"
+      "Content": "模块设计新增隐藏表单字段搜索和隐藏表单数据搜索切换两个独立开关。默认继续显示搜索，开启后仅影响当前模块的表单工具栏。",
+      "ReleaseTime": "2026-12-06 00:13:23"
     },
     "AppId": "app.microi.module-engine",
     "ApplicationType": "Platform",
@@ -52,7 +52,7 @@
     {
       "TableName": "sys_menu",
       "TableId": "1d28e502-70ea-4a2b-9793-699b3f42234e",
-      "DDL": "CREATE TABLE IF NOT EXISTS `sys_menu` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `MenuBadgeApiEngineKey` varchar(100) NULL COMMENT '菜单统计接口引擎',\n  `MenuBadgeTooltip` varchar(500) NULL COMMENT '菜单角标悬停说明',\n  `MenuBadgeEnabled` int NULL COMMENT '显示菜单统计',\n  `DataSourceFieldTabs` varchar(50) NULL COMMENT '数据源配置',\n  `ViewSchema` mediumtext NULL COMMENT '模块展示设计器',\n  `ViewSchemaVersion` varchar(25) NULL COMMENT '视图协议版本',\n  `EnableViewSchema` int NULL COMMENT '启用跨端视图',\n  `ViewConfigVersion` int NULL COMMENT '视图配置版本',\n  `MicroServiceRoutePath` varchar(200) NULL COMMENT '微服务路由',\n  `MicroServicePageId` varchar(50) NULL COMMENT '选择微服务页面',\n  `MicroServiceId` varchar(50) NULL COMMENT '选择微服务',\n  `EnableDrafts` int NULL COMMENT '启用草稿箱',\n  `TableCellWrap` int NULL COMMENT '表格单元格自动换行',\n  `HideFormBanner` int NULL DEFAULT 0 COMMENT '关闭表单顶部 Banner 区域',\n  `HideTableBanner` int NULL DEFAULT 0 COMMENT '关闭表格顶部 Banner 区域',\n  `FlowDesignId` varchar(100) NULL COMMENT '关联流程引擎',\n  `CardBottomTagFields` mediumtext NULL COMMENT '卡片底部标签字段',\n  `CardTitleTagFields` mediumtext NULL COMMENT '卡片标题标签字段',\n  `DiyTableName` varchar(50) NULL COMMENT '关联表单的表名',\n  `TableCardImgPosition` varchar(50) NULL COMMENT '卡片预览图位置',\n  `ExportApi` varchar(255) NULL COMMENT '导出接口替换',\n  `ImportProgressApi` varchar(255) NULL COMMENT '导入进度接口替换',\n  `ImportApi` varchar(255) NULL COMMENT '导入接口替换',\n  `SaveType` varchar(50) NULL COMMENT '[表内编辑]保存方式',\n  `HiddenIndex` int NULL COMMENT '隐藏通用搜索',\n  `GeneralSeaarch` int NULL COMMENT '隐藏列表序号',\n  `AddBtnType` varchar(50) NULL COMMENT '[新增]模式',\n  `SaveBtnText` varchar(25) NULL COMMENT '[保存]文字替换',\n  `AddBtnText` varchar(25) NULL COMMENT '[新增]文字替换',\n  `SelectApi` varchar(255) NULL COMMENT '查询接口替换',\n  `FixedFields` mediumtext NULL COMMENT '固定列',\n  `MobileListFields` mediumtext NULL COMMENT '移动端/卡片显示列',\n  `UrlApiEngineId` varchar(50) NULL COMMENT 'Url地址接口引擎',\n  `DetailCodeShowV8` mediumtext NULL COMMENT '[详情]按钮显示条件',\n  `DelCodeShowV8` mediumtext NULL COMMENT '[删除]按钮显示条件',\n  `EditCodeShowV8` mediumtext NULL COMMENT '[编辑]按钮显示条件',\n  `AddCodeShowV8` mediumtext NULL COMMENT '[新增]按钮显示条件',\n  `IsChildSystem` int NULL COMMENT '是否子系统',\n  `ModuleEngineKey` varchar(50) NULL COMMENT '模块引擎Key',\n  `TableCardImgStyle` varchar(500) NULL COMMENT '卡片图片样式',\n  `TableCardImgField` varchar(50) NULL COMMENT '卡片图片字段',\n  `TableCardCol` int NULL COMMENT '卡片每行几列',\n  `SecondMenuRow` int NULL COMMENT '二级目录缩略行',\n  `SecondMenuColumn` int NULL COMMENT '二级目录缩略列',\n  `IconComponent` varchar(50) NULL COMMENT '图标组件',\n  `DefaultPageSize` int NULL COMMENT '默认每页数量',\n  `SecondMenuLineCount` int NULL COMMENT '二级目录每行几个',\n  `SecondMenuHeight` varchar(50) NULL COMMENT '二级目录高度',\n  `SecondMenuWidth` varchar(50) NULL COMMENT '二级目录宽度',\n  `MacScreenIndex` int NULL COMMENT '所属mac第几屏幕',\n  `HasChild` int NULL COMMENT '是否有子集',\n  `SizeHeightMac` varchar(50) NULL COMMENT '图标高（mac）',\n  `SizeWidthMac` varchar(50) NULL COMMENT '图标宽（mac）',\n  `DisplayMac` int NULL COMMENT '显示[mac]',\n  `AppDisplay` int NULL COMMENT '移动端是否显示',\n  `ReportId` varchar(36) NULL,\n  `ReportName` varchar(100) NULL COMMENT '选择报表',\n  `OpenType` varchar(500) NULL COMMENT '打开方式',\n  `ImportV8` mediumtext NULL,\n  `Icon` mediumtext NULL COMMENT '菜单图片',\n  `TableDiyFieldIds` mediumtext NULL COMMENT '查询列[废弃]',\n  `PageTemplate` varchar(255) NULL COMMENT '界面模板',\n  `PageBtns` mediumtext NULL COMMENT '[页面]更多按钮',\n  `DiyTableId` varchar(36) NULL COMMENT '选择表单',\n  `NotShowFields` mediumtext NULL COMMENT '不显示列',\n  `SqlWhere` mediumtext NULL COMMENT '数据权限',\n  `StatisticsFields` mediumtext NULL COMMENT '统计列',\n  `IsMicroiService` int NULL COMMENT '微服务',\n  `ImportTemplateName` varchar(255) NULL COMMENT '导入模板名称',\n  `EnName` varchar(500) NULL,\n  `MultRun` int NULL,\n  `Code` varchar(500) NULL,\n  `TableHeaders` mediumtext NULL COMMENT '多级表头数据',\n  `JquerySelector` varchar(500) NULL,\n  `ExportV8` mediumtext NULL,\n  `DefaultOrderBy` varchar(255) NULL COMMENT '默认排序字段',\n  `Sort` int(11) NULL COMMENT '排序',\n  `InTableEdit` int NULL COMMENT '开启表内编辑',\n  `Class` varchar(500) NULL COMMENT '就是Customer',\n  `SearchFieldIds` mediumtext NULL COMMENT '可搜索的字段',\n  `ComponentPath` varchar(500) NULL COMMENT '组件路径',\n  `Description` varchar(500) NULL COMMENT '菜单描述',\n  `ExportMoreBtns` mediumtext NULL COMMENT '[导出]更多按钮',\n  `IconClass` varchar(500) NULL COMMENT '图标',\n  `Url` varchar(500) NULL COMMENT 'Url地址',\n  `DiyConfig` mediumtext NULL COMMENT '模块配置（已废弃）',\n  `SortFieldIds` mediumtext NULL COMMENT '可排序字段',\n  `Link` varchar(500) NULL,\n  `SqlJoin` mediumtext NULL COMMENT 'Join关联',\n  `BatchSelectMoreBtns` mediumtext NULL COMMENT '[批量选择]更多按钮',\n  `StoreId` varchar(36) NULL,\n  `ImportTemplate` mediumtext NULL COMMENT '导入模板',\n  `Name` varchar(500) NULL COMMENT '名称',\n  `EnDescription` varchar(500) NULL,\n  `MoreBtns` mediumtext NULL COMMENT '[行]更多按钮',\n  `ComponentName` varchar(500) NULL COMMENT '界面模板',\n  `PageTabs` mediumtext NULL COMMENT '页面多Tab',\n  `InTableEditFields` mediumtext NULL COMMENT '表内可编辑字段',\n  `Display` int NULL COMMENT '是否显示',\n  `DetailPageV8` mediumtext NULL COMMENT '详情按钮V8',\n  `RoleGroup` mediumtext NULL,\n  `SelectFields` mediumtext NULL COMMENT '查询列',\n  `FormBtns` mediumtext NULL COMMENT '[表单]更多按钮',\n  `JoinTables` mediumtext NULL COMMENT '关联表',\n  `DisplayWin` int NULL COMMENT '显示[win]',\n  `ParentId` varchar(50) NULL COMMENT '上级',\n  `ParentIds` mediumtext NULL,\n  `OpenFirstRecord` int NULL DEFAULT 0 COMMENT '进入模块默认打开第一条记录',\n  `ImportCodeShowV8` mediumtext NULL COMMENT '[导入]按钮显示条件',\n  `ExportCodeShowV8` mediumtext NULL COMMENT '[导出]按钮显示条件',\n  `FieldPermissions` mediumtext NULL COMMENT '字段权限',\n  `TreeDragSortEnabled` int NULL DEFAULT 0 COMMENT '拖动排序',\n  `TreeDragSortField` varchar(100) NULL COMMENT '拖动排序字段',\n  `HideMoreFunctions` int NULL COMMENT '隐藏更多功能',\n  `DataLogTitle` varchar(100) NULL COMMENT '[日志]文字替换',\n  `DataCommentTitle` varchar(100) NULL COMMENT '[评论]文字替换',\n  `DataVersionTitle` varchar(100) NULL COMMENT '[版本]文字替换'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
+      "DDL": "CREATE TABLE IF NOT EXISTS `sys_menu` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `MenuBadgeApiEngineKey` varchar(100) NULL COMMENT '菜单统计接口引擎',\n  `MenuBadgeTooltip` varchar(500) NULL COMMENT '菜单角标悬停说明',\n  `MenuBadgeEnabled` int NULL COMMENT '显示菜单统计',\n  `DataSourceFieldTabs` varchar(50) NULL COMMENT '数据源配置',\n  `ViewSchema` mediumtext NULL COMMENT '模块展示设计器',\n  `ViewSchemaVersion` varchar(25) NULL COMMENT '视图协议版本',\n  `EnableViewSchema` int NULL COMMENT '启用跨端视图',\n  `ViewConfigVersion` int NULL COMMENT '视图配置版本',\n  `MicroServiceRoutePath` varchar(200) NULL COMMENT '微服务路由',\n  `MicroServicePageId` varchar(50) NULL COMMENT '选择微服务页面',\n  `MicroServiceId` varchar(50) NULL COMMENT '选择微服务',\n  `EnableDrafts` int NULL COMMENT '启用草稿箱',\n  `TableCellWrap` int NULL COMMENT '表格单元格自动换行',\n  `HideFormBanner` int NULL DEFAULT 0 COMMENT '关闭表单顶部 Banner 区域',\n  `HideTableBanner` int NULL DEFAULT 0 COMMENT '关闭表格顶部 Banner 区域',\n  `FlowDesignId` varchar(100) NULL COMMENT '关联流程引擎',\n  `CardBottomTagFields` mediumtext NULL COMMENT '卡片底部标签字段',\n  `CardTitleTagFields` mediumtext NULL COMMENT '卡片标题标签字段',\n  `DiyTableName` varchar(50) NULL COMMENT '关联表单的表名',\n  `TableCardImgPosition` varchar(50) NULL COMMENT '卡片预览图位置',\n  `ExportApi` varchar(255) NULL COMMENT '导出接口替换',\n  `ImportProgressApi` varchar(255) NULL COMMENT '导入进度接口替换',\n  `ImportApi` varchar(255) NULL COMMENT '导入接口替换',\n  `SaveType` varchar(50) NULL COMMENT '[表内编辑]保存方式',\n  `HiddenIndex` int NULL COMMENT '隐藏通用搜索',\n  `GeneralSeaarch` int NULL COMMENT '隐藏列表序号',\n  `AddBtnType` varchar(50) NULL COMMENT '[新增]模式',\n  `SaveBtnText` varchar(25) NULL COMMENT '[保存]文字替换',\n  `AddBtnText` varchar(25) NULL COMMENT '[新增]文字替换',\n  `SelectApi` varchar(255) NULL COMMENT '查询接口替换',\n  `FixedFields` mediumtext NULL COMMENT '固定列',\n  `MobileListFields` mediumtext NULL COMMENT '移动端/卡片显示列',\n  `UrlApiEngineId` varchar(50) NULL COMMENT 'Url地址接口引擎',\n  `DetailCodeShowV8` mediumtext NULL COMMENT '[详情]按钮显示条件',\n  `DelCodeShowV8` mediumtext NULL COMMENT '[删除]按钮显示条件',\n  `EditCodeShowV8` mediumtext NULL COMMENT '[编辑]按钮显示条件',\n  `AddCodeShowV8` mediumtext NULL COMMENT '[新增]按钮显示条件',\n  `IsChildSystem` int NULL COMMENT '是否子系统',\n  `ModuleEngineKey` varchar(50) NULL COMMENT '模块引擎Key',\n  `TableCardImgStyle` varchar(500) NULL COMMENT '卡片图片样式',\n  `TableCardImgField` varchar(50) NULL COMMENT '卡片图片字段',\n  `TableCardCol` int NULL COMMENT '卡片每行几列',\n  `SecondMenuRow` int NULL COMMENT '二级目录缩略行',\n  `SecondMenuColumn` int NULL COMMENT '二级目录缩略列',\n  `IconComponent` varchar(50) NULL COMMENT '图标组件',\n  `DefaultPageSize` int NULL COMMENT '默认每页数量',\n  `SecondMenuLineCount` int NULL COMMENT '二级目录每行几个',\n  `SecondMenuHeight` varchar(50) NULL COMMENT '二级目录高度',\n  `SecondMenuWidth` varchar(50) NULL COMMENT '二级目录宽度',\n  `MacScreenIndex` int NULL COMMENT '所属mac第几屏幕',\n  `HasChild` int NULL COMMENT '是否有子集',\n  `SizeHeightMac` varchar(50) NULL COMMENT '图标高（mac）',\n  `SizeWidthMac` varchar(50) NULL COMMENT '图标宽（mac）',\n  `DisplayMac` int NULL COMMENT '显示[mac]',\n  `AppDisplay` int NULL COMMENT '移动端是否显示',\n  `ReportId` varchar(36) NULL,\n  `ReportName` varchar(100) NULL COMMENT '选择报表',\n  `OpenType` varchar(500) NULL COMMENT '打开方式',\n  `ImportV8` mediumtext NULL,\n  `Icon` mediumtext NULL COMMENT '菜单图片',\n  `TableDiyFieldIds` mediumtext NULL COMMENT '查询列[废弃]',\n  `PageTemplate` varchar(255) NULL COMMENT '界面模板',\n  `PageBtns` mediumtext NULL COMMENT '[页面]更多按钮',\n  `DiyTableId` varchar(36) NULL COMMENT '选择表单',\n  `NotShowFields` mediumtext NULL COMMENT '不显示列',\n  `SqlWhere` mediumtext NULL COMMENT '数据权限',\n  `StatisticsFields` mediumtext NULL COMMENT '统计列',\n  `IsMicroiService` int NULL COMMENT '微服务',\n  `ImportTemplateName` varchar(255) NULL COMMENT '导入模板名称',\n  `EnName` varchar(500) NULL,\n  `MultRun` int NULL,\n  `Code` varchar(500) NULL,\n  `TableHeaders` mediumtext NULL COMMENT '多级表头数据',\n  `JquerySelector` varchar(500) NULL,\n  `ExportV8` mediumtext NULL,\n  `DefaultOrderBy` varchar(255) NULL COMMENT '默认排序字段',\n  `Sort` int(11) NULL COMMENT '排序',\n  `InTableEdit` int NULL COMMENT '开启表内编辑',\n  `Class` varchar(500) NULL COMMENT '就是Customer',\n  `SearchFieldIds` mediumtext NULL COMMENT '可搜索的字段',\n  `ComponentPath` varchar(500) NULL COMMENT '组件路径',\n  `Description` varchar(500) NULL COMMENT '菜单描述',\n  `ExportMoreBtns` mediumtext NULL COMMENT '[导出]更多按钮',\n  `IconClass` varchar(500) NULL COMMENT '图标',\n  `Url` varchar(500) NULL COMMENT 'Url地址',\n  `DiyConfig` mediumtext NULL COMMENT '模块配置（已废弃）',\n  `SortFieldIds` mediumtext NULL COMMENT '可排序字段',\n  `Link` varchar(500) NULL,\n  `SqlJoin` mediumtext NULL COMMENT 'Join关联',\n  `BatchSelectMoreBtns` mediumtext NULL COMMENT '[批量选择]更多按钮',\n  `StoreId` varchar(36) NULL,\n  `ImportTemplate` mediumtext NULL COMMENT '导入模板',\n  `Name` varchar(500) NULL COMMENT '名称',\n  `EnDescription` varchar(500) NULL,\n  `MoreBtns` mediumtext NULL COMMENT '[行]更多按钮',\n  `ComponentName` varchar(500) NULL COMMENT '界面模板',\n  `PageTabs` mediumtext NULL COMMENT '页面多Tab',\n  `InTableEditFields` mediumtext NULL COMMENT '表内可编辑字段',\n  `Display` int NULL COMMENT '是否显示',\n  `DetailPageV8` mediumtext NULL COMMENT '详情按钮V8',\n  `RoleGroup` mediumtext NULL,\n  `SelectFields` mediumtext NULL COMMENT '查询列',\n  `FormBtns` mediumtext NULL COMMENT '[表单]更多按钮',\n  `JoinTables` mediumtext NULL COMMENT '关联表',\n  `DisplayWin` int NULL COMMENT '显示[win]',\n  `ParentId` varchar(50) NULL COMMENT '上级',\n  `ParentIds` mediumtext NULL,\n  `OpenFirstRecord` int NULL DEFAULT 0 COMMENT '进入模块默认打开第一条记录',\n  `ImportCodeShowV8` mediumtext NULL COMMENT '[导入]按钮显示条件',\n  `ExportCodeShowV8` mediumtext NULL COMMENT '[导出]按钮显示条件',\n  `FieldPermissions` mediumtext NULL COMMENT '字段权限',\n  `TreeDragSortEnabled` int NULL DEFAULT 0 COMMENT '拖动排序',\n  `TreeDragSortField` varchar(100) NULL COMMENT '拖动排序字段',\n  `HideMoreFunctions` int NULL COMMENT '隐藏更多功能',\n  `DataLogTitle` varchar(100) NULL COMMENT '[日志]文字替换',\n  `DataCommentTitle` varchar(100) NULL COMMENT '[评论]文字替换',\n  `DataVersionTitle` varchar(100) NULL COMMENT '[版本]文字替换',\n  `HideFormFieldSearch` int(11) NULL COMMENT '隐藏表单字段搜索',\n  `HideFormRecordSearch` int(11) NULL COMMENT '隐藏表单数据搜索切换'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
     }
   ],
   "PhysicalColumns": [
@@ -3331,6 +3331,30 @@
       "COLUMN_KEY": "",
       "EXTRA": "",
       "ORDINAL_POSITION": 97
+    },
+    {
+      "TABLE_NAME": "sys_menu",
+      "COLUMN_NAME": "HideFormFieldSearch",
+      "COLUMN_TYPE": "int(11)",
+      "DATA_TYPE": "int",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "隐藏表单字段搜索",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 124
+    },
+    {
+      "TABLE_NAME": "sys_menu",
+      "COLUMN_NAME": "HideFormRecordSearch",
+      "COLUMN_TYPE": "int(11)",
+      "DATA_TYPE": "int",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "隐藏表单数据搜索切换",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 125
     }
   ],
   "SysMenus": [
@@ -6592,6 +6616,52 @@
       "CreateTime": "2026-10-17 19:40:48",
       "TableName": "sys_menu",
       "FormWidth": null
+    },
+    {
+      "TableName": "sys_menu",
+      "AppVisible": 1,
+      "Tab": "01KGA4C04FACS3PHGCD679KT86",
+      "Type": "int",
+      "Name": "HideFormFieldSearch",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 140,
+      "TableId": "1d28e502-70ea-4a2b-9793-699b3f42234e",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "DefaultValue": "0",
+      "Component": "Switch",
+      "Description": "开启后隐藏表单中的字段搜索入口。默认关闭。",
+      "Visible": 1,
+      "Sort": 4903,
+      "NotEmpty": 0,
+      "Label": "隐藏表单字段搜索",
+      "Id": "01M93F8KKHY3ZB7V5PSKSJ94XD",
+      "CreateTime": "2026-12-06 00:05:50"
+    },
+    {
+      "TableName": "sys_menu",
+      "AppVisible": 1,
+      "Tab": "01KGA4C04FACS3PHGCD679KT86",
+      "Type": "int",
+      "Name": "HideFormRecordSearch",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 140,
+      "TableId": "1d28e502-70ea-4a2b-9793-699b3f42234e",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "DefaultValue": "0",
+      "Component": "Switch",
+      "Description": "开启后隐藏表单中的记录搜索、切换和记录条数。默认关闭。",
+      "Visible": 1,
+      "Sort": 4904,
+      "NotEmpty": 0,
+      "Label": "隐藏表单数据搜索切换",
+      "Id": "01M93F94ZGPMC99DG4GP3Z69JH",
+      "CreateTime": "2026-12-06 00:06:08"
     }
   ],
   "DataSets": [],

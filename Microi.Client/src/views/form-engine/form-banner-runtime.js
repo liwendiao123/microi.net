@@ -324,11 +324,12 @@ export function normalizeFormBannerConfig(config, fields, table = {}) {
     const tagsConfigured = own(source, "Tags") || own(source, "TagFields");
     const metricsConfigured = own(source, "Metrics");
     const enabledValue = own(source, "Enabled") ? source.Enabled : source.Visible;
+    const titleField = configuredBannerField(source, ["TitleField", "FallbackTitleField"], null);
     const result = {
         ...inferred,
         ...source,
         Enabled: normalizeEnabled(enabledValue, true),
-        TitleField: configuredBannerField(source, ["TitleField", "FallbackTitleField"], inferred.TitleField),
+        TitleField: titleField ?? inferred.TitleField,
         SubtitleField: configuredBannerField(source, ["SubtitleField", "MetaField"], inferred.SubtitleField),
         ImageField: configuredBannerField(source, ["ImageField"], inferred.ImageField),
         BackgroundField: configuredBannerField(source, ["BackgroundField"]),
@@ -341,6 +342,7 @@ export function normalizeFormBannerConfig(config, fields, table = {}) {
         Metrics: metricsConfigured ? normalizeMetricDescriptors(source.Metrics) : inferred.Metrics
     };
     result._Inferred = !Object.keys(source).some((key) => !key.startsWith("_"));
+    result._TitleInferred = titleField === null && !stringValue(source.Title);
     result._MetricsInferred = !metricsConfigured
         || (result.Metrics.length > 0 && result.Metrics.every((metric) => metric.Auto === true));
     return result;

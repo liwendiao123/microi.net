@@ -670,11 +670,14 @@
 .diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer).diy-form-shell--table {
     --mci-form-table-heading: color-mix(in srgb, var(--diy-dialog-accent) 40%, #101b2a);
 
+    // 外壳自身的浅边框会露出在主题色标题栏的顶部及两侧。
+    border: 0;
     &.el-dialog:not(.is-fullscreen):not(.diy-form-mobile-fullscreen) {
         border-radius: min(8px, var(--mci-shape-panel, 8px));
     }
     > :is(.el-dialog__header, .el-drawer__header) {
         border-top: 0 !important;
+        border-bottom: 0;
         background: var(--mci-form-table-heading);
     }
     > :is(.el-dialog__body, .el-drawer__body) {

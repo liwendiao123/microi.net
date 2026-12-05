@@ -3,9 +3,18 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
     getFormFieldDisplayValue,
+    getInferredFormBannerTagValue,
     getFormRecordDisplayTitle,
     hasFormBannerConfig
 } from "../src/views/form-engine/field-display-value.js";
+
+test("inferred Banner tags omit unresolved identifiers and retain known labels", () => {
+    const id = "de8f1f6d-7339-41ab-9239-be5646c56a1a";
+    const field = { Name: "Owner", Component: "Select", Config: { SelectLabel: "Name", SelectSaveField: "Id" } };
+    assert.equal(getInferredFormBannerTagValue({ Owner: id }, field), "");
+    assert.equal(getInferredFormBannerTagValue({ Owner: { Id: id, Name: "项目负责人" } }, field), "项目负责人");
+    assert.equal(getInferredFormBannerTagValue({ Owner: "运营" }, field), "运营");
+});
 
 test("read-only rendering preserves code text and masks password-style fields", () => {
     const code = '[\n  {"value": 0}\n]';

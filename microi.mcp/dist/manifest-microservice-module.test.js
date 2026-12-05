@@ -37,11 +37,15 @@ test('module manifest accepts grouped headers and independent banner switches', 
         tableHeaders: [{ Label: '人数', Fields: ['Total', 'Male', 'Female'] }],
         hideTableBanner: true,
         hideFormBanner: false,
+        hideFormFieldSearch: true,
+        hideFormRecordSearch: false,
     });
     assert.deepEqual(normalized.errors, []);
     assert.equal(normalized.data.TableHeaders, '[{"Label":"人数","Fields":["Total","Male","Female"]}]');
     assert.equal(normalized.data.HideTableBanner, 1);
     assert.equal(normalized.data.HideFormBanner, 0);
+    assert.equal(normalized.data.HideFormFieldSearch, 1);
+    assert.equal(normalized.data.HideFormRecordSearch, 0);
     assert.ok(normalizeAllMenuJson({ tableHeaders: '{invalid' }).errors.length);
     assert.ok(normalizeAllMenuJson({ tableHeaders: [{ Label: '无字段', Fields: [] }] }).errors.length);
     assert.ok(normalizeAllMenuJson({ tableHeaders: [{ Label: '错误嵌套', Children: [{ Label: '', Fields: ['Total'] }] }] }).errors.length);

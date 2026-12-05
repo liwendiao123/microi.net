@@ -9,6 +9,9 @@ const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 Web
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
 const observabilityReleaseTime = '2026-12-05 11:39:23';
 const observabilityRuntimeContent = '同步内置平台服务 v2.0.59 的数据库内嵌运行包与源码清单。';
+const moduleFormSearchReleaseTime = '2026-12-06 00:13:23';
+const moduleFormSearchTitle = '增加表单搜索独立开关';
+const moduleFormSearchContent = '模块设计新增隐藏表单字段搜索和隐藏表单数据搜索切换两个独立开关。默认继续显示搜索，开启后仅影响当前模块的表单工具栏。';
 
 // 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
 export const localMediaReleaseDefinitions = Object.freeze({
@@ -42,12 +45,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.12",
+  "version": "v8.4.13",
   "serverMinVersion": "9.0.5",
-  "title": "菜单组织树后代范围的受权Managed入口",
+  "title": moduleFormSearchTitle,
   "changeType": "Feature",
-  "content": "新增platform-left-tree-scope固定Managed入口，在后端9.0.5按当前有效用户、原菜单与组织树配置解析受权后代范围。客户端不能传SQL或声明权限，默认不展开后代；保留原菜单身份、模块字段、权限和个性化扩展，安装不替客户修改组织或业务记录。",
-  "releaseTime": "2026-11-12 19:07:17"
+  "content": moduleFormSearchContent,
+  "releaseTime": moduleFormSearchReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
   "version": "v9.3.8",
@@ -59,13 +62,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.63",
+  "version": "v8.8.64",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "SaaS 引擎平台微服务同步",
-  "changeType": "Update",
-  "content": observabilityRuntimeContent,
-  "releaseTime": observabilityReleaseTime
+  "title": moduleFormSearchTitle,
+  "changeType": "Feature",
+  "content": moduleFormSearchContent,
+  "releaseTime": moduleFormSearchReleaseTime
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
