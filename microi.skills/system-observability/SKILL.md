@@ -173,7 +173,7 @@ UnblockIp:<ip>
 
 MongoDB 恢复后，在同一时间窗比对租户 `sys_log_{OsClient}` 当前月集合新增量和 API 本地暂存净变化，再沿最旧未确认文件的 `OsClient` 样本核对租户状态。SaaS 表中为空的 `DbMongoConnection` 需要核实主租户共享配置及运行时继承。有已删除租户的旧文件继续保留原始证据，活跃租户按实际配置重放。滚动采样能区分当前入库、新暂存和历史存量。
 
-`Snapshot.Queue.StorageRetryDeferredBatches` 统计按租户和月份延后提交的批次，`StorageRetrySkippedSpoolReads` 统计退避期间跳过的已识别单分区文件。观察这两个计数的增量时同时核对 `FailedBatches`、`Dropped`、`Persisted`、`Retried` 和暂存字节。MongoDB `Code 13` 时核对实际写入账号对对应日志库的权限，按原事件号验收恢复。重试期限到达时应自动复查，健康租户及其它月份继续写入。
+`Snapshot.Queue.StorageRetryDeferredBatches` 统计按租户和月份延后提交的批次，`StorageRetrySkippedSpoolReads` 统计因存储退避而跳过正文的文件。混合文件仅在全部已知分区暂不可写时跳过读取，任一分区配置恢复或退避到期就继续重放。观察这两个计数的增量时同时核对 `FailedBatches`、`Dropped`、`Persisted`、`Retried` 和暂存字节。MongoDB `Code 13` 时核对实际写入账号对对应日志库的权限，按原事件号验收恢复。
 
 现场定位原始跟踪写入时，对齐每盘 `w_await`、I/O PSI、两个时间点的采集器进程写入增量以及 `.nettrace` 结束时间与大小。宝塔「所有」的耗时字段按实际安装版本的聚合口径解释，优先用内核每设备计数验证单盘等待。若同机有多个吾码 API，逐一核对运行镜像和采集器行为，防止旧进程的写入掩盖新版效果。
 

@@ -1245,6 +1245,55 @@ public class CacheAndUpgradeRegressionTests
         finally { spool.Delete(true); }
     }
 
+    [Fact]
+    public async Task SysLogReplay_MixedMonthsSkipReadUntilAnyPartitionCanBeRetried()
+    {
+        var spool = Directory.CreateTempSubdirectory("microi-mixed-replay-retry-");
+        try
+        {
+            var cancellation = TestContext.Current.CancellationToken;
+            var clock = new SysLogTestClock(new DateTimeOffset(2026, 12, 5, 8, 0, 0, TimeSpan.Zero));
+            var mongo = DispatchProxy.Create<IMongoDB, PartitionedMongoProxy>();
+            var recorder = (PartitionedMongoProxy)(object)mongo;
+            var firstDeadline = clock.Now.AddSeconds(20);
+            var secondDeadline = clock.Now.AddSeconds(40);
+            recorder.StorageRetryForMonth = month => new SysLogStorageRetry(
+                month == 11 ? firstDeadline.UtcDateTime : secondDeadline.UtcDateTime);
+            var file = Path.Combine(spool.FullName, "mixed.json");
+            const string original = """
+                [{"OsClient":"badTenant","EventId":"november","OccurredAt":"2026-11-30"},
+                 {"OsClient":"badTenant","EventId":"december","OccurredAt":"2026-12-01"}]
+                """;
+            await File.WriteAllTextAsync(file, original, cancellation);
+            using var service = new SysLogQueueService(mongo, NullLogger<SysLogQueueService>.Instance,
+                new BoundedQueueHostEnvironment(), new SysLogQueueOptions
+                {
+                    SpoolDirectory = spool.FullName,
+                    PersistenceConfigured = _ => true,
+                    Clock = clock
+                });
+            await service.FlushAsync(cancellation);
+            await service.FlushAsync(cancellation);
+            Assert.Equal(2, recorder.TenantCalls.Count);
+            Assert.Equal(1, service.GetHealth().StorageRetrySkippedSpoolReads);
+            Assert.Equal(original, await File.ReadAllTextAsync(file, cancellation));
+
+            recorder.FailBadTenant = false;
+            clock.Now = firstDeadline;
+            await service.FlushAsync(cancellation);
+            Assert.Equal("november", Assert.Single(recorder.Events));
+            Assert.Contains("december", await File.ReadAllTextAsync(file, cancellation));
+
+            clock.Now = secondDeadline;
+            await service.FlushAsync(cancellation);
+            Assert.Equal(new[] { "november", "december" }, recorder.Events.ToArray());
+            Assert.Empty(spool.GetFiles("*.json"));
+            Assert.Equal(2, service.GetHealth().Retried);
+            Assert.Equal(0, service.GetHealth().Dropped);
+        }
+        finally { spool.Delete(true); }
+    }
+
     private sealed class SysLogTestClock(DateTimeOffset initial) : TimeProvider
     {
         internal DateTimeOffset Now { get; set; } = initial;
@@ -1556,6 +1605,7 @@ public class PartitionedMongoProxy : DispatchProxy
     public volatile bool FailBadTenant = true;
     public bool ThrowOnBadTenant { get; set; }
     public SysLogStorageRetry? StorageRetry { get; set; }
+    public Func<int, SysLogStorageRetry>? StorageRetryForMonth { get; set; }
     public Predicate<SysLogParam>? BadTenantFailureFilter { get; set; }
     public TaskCompletionSource FirstFailed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource FirstSucceeded { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1572,7 +1622,8 @@ public class PartitionedMongoProxy : DispatchProxy
             {
                 FirstFailed.TrySetResult();
                 if (ThrowOnBadTenant) throw new IOException("simulated tenant failure");
-                return Task.FromResult(new DosResult(0, null, "simulated tenant failure") { DataAppend = StorageRetry });
+                var retry = StorageRetryForMonth?.Invoke(batch.First().OccurredAt.GetValueOrDefault().Month) ?? StorageRetry;
+                return Task.FromResult(new DosResult(0, null, "simulated tenant failure") { DataAppend = retry });
             }
             Events.AddRange(batch.Select(item => item.EventId));
             FirstSucceeded.TrySetResult();
