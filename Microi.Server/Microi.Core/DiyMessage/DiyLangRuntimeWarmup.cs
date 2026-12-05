@@ -68,12 +68,14 @@ namespace Microi.net
             return await EnsureTenantAsync(osClient, revision).ConfigureAwait(false);
         }
 
+        internal bool IsTenantCurrent(string tenant, string revision)
+            => !string.IsNullOrWhiteSpace(tenant) && DiyMessage.HasLoadedTenantMessages(tenant)
+                && (revision == null
+                    || (_loadedRevisions.TryGetValue(tenant, out var loaded) ? loaded : "0") == revision);
+
         internal Task<bool> EnsureTenantAsync(string osClient, string revision)
         {
-            bool IsCurrent(string tenant) => DiyMessage.HasLoadedTenantMessages(tenant)
-                    && (revision == null
-                        || (_loadedRevisions.TryGetValue(tenant, out var loaded) ? loaded : "0") == revision);
-            return EnsureCurrentTenantAsync(osClient, IsCurrent,
+            return EnsureCurrentTenantAsync(osClient, tenant => IsTenantCurrent(tenant, revision),
                 async tenant =>
                 {
                     // 带版本的完整快照沿用冷载的租户去重和容量预算，节点重启或错过通知也会回源。
