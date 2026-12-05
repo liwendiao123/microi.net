@@ -39,6 +39,19 @@ public sealed class ApiEngineNestedIdentityTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingNestedTenant_InheritsTheV8ScopeWithoutForwardingForeignIdentity(bool tokenPresent)
+    {
+        var fixture = tokenPresent ? Authenticated() : new NestedIdentityFixture();
+        using var tenant = V8TenantContext.Enter("worker-tenant", "parent-worker");
+        var result = await Run(fixture, new JObject { ["ApiEngineKey"] = "nested-worker" });
+        Assert.Equal("worker-tenant", result["OsClient"]?.Value<string>());
+        Assert.Null(result["_CurrentUser"]);
+        Assert.Equal(1, fixture.TokenReads);
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("same-user")]
     [InlineData("forged-admin")]
@@ -175,7 +188,7 @@ public sealed class ApiEngineNestedIdentityTests
             """ + body + "\nreturn dynamicParamJobj; }}";
         var references = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Concat(new[] { typeof(NestedIdentityFixture).Assembly.Location, typeof(CurrentToken).Assembly.Location, typeof(DosResult).Assembly.Location, typeof(JObject).Assembly.Location, typeof(HttpContext).Assembly.Location, typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location })
+            .Concat(new[] { typeof(NestedIdentityFixture).Assembly.Location, typeof(CurrentToken).Assembly.Location, typeof(DosResult).Assembly.Location, typeof(JObject).Assembly.Location, typeof(HttpContext).Assembly.Location, typeof(Microsoft.CSharp.RuntimeBinder.Binder).Assembly.Location, typeof(V8TenantContext).Assembly.Location })
             .Distinct(StringComparer.OrdinalIgnoreCase).Select(p => MetadataReference.CreateFromFile(p));
         // 同时编译真正的一次性身份交接实现，不用恒真/恒假的替代鉴权器。
         var handoff = File.ReadAllText(Path.Combine(root, "Microi.Server/Microi.Core/Runtime/HttpApiTokenHandoff.cs"));
