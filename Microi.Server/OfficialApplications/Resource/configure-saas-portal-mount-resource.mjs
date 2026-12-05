@@ -35,6 +35,17 @@ function selectSingle(rows, predicate, description) {
     return matches[0];
 }
 
+function mergeColumn(rows, matches, value, name) {
+    const index = rows.findIndex(matches);
+    if (index < 0) {
+        rows.push(value);
+        return;
+    }
+    if (rows.findLastIndex(matches) !== index) throw new Error(`${name} 在当前包中重复。`);
+    // 并行发布的字段可能紧接这些列。已有列在原位更新，复跑不得重排整个包。
+    rows[index] = value;
+}
+
 function mergeButton(menu, liveMenu, field, definition) {
     const liveButton = selectSingle(JSON.parse(liveMenu[field] || "[]"),
         row => row.Id === definition.Id, `官方母版${definition.Name}按钮`);
@@ -67,10 +78,9 @@ export function configureSaasPortalMountPackage(baseline, mother, version, relea
         if (field.Type !== type || Number(field.Visible) !== 0 || Number(field.AppVisible) !== 0 || Number(field.Readonly) !== 1
             || !physicalType.test(physical.COLUMN_TYPE) || physical.IS_NULLABLE !== "YES"
             || physical.COLUMN_DEFAULT != null) throw new Error(`${name} 必须为兼容存量的可空受管字段。`);
-        model.DiyFields = model.DiyFields.filter(row => row.TableId !== table.Id || row.Name !== name);
-        model.DiyFields.push(field);
-        model.PhysicalColumns = model.PhysicalColumns.filter(row => row.TABLE_NAME.toLowerCase() !== "sys_osclients" || row.COLUMN_NAME !== name);
-        model.PhysicalColumns.push(physical);
+        mergeColumn(model.DiyFields, row => row.TableId === table.Id && row.Name === name, field, name + "字段");
+        mergeColumn(model.PhysicalColumns, row => row.TABLE_NAME.toLowerCase() === "sys_osclients" && row.COLUMN_NAME === name,
+            physical, name + "物理列");
         if (!ddl.DDL.includes(`\`${name}\``)) columns.push(`  \`${name}\` ${type} NULL`);
     }
     if (columns.length) {

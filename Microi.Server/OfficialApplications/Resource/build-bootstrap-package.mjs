@@ -45,9 +45,10 @@ export const bootstrapApplicationOnlyFields = {
   // 企业目录身份是可选应用的内部状态；启动恢复仍保留其物理列和运行时校验。
   sys_user: ['LoginWallpaper', 'ThemeMaterial', 'PwdChangeRequired', 'PwdRevision', 'EnterpriseDirectoryOnly'],
   sys_role: ['RoleTablePermissionSection', 'RoleMcpPermissionSection'],
+  sys_menu: ['HideFormFieldSearch', 'HideFormRecordSearch'],
   diy_field: ['TableAlign'],
   diy_table: [
-    'FieldDescriptionMode', 'FormOpenHeight',
+    'FieldDescriptionMode', 'FormOpenHeight', 'FormStyle',
     'DataLogBeforeClientV8', 'DataLogBeforeServerV8', 'DataLogAfterServerV8', 'DataLogAfterClientV8',
     'DataCommentBeforeClientV8', 'DataCommentBeforeServerV8', 'DataCommentAfterServerV8', 'DataCommentAfterClientV8',
     'DataVersionBeforeClientV8', 'DataVersionBeforeServerV8', 'DataVersionAfterServerV8', 'DataVersionAfterClientV8'
@@ -243,7 +244,11 @@ export function buildBootstrapPackage(resourceDirectory = directory) {
 }
 
 export function bootstrapOutputs(resourceDirectory = directory) {
-  const content = `${JSON.stringify(buildBootstrapPackage(resourceDirectory), null, 2)}\n`;
+  const model = buildBootstrapPackage(resourceDirectory);
+  if (model.DiyFields.length > 800) {
+    throw new Error(`启动恢复包字段超过 800 条容量上限：${model.DiyFields.length}。`);
+  }
+  const content = `${JSON.stringify(model, null, 2)}\n`;
   if (Buffer.byteLength(content) >= 4 * 1024 * 1024) {
     throw new Error('启动恢复包超过 4 MiB 容量上限。');
   }

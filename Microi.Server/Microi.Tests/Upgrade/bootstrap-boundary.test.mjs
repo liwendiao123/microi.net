@@ -168,7 +168,7 @@ test('高级表单配置元数据归完整应用，启动仍保留新增实体�
   const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json')));
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
   const advanced = [
-    ['diy_field', 'TableAlign'], ['diy_table', 'FieldDescriptionMode'],
+    ['diy_field', 'TableAlign'], ['diy_table', 'FieldDescriptionMode'], ['diy_table', 'FormStyle'],
     ...['Log', 'Comment', 'Version'].flatMap(kind =>
       ['BeforeClient', 'BeforeServer', 'AfterServer', 'AfterClient'].map(stage => ['diy_table', `Data${kind}${stage}V8`]))
   ];
@@ -192,6 +192,22 @@ test('高级表单配置元数据归完整应用，启动仍保留新增实体�
       `空库启动建表仍需实体列：${tableName}.${name}`);
   }
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0, '缩小启动界面不能删除已安装Form应用的高级配置');
+});
+
+test('模块表单搜索开关由模块应用交付，启动保留实体列和原配置', () => {
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.module-engine.json')));
+  const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
+  for (const [pkg, expected] of [[full, 1], [boot, 0]]) {
+    const table = pkg.DiyTables.find(row => row.Name.toLowerCase() === 'sys_menu');
+    assert.ok(table);
+    for (const name of ['HideFormFieldSearch', 'HideFormRecordSearch']) {
+      assert.equal(pkg.DiyFields.filter(field => field.TableId === table.Id && field.Name === name).length, expected);
+      assert.ok(pkg.PhysicalColumns.some(column => column.TABLE_NAME.toLowerCase() === 'sys_menu' && column.COLUMN_NAME === name));
+      assert.ok(pkg.DDLStatements.some(row => row.TableName.toLowerCase() === 'sys_menu'
+        && /^CREATE TABLE/i.test(row.DDL) && row.DDL.includes('`' + name + '`')));
+    }
+  }
+  assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
 });
 
 test('首次改密状态和运行卡片保留空库物理契约，管理界面由责任应用交付', () => {
