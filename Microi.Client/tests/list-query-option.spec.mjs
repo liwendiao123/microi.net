@@ -5,6 +5,7 @@ import { parse } from "@babel/parser";
 import { parse as parseSfc } from "@vue/compiler-sfc";
 import _u from "underscore";
 import { createRenderer } from "vue";
+import { standardFormMetadataContext } from "../src/views/form-engine/form-metadata-cache.js";
 import tableState from "../src/views/form-engine/mixins/diy-table-state.mixin.js";
 import * as queryTarget from "../src/views/form-engine/utils/diy-table-query-target.js";
 import * as where from "../src/views/form-engine/utils/diy-table-where.js";
@@ -59,8 +60,8 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
     const script = parseSfc(source("diy-table.vue")).descriptor.script.content;
     const computed = readComponentMethods(script, "computed", ["ListQueryOption", "ActiveListQueryOption"], { readListQueryOption });
     const listMethods = readComponentMethods(source("mixins/diy-table-data.mixin.js"), "methods",
-        ["GetDiyTableRow", "cloneWhereItem", "cloneWhereList", "composeTableWhere"],
-        { _u, ...queryTarget, ...where, appendPresentationSelectFields });
+        ["GetDiyTableRow", "GetListFormMetadataContext", "cloneWhereItem", "cloneWhereList", "composeTableWhere"],
+        { _u, ...queryTarget, ...where, appendPresentationSelectFields, standardFormMetadataContext });
     const exportMethods = readComponentMethods(source("mixins/diy-table-operations.mixin.js"), "methods", ["ExportDiyTableRow"], where);
     const dates = { YujiSHSJ: ["2026-11-01", "2026-11-30"] };
     const queries = [];
@@ -75,6 +76,7 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
             DiyCommon: {
                 IsNull: (value) => value == null || value === "",
                 GetApiBase: () => "https://tenant.example",
+                GetOsClient: () => "tenant",
                 GetCurrentLang: () => "zh-CN",
                 Post: (url, payload, _callback, _error, _options, type) => queries.push({ url, payload, type }),
                 FormExportFileV2: async (url, payload, _callback, _name, type) => exports.push({ url, payload, type }),
@@ -83,7 +85,7 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
             DiyApi: { GetDiyTableRow: "/api/FormEngine/GetDiyTableRow" },
             SysMenuModel: { Name: "售后任务", ModuleEngineKey: "tasks",
                 ViewSchema: { ListQueryOption: { ...option, ExportApiEngineKey: "task-timeliness-export" } } },
-            diyStore: { OsClient: "tenant", IsPhoneView: false },
+            diyStore: { OsClient: "tenant", IsPhoneView: false, Token: "fixture-session" },
             CurrentDiyTableModel: { Name: "diy_tasks" },
             SysMenuId: "task-menu",
             TableId: "task-table",
@@ -108,6 +110,8 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
     const table = app.mount({});
     try {
         assert.equal(table.ActiveListQueryOption, null);
+        // 调用同一个上下文入口，覆盖启用列表预取后的普通请求及自定义查询切换。
+        assert.equal(table.GetListFormMetadataContext()?.menuId, "task-menu");
         table.GetDiyTableRow({});
         assert.equal(queries[0].url, "/api/FormEngine/GetTableData-tasks");
         assert.equal(queries[0].payload._PageIndex, 3);

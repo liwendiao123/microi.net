@@ -22,6 +22,9 @@ const schema = options(readFileSync(new URL('../src/views/form-engine/mixins/diy
 const branch = formSource.match(/<DiyReadonlyValue\s[\s\S]*?\/>/)[0];
 const render = new Function('Vue', compile(branch, { mode: 'function', prefixIdentifiers: true }).code)(Vue);
 
+const readonlyFieldProps = ['field', 'FormDiyTableModel', 'FormMode', 'LoadMode', 'DiyCommon', 'ListFormPreview'];
+const readonlyField = { render, props: readonlyFieldProps, methods: schema.methods, components: { DiyReadonlyValue: readonly } };
+
 function view(fields, form) {
     const node = (type, text = '') => ({ type, text, children: [], parent: null });
     const renderer = Vue.createRenderer({
@@ -34,10 +37,19 @@ function view(fields, form) {
     });
     const root = node('root');
     const app = renderer.createApp({
-        components: { DiyReadonlyValue: readonly },
-        data: () => ({ fields, FormDiyTableModel: form, FormMode: 'View', LoadMode: 'Form', DiyCommon: { IsNull: value => value == null || value === '' } }),
-        methods: schema.methods,
-        render() { return Vue.h('section', this.fields.map(field => Vue.h({ render, data: () => ({ field, FormDiyTableModel: this.FormDiyTableModel, FormMode: this.FormMode, LoadMode: this.LoadMode, DiyCommon: this.DiyCommon }), methods: schema.methods, components: { DiyReadonlyValue: readonly } }))); }
+        data: () => ({ fields, FormDiyTableModel: form, ListFormPreview: null, DiyCommon: { IsNull: value => value == null || value === '' } }),
+        render() {
+            // 等待详情时由父组件提供列表预览，正式查看态明确传 null。
+            return Vue.h('section', this.fields.map(field => Vue.h(readonlyField, {
+                key: field.Id,
+                field,
+                FormDiyTableModel: this.FormDiyTableModel,
+                FormMode: 'View',
+                LoadMode: 'Form',
+                DiyCommon: this.DiyCommon,
+                ListFormPreview: this.ListFormPreview
+            })));
+        }
     });
     app.config.warnHandler = message => { throw new Error(message); };
     const instance = app.mount(root);
@@ -52,6 +64,10 @@ test('the real readonly View branch updates all labels after bounded authorized 
     const before = JSON.stringify(form), labels = { dept: '信息部', owner: '负责人甲', inspector: '检查员乙' };
     const mounted = view(fields, form);
     assert.equal(mounted.text(), 'department-idowner-idinspector-id');
+    mounted.instance.ListFormPreview = { values: { Department: 'department-id' } };
+    await Vue.nextTick();
+    assert.ok(!mounted.text().includes('department-id'), '列表预览缺少已授权的选项名称时不能展示保存键');
+    mounted.instance.ListFormPreview = null;
     let calls = 0;
     const hydrate = createSelectedOptionHydrator({ identity: () => 'tenant/session', sqlUrl: '/selected', request: async (_url, body) => {
         calls++;
