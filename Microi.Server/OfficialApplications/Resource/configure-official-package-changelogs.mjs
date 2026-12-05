@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.63",
+  "version": "v8.8.65",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "SaaS 引擎平台微服务同步",
-  "changeType": "Update",
-  "content": observabilityRuntimeContent,
-  "releaseTime": observabilityReleaseTime
+  "title": "PDF 文本提取限额",
+  "changeType": "Feature",
+  "content": "租户可在后端运行配置调整 PDF 文件上限和单次提取页数。新版后端默认支持 50 MiB 和 100 页，配置上限为 64 MiB 和 300 页。",
+  "releaseTime": "2026-12-06 02:44:39"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

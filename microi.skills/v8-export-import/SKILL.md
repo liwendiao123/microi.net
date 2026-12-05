@@ -24,16 +24,20 @@ return V8.PDF.ExtractText({
 });
 ```
 
-- `FileByteBase64` 接收 PDF Base64 或 `data:application/pdf;base64,`，原始文件最多 8 MiB。
+- `FileByteBase64` 接收 PDF Base64 或 `data:application/pdf;base64,`，原始文件默认最多 50 MiB。
   `FileName` 可选，传入时使用不含路径的 `.pdf` 文件名。
 - 可用 `StartPage` / `EndPage` 指定从 1 开始且首尾包含的页范围。省略时取第一页到最后一页，
-  单次最多 50 页。`Code=1` 时，`Data.Text` 为所选页全文，`Data.PageCount` 为原文档总页数，
+  默认单次最多 100 页。`Code=1` 时，`Data.Text` 为所选页全文，`Data.PageCount` 为原文档总页数，
   `Data.Pages` 提供 `PageNumber/Text/NeedsOcr`，`Data.OcrPageNumbers` 提供疑似需 OCR 的页码。
 - 全文最多 256,000 个 UTF-16 代码单元。读取失败返回 `Code=0` 和 `DataAppend.ErrorCode`。
   处理加密 PDF 时先在授权范围内解密，超过页数或输出上限时缩小页范围。
 - 传调用方已经取得的文件字节。读取存量私有附件必须先经过平台既有授权。
   处理私密文档的接口保持 `AllowAnonymous=0` 且关闭 `EnableLog`，自定义日志只记录状态和耗时。
-- 吾码 MCP 先用 `microi_get_status` 回读 `PdfTextExtractionSupported=true`，再用
+- 「SaaS 引擎 → 编辑租户 → 后端运行配置」可调整 `PdfMaxFileMB`（1～64 MiB）
+  和 `PdfMaxPages`（1～300 页）。留空使用默认值。更新后端才能生效，更新 SaaS 应用后可编辑。
+  JSON Base64 会扩大请求正文，例如 30 MiB 原文件约需 40 MiB 正文，另计 JSON 元数据。
+- 吾码 MCP 先用 `microi_get_status` 回读 `PdfTextExtractionSupported=true` 和
+  `PdfTextExtractionLimits`，再用
   `microi_run_engine` 调用当前租户已存在且已授权的接口引擎，沿用执行确认和参数脱敏规则。
 
 <!-- microi-progressive:begin -->

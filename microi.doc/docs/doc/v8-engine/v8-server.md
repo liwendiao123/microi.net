@@ -2437,9 +2437,9 @@ return V8.PDF.ExtractText({
 
 | 参数 | 说明 |
 | --- | --- |
-| `FileByteBase64` | 必填。PDF 字节的 Base64，支持 `data:application/pdf;base64,` 前缀，原文件最多 8 MiB |
+| `FileByteBase64` | 必填。PDF 字节的 Base64，支持 `data:application/pdf;base64,` 前缀。原文件默认最多 50 MiB |
 | `FileName` | 可选。传入时使用不带路径的 `.pdf` 文件名 |
-| `StartPage` / `EndPage` | 可选。从 1 开始，首尾均包含，分别默认第一页和最后一页。单次最多 50 页 |
+| `StartPage` / `EndPage` | 可选。从 1 开始，首尾均包含，分别默认第一页和最后一页。默认单次最多 100 页 |
 
 `Code=1` 时，`Data.Text` 为所选页的全文，`Data.PageCount` 为原文档总页数。
 `Data.Pages` 依次给出 `{ PageNumber, Text, NeedsOcr }`。`Data.OcrPageNumbers`
@@ -2447,15 +2447,19 @@ return V8.PDF.ExtractText({
 真正的空白页可以只有空文本。OCR 建议依据图片、图形和文本层的可读性判断，
 图文混排页应结合业务确认，复杂版面的阅读顺序和表格单元格需单独处理。
 
+管理员在「SaaS 引擎 → 编辑租户 → 后端运行配置」可调整 `PdfMaxFileMB`（1～64 MiB）
+和 `PdfMaxPages`（1～300 页）。留空使用默认值。保存后按当前租户生效。
+30 MiB 原文件用 JSON Base64 传输时，请求正文约 40 MiB 加 JSON 元数据，反向代理也需允许该大小。
+
 输出上限为 256,000 个 UTF-16 代码单元。遇到页数或输出限制时，请缩小页码范围。
 `Code=0` 时从 `Msg` 和 `DataAppend.ErrorCode` 读取原因。加密文件请先解密，
 损坏、不支持或超过解析预算的文件会明确返回失败。接口只处理提交的 PDF 字节，
 读取存量附件时应先通过平台既有权限取得文件。处理私密文档的接口应保持 `AllowAnonymous=0`
 且关闭 `EnableLog`，自定义日志只记录状态和耗时。
 
-MCP 使用 `microi_get_status` 确认 `PdfTextExtractionSupported=true`，再用
-`microi_run_engine` 运行当前租户已有且已授权的 PDF 接口引擎。部署包含此能力的
-后端版本后，标准 V8 即可调用，无需安装商城应用。
+MCP 使用 `microi_get_status` 确认 `PdfTextExtractionSupported=true` 并读取
+`PdfTextExtractionLimits`，再用 `microi_run_engine` 运行当前租户已授权的 PDF 接口引擎。
+更新后端即可使用默认限额。编辑限额需要同时更新「SaaS 引擎」应用。
 
 ## V8.OCR
 
