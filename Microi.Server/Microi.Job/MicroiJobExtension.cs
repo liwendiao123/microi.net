@@ -12,6 +12,7 @@ using Quartz.Simpl;
 using Microsoft.AspNetCore.Builder;
 using Dos.ORM;
 using Dos.Common;
+using Quartz.Impl;
 
 namespace Microi.net
 {
@@ -46,6 +47,7 @@ namespace Microi.net
                     // 持久化集群中的新增/解锁不保证唤醒另一节点。限制预取与空闲轮询窗口，
                     // 避免节点提前持有远期触发器时，让已到期的秒级任务等待默认的 30 秒窗口。
                     q.SetProperty("quartz.scheduler.idleWaitTime", "1000");
+                    ConfigureTriggerAcquisition((key, value) => q.SetProperty(key, value));
                     //-------使用内存存储作为临时配置 --延迟启动未实验成功
                     // q.UseInMemoryStore();
                     // q.UseSimpleTypeLoader();
@@ -89,6 +91,17 @@ namespace Microi.net
                 Console.WriteLine("Microi：【Error异常】注入【分布式任务调度】插件失败：" + ex.Message);
                 return services;
             }
+        }
+
+        /// <summary>
+        /// 同一时刻到期的触发器共用一次领取和标记触发的事务。提前触发窗口为零，
+        /// 批量和单条领取均使用 Quartz 的共享触发器锁，旧节点可在滚动升级时继续竞争。
+        /// </summary>
+        internal static void ConfigureTriggerAcquisition(Action<string, string> setProperty)
+        {
+            setProperty(StdSchedulerFactory.PropertySchedulerMaxBatchSize, "8");
+            setProperty(StdSchedulerFactory.PropertySchedulerBatchTimeWindow, "0");
+            setProperty("quartz.jobStore.acquireTriggersWithinLock", "true");
         }
 
         /// <summary>

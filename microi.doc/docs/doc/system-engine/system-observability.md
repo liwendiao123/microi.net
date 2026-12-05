@@ -445,6 +445,8 @@ Linux 默认只声明当前 PID 命名空间。`HostProcessesVisible=false/null`
 
 历史查询只扫描有索引的固定时间桶，并对相同租户、范围和 TOP 参数做短 TTL Redis 缓存；5 分钟汇总完成后会同步重建小时／天桶并自然失效缓存。MongoDB 只保存受限的高价值明细，不承担跨月排行榜的全表扫描。功能启用前已经过去的流量不会凭空回填，部署后会从第一个完整汇总桶开始积累。
 
+从旧版升级时，通过应用商城更新【系统日志/监控】以补齐 `mci_network_traffic_rollup` 的五个索引。更新完成后可通过 `microi_get_table_indexes` 回读。排查小时桶汇总时，重点检查 `idx_mci_net_gran_node_bucket` 是否存在，并在同一查询范围内对照执行计划和扫描行数。
+
 流量聚合表的 `BucketStartUtc` 与 `LastSeenAtUtc` 使用固定 19 字符 UTC 文本 `yyyy-MM-dd HH:mm:ss`，与历史范围查询保持一致。数据库驱动可能将含微秒的 `DateTime` 参数写成 26 字符，超过官方 `varchar(25)` 字段；后台写入统一格式后无需扩大字段。汇总失败会回滚该桶、保留待重试桶并限速记录警告；这条警告本身不能证明 API 因 `StopHost` 退出，须结合进程退出码和宿主异常记录判断。
 
 ### 后台任务大响应治理

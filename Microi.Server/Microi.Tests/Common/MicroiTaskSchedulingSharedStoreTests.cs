@@ -19,6 +19,62 @@ namespace Microi.Tests.Common;
 public class MicroiTaskSchedulingSharedStoreTests
 {
     [Fact]
+    public async Task SharedQuartz_BatchesDueTriggersWithoutDuplicateClaimsOrEarlyFiring()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var connection = Environment.GetEnvironmentVariable("MICROI_TEST_SCHEDULE_MYSQL");
+        Assert.False(string.IsNullOrWhiteSpace(connection), "批量领取回归需要本任务独立的 MySQL 调度夹具。");
+        await ScheduleFixtureGuard.VerifyMySqlOwnerAsync(new MySqlConnectionStringBuilder(connection));
+
+        var previousTenants = OsClientExtend.ClientList;
+        OsClientExtend.ClientList = new ConcurrentDictionary<string, OsClientSecret>();
+        OsClientExtend.ClientList["running"] = new OsClientSecret();
+        var schedulerName = "schedule-production-batch-" + Guid.NewGuid().ToString("N");
+        var probeId = Guid.NewGuid().ToString("N");
+        var receipts = new ConcurrentQueue<CronReceipt>();
+        Assert.True(CronProbe.Receipts.TryAdd(probeId, receipts));
+        IScheduler? first = null;
+        IScheduler? second = null;
+        try
+        {
+            first = await CreateScheduler(connection!, schedulerName, "batch", cancellationToken, useBatching: true);
+            second = await CreateScheduler(connection!, schedulerName, "legacy", cancellationToken);
+            var fireAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 7);
+            var group = MicroiQuartzScheduledTask.GetTenantGroup("running");
+            for (var index = 0; index < 16; index++)
+            {
+                var jobName = $"{probeId}-{index}";
+                var job = JobBuilder.Create<CronProbe>().WithIdentity(jobName, group)
+                    .UsingJobData(MicroiJobConst.OsClient, "running").UsingJobData("ProbeId", probeId).Build();
+                var nextFireAt = index < 15 ? fireAt : fireAt.AddSeconds(2);
+                var trigger = TriggerBuilder.Create().WithIdentity(jobName, group).ForJob(job)
+                    .StartAt(nextFireAt).WithSimpleSchedule(schedule => schedule.WithRepeatCount(0)).Build();
+                await first.ScheduleJob(job, trigger, cancellationToken);
+            }
+            await first.Start(cancellationToken);
+            await second.Start(cancellationToken);
+            await WaitForExecutionsAsync(receipts, 16, cancellationToken);
+            // 保持旧、新调度器并存到后一个触发窗口，使重复领取也能被观察到。
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+            Assert.Equal(16, receipts.Count);
+            Assert.Equal(16, receipts.Select(receipt => receipt.JobName).Distinct().Count());
+            Assert.All(receipts, receipt => Assert.True(receipt.ExecutedAt >= receipt.ScheduledAt));
+            Assert.Equal(15, receipts.Count(receipt => receipt.ScheduledAt == fireAt));
+            Assert.Single(receipts, receipt => receipt.ScheduledAt == fireAt.AddSeconds(2));
+            Assert.InRange(CronGateStore.LargestClaim, 2, 8);
+        }
+        finally
+        {
+            foreach (var scheduler in new[] { second, first })
+                if (scheduler is { IsShutdown: false })
+                    await scheduler.Shutdown(waitForJobsToComplete: true);
+            CronGateStore.ResetLargestClaim();
+            CronProbe.Receipts.TryRemove(probeId, out _);
+            OsClientExtend.ClientList = previousTenants;
+        }
+    }
+
+    [Fact]
     public async Task SharedQuartz_CronExecutesOncePerSlotAndSurvivesSchedulerRestart()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -85,16 +141,16 @@ public class MicroiTaskSchedulingSharedStoreTests
     }
 
     private static async Task<IScheduler> CreateScheduler(
-        string connection, string schedulerName, string instanceId, CancellationToken cancellationToken)
+        string connection, string schedulerName, string instanceId, CancellationToken cancellationToken, bool useBatching = false)
     {
         var source = "fixture-" + instanceId;
         SchedulerRepository.Instance.Remove(schedulerName);
-        var factory = new StdSchedulerFactory(new NameValueCollection
+        var options = new NameValueCollection
         {
             ["quartz.scheduler.instanceName"] = schedulerName,
             ["quartz.scheduler.instanceId"] = instanceId,
             ["quartz.scheduler.idleWaitTime"] = "1000",
-            ["quartz.threadPool.threadCount"] = "1",
+            ["quartz.threadPool.threadCount"] = useBatching ? "8" : "1",
             ["quartz.jobStore.type"] = typeof(CronGateStore).AssemblyQualifiedName,
             ["quartz.jobStore.driverDelegateType"] = typeof(MicroiTenantMySqlDelegate).AssemblyQualifiedName,
             ["quartz.jobStore.dataSource"] = source,
@@ -104,7 +160,10 @@ public class MicroiTaskSchedulingSharedStoreTests
             ["quartz.serializer.type"] = "json",
             [$"quartz.dataSource.{source}.provider"] = "MySql",
             [$"quartz.dataSource.{source}.connectionString"] = connection
-        });
+        };
+        if (useBatching)
+            MicroiJobExtension.ConfigureTriggerAcquisition((key, value) => options[key] = value);
+        var factory = new StdSchedulerFactory(options);
         return await factory.GetScheduler(cancellationToken);
     }
 
@@ -280,13 +339,26 @@ public class MicroiTaskSchedulingSharedStoreTests
 
     public sealed class CronGateStore : MicroiTaskSchedulingJobStore
     {
+        internal static int LargestClaim { get; private set; }
+
+        internal static void ResetLargestClaim() => LargestClaim = 0;
+
         protected override Task<Dictionary<string, bool>> ReadSchedulingSettings()
             => Task.FromResult(new Dictionary<string, bool> { ["running"] = false });
 
         protected override Task<bool> IsSchedulingDisabled(string tenant) => Task.FromResult(tenant != "running");
+
+        protected override async Task<IReadOnlyCollection<IOperableTrigger>> AcquireNextTrigger(
+            ConnectionAndTransactionHolder conn, DateTimeOffset noLaterThan, int maxCount, TimeSpan timeWindow,
+            Dictionary<string, int?> executionLimits, CancellationToken cancellationToken = default)
+        {
+            var claimed = await base.AcquireNextTrigger(conn, noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken);
+            if (InstanceId == "batch") LargestClaim = Math.Max(LargestClaim, claimed.Count);
+            return claimed;
+        }
     }
 
-    internal sealed record CronReceipt(string InstanceId, DateTimeOffset ScheduledAt);
+    internal sealed record CronReceipt(string InstanceId, string JobName, DateTimeOffset ScheduledAt, DateTimeOffset ExecutedAt);
 
     [DisallowConcurrentExecution]
     public sealed class CronProbe : IJob
@@ -296,7 +368,8 @@ public class MicroiTaskSchedulingSharedStoreTests
         public Task Execute(IJobExecutionContext context)
         {
             var id = context.MergedJobDataMap.GetString("ProbeId")!;
-            Receipts[id].Enqueue(new CronReceipt(context.Scheduler.SchedulerInstanceId, context.ScheduledFireTimeUtc!.Value));
+            Receipts[id].Enqueue(new CronReceipt(context.Scheduler.SchedulerInstanceId, context.JobDetail.Key.Name,
+                context.ScheduledFireTimeUtc!.Value, DateTimeOffset.UtcNow));
             return Task.CompletedTask;
         }
     }
