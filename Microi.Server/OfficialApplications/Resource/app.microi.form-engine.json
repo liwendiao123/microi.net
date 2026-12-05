@@ -11091,6 +11091,31 @@
       "Type": ""
     },
     {
+      "TableName": "diy_table",
+      "AppVisible": 0,
+      "Tab": "a1b2c3d4-1111-4a11-8111-000000000001",
+      "Type": "varchar(25)",
+      "Name": "FormStyle",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 130,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "DefaultValue": "Table",
+      "Component": "Radio",
+      "Description": "表格式采用紧凑的标签与值网格，卡片式采用卡片布局。留空使用表格式。查看状态展示字段值，编辑状态显示录入控件。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"Table\",\"Value\":\"表格式（默认）\"},{\"Key\":\"Card\",\"Value\":\"卡片式\"}]",
+      "Sort": 1455,
+      "NotEmpty": 0,
+      "Label": "表单样式",
+      "Id": "01M939BC6MTNXDTN3ENNGYMWVX",
+      "CreateTime": "2026-12-05 22:22:29"
+    },
+    {
       "Id": "01KVFNEFRAN1APGQQM3D2616JH",
       "TableId": "c9decd5a-4526-4a6d-83a9-881c830483ec",
       "Label": "页面/路由",
@@ -12559,31 +12584,6 @@
       "DefaultValue": "",
       "Config": "",
       "Data": ""
-    },
-    {
-      "TableName": "diy_table",
-      "AppVisible": 0,
-      "Tab": "a1b2c3d4-1111-4a11-8111-000000000001",
-      "Type": "varchar(25)",
-      "Name": "FormStyle",
-      "InTableEdit": 0,
-      "Unique": 0,
-      "NameConfirm": 0,
-      "TableWidth": 130,
-      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
-      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
-      "Readonly": 0,
-      "Encrypt": 0,
-      "DefaultValue": "Table",
-      "Component": "Radio",
-      "Description": "表格式采用紧凑的标签与值网格，卡片式采用卡片布局。留空使用表格式。查看状态展示字段值，编辑状态显示录入控件。",
-      "Visible": 1,
-      "Data": "[{\"Key\":\"Table\",\"Value\":\"表格式（默认）\"},{\"Key\":\"Card\",\"Value\":\"卡片式\"}]",
-      "Sort": 1455,
-      "NotEmpty": 0,
-      "Label": "表单样式",
-      "Id": "01M939BC6MTNXDTN3ENNGYMWVX",
-      "CreateTime": "2026-12-05 22:22:29"
     }
   ],
   "DataSets": [
@@ -12718,13 +12718,13 @@
         "ApplicationType": "MicroService",
         "IncludeSource": false,
         "PackageVersion": "v2.0.59",
-        "PreparedTime": "2026-12-05 11:39:23"
+        "PreparedTime": "2026-12-06 03:16:36"
       },
       "MicroService": {
         "Id": "01KX7M4M9F1KTKBT7YNTP4VH17",
         "ParentId": null,
         "CreateTime": "2026-07-11 11:39:34",
-        "UpdateTime": "2026-12-05 11:39:23",
+        "UpdateTime": "2026-12-06 03:16:36",
         "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
         "UserName": "管理员",
         "IsDeleted": 0,
@@ -12738,17 +12738,17 @@
         "Runtime": "micro-app",
         "BuildVersion": "v2.0.59",
         "EntryPath": "index.html",
-        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.59\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"c68aa99a3fa82cf4a6e28d45089c5dd66b2a86a27fe2e6b94efc331f43da0744\",\"DeliveryBatchId\":\"database-c68aa99a3fa82cf4a6e28d45\",\"SourceManifestHash\":\"b39b1021e6247568942f7dc9737d461e714313caea04fbfcaab680dc321b0661\",\"RuntimeManifestHash\":\"c68aa99a3fa82cf4a6e28d45089c5dd66b2a86a27fe2e6b94efc331f43da0744\",\"VerifiedAt\":\"2026-12-05T03:39:23.000Z\",\"PublishedAt\":\"2026-12-05T03:39:23.000Z\",\"Assets\":[{\"Path\":\"assets/EnterpriseDirectory-LuUMsPcG.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/EnterpriseDirectory-LuUMsPcG.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-LuUMsPcG.css\",\"Sha256\":\"64c7251bc9e323473f234b5ffece73daa443dde5da86e0ecd64fc7666c8b134a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-TU4RwGK8.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/EnterpriseDirectory-TU4RwGK8.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-TU4RwGK8.js\",\"Sha256\":\"a44a0927bbb881384756c4b3280dc8ee88e3c29128ec3dad88bdc69684aaf6e7\",\"Size\":533366,\"IsEntry\":false},{\"Path\":\"assets/PhysicalTableImport-B6eGUgOb.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/PhysicalTableImport-B6eGUgOb.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/PhysicalTableImport-B6eGUgOb.css\",\"Sha256\":\"71ceeb3d6c59ca32f300a3d732472f652d09522ea21a31c64a0fac4751a864f0\",\"Size\":9534,\"IsEntry\":false},{\"Path\":\"assets/PhysicalTableImport-BJx6tnsD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/PhysicalTableImport-BJx6tnsD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/PhysicalTableImport-BJx6tnsD.js\",\"Sha256\":\"5c58da8ed969e3b9e928df7db52ea018e34be77105691f7b00c4dd63423f590b\",\"Size\":11508,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BN5fhjsw.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-BN5fhjsw.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BN5fhjsw.js\",\"Sha256\":\"6b88d1bb4ddbb23f850cc0ae8fa0346e801f2ec0caa9fed8c57a87448e3e1d10\",\"Size\":17667,\"IsEntry\":false},{\"Path\":\"assets/index-Dmt_IiOk.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-Dmt_IiOk.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-Dmt_IiOk.js\",\"Sha256\":\"d1952a2f6f603a9e8ce39415b263f1dd82c3bf7fb7372108a11786f4ad6a2543\",\"Size\":845046,\"IsEntry\":false},{\"Path\":\"assets/index-e_lAxWiP.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-e_lAxWiP.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-e_lAxWiP.css\",\"Sha256\":\"92274df2beb801a5fa30e29cee7d4bf2f44f598e27ad262de51dcf7aa39af69c\",\"Size\":271202,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"263acaa3f16f4067f7c8acf50887941e634239df2d6ce3db2a9914189722b3e3\",\"Size\":383,\"IsEntry\":true}]}",
+        "AssetManifestJson": "{\"SchemaVersion\":2,\"MsKey\":\"microi-platform-service\",\"BuildVersion\":\"v2.0.59\",\"EntryPath\":\"index.html\",\"StorageMode\":\"db\",\"PublishStatus\":\"Published\",\"VerificationStatus\":\"Verified\",\"RequestId\":\"c68aa99a3fa82cf4a6e28d45089c5dd66b2a86a27fe2e6b94efc331f43da0744\",\"DeliveryBatchId\":\"database-c68aa99a3fa82cf4a6e28d45\",\"SourceManifestHash\":\"4910f1363b35ecce786286d1a4e2bdb0a607e1add65eba196935e80e2c5d9466\",\"RuntimeManifestHash\":\"c68aa99a3fa82cf4a6e28d45089c5dd66b2a86a27fe2e6b94efc331f43da0744\",\"VerifiedAt\":\"2026-12-05T19:16:36.786Z\",\"PublishedAt\":\"2026-12-05T19:16:36.786Z\",\"Assets\":[{\"Path\":\"assets/EnterpriseDirectory-LuUMsPcG.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/EnterpriseDirectory-LuUMsPcG.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-LuUMsPcG.css\",\"Sha256\":\"64c7251bc9e323473f234b5ffece73daa443dde5da86e0ecd64fc7666c8b134a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-TU4RwGK8.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/EnterpriseDirectory-TU4RwGK8.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-TU4RwGK8.js\",\"Sha256\":\"a44a0927bbb881384756c4b3280dc8ee88e3c29128ec3dad88bdc69684aaf6e7\",\"Size\":533366,\"IsEntry\":false},{\"Path\":\"assets/PhysicalTableImport-B6eGUgOb.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/PhysicalTableImport-B6eGUgOb.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/PhysicalTableImport-B6eGUgOb.css\",\"Sha256\":\"71ceeb3d6c59ca32f300a3d732472f652d09522ea21a31c64a0fac4751a864f0\",\"Size\":9534,\"IsEntry\":false},{\"Path\":\"assets/PhysicalTableImport-BJx6tnsD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/PhysicalTableImport-BJx6tnsD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/PhysicalTableImport-BJx6tnsD.js\",\"Sha256\":\"5c58da8ed969e3b9e928df7db52ea018e34be77105691f7b00c4dd63423f590b\",\"Size\":11508,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BN5fhjsw.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-BN5fhjsw.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BN5fhjsw.js\",\"Sha256\":\"6b88d1bb4ddbb23f850cc0ae8fa0346e801f2ec0caa9fed8c57a87448e3e1d10\",\"Size\":17667,\"IsEntry\":false},{\"Path\":\"assets/index-Dmt_IiOk.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-Dmt_IiOk.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-Dmt_IiOk.js\",\"Sha256\":\"d1952a2f6f603a9e8ce39415b263f1dd82c3bf7fb7372108a11786f4ad6a2543\",\"Size\":845046,\"IsEntry\":false},{\"Path\":\"assets/index-e_lAxWiP.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-e_lAxWiP.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-e_lAxWiP.css\",\"Sha256\":\"92274df2beb801a5fa30e29cee7d4bf2f44f598e27ad262de51dcf7aa39af69c\",\"Size\":271202,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"263acaa3f16f4067f7c8acf50887941e634239df2d6ce3db2a9914189722b3e3\",\"Size\":383,\"IsEntry\":true}]}",
         "AssetsJson": "[{\"Path\":\"assets/EnterpriseDirectory-LuUMsPcG.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/EnterpriseDirectory-LuUMsPcG.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-LuUMsPcG.css\",\"Sha256\":\"64c7251bc9e323473f234b5ffece73daa443dde5da86e0ecd64fc7666c8b134a\",\"Size\":360363,\"IsEntry\":false},{\"Path\":\"assets/EnterpriseDirectory-TU4RwGK8.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/EnterpriseDirectory-TU4RwGK8.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/EnterpriseDirectory-TU4RwGK8.js\",\"Sha256\":\"a44a0927bbb881384756c4b3280dc8ee88e3c29128ec3dad88bdc69684aaf6e7\",\"Size\":533366,\"IsEntry\":false},{\"Path\":\"assets/PhysicalTableImport-B6eGUgOb.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/PhysicalTableImport-B6eGUgOb.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/PhysicalTableImport-B6eGUgOb.css\",\"Sha256\":\"71ceeb3d6c59ca32f300a3d732472f652d09522ea21a31c64a0fac4751a864f0\",\"Size\":9534,\"IsEntry\":false},{\"Path\":\"assets/PhysicalTableImport-BJx6tnsD.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/PhysicalTableImport-BJx6tnsD.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/PhysicalTableImport-BJx6tnsD.js\",\"Sha256\":\"5c58da8ed969e3b9e928df7db52ea018e34be77105691f7b00c4dd63423f590b\",\"Size\":11508,\"IsEntry\":false},{\"Path\":\"assets/identity-tech-banner-y2L2yjQI.jpg\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/identity-tech-banner-y2L2yjQI.jpg\",\"StableFilePathName\":\"database://microi-platform-service/assets/identity-tech-banner-y2L2yjQI.jpg\",\"Sha256\":\"dee5a936e38fddea1d1b5b7ed0a25c4ecca37af00f2730a14e043a9e2ecd4470\",\"Size\":21309,\"IsEntry\":false},{\"Path\":\"assets/index-BN5fhjsw.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-BN5fhjsw.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-BN5fhjsw.js\",\"Sha256\":\"6b88d1bb4ddbb23f850cc0ae8fa0346e801f2ec0caa9fed8c57a87448e3e1d10\",\"Size\":17667,\"IsEntry\":false},{\"Path\":\"assets/index-Dmt_IiOk.js\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-Dmt_IiOk.js\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-Dmt_IiOk.js\",\"Sha256\":\"d1952a2f6f603a9e8ce39415b263f1dd82c3bf7fb7372108a11786f4ad6a2543\",\"Size\":845046,\"IsEntry\":false},{\"Path\":\"assets/index-e_lAxWiP.css\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/assets/index-e_lAxWiP.css\",\"StableFilePathName\":\"database://microi-platform-service/assets/index-e_lAxWiP.css\",\"Sha256\":\"92274df2beb801a5fa30e29cee7d4bf2f44f598e27ad262de51dcf7aa39af69c\",\"Size\":271202,\"IsEntry\":false},{\"Path\":\"index.html\",\"FilePathName\":\"database://microi-platform-service/v2.0.59/index.html\",\"StableFilePathName\":\"database://microi-platform-service/index.html\",\"Sha256\":\"263acaa3f16f4067f7c8acf50887941e634239df2d6ce3db2a9914189722b3e3\",\"Size\":383,\"IsEntry\":true}]",
         "DistHash": "c68aa99a3fa82cf4a6e28d45089c5dd66b2a86a27fe2e6b94efc331f43da0744",
         "AssetCount": 9,
         "TotalSize": "2070378",
-        "PublishTime": "2026-12-05 11:39:23",
+        "PublishTime": "2026-12-06 03:16:36",
         "SourceDirName": "microi-platform-service",
         "Description": "吾码平台内置微服务，包含系统日志/监控、系统设置、通知中心、AI 治理与应用商城等平台能力。",
         "ApplicationType": "MicroService",
         "VersionId": "mciav-f0170e7fc2f972dc986fcb6c86e6a0",
-        "SourceManifestHash": "b39b1021e6247568942f7dc9737d461e714313caea04fbfcaab680dc321b0661",
+        "SourceManifestHash": "4910f1363b35ecce786286d1a4e2bdb0a607e1add65eba196935e80e2c5d9466",
         "RuntimeManifestHash": "c68aa99a3fa82cf4a6e28d45089c5dd66b2a86a27fe2e6b94efc331f43da0744",
         "DeliveryBatchId": "saas-diagnostics-20260908",
         "RequestId": "saas-diagnostics-runtime-20260908",
@@ -12761,7 +12761,7 @@
         {
           "Id": "D88FD67F54D7905D2BD10D6796",
           "CreateTime": "2026-11-25 17:00:00",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12783,7 +12783,7 @@
         {
           "Id": "B15BA10C97625630281D69CA6D",
           "CreateTime": "2026-11-18 18:05:00",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12805,7 +12805,7 @@
         {
           "Id": "01KX7MMJ87YGBR5EGDCQFTAV4F",
           "CreateTime": "2026-07-11 11:48:16",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12827,7 +12827,7 @@
         {
           "Id": "01M1GNGE3Y1FC6AZW5VZ40SRAV",
           "CreateTime": "2026-09-02 16:59:26",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12849,7 +12849,7 @@
         {
           "Id": "01KX97ZHMHX2N0FXKNGRN23EA0",
           "CreateTime": "2026-07-12 02:45:33",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12871,7 +12871,7 @@
         {
           "Id": "01KXABNS7FXQJA9RXS0YZQVPWD",
           "CreateTime": "2026-07-12 13:09:22",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12893,7 +12893,7 @@
         {
           "Id": "01KXFKK980Z5R7ZZ0YC9FW8NNR",
           "CreateTime": "2026-07-14 14:04:01",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12915,7 +12915,7 @@
         {
           "Id": "01KXZVECA6K94XGMPR34PHM1GB",
           "CreateTime": "2026-07-20 21:28:59",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12937,7 +12937,7 @@
         {
           "Id": "01KYYXF1K4DT636M8PG5JMG3JX",
           "CreateTime": "2026-08-01 23:00:46",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12959,7 +12959,7 @@
         {
           "Id": "01KZE1QMR9ECSKD6SSH9BGN7J8",
           "CreateTime": "2026-08-07 20:03:58",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -12981,7 +12981,7 @@
         {
           "Id": "01M0Q426CH7C2QE05B1703FEB4",
           "CreateTime": "2026-08-23 18:53:33",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13008,7 +13008,7 @@
         {
           "Id": "mcimp-4d6a83fb5b62e2fdf7166643e0aa8f",
           "CreateTime": "2026-08-17 04:18:15",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13033,7 +13033,7 @@
         {
           "Id": "mcimp-316005bd6c6da9f1dd6f154b8d9368",
           "CreateTime": "2026-09-06 15:24:39",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13055,7 +13055,7 @@
         {
           "Id": "mcimp-11cc25f6f26113688bdf7e032c2424",
           "CreateTime": "2026-09-10 10:23:30",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13081,7 +13081,7 @@
         {
           "Id": "01M46215BKAC6G227TDKD94AKQ",
           "CreateTime": "2026-10-06 01:35:30",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13103,7 +13103,7 @@
         {
           "Id": "mcimp-9c8fd14b8e0fcc875e5b18a5a48396",
           "CreateTime": "2026-11-15 15:25:00",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13125,7 +13125,7 @@
         {
           "Id": "mcimp-8261346dcecb8bd3b3117d841e1c4f",
           "CreateTime": "2026-11-15 15:25:00",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,
@@ -13147,7 +13147,7 @@
         {
           "Id": "01M46215WK90FSAEECVV7BJA0W",
           "CreateTime": "2026-10-06 01:35:30",
-          "UpdateTime": "2026-12-05 11:39:23",
+          "UpdateTime": "2026-12-06 03:16:36",
           "UserId": "c74d669c-a3d4-11e5-b60d-b870f43edd03",
           "UserName": "管理员",
           "IsDeleted": 0,

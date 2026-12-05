@@ -7,11 +7,11 @@ const webosIconReleaseTime = '2026-09-02 12:05:00';
 const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
-const observabilityReleaseTime = '2026-12-05 11:39:23';
-const observabilityRuntimeContent = '同步内置平台服务 v2.0.59 的数据库内嵌运行包与源码清单。';
 const moduleFormSearchReleaseTime = '2026-12-06 00:13:23';
 const moduleFormSearchTitle = '增加表单搜索独立开关';
 const moduleFormSearchContent = '模块设计新增隐藏表单字段搜索和隐藏表单数据搜索切换两个独立开关。默认继续显示搜索，开启后仅影响当前模块的表单工具栏。';
+const releaseSourceSyncTime = '2026-12-06 03:16:22';
+const releaseSourceSyncContent = '同步已发布平台服务的运行产物与本版 CDN 后台任务源码清单。';
 
 // 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
 export const localMediaReleaseDefinitions = Object.freeze({
@@ -53,13 +53,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": moduleFormSearchReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.3.8",
+  "version": "v9.3.9",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
   "title": "应用商城平台微服务同步",
   "changeType": "Update",
-  "content": observabilityRuntimeContent,
-  "releaseTime": observabilityReleaseTime
+  "content": releaseSourceSyncContent,
+  "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v8.8.66",
@@ -96,13 +96,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-17 14:00:00"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.16",
+  "version": "v8.8.17",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": `${observabilityRuntimeContent} 平台提醒管理继续随包交付。`,
-  "releaseTime": observabilityReleaseTime
+  "content": `${releaseSourceSyncContent} 平台提醒管理继续随包交付。`,
+  "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
