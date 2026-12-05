@@ -19,17 +19,21 @@ function isVisible(value) {
     return value === true || value === 1 || value === "1" || value === "true";
 }
 
-export function buildListFormPreview(metadata, row, { user, phone, hideFields = [], titleFields = [], auditFields = [] } = {}) {
+export function buildListFormPreview(metadata, row, { user, phone, hideFields = [], titleFields = [], auditFields = [], listFieldIds = [] } = {}) {
     const table = metadata.table.Data;
     const menu = metadata.menu.Data;
     const fieldAccess = metadata.fields.DataAppend?.FieldAccess;
     const roles = new Set(permissionIds(user?._Roles || user?.RoleIds));
     const hidden = new Set(Array.isArray(hideFields) ? hideFields : []);
     const audit = new Set(Array.isArray(auditFields) ? auditFields : []);
+    const listFields = new Set(Array.isArray(listFieldIds) ? listFieldIds.map(String) : []);
+    const hasFormIn = Boolean(table.InFormV8);
     const visibleFields = metadata.fields.Data.filter(field => {
         if (!field?.Name || hidden.has(field.Name) || NON_FIELD_COMPONENTS.has(field.Component)
             || !isVisible(phone ? field.AppVisible : field.Visible)
             || (!isVisible(table.DisplayDefaultField) && audit.has(field.Name))) return false;
+        // FormIn 可能按照完整记录调整显隐。先复用正在展示的列表列，把其他字段留给正式初始化。
+        if (hasFormIn && (!row || !listFields.has(String(field.Id)))) return false;
         const bindRoles = permissionIds(field.BindRole);
         if (bindRoles.length && user?._IsAdmin !== true && !bindRoles.some(role => roles.has(role))) return false;
         const access = resolvedModuleFieldAccess(fieldAccess, field.Name)
@@ -57,17 +61,16 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
     const titleOrder = (Array.isArray(titleFields) ? titleFields : []).map(item => typeof item === "object" ? item?.Id || item?.Name : item)
         .map(id => readableFields.find(field => field.Id === id || field.Name === id)).filter(Boolean);
     const title = getFormRecordDisplayTitle(values, titleOrder, readableFields);
-    // FormIn 可以基于完整记录改写显隐。等待正式初始化时只展示已在列表可取的标题。
-    if (table.InFormV8) return { title, tabs: [], fields: [] };
-    const tabs = parseJson(table.Tabs, []);
-    const shownTabs = Array.isArray(tabs)
-        ? tabs.filter(tab => tab?.Name && ![false, 0, "0"].includes(tab.Display))
-        : [];
-    const first = shownTabs[0];
+    const configuredTabs = parseJson(table.Tabs, []);
+    const tabs = Array.isArray(configuredTabs) ? configuredTabs : [];
+    const shownTabs = tabs.filter(tab => tab?.Name && ![false, 0, "0"].includes(tab.Display));
+    const belongsToTab = (field, tab) => !field.Tab || field.Tab === tab.Id || field.Tab === tab.Name;
+    const previewTabs = hasFormIn ? shownTabs.filter(tab => visibleFields.some(field => belongsToTab(field, tab))) : shownTabs;
+    const first = previewTabs[0];
     const columns = Number(table.Column);
     const defaultSpan = FORM_COLUMNS.has(columns) ? 24 / columns : 24;
     const fields = visibleFields
-        .filter(field => !first || !field.Tab || field.Tab === first.Id || field.Tab === first.Name)
+        .filter(field => first ? belongsToTab(field, first) : !hasFormIn || !tabs.length || !field.Tab)
         .slice(0, 24)
         .map(field => ({
             name: field.Name,
@@ -77,7 +80,7 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
                 ? getFormFieldDisplayValue(values, previewFields.get(field.Name), { emptyText: "", requireOptionLabel: true })
                 : ""
         }));
-    return { title, tabs: shownTabs.slice(0, 12).map(tab => tab.Name), fields };
+    return { title, tabs: previewTabs.slice(0, 12).map(tab => tab.Name), fields };
 }
 
 export function listFormOpenMatches(open, context, rowId) {

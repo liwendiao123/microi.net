@@ -15,7 +15,7 @@
                     <dd>{{ field.value }}</dd>
                 </div>
             </dl>
-            <small role="status">{{ $t("Msg.DataLoading") }}</small>
+            <small v-if="!ListFormPreview.fields.length" role="status">{{ $t("Msg.DataLoading") }}</small>
         </section>
         <template v-else>
         <StandardFormBanner

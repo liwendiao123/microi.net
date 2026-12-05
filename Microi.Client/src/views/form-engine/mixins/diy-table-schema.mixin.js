@@ -1,7 +1,7 @@
 import _u from "underscore";
 import DynamicComponentCache from "@/utils/dynamicComponentCache.js";
 import { getVisiblePageTabs, resolveInitialPageTab } from "./page-tab-runtime.js";
-import { mergeTableColumnMetadata, selectTableDataSourceFields } from "./table-field-data-source.js";
+import { getDisplayedTableFields, mergeTableColumnMetadata, selectTableDataSourceFields } from "./table-field-data-source.js";
 import { tableAuditPreferenceKey, tableFieldPreferenceKey } from "../utils/user-table-column-preference.js";
 import { normalizeNotShowFields } from "../utils/not-show-fields.js";
 import { resolveDevComponentRenderSource } from "@/utils/framework-presentation.js";
@@ -12,12 +12,7 @@ export default {
     methods: {
         ResolveTableSelectedOptions() {
             // 仅补实际展示的列；同一字段的多个 JOIN 别名合并查询，不能逐行请求。
-            const displayed = (this.TableDisplayMode === "Card"
-                ? [this.CardShowDiyFieldList, this.CardSubtitleFieldList, this.CardTopFieldList,
-                    this.CardRightFieldList, this.CardContentFieldList, this.CardMetaFieldList,
-                    [this.CardPrimaryField, this.CardAvatarField]]
-                : [this.ShowDiyFieldList, this.PresentationListFieldList])
-                .flat().filter(field => field?.Id);
+            const displayed = getDisplayedTableFields(this);
             const byId = new Map((this.DiyFieldList || []).map(field => [field.Id, field]));
             const fields = new Map(), selectedFieldNames = {};
             for (const field of displayed) {

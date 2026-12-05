@@ -2194,6 +2194,7 @@ import { resolveTabIcon } from "@/utils/tab-icon.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
 import { formMetadataCache } from "./form-metadata-cache.js";
 import { makeListFormOpen, stageListFormPage } from "./form-list-preview.js";
+import { getDisplayedTableFields } from "./mixins/table-field-data-source.js";
 import {
     buildPageTabQuery,
     findPageTabTargetRoute
@@ -3425,6 +3426,9 @@ export default {
             const listPreviewRow = metadataContext && ["View", "Edit"].includes(formMode)
                 ? self.GetListFormPreviewRow(tableRowModel?.Id, metadataContext)
                 : null;
+            const listPreviewFieldIds = listPreviewRow ? getDisplayedTableFields(self)
+                .filter(field => self.GetModuleFieldAccess(field).visible && !self.IsUserTableColumnHidden(field))
+                .map(field => field.Id) : [];
             const stagePageOpen = () => {
                 if (!metadataContext) return;
                 const rowId = tableRowModel?.Id || self.TableRowId;
@@ -3433,7 +3437,8 @@ export default {
                     phone: self.diyStore.IsPhoneView,
                     hideFields: self.FieldFormHideFields,
                     titleFields: self.SysMenuModel.SelectFields,
-                    auditFields: self.DiyCommon.DefaultFieldNames
+                    auditFields: self.DiyCommon.DefaultFieldNames,
+                    listFieldIds: listPreviewFieldIds
                 };
                 const createOpen = metadata => metadata && makeListFormOpen(metadataContext, metadata, rowId, listPreviewRow, options);
                 const cached = formMetadataCache.peek(metadataContext);
@@ -3512,6 +3517,7 @@ export default {
                             TableChildAuth: self.TableChildAuth,
                             UseListFormMetadata: !!metadataContext,
                             ListFormPreviewRow: listPreviewRow,
+                            ListFormPreviewFieldIds: listPreviewFieldIds,
                             // 记录上下文只复用当前列表已经按菜单权限和筛选条件返回的数据。
                             RecordNavigator: {
                                 // 嵌套子表、内嵌表和联表没有独立模块 URL；若在这些场景

@@ -225,8 +225,41 @@ test("form preview shows available field values and leaves missing, denied and c
         ["MaskedValue", ""], ["ApiKey", ""], ["Status", "启用"], ["Owner", ""]
     ]);
     assert.equal(preview.fields[0].span, 12);
-    metadata.table.Data.InFormV8 = "cached-code";
-    assert.deepEqual(buildListFormPreview(metadata, row, options), { title: "列表名称", tabs: [], fields: [] });
+});
+
+test("FormIn forms show authorized rendered list fields before record detail settles", () => {
+    const metadata = {
+        table: { Data: { Column: 2, InFormV8: "throw new Error('must wait for detail')", Tabs: [
+            { Id: "main", Name: "基本信息" }, { Id: "advanced", Name: "高级配置", Display: false }
+        ] } },
+        fields: {
+            Data: [
+                field("Name", { Tab: "main" }),
+                field("ApiAddress", { Tab: "main" }),
+                field("Enabled", { Component: "Switch", Tab: "main" }),
+                field("DetailsOnly", { Tab: "main" }),
+                field("Denied", { Tab: "main" }),
+                field("Advanced", { Tab: "advanced" }),
+                field("RuntimeHidden", { Tab: "main" })
+            ],
+            DataAppend: { FieldAccess: { Version: 1, Fields: { Denied: { Visible: false } } } }
+        },
+        menu: { Data: {} }
+    };
+    const row = {
+        Name: "物理表目录与加载", ApiAddress: "/apiengine/example-directory", Enabled: false,
+        DetailsOnly: "仅在接口返回中", Denied: "禁止回显", Advanced: "隐藏分组", RuntimeHidden: "调用方隐藏"
+    };
+    const preview = buildListFormPreview(metadata, row, {
+        listFieldIds: ["field-Name", "field-ApiAddress", "field-Enabled", "field-Denied", "field-Advanced", "field-RuntimeHidden"],
+        hideFields: ["RuntimeHidden"]
+    });
+    assert.equal(preview.title, "物理表目录与加载");
+    assert.deepEqual(preview.tabs, ["基本信息"]);
+    assert.deepEqual(preview.fields.map(({ name, value }) => [name, value]), [
+        ["Name", "物理表目录与加载"], ["ApiAddress", "/apiengine/example-directory"], ["Enabled", "否"]
+    ]);
+    assert.deepEqual(buildListFormPreview(metadata, row).fields, []);
 });
 
 test("Page handoff can only be consumed once by its original authenticated table, menu and row", async () => {

@@ -2150,7 +2150,8 @@ export default {
                             phone: self.diyStore.IsPhoneView,
                             hideFields: self.FieldFormHideFields,
                             titleFields: self.SysMenuModel.SelectFields,
-                            auditFields: self.DiyCommon.DefaultFieldNames
+                            auditFields: self.DiyCommon.DefaultFieldNames,
+                            listFieldIds: param.ListFormPreviewFieldIds
                         }));
                 }
                 self.OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam);
