@@ -30,5 +30,8 @@ namespace Microi.net
     public interface IV8ExtensionInjector
     {
         void InjectAll(Engine engine);
+
+        /// <summary>查询当前宿主是否已注册指定的 V8 扩展。</summary>
+        bool HasExtension(string name) => false;
     }
 }

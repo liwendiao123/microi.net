@@ -54,6 +54,8 @@
                       PrivateAssets="all" />
     <!-- DWG/DXF 文件处理库 -->
     <PackageReference Include="ACadSharp" Version="3.6.35" />
+    <!-- PDF 文本层解析在后端 V8 扩展内完成。 -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Resource\microi-blue-256.png">

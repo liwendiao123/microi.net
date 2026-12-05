@@ -635,6 +635,22 @@ export const V8ServerApiDefinitions = {
                 }
             },
 
+            PDF: {
+                label: "PDF",
+                kind: "Module",
+                documentation: "在服务端本地读取 PDF 已有文本层。扫描页可另用 V8.OCR。",
+                insertText: "PDF",
+                methods: {
+                    ExtractText: {
+                        label: "ExtractText",
+                        kind: "Method",
+                        documentation: "传 PDF Base64，可选 FileName、StartPage、EndPage。页码从 1 开始。Data 返回 Text、PageCount、Pages 和 OcrPageNumbers。",
+                        insertText: "ExtractText",
+                        snippet: "ExtractText({\n\tFileByteBase64: ${1:V8.Param.FileByteBase64}\n})"
+                    }
+                }
+            },
+
             // ========== Office 文档导入导出 ==========
             Office: {
                 label: "Office",

@@ -2419,6 +2419,44 @@ var health = V8.TranslateEngine.Health();
 
 脚本传入的 `OsClient` 会被当前 `V8TenantContext` 覆盖，且参数中不存在 Endpoint、API Key、Authorization 或 Header。普通租户不会隐式借用主租户翻译凭据。LibreTranslate 的前端设置、API Key 管理、指标和 Web UI 属于运维面，不开放给 V8。完整返回结构、MCP 工具和部署方式见[翻译引擎](../system-engine/translate-engine.md)。
 
+## V8.PDF
+
+`V8.PDF.ExtractText` 在当前后端节点直接读取 PDF 已有的文本层，适合电子合同、
+电子发票和系统导出的 PDF。后端使用 .NET 的 PdfPig，调用时无需配置 OCR 服务。
+需要识别扫描页或图片内文字时，可按 `OcrPageNumbers` 提示调用 [V8.OCR](#v8-ocr)。
+
+```javascript
+// 后端接口引擎示例。JSON 传 Base64，上传请求也可从 V8.FilesByteBase64 取原始文件。
+return V8.PDF.ExtractText({
+  FileByteBase64: V8.Param.FileByteBase64,
+  FileName: 'contract.pdf',
+  StartPage: 1,
+  EndPage: 3
+});
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `FileByteBase64` | 必填。PDF 字节的 Base64，支持 `data:application/pdf;base64,` 前缀，原文件最多 8 MiB |
+| `FileName` | 可选。传入时使用不带路径的 `.pdf` 文件名 |
+| `StartPage` / `EndPage` | 可选。从 1 开始，首尾均包含，分别默认第一页和最后一页。单次最多 50 页 |
+
+`Code=1` 时，`Data.Text` 为所选页的全文，`Data.PageCount` 为原文档总页数。
+`Data.Pages` 依次给出 `{ PageNumber, Text, NeedsOcr }`。`Data.OcrPageNumbers`
+列出所选范围内建议另外做 OCR 的原始页码。纯扫描页可以返回空文本和 OCR 建议，
+真正的空白页可以只有空文本。OCR 建议依据图片、图形和文本层的可读性判断，
+图文混排页应结合业务确认，复杂版面的阅读顺序和表格单元格需单独处理。
+
+输出上限为 256,000 个 UTF-16 代码单元。遇到页数或输出限制时，请缩小页码范围。
+`Code=0` 时从 `Msg` 和 `DataAppend.ErrorCode` 读取原因。加密文件请先解密，
+损坏、不支持或超过解析预算的文件会明确返回失败。接口只处理提交的 PDF 字节，
+读取存量附件时应先通过平台既有权限取得文件。处理私密文档的接口应保持 `AllowAnonymous=0`
+且关闭 `EnableLog`，自定义日志只记录状态和耗时。
+
+MCP 使用 `microi_get_status` 确认 `PdfTextExtractionSupported=true`，再用
+`microi_run_engine` 运行当前租户已有且已授权的 PDF 接口引擎。部署包含此能力的
+后端版本后，标准 V8 即可调用，无需安装商城应用。
+
 ## V8.OCR
 
 `V8.OCR` 是图片、PDF 和有界视频采样文字识别的统一租户网关。Microi API 负责鉴权、租户隔离、文件校验、大小/超时/页数限制和统一结果；OCR 模型由独立的 PaddleX 服务承载，避免在每个 .NET API 节点重复加载模型。
@@ -3262,6 +3300,7 @@ WFNodeStart：流程节点开始V8事件
 | 模块引擎 | `V8.ModuleEngine` | 读取当前用户可见模块模型；不能代替 FormEngine 的数据权限 |
 | 工作流引擎 | `V8.WFEngine`、事件中的 `V8.WF` | 启动、发送、撤回、取消等动作必须校验当前用户、当前租户、流程状态与表单范围 |
 | 翻译引擎 | `V8.TranslateEngine.Translate/TranslateText/Detect/GetLanguages/TranslateFile/Suggest/Health/GetLang...` | 使用当前租户的语言与供应商配置，不能传其它租户、endpoint 或密钥；批量/文件受硬上限保护 |
+| PDF 文本层 | `V8.PDF.ExtractText` | 在后端直接读原文，支持页范围，返回逐页文本和 OCR 建议 |
 | OCR | `V8.OCR.Recognize` | 只使用当前租户服务端配置；调用方不能覆盖 endpoint、密钥、Header 或 OsClient；批量任务需要共享持久状态与幂等 |
 | 文件能力 | `V8.HDFS`、`V8.Method.Upload/GetPrivateFileUrl` | 普通业务优先使用受控上传和短期代理；列举、删除、读取私有字节属于可信管理能力 |
 | 消息能力 | `V8.MQ.SendMsg` | 队列名绑定当前租户；消费、关闭通道等属于 Worker 内部能力，消息必须有全局 `EventId` 和幂等消费 |

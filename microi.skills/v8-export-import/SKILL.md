@@ -1,6 +1,6 @@
 ---
 name: v8-export-import
-description: Microi V8 Office 导入导出指南。用于使用 V8.Office 导出单/多 Sheet Excel、Word、PowerPoint，解析 Excel，自定义表头/图片、文件响应和批量导入校验。
+description: Microi V8 文档导入导出指南。用于 V8.PDF 提取 PDF 文本层，以及使用 V8.Office 导出 Excel、Word、PowerPoint、解析 Excel 和校验批量导入。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -10,6 +10,31 @@ description: Microi V8 Office 导入导出指南。用于使用 V8.Office 导出
 你正在为 Microi 吾码平台编写自定义 Excel、Word、PowerPoint 导入/导出代码。平台通过 `V8.Office` 提供 Office 处理能力，源码在 `Microi.Office` 插件中。
 
 文档维护必须优先更新既有后端 V8 主文档 `microi.doc/docs/doc/v8-engine/v8-server.md`，再按需补充已有专题页；不得为同一组 `V8.Office` API 新建重复 Markdown 页面或文档路由。只维护 `microi.doc/docs/doc/` 中文文档，`docs/en/` 由官网统一翻译生成，不手工同步英文版。
+
+## PDF 文本提取
+
+电子合同、电子发票或系统导出的 PDF，优先在后端调用 `V8.PDF.ExtractText`。
+正文存于扫描图片中的页面，按 `OcrPageNumbers` 建议另行使用 `V8.OCR.Recognize`，
+具体服务和授权流程见 `ocr-engine`。含页码、图片及正文的混合页仍需按业务确认。
+
+```javascript
+return V8.PDF.ExtractText({
+  FileByteBase64: V8.Param.FileByteBase64,
+  FileName: 'document.pdf'
+});
+```
+
+- `FileByteBase64` 接收 PDF Base64 或 `data:application/pdf;base64,`，原始文件最多 8 MiB。
+  `FileName` 可选，传入时使用不含路径的 `.pdf` 文件名。
+- 可用 `StartPage` / `EndPage` 指定从 1 开始且首尾包含的页范围。省略时取第一页到最后一页，
+  单次最多 50 页。`Code=1` 时，`Data.Text` 为所选页全文，`Data.PageCount` 为原文档总页数，
+  `Data.Pages` 提供 `PageNumber/Text/NeedsOcr`，`Data.OcrPageNumbers` 提供疑似需 OCR 的页码。
+- 全文最多 256,000 个 UTF-16 代码单元。读取失败返回 `Code=0` 和 `DataAppend.ErrorCode`。
+  处理加密 PDF 时先在授权范围内解密，超过页数或输出上限时缩小页范围。
+- 传调用方已经取得的文件字节。读取存量私有附件必须先经过平台既有授权。
+  处理私密文档的接口保持 `AllowAnonymous=0` 且关闭 `EnableLog`，自定义日志只记录状态和耗时。
+- 吾码 MCP 先用 `microi_get_status` 回读 `PdfTextExtractionSupported=true`，再用
+  `microi_run_engine` 调用当前租户已存在且已授权的接口引擎，沿用执行确认和参数脱敏规则。
 
 <!-- microi-progressive:begin -->
 <!-- microi-progressive:chunk id=v8-export-import-000 sha256=ea1d8edd1c2da7c7aeea5aa415d7b11d64c6243752b48b50667f3ba80be76e5b -->

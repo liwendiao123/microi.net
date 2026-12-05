@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-05T11:31:01.202Z",
+  "generatedAt": "2026-12-05T17:35:53.017Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2138,11 +2138,11 @@
       ]
     },
     "v8-export-import": {
-      "originalSha256": "9408b21ce633968f2640293aa4c06c15469b8a3af0b41c1907bc34f35cbac022",
-      "originalLines": 622,
-      "prefixSha256": "2643314403817ee4b9533578ceb947e9dc954688498bd9c5726627ecf2b430d9",
-      "prefixBytes": 1165,
-      "entryLines": 220,
+      "originalSha256": "d2cced3e6d705f7f2be1d486e64c5c4dce6bf1795cfec7f0befbefbf70daf181",
+      "originalLines": 647,
+      "prefixSha256": "aeedf596e20f3835d4b3db3bc7c5713784d53670357d1d032ffc7755c5525e1a",
+      "prefixBytes": 2765,
+      "entryLines": 250,
       "chunks": [
         {
           "id": "v8-export-import-000",

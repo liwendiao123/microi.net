@@ -2892,8 +2892,9 @@ BOUNDARY RULES:
 - **microi_list_my_access_keys / microi_create_my_access_key / microi_revoke_my_access_key** — 管理当前登录用户自己的限期访问密钥。列表、创建和吊销都必须显式确认；创建先返回规范化授权载荷的 SHA-256，再以该 SHA-256 确认；MCP 暂只开放 page:open、form:read、api-engine:run、data-source:run、file:read，永久密钥不通过 MCP 创建，明文只在创建结果中返回一次
 - **固定看板启动 URL 规范** — 使用 Microi.Client 前端 WebBase（不是 API Server）拼接 \`/?OsClient=${ctx.osClient}#/access-login?access_key=<密钥>&redirect=<encodeURIComponent后的站内Hash路由>\`。例如 redirect 原值为 \`/mic/data-dashboard/preview/01KK988A0YPHKAM8SF216917HX\` 时编码为 \`%2Fmic%2Fdata-dashboard%2Fpreview%2F01KK988A0YPHKAM8SF216917HX\`。完整自动登录链接应保存为电视/看板的启动页；兑换成功后地址栏变为不含 \`access_key\` 的目标页是安全设计，禁止给目标页再次追加密钥，也禁止新增 \`permanent=1\` 一类由客户端决定有效期的参数
 
-## OCR 能力
-- 图片/PDF 文字识别统一调用后端 \`V8.OCR.Recognize({...})\` 或受认证的 \`POST /apiengine/platform-ocr-recognize\`；不要在接口引擎里自行读取密钥并调用 OCR endpoint。
+## PDF 文本与 OCR
+- 有电子文本层的 PDF 使用后端 \`V8.PDF.ExtractText\`。先用 \`microi_get_status\` 回读 \`PdfTextExtractionSupported\`，再通过 \`microi_run_engine\` 调用当前租户已授权的接口引擎。扫描内容按 \`OcrPageNumbers\` 提示另行安排识别。
+- 图片或扫描 PDF 的文字识别调用后端 \`V8.OCR.Recognize({...})\` 或受认证的 \`POST /apiengine/platform-ocr-recognize\`；不要在接口引擎里自行读取密钥并调用 OCR endpoint。
 - 服务地址、API Key、固定 Header、超时和配额只从当前租户 \`sys_osclients\` 的“OCR识别”Tab 读取，调用参数不得覆盖 endpoint、密钥、Header 或 OsClient。
 - 相关实现与交付规范读取 \`microi.skills/ocr-engine/SKILL.md\`；批量或长耗时 OCR 必须使用数据库/MQ/outbox 的可恢复幂等任务，不能使用单节点内存队列。
 
@@ -3168,6 +3169,7 @@ function buildInstructions(ctx) {
 
 ## 工具与知识按需发现
 microi_codex action=list_tools 支持 keyword、pageSize、cursor、maxChars；按领域发现工具，对不熟悉工具调用 describe_tool 查看完整参数。工具返回 Paging.hasMore=true 时，用相同筛选及 nextCursor 继续；连接/快照变化游标失败后重读。工具结果中的完整性和错误字段必须保留，详细回执可按证据引用读取。
+PDF 电子文本使用后端 V8.PDF.ExtractText。先用 microi_get_status 确认 PdfTextExtractionSupported=true，再用 microi_run_engine 调用已授权的接口引擎。参数和返回值见 v8-export-import Skill，扫描件参见 ocr-engine Skill。
 应用开发先 microi_list_applications 摘要发现，再对目标调用 microi_get_application_context 选择文件；microi_get_application_file 支持行范围与纯文本搜索。二进制默认引用，需要正文时显式 detail=full。部分源码不能覆盖保存成完整源码。
 修改已有前端微应用或后端微服务前，调用 microi_prepare_microservice_edit，取得 readyToEdit=true 及实际完整下载回执后开始。同步或部署沿用 editId 和回执中的原始基线。并行编辑或远端变化时提示可能有两位开发者在改同一服务，建议一方暂停，保留双方改动并处理冲突。
 OSS/CDN 费用、高下载模型/JS/图片/视频与 FileServerBak：读取 v8-file-upload 及 references/hotspot-offload-operations.md、system-observability。复用 microi_run_engine 的 mci-file-resource-runtime / mci-cdn-manager；系统设置阈值按完整北京时间自然日，可信达标后持续 NAS 偏好。MinIO 凭据只经 microi_manage_saas_minio 的 Inspect→Revision CAS Save→Probe；复制、消费者选址、请求下降和完整日节省分别验收。
@@ -3354,7 +3356,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 获取服务器状态
     // ========================
-    server.tool('microi_get_status', `Check connection status to Microi server (OsClient: ${osClient}, API: ${context.apiBaseUrl})`, {}, async () => {
+    server.tool('microi_get_status', `Check connection status to Microi server (OsClient: ${osClient}, API: ${context.apiBaseUrl}). PdfTextExtractionSupported=true means this backend has V8.PDF.ExtractText for local PDF text-layer extraction.`, {}, async () => {
         try {
             const result = await client.getStatus();
             if (result.Code === 1) {
@@ -4835,13 +4837,14 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 执行接口引擎
     // ========================
-    server.tool('microi_run_engine', `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。应用商城支持打包菜单、表单、接口引擎及选定业务数据（DataSelections），见参数说明和 app-store Skill。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session，读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`, {
+    server.tool('microi_run_engine', `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。电子 PDF 文本用调用 V8.PDF.ExtractText 的已授权接口引擎，先回读 microi_get_status 的 PdfTextExtractionSupported。应用商城支持打包菜单、表单、接口引擎及选定业务数据（DataSelections），见参数说明和 app-store Skill。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session，读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`, {
         apiEngineKey: z.string().describe('The unique key of the API engine to execute'),
         params: z
             .record(z.string(), z.unknown())
             .optional()
             .describe([
             '接口引擎参数，原样传入 V8.Param。',
+            '已授权的 PDF 接口引擎可接收 FileByteBase64、FileName、StartPage、EndPage 并显式传给 V8.PDF.ExtractText。页码从 1 开始，PDF 原始文件上限 8 MiB，单次最多 50 页。扫描页由业务按 OcrPageNumbers 决定是否另行识别。',
             '商城 export-microi-store-package / ai_app_publish_store 的 DataSelections 支持按 {TableId,SelectionMode:"Ids",RowIds:[...]} 或 {TableId,SelectionMode:"Where",Where:[[字段,操作符,值]]} 显式打包业务记录。制包时将实际记录固化到 DataSets.Rows，每个选集最多 5000 条。默认 UpsertById 可更新同 Id 记录。种子数据需要保留目标已有值时使用 InsertIfMissing 并声明 ConflictFields。',
             '源租户 sys_role、sys_rolelimit、sys_user、sys_config、sys_osclients 等受保护记录由目标租户单独管理。应用构建资产可随包，业务数据里的附件地址只是字段值，附件本体须单独迁移或保留可访问地址。',
             '标准商城 export-microi-store-package / ai_app_publish_store 支持 SparseTableSelections:[{TableId,FieldIds}]：仅选既有共享表的权威字段，不接受任意正文覆盖；V3仍要求 CommittedProof + ExpectedResourceSnapshotHash，历史稀疏选集必须显式刷新。安装前先升级商城安装器并具备共享表责任包，RuntimeAssetsOnly 禁止稀疏资源和随包数据。',

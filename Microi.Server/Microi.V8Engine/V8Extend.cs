@@ -73,6 +73,9 @@ namespace Microi.net
             /// <summary>图片生成、绘制、变换、拼接与图层覆盖</summary>
             V8ExtensionRegistry.Register("Image", () => new V8Image());
 
+            // PDF 扩展只接收调用方已有的文档字节，文件授权和扫描件 OCR 由接口引擎编排。
+            V8ExtensionRegistry.Register("PDF", () => new V8Pdf());
+
             // ============================================
             // 【TCP 相关扩展】
             // ============================================

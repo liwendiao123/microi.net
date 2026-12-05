@@ -169,6 +169,7 @@ outbox 编排放在接口引擎。密钥从当前租户 `V8.SysConfig.ServerPriv
 | 图片 | `V8.Image.Create/Merge/Overlay/Watermark/Resize/Crop/Rotate/Flip/Draw/Convert/GetInfo/CreateQRCode` |
 | 字体缓存维护 | `V8.Image.ReleaseFontCache()`，后端无参；批量中文绘制的页边界使用，返回缓存统计而非图片或 RSS；用法及部署检查见 `v8-image-processing` |
 | Office | `V8.Office.ExportExcel/ExcelToList/ExportWord/ExportPowerPoint/SendEmail` |
+| PDF | `V8.PDF.ExtractText({FileByteBase64, FileName, StartPage, EndPage})`；本地读取电子文本层，详见 `v8-export-import` |
 | OCR | `await V8.OCR.Recognize({...})`；服务端租户配置与调用参数隔离，详见 `ocr-engine` |
 | 文件 | `V8.HDFS`、`V8.Method.Upload/GetPrivateFileUrl` |
 | MQ | `V8.MQ.SendMsg` |
