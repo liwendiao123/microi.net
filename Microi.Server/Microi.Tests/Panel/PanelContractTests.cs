@@ -85,6 +85,40 @@ public sealed class PanelContractTests
         Assert.False(host["Privileged"]!.GetValue<bool>());
     }
 
+    [Theory]
+    [InlineData(768, "0.250")]
+    [InlineData(1024, "0.250")]
+    [InlineData(2048, "0.500")]
+    public void MongoDbUsesTheContainerBudgetForWiredTigerEvenWithLegacyCommand(int memory, string cache)
+    {
+        var plugin = PanelCatalog.Get("mongodb");
+        var plan = PanelCatalog.Prepare(new()
+        {
+            PluginId = plugin.Id, Version = plugin.Versions[0].Id, Name = "mongo",
+            Username = "root", Password = "Test-Strong-Password-48", MemoryMb = memory,
+        }, "panel-a");
+        var original = plan.Command;
+        var config = PanelDockerConfig.Create(plan, "sha256:" + new string('a', 64));
+        Assert.Equal(new[] { "mongod", "--setParameter", "enableDetailedConnectionHealthMetricLogLines=true",
+            "--wiredTigerCacheSizeGB", cache }, config["Cmd"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(memory * 1024L * 1024L, config["HostConfig"]!["Memory"]!.GetValue<long>());
+        Assert.Same(original, plan.Command);
+    }
+
+    [Fact]
+    public void MongoDbKeepsAnExplicitCacheOverrideOnRestoredPanelResources()
+    {
+        var plugin = PanelCatalog.Get("mongodb");
+        var plan = PanelCatalog.Prepare(new()
+        {
+            PluginId = plugin.Id, Version = plugin.Versions[0].Id, Name = "mongo",
+            Username = "root", Password = "Test-Strong-Password-48",
+        }, "panel-a");
+        plan.Command = ["mongod", "--wiredTigerCacheSizeGB=0.260"];
+        var config = PanelDockerConfig.Create(plan, "sha256:" + new string('a', 64));
+        Assert.Equal(plan.Command, config["Cmd"]!.AsArray().Select(n => n!.GetValue<string>()));
+    }
+
     [Fact]
     public async Task InstallationLedgerDeduplicatesConcurrentRequestsAndSurvivesRestart()
     {

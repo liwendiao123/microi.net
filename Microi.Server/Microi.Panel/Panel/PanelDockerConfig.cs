@@ -52,7 +52,19 @@ public static class PanelDockerConfig
                 ["LogConfig"] = new JsonObject { ["Type"] = "json-file", ["Config"] = new JsonObject { ["max-size"] = "10m", ["max-file"] = "3" } }
             }
         };
-        if (spec.Command.Length > 0) config["Cmd"] = JsonSerializer.SerializeToNode(spec.Command);
+        var command = spec.Command;
+        if (spec.PluginId == "mongodb" && !command.Any(arg =>
+            arg == "--wiredTigerCacheSizeGB" || arg.StartsWith("--wiredTigerCacheSizeGB=", StringComparison.Ordinal)))
+        {
+            // 部分镜像会按宿主内存估算缓存，导致小容器在检查点写入时被 OOM 终止。
+            // 与一键安装保持相同的缓存预算；从卷重建旧记录时也应用缺省值。
+            var cacheMiB = Math.Max(256, spec.MemoryMb / 4);
+            var cacheGiB = (cacheMiB / 1024d).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            command = command.Length == 0
+                ? ["mongod", "--wiredTigerCacheSizeGB", cacheGiB]
+                : [.. command, "--wiredTigerCacheSizeGB", cacheGiB];
+        }
+        if (command.Length > 0) config["Cmd"] = JsonSerializer.SerializeToNode(command);
         if(spec.PluginId=="sqlserver")
         {
             // The catalog doesn't expose Microsoft's custom setup hooks. Keep its

@@ -254,6 +254,7 @@ OSS/CDN 高费用、文件下载榜单和 NAS 分流还须读取
 - WiredTiger 报 `Too many open files` 并反复退出时，对齐 Docker 退出事件、实际 `mongod` 的 `/proc/<PID>/limits`、文件描述符占用和挂载盘的 I/O 压力。分别统计数据与索引文件、日志文件和套接字。`OOMKilled=false` 与 API 健康接口都不能确认数据库可用。
 - 吾码在线、离线和面板新装为 MongoDB 显式设置 `nofile` 软硬上限 `64000`。存量上限不足时，可在归属和 PID 均已核对且现有硬上限足够的情况下，先提高当前进程的软上限。随后在实际编排保存限额，保留原镜像与数据卷，只重建受影响的服务。
 - 回读新进程的有效上限、认证读探针和重启计数。复测窗口同时记录宿主 I/O PSI、磁盘等待、MongoDB 写入和 API 日志确认量与积压。数据库恢复后补写积压可能短时增加 I/O，稳定流量需要另取连续窗口。手动编排示例位于官网安装文档的 MongoDB 小节。
+- MongoDB 突然重启时同时检查内核 OOM 事件及 `memory.current`、`memory.max` 和 `memory.events`。部分版本会按宿主内存推算 WiredTiger 缓存，容器设置了硬上限也可能在检查点触发 OOM。对有内存上限的小实例显式设置 `--wiredTigerCacheSizeGB`，默认参考容器上限的四分之一，最低 256 MiB，并为连接、压缩和文件缓存留出余量。存量调整时回读实际 WiredTiger 缓存上限、cgroup 峰值、重启数和认证探针，再对照写盘和等待。
 
 ### 宿主数据库进程高 CPU
 
