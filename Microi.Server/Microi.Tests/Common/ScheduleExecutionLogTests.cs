@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using Microi.net;
 using Microsoft.Extensions.DependencyInjection;
@@ -69,13 +70,56 @@ public class ScheduleExecutionLogTests
     public class MongoProxy : DispatchProxy
     {
         public bool Fails;
+        public string? FailingTenant;
+        public readonly ConcurrentQueue<SysLogParam[]> Batches = new();
         public List<SysLogParam> Records = [];
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             if (method!.Name != nameof(IMongoDB.AddSysLogs)) throw new InvalidOperationException(method.Name);
-            Records.AddRange((IReadOnlyCollection<SysLogParam>)args![0]!);
-            return Task.FromResult(new Dos.Common.DosResult(Fails ? 0 : 1));
+            var batch = ((IReadOnlyCollection<SysLogParam>)args![0]!).ToArray();
+            Batches.Enqueue(batch);
+            lock (Records) Records.AddRange(batch);
+            return Task.FromResult(new Dos.Common.DosResult(Fails || batch.Any(x => x.OsClient == FailingTenant) ? 0 : 1));
         }
+    }
+
+    [Fact]
+    public async Task BusyJobLogsReuseAcknowledgedWritesWithoutMixingTenantsOrMonths()
+    {
+        var mongo = DispatchProxy.Create<IMongoDB, MongoProxy>();
+        var store = (MongoProxy)mongo;
+        store.FailingTenant = "offline";
+        var forms = DispatchProxy.Create<IFormEngine, FormProxy>();
+        using var provider = new ServiceCollection().AddSingleton(mongo).AddSingleton(forms).BuildServiceProvider();
+        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = locator.GetValue(null);
+        locator.SetValue(null, provider);
+        try
+        {
+            var previousMonth = new DateTime(2026, 11, 30, 23, 59, 59);
+            var nextMonth = previousMonth.AddSeconds(1);
+            await ScheduleExecutionLog.WriteAsync("online", "warmup", "warmup", "Completed", "ready", true, 1, nextMonth);
+            store.Batches.Clear();
+            var requests = Enumerable.Range(0, 256)
+                .Select(i => ScheduleExecutionLog.WriteAsync(i == 255 ? "offline" : "online", "minute",
+                    $"event-{i}", "Completed", "ready", true, 1, i < 128 ? previousMonth : nextMonth))
+                .ToArray();
+            Assert.All(await Task.WhenAll(requests), saved => Assert.True(saved));
+
+            var batches = store.Batches.ToArray();
+            Assert.InRange(batches.Length, 5, 32);
+            Assert.All(batches, batch =>
+            {
+                Assert.InRange(batch.Length, 1, 64);
+                Assert.Single(batch.Select(x => (x.OsClient, x.OccurredAt!.Value.Month)).Distinct());
+            });
+            Assert.Equal(256, batches.SelectMany(x => x).Select(x => x.EventId).Distinct().Count());
+            var form = (FormProxy)forms;
+            Assert.Equal(1, form.Writes);
+            Assert.Equal("event-255", form.LastPayload!.Value<string>("Id"));
+            Assert.Equal("offline", form.LastPayload!.Value<string>("OsClient"));
+        }
+        finally { locator.SetValue(null, previous); }
     }
 
     [Fact]

@@ -19,6 +19,62 @@ namespace Microi.Tests.Common;
 public class MicroiTaskSchedulingSharedStoreTests
 {
     [Fact]
+    public async Task CronCompletionSharesCommitAndLateRetryCannotReleaseAnotherNodesExecution()
+    {
+        var cancellation = TestContext.Current.CancellationToken;
+        var connection = Environment.GetEnvironmentVariable("MICROI_TEST_SCHEDULE_MYSQL");
+        Assert.False(string.IsNullOrWhiteSpace(connection), "批量完成回归需要本任务独立的 MySQL 调度夹具。");
+        await ScheduleFixtureGuard.VerifyMySqlOwnerAsync(new MySqlConnectionStringBuilder(connection));
+
+        var scheduler = "schedule-completion-" + Guid.NewGuid().ToString("N");
+        var modern = new GateStore { States = new() { ["running"] = false } };
+        var old = new JobStoreTX();
+        var previous = OsClientExtend.ClientList;
+        OsClientExtend.ClientList = new ConcurrentDictionary<string, OsClientSecret>() { ["running"] = new() };
+        try
+        {
+            var signals = await Initialize(modern, connection!, scheduler, "current", typeof(MicroiTenantMySqlDelegate));
+            await Initialize(old, connection!, scheduler, "previous", typeof(MySQLDelegate));
+            var start = DateTimeOffset.UtcNow.AddSeconds(-2);
+            var group = MicroiQuartzScheduledTask.GetTenantGroup("running");
+            for (var i = 0; i < 8; i++)
+                await Add(modern, "running", group, start, typeof(MicroiApiEngineJob));
+
+            var acquired = await modern.AcquireNextTriggers(DateTimeOffset.UtcNow, 8, TimeSpan.Zero, cancellation);
+            Assert.Equal(8, acquired.Count);
+            var fired = (await modern.TriggersFired(acquired, cancellation))
+                .Select(result => Assert.IsType<TriggerFiredBundle>(result.TriggerFiredBundle)).ToArray();
+            Assert.Equal(8, fired.Length);
+            Assert.Empty(await old.AcquireNextTriggers(DateTimeOffset.UtcNow.AddSeconds(5), 8, TimeSpan.Zero, cancellation));
+
+            var beforeCompletion = signals.SchedulingChanges;
+            // Quartz 的实际 JobRunShell 使用不可取消的完成通知。业务执行本身由此测试跳过。
+            await Task.WhenAll(fired.Select(bundle =>
+                modern.TriggeredJobComplete(bundle.Trigger, bundle.JobDetail, SchedulerInstruction.NoInstruction)));
+            Assert.InRange(signals.SchedulingChanges - beforeCompletion, 1, 3);
+            foreach (var bundle in fired)
+                Assert.Equal(TriggerState.Normal, await old.GetTriggerState(bundle.Trigger.Key, cancellation));
+
+            var next = Assert.Single(await old.AcquireNextTriggers(DateTimeOffset.UtcNow.AddSeconds(5), 1, TimeSpan.Zero, cancellation));
+            var oldNode = Assert.IsType<TriggerFiredBundle>(
+                Assert.Single(await old.TriggersFired(new[] { next }, cancellation)).TriggerFiredBundle);
+            var previousRun = Assert.Single(fired, bundle => bundle.Trigger.Key.Equals(next.Key));
+            Assert.NotEqual(previousRun.Trigger.FireInstanceId, oldNode.Trigger.FireInstanceId);
+            await modern.TriggeredJobComplete(previousRun.Trigger, previousRun.JobDetail, SchedulerInstruction.NoInstruction);
+            Assert.Equal(TriggerState.Blocked, await old.GetTriggerState(next.Key, cancellation));
+            await old.TriggeredJobComplete(oldNode.Trigger, oldNode.JobDetail, SchedulerInstruction.NoInstruction, cancellation);
+            Assert.Equal(TriggerState.Normal, await modern.GetTriggerState(next.Key, cancellation));
+        }
+        finally
+        {
+            await modern.ClearAllSchedulingData(cancellation);
+            await modern.Shutdown(cancellation);
+            await old.Shutdown(cancellation);
+            OsClientExtend.ClientList = previous;
+        }
+    }
+
+    [Fact]
     public async Task IdleQuartzPollReadsNoTenantSettingsAndNewDueWorkIsClaimedOnTheNextPoll()
     {
         var cancellation = TestContext.Current.CancellationToken;
@@ -336,7 +392,7 @@ public class MicroiTaskSchedulingSharedStoreTests
         }
     }
 
-    private static async Task Initialize(JobStoreTX store, string connection, string name, string node, Type driver)
+    private static async Task<Signaler> Initialize(JobStoreTX store, string connection, string name, string node, Type driver)
     {
         var source = name + node;
         var provider = new DbProvider("MySql", connection);
@@ -354,13 +410,16 @@ public class MicroiTaskSchedulingSharedStoreTests
         store.ObjectSerializer.Initialize();
         var loader = new SimpleTypeLoadHelper();
         loader.Initialize();
-        await store.Initialize(loader, DispatchProxy.Create<ISchedulerSignaler, Signaler>());
+        var signaler = DispatchProxy.Create<ISchedulerSignaler, Signaler>();
+        await store.Initialize(loader, signaler);
+        return (Signaler)signaler;
     }
 
-    private static async Task<TriggerKey> Add(JobStoreTX store, string tenant, string group, DateTimeOffset start)
+    private static async Task<TriggerKey> Add(JobStoreTX store, string tenant, string group, DateTimeOffset start, Type? jobType = null)
     {
         var key = tenant + "-" + Guid.NewGuid().ToString("N");
-        var job = JobBuilder.Create<NeverRunBusiness>().WithIdentity(key, group).UsingJobData(MicroiJobConst.OsClient, tenant).Build();
+        var job = JobBuilder.Create(jobType ?? typeof(NeverRunBusiness)).WithIdentity(key, group)
+            .UsingJobData(MicroiJobConst.OsClient, tenant).Build();
         var trigger = (IOperableTrigger)TriggerBuilder.Create().WithIdentity(key, group).ForJob(job)
             .StartAt(start).WithCronSchedule("0/1 * * * * ?", x => x.WithMisfireHandlingInstructionDoNothing()).Build();
         trigger.ComputeFirstFireTimeUtc(null);
@@ -431,8 +490,12 @@ public class MicroiTaskSchedulingSharedStoreTests
 
     public class Signaler : DispatchProxy
     {
+        public int SchedulingChanges;
+
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
+            if (method!.Name == nameof(ISchedulerSignaler.SignalSchedulingChange))
+                Interlocked.Increment(ref SchedulingChanges);
             if (method!.ReturnType == typeof(Task)) return Task.CompletedTask;
             if (method.ReturnType == typeof(ValueTask)) return ValueTask.CompletedTask;
             return null;

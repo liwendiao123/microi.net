@@ -33,11 +33,11 @@ Quartz 管理能力包含查询、添加、更新、暂停、恢复、删除任�
 - Quartz 同次最多领取 8 个到期触发器，提前触发窗口为 0 毫秒。常规注册和延迟初始化共用设置，单条与批量领取都使用持久任务库的共享触发器锁。
 - MySQL 空闲轮询先从共享任务主库读取一条到期记录。只有确认没有到期记录时才跳过领取锁和租户设置读取。发现候选、超时或读失败时执行正常的持久化领取，连续有活时直接沿用批量领取。其它节点新建的到期任务仍在下一次轮询发现。验收比较空闲锁、活跃任务时效、完成数及多节点重复领取。
 - 多租户的 CDN、提醒等分钟任务集中到期时，使用同一窗口对照 `microi_job_LOCKS` 锁查询、`COMMIT`、MySQL redo 刷盘、Redis 请求量及任务成功数。真实双节点回归覆盖旧版单条领取与新版批量领取同时运行、一个计划时刻只触发一次、之后的计划不会提前执行。
-- 批量领取保留任务执行线程池预算、租户停用检查及并发限制。Quartz 仍为单个任务记录完成状态，核验实际端到端收益时将领取、标记触发与任务完成的事务分开看。
+- 批量领取保留任务执行线程池预算、租户停用检查及并发限制。MySQL 上常规周期接口任务的多个完成确认可共用一次触发器锁和提交，每条仍走 Quartz 原有收尾。数据库事务内校验当前节点的原执行记录，避免提交响应丢失后的迟到重试解锁新一轮执行。失败时各任务独立按原策略重试。验收分别比较领取、标记触发、完成三段的 SQL 与提交次数，验证已暂停任务、存量调度器和节点切换。
 
 ### 执行日志与只读诊断
 
-- 新执行/失败/跳过记录使用 `ScheduleExecutionLog`，直接等待 MongoDB 确认写入 `sys_log_<tenant>/log_yyyyMM`；固定 `TargetType=ScheduledJob`、`TargetId=JobName`，`EventId` 幂等。MongoDB 确认失败才写当前租户的 `diy_schedule_job_log`，两者均失败不得改变业务结果。`AddSysLog` 仅代表异步入队，不能用作本能力的持久化确认。
+- 新执行/失败/跳过记录使用 `ScheduleExecutionLog`，按租户和原发生月份合并，等待 MongoDB 确认写入 `sys_log_<tenant>/log_yyyyMM`。固定 `TargetType=ScheduledJob`、`TargetId=JobName`，`EventId` 幂等。MongoDB 确认失败才用同一事件号写当前租户的 `diy_schedule_job_log`，两者均失败不得改变业务结果。`AddSysLog` 仅代表异步入队，不能用作本能力的持久化确认。验收同时记录执行数、MongoDB 命令数、落库事件数及关系库回退数，故障租户不得拖住其他租户。
 - 表单使用字段级 Tabs，分别放置“运行日志”和“历史日志”只读表格；仅显示的页签发起查询。历史 `diy_schedule_job_log` 保留，不自动删除、搬迁或清空。
 - `platform-schedule-job` 的 `logs/historylogs` 要求任务名、月份，每页最多 100 条，按时间+Id 游标多取一条判断 `HasMore`，不计算多年数据总数。Mongo 索引为 `(TargetType,TargetId,CreateTime,EventId)`；历史表索引 `(JobName,CreateTime,Id)` 通过声明式应用包交付并现场回读。
 - 用 `microi_query_job_runtime` 或 `microi_run_engine` 的 `Action=diagnostics` 核验启动、待机、实际执行数、领取进展、设置读取失败、触发器与心跳。一个租户的设置读取超时只能关闭该租户，不能拖住其它租户；每租户最多一个在途读，不能按轮询叠加请求。
