@@ -9,6 +9,7 @@ import {
     getFormSectionBadgeRefreshSeconds,
     localizeDefaultFormPresentationText,
     resolveFormPresentationConfig,
+    resolveFormStyle,
     resolveFormSectionBadgeValue
 } from "../form-presentation-runtime.js";
 
@@ -49,6 +50,10 @@ export default {
         HideFieldsSignature() {
             return this.GetFieldFilterSignature(this.HideFields);
         },
+        UseTabularFormStyle() {
+            return this.LoadMode !== "Design" && !this.RawMetadata
+                && resolveFormStyle(this.DiyTableModel.FormStyle) === "Table";
+        },
         // ==================== 性能优化：预计算根元素 class ====================
         rootClass() {
             var self = this;
@@ -68,6 +73,7 @@ export default {
             }
             if (self.PrintAllSections) classes.push('diy-form--print-all-sections');
             if (self.FormMode === 'View') classes.push('diy-form--view-mode');
+            if (self.UseTabularFormStyle) classes.push('diy-form--table-style');
             var presentation = String(self.EffectivePresentationMode || '').trim().toLowerCase();
             classes.push(presentation === 'classic' || presentation === 'legacy' ? 'diy-form--classic' : 'diy-form--modern');
             if (self.LoadMode === 'Design') classes.push('diy-form--design-mode');
@@ -242,6 +248,18 @@ export default {
                     FieldCount: 0, RequiredCount: 0, DisplayValue: 0,
                     CountLabel: this.$t('Msg.FormPresentation.itemCount', { count: 0 }), RequiredLabel: '', Index: 0
                 };
+        },
+        ShowStandaloneSectionBadge() {
+            return !this.ShowPresentationSectionNavigation
+                && !this.EffectivePresentationConfig.Navigation.HideBadge
+                && !!this.ActivePresentationSection.Badge?.Enabled;
+        },
+        ShowPresentationSectionHeader() {
+            if (!this.IsControlCenterPresentation) return false;
+            const section = this.ActivePresentationSection;
+            // 表格式用导航呈现分组名称，仅为独立标题、业务说明或独立统计留出空间。
+            return !this.UseTabularFormStyle || section.SectionTitle !== section.Title
+                || !!section.SectionSubtitleHtml || this.ShowStandaloneSectionBadge;
         },
         ShowActivePresentationSectionHint() {
             return !this.PrintAllSections

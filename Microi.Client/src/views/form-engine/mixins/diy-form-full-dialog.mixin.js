@@ -91,18 +91,16 @@ export default {
         // ========== 加载数据日志（可重复调用：保存后、切换 Tab 时） ==========
         LoadDataLog(force) {
             var self = this;
-            // 角色权限检查
-            self.isCheckDataLog = false;
-            if (self.CurrentDiyTableModel && self.CurrentDiyTableModel.DataLogRole && self.CurrentDiyTableModel.DataLogRole.length > 0) {
-                var DataLogRole = self.CurrentDiyTableModel.DataLogRole;
-                DataLogRole.forEach((item) => {
-                    if (self.GetCurrentUser.RoleIds && self.GetCurrentUser.RoleIds.indexOf(item) != -1) {
-                        self.isCheckDataLog = true;
-                    }
-                });
-            } else {
-                self.isCheckDataLog = true;
+            // 预热和正式表单分别提供原始角色 JSON 与解析好的数组。无效配置不能当作不限制角色。
+            let logRoles = self.CurrentDiyTableModel?.DataLogRole;
+            if (typeof logRoles === "string") {
+                try { logRoles = logRoles.trim() ? JSON.parse(logRoles) : null; }
+                catch { logRoles = false; }
             }
+            const userRoleIds = self.GetCurrentUser?.RoleIds;
+            self.isCheckDataLog = logRoles == null || (Array.isArray(logRoles) && (
+                !logRoles.length || (Array.isArray(userRoleIds) && logRoles.some(id => userRoleIds.includes(id)))
+            ));
 
             if (!self.CurrentDiyTableModel || !self.CurrentDiyTableModel.EnableDataLog || !self.isCheckDataLog) {
                 self.DataLogListLoading = false;
@@ -605,20 +603,24 @@ export default {
                 this.DiyFieldList || []
             ) || this.GetWorkspaceRecordLabel?.(this.CurrentRowModel || {}) || "";
         },
-        GetOpenTitle() {
+        GetOpenTitleSuffix() {
             var self = this;
             var hasRecord = !self.DiyCommon.IsNull(self.CurrentRowModel)
                 && !self.DiyCommon.IsNull(self.CurrentRowModel.Id);
-            var effectiveMode = self.UseViewSchemaDetail
-                ? "View"
-                : (["Add", "Insert"].includes(self.FormMode) ? "Add" : self.FormMode);
-            var modeTitle = self.$t("Msg." + normalizeFormOpenMode(effectiveMode, self.TableRowId));
             var recordTitle = hasRecord ? self.GetOpenRecordTitleValue() : self.GetListFormPreviewTitle?.();
             var tableTitle = self.DiyCommon.IsNull(self.CurrentDiyTableModel)
                 || self.DiyCommon.IsNull(self.CurrentDiyTableModel.Description)
                 ? ""
                 : String(self.CurrentDiyTableModel.Description);
-            var suffix = recordTitle || tableTitle;
+            return String(recordTitle || tableTitle);
+        },
+        GetOpenTitle() {
+            var self = this;
+            var effectiveMode = self.UseViewSchemaDetail
+                ? "View"
+                : (["Add", "Insert"].includes(self.FormMode) ? "Add" : self.FormMode);
+            var modeTitle = self.$t("Msg." + normalizeFormOpenMode(effectiveMode, self.TableRowId));
+            var suffix = self.GetOpenTitleSuffix();
             return modeTitle + (suffix ? " - " + suffix : "");
         },
         // ========== 判断右侧面板是否显示 ==========

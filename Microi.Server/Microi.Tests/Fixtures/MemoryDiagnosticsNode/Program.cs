@@ -164,7 +164,7 @@ Check("Raw trace budget survives idle periods, repeated incidents and helper res
 });
 Check("Raw capture defers under host IO pressure and rechecks without dropping the incident", () =>
 {
-    static bool Parse(string stats) => Microi.MemoryDiagnostics.AllocationCollector.HasHighIoPressure(stats);
+    static bool Parse(string stats) => Microi.MemoryDiagnostics.HostIoPressure.IsHigh(stats);
     Assert(Parse("some avg10=39.64 avg60=17.15\nfull avg10=10.00 avg60=6.00 total=920\n"), "disk pressure was ignored");
     Assert(!Parse("some avg10=75.00\nfull avg10=9.99 avg60=30.10 total=920\n"), "wrong pressure metric");
     Assert(!Parse("full avg10=bogus\n") && !Parse(""), "unavailable pressure data became a permanent veto");

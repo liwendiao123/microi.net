@@ -479,6 +479,8 @@ export function normalizeAllMenuJson(data) {
         ['MenuBadgeEnabled', 'menuBadgeEnabled'],
         ['HideTableBanner', 'hideTableBanner'],
         ['HideFormBanner', 'hideFormBanner'],
+        ['HideFormFieldSearch', 'hideFormFieldSearch'],
+        ['HideFormRecordSearch', 'hideFormRecordSearch'],
         ['EnableViewSchema', 'enableViewSchema'],
         ['ViewConfigVersion', 'viewConfigVersion'],
     ];
@@ -490,7 +492,7 @@ export function normalizeAllMenuJson(data) {
             ? (raw ? 1 : 0)
             : getNumber(data, canonical, alias);
         if (value !== undefined)
-            result[canonical] = (canonical.endsWith('Enabled') || canonical.endsWith('Banner')) ? (value === 1 ? 1 : 0) : value;
+            result[canonical] = (canonical.endsWith('Enabled') || canonical.startsWith('Hide')) ? (value === 1 ? 1 : 0) : value;
         delete result[alias];
     }
     const headerKey = ['TableHeaders', 'tableHeaders'].find((candidate) => data[candidate] !== undefined);
@@ -2381,6 +2383,12 @@ function modulePayload(module, tableIdByName, moduleIdByName, fieldLookup) {
         HideFormBanner: typeof (module.hideFormBanner ?? module.HideFormBanner) === 'boolean'
             ? ((module.hideFormBanner ?? module.HideFormBanner) ? 1 : 0)
             : getNumber(module, 'hideFormBanner', 'HideFormBanner'),
+        HideFormFieldSearch: typeof (module.hideFormFieldSearch ?? module.HideFormFieldSearch) === 'boolean'
+            ? ((module.hideFormFieldSearch ?? module.HideFormFieldSearch) ? 1 : 0)
+            : getNumber(module, 'hideFormFieldSearch', 'HideFormFieldSearch'),
+        HideFormRecordSearch: typeof (module.hideFormRecordSearch ?? module.HideFormRecordSearch) === 'boolean'
+            ? ((module.hideFormRecordSearch ?? module.HideFormRecordSearch) ? 1 : 0)
+            : getNumber(module, 'hideFormRecordSearch', 'HideFormRecordSearch'),
         DefaultOrderBy: getExplicitJsonString(module, 'DefaultOrderBy') || resolvedFields.DefaultOrderBy,
         SqlWhere: getString(module, 'sqlWhere', 'SqlWhere'),
         SqlJoin: getString(module, 'sqlJoin', 'SqlJoin'),
@@ -3397,6 +3405,8 @@ export function manifestGuide(osClient) {
                 tableHeaders: 'Optional multilevel grid header groups, for example [{Label:"人数（人）",Fields:["Total","Male","Female"]}]. Fields must be visible, consecutive listFields. Nested groups use Children. Stored in sys_menu.TableHeaders; omitted keeps one header row.',
                 hideTableBanner: 'Set to 1 to hide the module grid top Banner and skip its metric API calls; omitted/0 keeps the Banner.',
                 hideFormBanner: 'Set to 1 to hide the module form top Banner and skip its metric API calls; omitted/0 keeps the Banner.',
+                hideFormFieldSearch: 'Set to 1 to hide the field locator in this module’s form; omitted/0 keeps it visible.',
+                hideFormRecordSearch: 'Set to 1 to hide the record search and switch control and its count in this module’s form; omitted/0 keeps them visible.',
                 searchFields: 'Field names/labels/ids for search controls. Produces SearchFieldIds object array. When omitted, generator chooses title/no/status/type/category/person/time fields.',
                 sortFields: 'Field names/labels/ids for sortable fields. Produces SortFieldIds. When omitted, generator chooses date/time, Sort and numeric business fields.',
                 hiddenFields: 'Field names/labels/ids to hide. Produces NotShowFields. When omitted, generator hides Id-like fields, foreign keys, system fields and layout/large controls.',
@@ -3948,7 +3958,7 @@ export function registerAdvancedTools(server, client, context) {
     });
     server.tool('microi_list_modules', `List menu modules for OsClient ${osClient}.`, { keyword: z.string().optional() }, async ({ keyword }) => apiText('Modules', await client.listModules(keyword)));
     server.tool('microi_get_module', `Get one menu module by ModuleId for OsClient ${osClient}.`, { moduleId: z.string() }, async ({ moduleId }) => apiText('Module Detail', await client.getModule(moduleId)));
-    server.tool('microi_update_module', `Incrementally update an existing menu module, including FieldPermissions v1 (Rules with Users/Roles/Departments/Jobs and Fields.Visible/Editable), TreeDragSortEnabled/TreeDragSortField, TableHeaders multirow groups [{Label,Fields:[visible consecutive field names]}], HideTableBanner/HideFormBanner (1 hides the corresponding top Banner), MenuBadgeEnabled/MenuBadgeApiEngineKey, ViewSchema, and button/tab JSON. DetailPageV8 用于详情打开前的微服务接管，须更新实际入口（含隐藏子表）模块；InFormV8 属于已打开表单的初始化，不用来替换详情。替换后显式return false，保留ParentV8/菜单/子表上下文及服务端权限。DataLogTitle/DataCommentTitle/DataVersionTitle 自定义表单右侧日志/评论/版本文字，最多100字符，空值恢复默认名称，需先升级模块引擎应用。OsClient ${osClient}. The tool validates JSON and verifies the saved fields by remote readback, including recovery after uncertain transport timeouts. Pass plain JSON arrays for TableHeaders/MoreBtns/FormBtns/PageTabs etc.; never Base64-encode them or bypass this tool with raw FormEngine/SQL writes.`, { module: jsonRecordSchema, confirmExecution: z.string().optional() }, async ({ module, confirmExecution }) => {
+    server.tool('microi_update_module', `Incrementally update an existing menu module, including FieldPermissions v1 (Rules with Users/Roles/Departments/Jobs and Fields.Visible/Editable), TreeDragSortEnabled/TreeDragSortField, TableHeaders multirow groups [{Label,Fields:[visible consecutive field names]}], HideTableBanner/HideFormBanner (1 hides the corresponding top Banner), HideFormFieldSearch/HideFormRecordSearch (1 hides the corresponding form search control), MenuBadgeEnabled/MenuBadgeApiEngineKey, ViewSchema, and button/tab JSON. DetailPageV8 用于详情打开前的微服务接管，须更新实际入口（含隐藏子表）模块；InFormV8 属于已打开表单的初始化，不用来替换详情。替换后显式return false，保留ParentV8/菜单/子表上下文及服务端权限。DataLogTitle/DataCommentTitle/DataVersionTitle 自定义表单右侧日志/评论/版本文字，最多100字符，空值恢复默认名称，需先升级模块引擎应用。OsClient ${osClient}. The tool validates JSON and verifies the saved fields by remote readback, including recovery after uncertain transport timeouts. Pass plain JSON arrays for TableHeaders/MoreBtns/FormBtns/PageTabs etc.; never Base64-encode them or bypass this tool with raw FormEngine/SQL writes.`, { module: jsonRecordSchema, confirmExecution: z.string().optional() }, async ({ module, confirmExecution }) => {
         const normalized = normalizeAllMenuJson(module);
         if (normalized.errors.length)
             return textResult(JSON.stringify(normalized, null, 2), true);

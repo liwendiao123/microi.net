@@ -208,6 +208,7 @@ MongoDB 恢复后，在同一时间窗比对租户 `sys_log_{OsClient}` 当前�
 - 诊断始终独立于 V8 内存/语句保护；不能为了留证默认开启 `V8Limit`，也不能把正常复杂业务报错当成问题已解决。
 - 先核对包含独立采集器的 API 二进制、可写持久 `logs` 卷和本机 .NET 诊断通道；仅升级商城微服务不代表底层已经上线。
 - 每 2 秒采样，完整检查点常态每 10 秒持久化，事故首末立即写入。独立采集器常态每 8 秒批量写入分配摘要，保留 2 秒窗口。用 `Evidence.SampleIntervalSeconds`、`Evidence.CheckpointIntervalSeconds`、`Collector.PublishIntervalSeconds` 和文件写入增量一起验证。API 被强杀后由独立采集器保存末段证据，再由重启节点恢复。极快崩溃、线程调度停顿、磁盘满或丢失会扩大末段缺口。
+- 分钟级同类压力在 90 秒静默窗内归入同一事故，持续约 15 分钟后封存。完整事故正文每 30 秒更新，Linux I/O PSI `full avg10` 达到 10% 时延长至 60 秒。新故障类型立即保存。核对 `Evidence.IncidentQuietWindowSeconds`、`Evidence.IncidentMaximumDurationSeconds`、`Evidence.IncidentWriteIntervalSeconds`、`Evidence.IncidentIoPressureWriteIntervalSeconds` 及每租户首末快照和同窗写入量。
 - 原始分配栈仅由事故触发，同一采集器至少间隔 10 分钟。Linux 宿主 I/O PSI `full avg10` 达到 10% 时延后，每 5 秒复核一次。`RawCaptureStatus` 和原始文件增量用于验收，等待期间继续采集摘要。只有已存在的原始片段可以提供退出后的完整栈。
 - 优化版使用执行边界计量与单独后台线程约 200 ms 身份刷新，不挂载诊断专用的 Jint 逐语句 Constraint，也不依赖可能耗尽的业务线程池定时回调。后台事件必须携带原始 OS 线程 Id 和递增版本；运行中长循环的实时分配看 EventPipe 样本，不能把边界累计值的暂时不变或身份刷新误判成业务没有分配/已经取得进展。
 - `Memory` 动作兼容不变；核对 `Executions.ObservationMode/IdentityRegistryOverflowCount/NativeThreadIdentityUnavailableCount/IdentityRefreshFailureCount` 和 `Collector.ObservedIdentityProtocolVersion/BackgroundIdentityRefreshes/RejectedStaleIdentityMarkers`。字段缺失按旧版/未知处理，不按零故障处理。性能数据与完整边界见下方内存诊断参考文件。
@@ -290,6 +291,7 @@ OSS/CDN 高费用、文件下载榜单和 NAS 分流还须读取
 
 - 现有 `microi-platform-service` 的系统日志页增加 CDN Tab；不另建同名应用。固定管理员入口为 `mci-cdn-manager`，内部 `mci-cdn-core / mci-cdn-aliyun / mci-cdn-worker` 均 `StopHttp=1`，四个引擎归 `app.microi.sys-log` 的 Managed 资源。
 - CDN 持久操作调度先在当前租户主库做参数化存在性查询。空轮次不得创建租约记录、获取或释放租约。发现待执行、超时待核实或已到期的操作时，仍使用原租约并在锁内回读。用 SQL digest 的租约写入差量和时间对照验证，另验新任务、软删除、其它租户、未到期和多节点竞争。
+- `ux_cdn_setting_domain` 重复时，回读当前租户、供应商和域名对应的唯一行。历史 Id 可与确定性 Id 不同，领取、续租、云适配器复核和释放都使用实际行及持有者。未知创建结果先回读；歧义、软删除或归属不符时保留失败。空轮次、历史租约和并发胜者须分别验证。
 - 通过当前租户 MCP 的 `microi_run_engine` 先查 `Capabilities`，再使用 `OriginRouting / Domains / Trend / Usage / CacheHit / OriginTraffic / Billing / StorageHealth / StorageLogs / Logs / LogDelivery / ReportList / Reports / Sls / Configs / Config / Rules / Operations`。现有执行、源码、元数据及发布工具已覆盖此模块，不为 CDN 新增旁路鉴权或通用 HTTP 代理。
 - 凭据优先级为当前租户 `Integration.Cdn.Aliyun.*` 完整私密组 → `Integration.Dns.Aliyun.*` 私密组 → 当前租户 SaaS 的兼容 DNS 字段。半组配置必须失败，不能混组或回退主租户。新增密钥写 `mci_system_setting` Secret，由可信后端解密到后端 `ServerPrivateSettings`；不返回原文。
 - 用量与金额分开：`Trend` 带宽点不能按小时积分冒充流量；`Usage(Field=traf)` 的字节量才用于流量合计，金额读取 `Billing`，禁止统一乘固定单价标为实际费用。`Usage` 接受 `UsageType`（不是平台保留参数 `Type`）、`DataProtocol`、`Field`、`Area`；流量/带宽只允许 all 类型与协议，请求数只允许 all 地区。UTC 起止时间与实际 `DataInterval` 必须保留；300/3600/86400 秒的 Usage 单次跨度分别不超过3/7/31天。`CacheHit/OriginTraffic` 同粒度跨度为3/31/366天，不传 Area，单位分别为百分比/字节。

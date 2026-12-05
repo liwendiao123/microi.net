@@ -36,7 +36,7 @@
 | `Collector.Status/Fresh/SampledAtUtc` | 陈旧/不可用时先说明采集缺口；心跳正常也不保证全部事件无损 |
 | `Collector.Error/LastCaptureError` | 核对 `diagnostics/Microi.MemoryDiagnostics.dll`、依赖、本机诊断连接与子进程权限 |
 | `Collector.CaptureMode/RawCaptureStatus/CompletedRawBytes/CompletedRawSegments/LastRawEndedAtUtc` | 分别核对在线统计、原始栈和等待原因。`RawPeriodicIntervalSeconds=0` 对应按事故抓取，至少间隔 10 分钟。`DeferredByIoPressure` 表示 Linux 的 I/O 全阻塞压力达到 10%，等待时摘要仍更新。计数仅含当前采集器已完成的原始片段，旧版本缺项表示未知。 |
-| `LastTenantEvidenceAtUtc`、`Stacks.CaptureWindows` | 新参与租户先留证，主租户按 10 秒节奏保存节点现场，其余租户至少间隔 1 分钟、每轮最多刷新 8 个既有参与者。终态覆盖参与者，退出排名的租户沿用最近独立证据。对齐各段实际起止时间与最后检查点。 |
+| `LastTenantEvidenceAtUtc`、`Stacks.CaptureWindows` | 新参与租户在本轮持久化时先留证，主租户的事故正文通常每 30 秒更新，I/O 高压时每 60 秒更新。其余租户至少间隔 1 分钟，每轮最多刷新 8 个既有参与者。终态覆盖参与者，退出排名的租户沿用最近独立证据。 |
 | `Collector.LostEvents/OverflowSamples/UnattributedEstimatedBytes` | 丢事件、溢出和无归属量同时报告，不把未知量分摊给热点接口 |
 | `Executions.RegistryOverflowCount` | 活动执行登记有硬容量，溢出时不能声称清单完整 |
 | `Evidence.LocalStorageError/DroppedUnuploadedFiles` | 写盘失败与预算淘汰影响能否事后恢复；磁盘满优先排查 |
@@ -46,6 +46,10 @@
 | 事故 `Stacks` / `Evidence.StackQuality` | 报告缺栈样本、截断、丢事件；部分证据不能称为完整分配栈 |
 
 内存采样每 2 秒一次，保留约 2 分钟压力窗口。完整检查点常态每 10 秒落盘，事故开始和结束时立即写入。分配摘要常态每 8 秒落盘，保留其中各个 2 秒窗口。共享保留 14 天，本机历史预算为 256 MiB。原始片段单段最多 64 MiB，保留最近两段，加上正在写入的一段最多 192 MiB。主体达到 16 MiB 就提前收尾，EventPipe 缓冲固定 64 MiB。完整 API 的 rundown 实测约 35 MiB，原 16/32 MiB 缓冲会丢事件。验收还需运行完整 API，并记录实际写入字节与次数。极快退出、调度阻塞、卷丢失、磁盘满和早期崩溃可能扩大缺口。整个容器退出后尝试尾段与前段恢复，并保留 `MissingStackSamples/Truncated`。
+
+周期性同类压力在 90 秒静默窗内延续同一事故，持续约 15 分钟后封存。
+新的故障类型立即保留，采样暂停跨过静默窗时先封存旧事故再记录当前信号。
+对比分阶段写盘时，同时核对进程采样、租户首末快照和真实任务完成数。
 
 租户事故正文单独持久化，列表摘要是从正文生成的缓存，采用临时文件原子替换。重启后摘要缺失、损坏或早于正文时，列表和参与租户恢复按原租户和事故编号回读正文。排查写盘时分别计数节点检查点、租户事故正文、派生摘要和日志暂存的文件同步，并报告同窗的样本数与等待时长。采样只输出类别和计数。
 

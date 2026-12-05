@@ -2,6 +2,11 @@ import { normalizeLayoutDescriptionMode } from "./utils/layout-description.js";
 
 const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
 
+// 旧租户没有该列，旧表也可能尚未配置。两种情况使用同一个默认样式。
+export function resolveFormStyle(value) {
+    return typeof value === "string" && value.trim().toLowerCase() === "card" ? "Card" : "Table";
+}
+
 export const DEFAULT_FORM_PRESENTATION_TEXT = {
     sections: "表单分组",
     formInformation: "表单信息",

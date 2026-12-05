@@ -21,7 +21,7 @@
     {
       "TableName": "diy_table",
       "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
-      "DDL": "CREATE TABLE IF NOT EXISTS `diy_table` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Unlimited` int NULL COMMENT 'V8无运行限制',\n  `Remark` mediumtext NULL COMMENT '表说明/备注',\n  `EnableTrash` int NULL COMMENT '启用回收站',\n  `EnableDataVersion` int NULL COMMENT '启用数据版本',\n  `DataLogRole` mediumtext NULL COMMENT '数据日志权限',\n  `DisplayDefaultField` int NULL COMMENT '显示默认字段',\n  `EnableDataComment` int NULL COMMENT '启用数据评论',\n  `DataSourceId` varchar(36) NULL,\n  `ReportId` varchar(36) NULL COMMENT '报表引擎Id',\n  `ReportName` varchar(100) NULL COMMENT '报表引擎',\n  `EnableDataLog` int NULL COMMENT '启用数据日志',\n  `DataBaseName` varchar(100) NULL COMMENT '所属数据库',\n  `DataBaseId` varchar(36) NULL,\n  `SubmitAfterServerV8` mediumtext NULL COMMENT '后端表单提交后V8事件',\n  `SubmitBeforeServerV8` mediumtext NULL COMMENT '后端表单提交前V8事件',\n  `RowAction` mediumtext NULL,\n  `OutFormV8` mediumtext NULL COMMENT '前端表单提交后V8事件',\n  `Column` int(11) NULL COMMENT '电脑端布局',\n  `InputBorderStyle` varchar(255) NULL COMMENT '输入框样式',\n  `DataEncryptSave` int NULL COMMENT '数据加密存储',\n  `TableTabs` mediumtext NULL COMMENT '表单分组',\n  `ApiReplace` mediumtext NULL COMMENT '接口替换',\n  `IsAnonymousRead` int NULL COMMENT '允许匿名读取',\n  `FieldBorder` varchar(255) NULL,\n  `Description` mediumtext NULL COMMENT '表中文名',\n  `Tabs` mediumtext NULL COMMENT '表单分组',\n  `BindRole` mediumtext NULL COMMENT '访问权限',\n  `TableTabsPosition` varchar(255) NULL,\n  `TabsPosition` varchar(255) NULL COMMENT '分组标签位置',\n  `Name` varchar(255) NULL COMMENT '表名',\n  `TreeParentFields` mediumtext NULL COMMENT '完整父级列',\n  `TreeHasChildren` varchar(50) NULL COMMENT '是否有子级列',\n  `ServerDataV8` mediumtext NULL COMMENT '后端数据处理V8事件',\n  `IsTree` int NULL COMMENT '树形结构',\n  `FormOpenWidth` varchar(255) NULL COMMENT '弹窗/抽屉宽度',\n  `DisableFormMaskBlur` int NULL COMMENT '关闭表单遮罩毛玻璃',\n  `TableArticle` mediumtext NULL,\n  `DataEncryptTransfer` int NULL,\n  `InFormV8` mediumtext NULL COMMENT '前端表单进入V8事件',\n  `TreeParentField` varchar(50) NULL COMMENT '父级列',\n  `TreeLazy` int NULL COMMENT '树形懒加载',\n  `FormArticle` mediumtext NULL,\n  `EnableCache` int NULL,\n  `IsAnonymousAdd` int NULL COMMENT '允许匿名新增',\n  `CacheParentKey` varchar(255) NULL,\n  `FormOpenType` varchar(255) NULL COMMENT '表单打开方式',\n  `SubmitFormV8` mediumtext NULL COMMENT '前端表单提交前V8事件',\n  `FormLabelPosition` varchar(255) NULL COMMENT '标签对齐方式',\n  `FormPresentation` mediumtext NULL COMMENT '表单工作台展示配置',\n  `V8Limit` int NULL COMMENT 'V8运行限制',\n  `FormPresentationMode` varchar(50) NULL COMMENT '表单呈现模式',\n  `FormPresentationDensity` varchar(50) NULL COMMENT '表单信息密度',\n  `FormNavigationTitle` varchar(255) NULL COMMENT '分组导航标题',\n  `FormNavigationCountText` varchar(255) NULL COMMENT '分组数量文案',\n  `FormSectionNavigation` varchar(50) NULL COMMENT '分组导航方式',\n  `FormSectionEyebrow` varchar(255) NULL COMMENT '分组眉题',\n  `FormRequiredCountText` varchar(255) NULL COMMENT '必填数量文案',\n  `FormWorkbenchEyebrow` varchar(255) NULL COMMENT '工作台眉题',\n  `FormWorkbenchDescription` mediumtext NULL COMMENT '工作台说明',\n  `FormNavigationFooterTitle` varchar(255) NULL COMMENT '导航底部标题',\n  `FormNavigationFooterHtml` mediumtext NULL COMMENT '导航底部说明',\n  `FormRecordSelectorPlaceholder` varchar(255) NULL COMMENT '记录选择器占位文字',\n  `FormRecordSelectorLabelFields` mediumtext NULL COMMENT '记录选择器显示字段',\n  `FormBannerEnabled` int NULL COMMENT '显示表单Banner',\n  `FormBannerTitleField` varchar(100) NULL COMMENT 'Banner标题字段',\n  `FormBannerSubtitleField` varchar(100) NULL COMMENT 'Banner副标题字段',\n  `FormBannerImageField` varchar(100) NULL COMMENT 'Banner图片字段',\n  `FormBannerIcon` varchar(100) NULL COMMENT 'Banner图标',\n  `FormBannerBackgroundField` varchar(100) NULL COMMENT 'Banner背景字段',\n  `FormBannerTagFields` mediumtext NULL COMMENT 'Banner标签字段',\n  `FormBannerMetrics` mediumtext NULL COMMENT 'Banner统计项',\n  `ReadPrimary` int NULL COMMENT '主库读取',\n  `FieldDescriptionMode` varchar(20) NULL COMMENT '字段说明模式',\n  `DataLogBeforeClientV8` mediumtext NULL COMMENT '前端数据日志写入前V8事件',\n  `DataLogBeforeServerV8` mediumtext NULL COMMENT '后端数据日志写入前V8事件',\n  `DataLogAfterServerV8` mediumtext NULL COMMENT '后端数据日志写入后V8事件',\n  `DataLogAfterClientV8` mediumtext NULL COMMENT '前端数据日志写入后V8事件',\n  `DataCommentBeforeClientV8` mediumtext NULL COMMENT '前端数据评论写入前V8事件',\n  `DataCommentBeforeServerV8` mediumtext NULL COMMENT '后端数据评论写入前V8事件',\n  `DataCommentAfterServerV8` mediumtext NULL COMMENT '后端数据评论写入后V8事件',\n  `DataCommentAfterClientV8` mediumtext NULL COMMENT '前端数据评论写入后V8事件',\n  `DataVersionBeforeClientV8` mediumtext NULL COMMENT '前端数据版本写入前V8事件',\n  `DataVersionBeforeServerV8` mediumtext NULL COMMENT '后端数据版本写入前V8事件',\n  `DataVersionAfterServerV8` mediumtext NULL COMMENT '后端数据版本写入后V8事件',\n  `DataVersionAfterClientV8` mediumtext NULL COMMENT '前端数据版本写入后V8事件',\n  `FormOpenHeight` varchar(255) NULL COMMENT '弹窗高度'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
+      "DDL": "CREATE TABLE IF NOT EXISTS `diy_table` (\n  `Id` varchar(36) NOT NULL PRIMARY KEY,\n  `CreateTime` datetime NULL COMMENT '创建时间',\n  `UpdateTime` datetime NULL COMMENT '修改时间',\n  `UserId` varchar(36) NULL COMMENT '创建人Id',\n  `UserName` varchar(255) NULL COMMENT '创建人',\n  `IsDeleted` int NULL COMMENT '是否已删除',\n  `V8Unlimited` int NULL COMMENT 'V8无运行限制',\n  `Remark` mediumtext NULL COMMENT '表说明/备注',\n  `EnableTrash` int NULL COMMENT '启用回收站',\n  `EnableDataVersion` int NULL COMMENT '启用数据版本',\n  `DataLogRole` mediumtext NULL COMMENT '数据日志权限',\n  `DisplayDefaultField` int NULL COMMENT '显示默认字段',\n  `EnableDataComment` int NULL COMMENT '启用数据评论',\n  `DataSourceId` varchar(36) NULL,\n  `ReportId` varchar(36) NULL COMMENT '报表引擎Id',\n  `ReportName` varchar(100) NULL COMMENT '报表引擎',\n  `EnableDataLog` int NULL COMMENT '启用数据日志',\n  `DataBaseName` varchar(100) NULL COMMENT '所属数据库',\n  `DataBaseId` varchar(36) NULL,\n  `SubmitAfterServerV8` mediumtext NULL COMMENT '后端表单提交后V8事件',\n  `SubmitBeforeServerV8` mediumtext NULL COMMENT '后端表单提交前V8事件',\n  `RowAction` mediumtext NULL,\n  `OutFormV8` mediumtext NULL COMMENT '前端表单提交后V8事件',\n  `Column` int(11) NULL COMMENT '电脑端布局',\n  `InputBorderStyle` varchar(255) NULL COMMENT '输入框样式',\n  `DataEncryptSave` int NULL COMMENT '数据加密存储',\n  `TableTabs` mediumtext NULL COMMENT '表单分组',\n  `ApiReplace` mediumtext NULL COMMENT '接口替换',\n  `IsAnonymousRead` int NULL COMMENT '允许匿名读取',\n  `FieldBorder` varchar(255) NULL,\n  `Description` mediumtext NULL COMMENT '表中文名',\n  `Tabs` mediumtext NULL COMMENT '表单分组',\n  `BindRole` mediumtext NULL COMMENT '访问权限',\n  `TableTabsPosition` varchar(255) NULL,\n  `TabsPosition` varchar(255) NULL COMMENT '分组标签位置',\n  `Name` varchar(255) NULL COMMENT '表名',\n  `TreeParentFields` mediumtext NULL COMMENT '完整父级列',\n  `TreeHasChildren` varchar(50) NULL COMMENT '是否有子级列',\n  `ServerDataV8` mediumtext NULL COMMENT '后端数据处理V8事件',\n  `IsTree` int NULL COMMENT '树形结构',\n  `FormOpenWidth` varchar(255) NULL COMMENT '弹窗/抽屉宽度',\n  `DisableFormMaskBlur` int NULL COMMENT '关闭表单遮罩毛玻璃',\n  `TableArticle` mediumtext NULL,\n  `DataEncryptTransfer` int NULL,\n  `InFormV8` mediumtext NULL COMMENT '前端表单进入V8事件',\n  `TreeParentField` varchar(50) NULL COMMENT '父级列',\n  `TreeLazy` int NULL COMMENT '树形懒加载',\n  `FormArticle` mediumtext NULL,\n  `EnableCache` int NULL,\n  `IsAnonymousAdd` int NULL COMMENT '允许匿名新增',\n  `CacheParentKey` varchar(255) NULL,\n  `FormOpenType` varchar(255) NULL COMMENT '表单打开方式',\n  `SubmitFormV8` mediumtext NULL COMMENT '前端表单提交前V8事件',\n  `FormLabelPosition` varchar(255) NULL COMMENT '标签对齐方式',\n  `FormPresentation` mediumtext NULL COMMENT '表单工作台展示配置',\n  `V8Limit` int NULL COMMENT 'V8运行限制',\n  `FormPresentationMode` varchar(50) NULL COMMENT '表单呈现模式',\n  `FormPresentationDensity` varchar(50) NULL COMMENT '表单信息密度',\n  `FormNavigationTitle` varchar(255) NULL COMMENT '分组导航标题',\n  `FormNavigationCountText` varchar(255) NULL COMMENT '分组数量文案',\n  `FormSectionNavigation` varchar(50) NULL COMMENT '分组导航方式',\n  `FormSectionEyebrow` varchar(255) NULL COMMENT '分组眉题',\n  `FormRequiredCountText` varchar(255) NULL COMMENT '必填数量文案',\n  `FormWorkbenchEyebrow` varchar(255) NULL COMMENT '工作台眉题',\n  `FormWorkbenchDescription` mediumtext NULL COMMENT '工作台说明',\n  `FormNavigationFooterTitle` varchar(255) NULL COMMENT '导航底部标题',\n  `FormNavigationFooterHtml` mediumtext NULL COMMENT '导航底部说明',\n  `FormRecordSelectorPlaceholder` varchar(255) NULL COMMENT '记录选择器占位文字',\n  `FormRecordSelectorLabelFields` mediumtext NULL COMMENT '记录选择器显示字段',\n  `FormBannerEnabled` int NULL COMMENT '显示表单Banner',\n  `FormBannerTitleField` varchar(100) NULL COMMENT 'Banner标题字段',\n  `FormBannerSubtitleField` varchar(100) NULL COMMENT 'Banner副标题字段',\n  `FormBannerImageField` varchar(100) NULL COMMENT 'Banner图片字段',\n  `FormBannerIcon` varchar(100) NULL COMMENT 'Banner图标',\n  `FormBannerBackgroundField` varchar(100) NULL COMMENT 'Banner背景字段',\n  `FormBannerTagFields` mediumtext NULL COMMENT 'Banner标签字段',\n  `FormBannerMetrics` mediumtext NULL COMMENT 'Banner统计项',\n  `ReadPrimary` int NULL COMMENT '主库读取',\n  `FieldDescriptionMode` varchar(20) NULL COMMENT '字段说明模式',\n  `DataLogBeforeClientV8` mediumtext NULL COMMENT '前端数据日志写入前V8事件',\n  `DataLogBeforeServerV8` mediumtext NULL COMMENT '后端数据日志写入前V8事件',\n  `DataLogAfterServerV8` mediumtext NULL COMMENT '后端数据日志写入后V8事件',\n  `DataLogAfterClientV8` mediumtext NULL COMMENT '前端数据日志写入后V8事件',\n  `DataCommentBeforeClientV8` mediumtext NULL COMMENT '前端数据评论写入前V8事件',\n  `DataCommentBeforeServerV8` mediumtext NULL COMMENT '后端数据评论写入前V8事件',\n  `DataCommentAfterServerV8` mediumtext NULL COMMENT '后端数据评论写入后V8事件',\n  `DataCommentAfterClientV8` mediumtext NULL COMMENT '前端数据评论写入后V8事件',\n  `DataVersionBeforeClientV8` mediumtext NULL COMMENT '前端数据版本写入前V8事件',\n  `DataVersionBeforeServerV8` mediumtext NULL COMMENT '后端数据版本写入前V8事件',\n  `DataVersionAfterServerV8` mediumtext NULL COMMENT '后端数据版本写入后V8事件',\n  `DataVersionAfterClientV8` mediumtext NULL COMMENT '前端数据版本写入后V8事件',\n  `FormOpenHeight` varchar(255) NULL COMMENT '弹窗高度',\n  `FormStyle` varchar(25) NULL COMMENT '表单样式'\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;"
     },
     {
       "TableName": "sys_microiservice",
@@ -3748,6 +3748,18 @@
       "COLUMN_KEY": "",
       "EXTRA": "",
       "ORDINAL_POSITION": 10
+    },
+    {
+      "TABLE_NAME": "diy_table",
+      "COLUMN_NAME": "FormStyle",
+      "COLUMN_TYPE": "varchar(25)",
+      "DATA_TYPE": "varchar",
+      "IS_NULLABLE": "YES",
+      "COLUMN_DEFAULT": null,
+      "COLUMN_COMMENT": "表单样式",
+      "COLUMN_KEY": "",
+      "EXTRA": "",
+      "ORDINAL_POSITION": 99
     },
     {
       "TABLE_NAME": "sys_menu",
@@ -17457,6 +17469,31 @@
       "Config": "{}",
       "FormWidth": null,
       "TableWidth": 120
+    },
+    {
+      "TableName": "diy_table",
+      "AppVisible": 0,
+      "Tab": "a1b2c3d4-1111-4a11-8111-000000000001",
+      "Type": "varchar(25)",
+      "Name": "FormStyle",
+      "InTableEdit": 0,
+      "Unique": 0,
+      "NameConfirm": 0,
+      "TableWidth": 130,
+      "Config": "{\"DataSource\":\"KeyValue\",\"SelectLabel\":\"Value\",\"SelectSaveField\":\"Key\",\"SelectSaveFormat\":\"Text\",\"EnableSearch\":false,\"DataSourceSqlRemote\":false}",
+      "TableId": "39bc4abe-98ee-46a7-b9d1-a7d649691193",
+      "Readonly": 0,
+      "Encrypt": 0,
+      "DefaultValue": "Table",
+      "Component": "Radio",
+      "Description": "表格式采用紧凑的标签与值网格，卡片式采用卡片布局。留空使用表格式。查看状态展示字段值，编辑状态显示录入控件。",
+      "Visible": 1,
+      "Data": "[{\"Key\":\"Table\",\"Value\":\"表格式（默认）\"},{\"Key\":\"Card\",\"Value\":\"卡片式\"}]",
+      "Sort": 1455,
+      "NotEmpty": 0,
+      "Label": "表单样式",
+      "Id": "01M939BC6MTNXDTN3ENNGYMWVX",
+      "CreateTime": "2026-12-05 22:22:29"
     },
     {
       "Id": "01KS68M8VHK2AF8Q0DVMDCC9Q3",

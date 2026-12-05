@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Diagnostics.Tracing;
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.Diagnostics.NETCore.Client;
 using Microsoft.Diagnostics.Tracing;
@@ -140,36 +139,13 @@ public sealed class AllocationCollector(int pid, long startedTicks, string bootI
             _rawCaptureStatus = "CoolingDown";
             return null;
         }
-        if (_schedule.ShouldDeferForIoPressure(now, HasHighHostIoPressure))
+        if (_schedule.ShouldDeferForIoPressure(now, HostIoPressure.IsHigh))
         {
             // 堵塞时继续汇总 IPC 事件。保留待处理事故，等磁盘缓和后再切换到原始栈取证。
             _rawCaptureStatus = "DeferredByIoPressure";
             return null;
         }
         return request;
-    }
-
-    private static bool HasHighHostIoPressure()
-    {
-        if (!OperatingSystem.IsLinux()) return false;
-        try { return HasHighIoPressure(File.ReadAllText("/proc/pressure/io")); }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
-
-    internal static bool HasHighIoPressure(string value)
-    {
-        foreach (var line in value.AsSpan().EnumerateLines())
-        {
-            const string prefix = "full avg10=";
-            if (!line.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            var field = line[prefix.Length..];
-            var space = field.IndexOf(' ');
-            if (space >= 0) field = field[..space];
-            return double.TryParse(field, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var percent)
-                && percent >= 10 && percent <= 100;
-        }
-        return false;
     }
 
     internal async Task CollectSessionAsync(bool persistRaw, string? captureId)

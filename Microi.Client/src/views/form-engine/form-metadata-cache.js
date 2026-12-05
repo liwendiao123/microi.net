@@ -158,14 +158,30 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
         }
     }
 
-    function invalidate(context) {
-        if (!useScope(context)) return;
-        remove(context.key);
-        pending.delete(context.key);
-        if (queued?.context.key === context.key) queued = null;
+    function discard(key) {
+        remove(key);
+        pending.delete(key);
+        if (queued?.context.key === key) queued = null;
     }
 
-    return { peek, load, prefetch, invalidate };
+    function invalidate(context) {
+        if (!useScope(context)) return;
+        discard(context.key);
+    }
+
+    function invalidateTable(savedScope, tableId) {
+        if (!savedScope || savedScope !== scope || !tableId) return;
+        const id = String(tableId).toLowerCase();
+        // 同一张表可被多个菜单引用。保存设计后连同在途旧配置一起失效。
+        const keys = new Set([...entries.keys(), ...pending.keys()]);
+        if (queued) keys.add(queued.context.key);
+        for (const key of keys) {
+            if (JSON.parse(key)[0].toLowerCase() === id) discard(key);
+        }
+        scheduleExpiry();
+    }
+
+    return { peek, load, prefetch, invalidate, invalidateTable };
 }
 
 export const formMetadataCache = createFormMetadataCache();

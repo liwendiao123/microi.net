@@ -4,9 +4,8 @@ import { getFormFieldDisplayValue } from "../field-display-value.js";
 const NATIVE_LAYOUT_COMPONENTS = new Set(["CollapseGroup", "Tabs", "Divider"]);
 const VIEW_COMPONENTS_REQUIRING_RUNTIME = new Set([
     "Button", "Divider", "CollapseGroup", "Tabs", "Alert", "StaticText", "Html",
-    "RichText", "CodeEditor", "JsonTable", "ImgUpload", "FileUpload", "TableChild",
-    "Map", "MapArea", "Qrcode", "FontAwesome", "DevComponent", "Rate", "Progress",
-    "Slider", "ColorPicker"
+    "RichText", "JsonTable", "ImgUpload", "FileUpload", "TableChild",
+    "Map", "MapArea", "Qrcode", "FontAwesome", "DevComponent"
 ]);
 
 export default {
@@ -28,6 +27,7 @@ export default {
             // 首帧允许纯布局组件绘制边界，编辑器、数据子表和业务模板等到详情就绪后挂载。
             if (this.ListFormPreview) return customized || !NATIVE_LAYOUT_COMPONENTS.has(field.Component);
             if (this.FormMode !== "View" || customized) return false;
+            // 文件、子表及其它专用展示继续使用自身的查看态，录入控件和代码编辑器用值渲染。
             return !VIEW_COMPONENTS_REQUIRING_RUNTIME.has(field.Component);
         },
         async GetDiyFieldListObjectFunc(field) {

@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-04 22:55:57
+# 版本：v2026-12-06 00:11:12
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -1348,7 +1348,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-04 22:55:57"
+SCRIPT_VERSION="v2026-12-06 00:11:12"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -4781,20 +4781,65 @@ MYSQL8ONLY
 }
 
 # 只读升级盘点：只输出资源白名单，不读取 Env/密码，不改 Compose/重启策略或宿主限制。
+audit_cgroup_v2_ancestors() {
+  local root="$1" relative="$2" directory current high maximum cpu_quota
+  local local_events memory_stats cpu_stats io_full
+  while [ "${relative}" != / ]; do
+    if [[ -n "${audited_cgroups[$relative]:-}" ]]; then
+      break
+    fi
+    directory="${root}${relative}"
+    # Compose 只显示叶级声明值。内核在父层执行共享回收和节流，同一父池只读取一次。
+    if [ -d "${directory}" ]; then
+      if ! IFS= read -r current 2>/dev/null < "${directory}/memory.current"; then current=unavailable; fi
+      if ! IFS= read -r high 2>/dev/null < "${directory}/memory.high"; then high=unavailable; fi
+      if ! IFS= read -r maximum 2>/dev/null < "${directory}/memory.max"; then maximum=unavailable; fi
+      if ! IFS= read -r cpu_quota 2>/dev/null < "${directory}/cpu.max"; then cpu_quota=unavailable; fi
+      local_events=$(awk '$1 ~ /^(high|max|oom|oom_kill)$/ { printf " %s=%s", $1, $2 }' "${directory}/memory.events.local" 2>/dev/null) || local_events=
+      memory_stats=$(awk '$1 ~ /^(anon|file|workingset_refault_file|pgscan_direct)$/ { printf " %s=%s", $1, $2 }' "${directory}/memory.stat" 2>/dev/null) || memory_stats=
+      cpu_stats=$(awk '$1 ~ /^(nr_periods|nr_throttled|throttled_usec)$/ { printf " %s=%s", $1, $2 }' "${directory}/cpu.stat" 2>/dev/null) || cpu_stats=
+      io_full=$(awk '$1 == "full" { sub(/^full /, ""); print; exit }' "${directory}/io.pressure" 2>/dev/null) || io_full=
+      printf '  Cgroup=%s MemoryCurrentBytes=%s MemoryHighBytes=%s MemoryMaxBytes=%s CpuMax=%s\n' \
+        "${relative}" "${current}" "${high}" "${maximum}" "${cpu_quota}"
+      printf '    MemoryEventsLocal:%s; MemoryStat:%s; CpuStat:%s; IoPressureFull=%s\n' \
+        "${local_events:- unavailable}" "${memory_stats:- unavailable}" "${cpu_stats:- unavailable}" "${io_full:-unavailable}"
+    fi
+    audited_cgroups["${relative}"]=1
+    relative="${relative%/*}"
+    relative="${relative:-/}"
+  done
+}
+
 audit_existing_resource_limits() {
-  local names cname details memory parent host_memory
+  local cgroup_root="${1:-/sys/fs/cgroup}" proc_root="${2:-/proc}"
+  local names cname details memory swap parent oom status pid host_memory actual_cgroup
+  local -A audited_cgroups=()
   host_memory=$(awk '/^(MemTotal|MemAvailable|SwapTotal):/ { sub(/:$/, "", $1); printf "  %s=%s %s\n", $1, $2, $3 }' /proc/meminfo 2>/dev/null) || host_memory=
   names=$(docker ps -a --format '{{.Names}}') || return 1
   echo 'Microi：宿主和 Docker 资源审计（只读；Memory=0 表示没有容器内存硬帽）：'
   printf '%s\n' "${host_memory:-  宿主内存与 Swap 指标不可用。}"
+  if [ ! -r "${cgroup_root}/cgroup.controllers" ]; then
+    echo 'Microi：cgroup v2 控制器不可见，当前仅有容器声明的限额。'
+  fi
   # 存量编排可自定义容器名，同机服务也占用共享宿主预算，因此不按吾码命名前缀筛选。
   while IFS= read -r cname; do
     [ -n "${cname}" ] || continue
-    details=$(docker inspect "${cname}" --format '{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{.HostConfig.CgroupParent}}|{{.State.OOMKilled}}|{{.State.Status}}') || return 1
-    IFS='|' read -r memory _ parent _ <<< "${details}"
-    printf '  %s MemoryBytes|MemorySwapBytes|CgroupParent|OOMKilled|Status=%s\n' "${cname}" "${details}"
+    details=$(docker inspect "${cname}" --format '{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{.HostConfig.CgroupParent}}|{{.State.OOMKilled}}|{{.State.Status}}|{{.State.Pid}}') || return 1
+    IFS='|' read -r memory swap parent oom status pid <<< "${details}"
+    printf '  %s MemoryBytes|MemorySwapBytes|CgroupParent|OOMKilled|Status=%s|%s|%s|%s|%s\n' \
+      "${cname}" "${memory}" "${swap}" "${parent}" "${oom}" "${status}"
     if [ "${memory}" = '0' ] || [ -z "${parent}" ]; then
       echo '  提示：未配置单容器内存硬帽或显式 CgroupParent，需结合运行状态和宿主实际 cgroup 核对预算。'
+    fi
+    if [ -r "${cgroup_root}/cgroup.controllers" ] && [[ "${pid}" =~ ^[1-9][0-9]*$ ]]; then
+      actual_cgroup=$(awk '/^0::\// { print substr($0, 4); exit }' "${proc_root}/${pid}/cgroup" 2>/dev/null) || actual_cgroup=
+      if [[ "${actual_cgroup}" == /* ]] && [[ "${actual_cgroup}/" != *'/../'* && "${actual_cgroup}/" != *'/./'* ]] \
+        && [ -d "${cgroup_root}${actual_cgroup}" ]; then
+        printf '  %s ActualCgroup=%s\n' "${cname}" "${actual_cgroup}"
+        audit_cgroup_v2_ancestors "${cgroup_root}" "${actual_cgroup}"
+      else
+        printf '  %s ActualCgroup=unavailable\n' "${cname}"
+      fi
     fi
   done <<< "${names}"
   echo 'Microi：请结合非 Docker 进程、外部依赖和历史峰值评估容量。OOMKilled 仅反映当前保留的容器状态。'

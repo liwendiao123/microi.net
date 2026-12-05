@@ -1,0 +1,318 @@
+.itdos-diy-form.diy-form--table-style {
+    --mci-form-table-line: var(--mci-border-color, var(--el-border-color-lighter));
+    --mci-form-table-surface: var(--mci-bg-card, var(--el-bg-color));
+    --mci-form-table-label: color-mix(in srgb, var(--el-fill-color-light) 65%, var(--mci-form-table-surface));
+    --mci-form-table-accent: var(--mci-color-primary-on-surface, var(--el-color-primary));
+    --mci-form-table-tab-selection: color-mix(in srgb, var(--mci-form-table-accent) 10%, var(--mci-form-table-surface));
+    --mci-form-table-tab-border: color-mix(in srgb, var(--mci-form-table-accent) 30%, var(--mci-form-table-line));
+    --mci-form-table-font: var(--mci-ui-base-font, 13px);
+    --mci-form-table-label-width: min(calc(9.25 * var(--mci-form-table-font)), 38%);
+    --mci-form-table-cell-inline-padding: var(--mci-space-2, 8px);
+    --mci-form-table-cell-block-padding: var(--mci-ui-table-cell-padding, 4px);
+    --mci-form-table-row-height: calc(var(--mci-ui-label-height, 28px) + 2 * var(--mci-form-table-cell-block-padding));
+
+    > .diy-form-presentation-layout.is-control-center {
+        gap: var(--mci-ui-form-gap, 8px);
+    }
+
+    // 复用正式表单的字段顺序、可见性、分组和渲染节点。容器变窄时重排同一组字段。
+    > .diy-form-presentation-layout > .diy-form-presentation-main {
+        container: diy-tabular-form / inline-size;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    > .diy-form-presentation-layout > .diy-form-presentation-main > .diy-form-section-head {
+        min-height: 0;
+        margin-block-end: var(--mci-space-1, 4px);
+        padding: var(--mci-space-1, 4px) 0;
+        border: 0;
+
+        .diy-form-section-head__icon,
+        .diy-form-section-head__eyebrow { display: none; }
+        h3 {
+            margin: 0;
+            font-size: var(--mci-form-table-font);
+            line-height: 1.4;
+        }
+    }
+
+    > .diy-form-presentation-layout > .diy-form-section-nav {
+        gap: var(--mci-space-1, 4px);
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+
+        .diy-form-section-nav__items { gap: var(--mci-space-1, 4px); }
+        .diy-form-section-nav__item {
+            position: relative;
+            min-width: 0;
+            min-height: var(--mci-ui-tab-height, 34px);
+            gap: var(--mci-space-1, 4px);
+            padding: var(--mci-space-1, 4px) var(--mci-space-3, 12px);
+            border: 0;
+            border-radius: min(4px, var(--mci-shape-button, 4px));
+            color: var(--el-text-color-regular);
+        }
+        .diy-form-section-nav__item:hover:not(.active) {
+            background: var(--el-fill-color-light);
+            box-shadow: none;
+        }
+        .diy-form-section-nav__item.active {
+            color: var(--mci-form-table-accent);
+            background: var(--mci-form-table-tab-selection);
+            box-shadow: inset 0 0 0 1px var(--mci-form-table-tab-border);
+        }
+        .diy-form-section-nav__activate:focus-visible { outline-color: var(--mci-form-table-accent); }
+        .diy-form-section-nav__icon {
+            width: 1em;
+            height: 1em;
+            flex-basis: 1em;
+            background: transparent;
+        }
+        .diy-form-section-nav__copy b {
+            font-size: var(--mci-form-table-font);
+            font-weight: 500;
+        }
+        .diy-form-section-nav__item.active .diy-form-section-nav__copy b { font-weight: 650; }
+    }
+
+    > .diy-form-presentation-layout:is(.section-nav-top, .section-nav-bottom) > .diy-form-section-nav {
+        .diy-form-section-nav__item.active::before { display: none; }
+    }
+
+    // 显式使用原生 Tab 的表单也沿用选中表面，继续由 Element Plus 处理焦点、滚动和切换。
+    > .diy-form-presentation-layout > .diy-form-presentation-main >
+    :deep(.mci-tabs--form:is(.el-tabs--top, .el-tabs--bottom) > .el-tabs__header) {
+        margin-block: var(--mci-space-1, 4px);
+
+        .el-tabs__nav { gap: var(--mci-space-1, 4px); }
+        .el-tabs__nav-wrap::after,
+        .el-tabs__active-bar,
+        .el-tabs__item::before { display: none; }
+
+        .el-tabs__item {
+            min-height: var(--mci-ui-tab-height, 34px);
+            padding-inline: var(--mci-space-3, 12px);
+            border-radius: min(4px, var(--mci-shape-button, 4px));
+            font-weight: 500;
+        }
+        .el-tabs__item:hover:not(.is-active, .is-disabled) { background: var(--el-fill-color-light); }
+        .el-tabs__item.is-active {
+            color: var(--mci-form-table-accent) !important;
+            background: var(--mci-form-table-tab-selection);
+            box-shadow: inset 0 0 0 1px var(--mci-form-table-tab-border);
+            font-weight: 650;
+        }
+        .el-tabs__item:focus-visible {
+            outline: 2px solid var(--mci-form-table-accent);
+            outline-offset: -2px;
+        }
+    }
+
+    // 表格式子表用跨整行的标题栏，排版不受普通字段左右标签宽度影响。
+    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container) {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container:not(.hide-label) > .el-form-item__label) {
+        display: flex;
+        align-items: center;
+        align-self: stretch;
+        justify-content: flex-start;
+        box-sizing: border-box;
+        width: 100% !important;
+        height: auto;
+        min-height: var(--mci-ui-tab-height, 34px) !important;
+        margin: 0 !important;
+        padding: var(--mci-space-1, 4px) var(--mci-space-3, 12px) !important;
+        border-block-end: 1px solid var(--mci-form-table-line);
+        background: color-mix(in srgb, var(--mci-form-table-accent) 5%, var(--mci-form-table-label));
+        // 分区标题在查看态也使用正文色，避免普通只读标签的灰色降低对比度。
+        color: var(--el-text-color-primary) !important;
+        font-size: var(--mci-form-table-font) !important;
+        font-weight: 650;
+        line-height: 1.4 !important;
+        text-align: start;
+    }
+    .diy-form-child-label__icon {
+        display: inline-grid;
+        flex: 0 0 calc(21px * var(--mci-ui-scale, 1));
+        width: calc(21px * var(--mci-ui-scale, 1));
+        height: calc(21px * var(--mci-ui-scale, 1));
+        place-items: center;
+        border-radius: min(4px, var(--mci-shape-button, 4px));
+        color: var(--mci-form-table-accent);
+        background: color-mix(in srgb, var(--mci-form-table-accent) 10%, transparent);
+        font-size: .85em;
+    }
+    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item > .el-form-item__content > .table-child) {
+        margin-block-end: 0;
+    }
+
+    :deep(.field-form:has(> .el-form > .diy-form-table-fields)) {
+        // 通用紧凑规则会给表单容器加内边距。表格式从同一条网格边线起排。
+        padding: 0 !important;
+        min-height: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+
+    :deep(.diy-form-table-fields) {
+        display: grid;
+        grid-template-columns: repeat(24, minmax(0, 1fr));
+        align-items: stretch;
+        border-block-start: 1px solid var(--mci-form-table-line);
+        border-inline-start: 1px solid var(--mci-form-table-line);
+    }
+
+    :deep(.diy-form-table-fields > .el-col) {
+        grid-column: span var(--mci-form-grid-span, 24);
+        min-width: 0;
+        max-width: none;
+        padding: 0;
+        border-inline-end: 1px solid var(--mci-form-table-line);
+        border-block-end: 1px solid var(--mci-form-table-line);
+        background: var(--mci-form-table-surface);
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item) {
+        display: flex;
+        height: 100%;
+        min-height: 0;
+        flex-direction: column;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item) {
+        flex: 1 1 auto;
+        margin: 0;
+        // 平台表单项的密度间距带有 !important；网格的行间距由单元格边线负责。
+        margin-bottom: 0 !important;
+        min-width: 0;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content) {
+        min-width: 0;
+        min-height: var(--mci-form-table-row-height);
+        box-sizing: border-box;
+        margin: 0 !important;
+        padding: var(--mci-form-table-cell-block-padding) var(--mci-form-table-cell-inline-padding);
+        align-content: center;
+        line-height: 1.5;
+    }
+
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container)) {
+        display: grid;
+        grid-template-columns: minmax(0, var(--mci-form-table-label-width)) minmax(0, 1fr);
+        column-gap: 0;
+        align-items: stretch;
+    }
+
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.is-field-container) > .el-form-item__label) {
+        display: flex;
+        box-sizing: border-box;
+        width: auto !important;
+        height: auto;
+        min-height: 0;
+        margin: 0;
+        padding: var(--mci-form-table-cell-block-padding) var(--mci-form-table-cell-inline-padding);
+        align-self: stretch;
+        align-items: center;
+        justify-content: flex-start;
+        border-inline-end: 1px solid var(--mci-form-table-line);
+        background: var(--mci-form-table-label);
+        color: var(--el-text-color-primary);
+        font-size: var(--mci-form-table-font) !important;
+        font-weight: 650;
+        // 多行标签使用正文行距，行高仍由密度和内容共同决定。
+        line-height: 1.4 !important;
+        text-align: start;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label__text) {
+        overflow-wrap: anywhere;
+        white-space: normal !important;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .diy-readonly-value) {
+        min-height: 0;
+        padding: 0;
+        color: var(--el-text-color-primary);
+        font-size: var(--mci-form-table-font);
+        font-weight: 400;
+        line-height: 1.5;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .diy-readonly-value.is-empty) {
+        color: var(--el-text-color-secondary);
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .el-form-item__error) {
+        position: static;
+        flex-basis: 100%;
+    }
+
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .diy-field-description--below) {
+        margin: 0;
+        padding: 0 var(--mci-form-table-cell-inline-padding) var(--mci-form-table-cell-block-padding);
+    }
+
+    // 说明与值共用一列，将标签底色延伸到同一字段的说明行。
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item:has(> .el-form-item:not(.hide-label, .is-field-container) > .el-form-item__label) > .diy-field-description--below) {
+        position: relative;
+        width: 100%;
+        // 字段说明的旧行内宽度为左右标签布局预留空间，网格已提供自己的标签列。
+        max-width: none !important;
+        box-sizing: border-box;
+        margin-inline: 0 !important;
+        padding-inline-start: calc(var(--mci-form-table-label-width) + var(--mci-form-table-cell-inline-padding));
+        white-space: normal;
+        overflow-wrap: anywhere;
+
+        &::before {
+            position: absolute;
+            inset-block: 0;
+            inset-inline-start: 0;
+            width: var(--mci-form-table-label-width);
+            box-sizing: border-box;
+            border-inline-end: 1px solid var(--mci-form-table-line);
+            background: var(--mci-form-table-label);
+            pointer-events: none;
+            content: "";
+        }
+    }
+
+    @container diy-tabular-form (max-width: 860px) {
+        :deep(.diy-form-table-fields > .el-col) {
+            grid-column: span max(12, var(--mci-form-grid-span, 24));
+        }
+    }
+
+    @container diy-tabular-form (max-width: 540px) {
+        :deep(.diy-form-table-fields > .el-col) { grid-column: span 24; }
+    }
+
+    @media (max-width: 768px) {
+        // 手机基础表单会把控件字号固定为可读尺寸，表格正文以相同的 14px 为下限继续随密度放大。
+        --mci-form-table-font: max(14px, var(--mci-text-base, 15px));
+        :deep(.diy-form-table-fields > .el-col) { grid-column: span 24; }
+        > .diy-form-presentation-layout > .diy-form-section-nav .diy-form-section-nav__item,
+        > .diy-form-presentation-layout > .diy-form-presentation-main >
+        :deep(.mci-tabs--form:is(.el-tabs--top, .el-tabs--bottom) > .el-tabs__header .el-tabs__item) {
+            min-height: var(--mci-touch-target, 44px);
+        }
+    }
+}

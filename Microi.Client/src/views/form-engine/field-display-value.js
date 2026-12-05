@@ -16,6 +16,10 @@ const RECORD_TITLE_EXCLUDED_COMPONENTS = new Set([
 ]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
+function isPasswordField(field, config) {
+    return field.Component === "Password" || [true, 1, "1", "true"].includes(config.TextShowPassword);
+}
+
 function isBlank(value) {
     return value === undefined || value === null || value === "" ||
         (Array.isArray(value) && value.length === 0) ||
@@ -231,6 +235,7 @@ function mergeFieldDescriptor(descriptor, fields) {
 
 function canUseRecordTitleField(field) {
     if (!field || typeof field !== "object") return false;
+    if (isPasswordField(field, parseObject(field.Config))) return false;
     if (field._baseIsShow === false || [false, 0, "0"].includes(field.Visible)) return false;
     if (field._isShow === false && field._collapseHidden !== true && field._fieldTabsHidden !== true) return false;
     // 主键及数值列是定位/计算数据，不能因为排在查询列前面就抢占记录名称。
@@ -245,7 +250,11 @@ function canUseRecordTitleField(field) {
 function isOpaqueRecordTitle(value) {
     const text = String(value || "").trim();
     return !text || /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)
-        || /^\{?[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\}?$/i.test(text)
+        || isOpaqueRecordIdentifier(text);
+}
+
+function isOpaqueRecordIdentifier(text) {
+    return /^\{?[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\}?$/i.test(text)
         || /^[\da-f]{32}$/i.test(text)
         || /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(text);
 }
@@ -294,6 +303,9 @@ export function getFormFieldDisplayValue(form, field, options = {}) {
     const rawValue = source[fieldName] !== undefined ? source[fieldName] : source[definition.Name];
     const translated = source._BusinessTranslations && source._BusinessTranslations[fieldName];
     const emptyText = options.emptyText === undefined ? "—" : String(options.emptyText);
+    if (isPasswordField(definition, config)) return isBlank(rawValue) ? emptyText : "••••••";
+    // 代码只读视图保留原缩进和 JSON 全文，无需启动编辑器或按业务对象解析。
+    if (definition.Component === "CodeEditor" && typeof rawValue === "string") return rawValue || emptyText;
     if (options.requireOptionLabel && !hasReadableOptionTitle(source, definition)) return emptyText;
     if (!isBlank(translated)) return String(translated);
     const switchValue = definition.Component === "Switch"
@@ -330,6 +342,14 @@ export function getFormFieldDisplayValue(form, field, options = {}) {
  * 按配置/字段顺序选择可读业务标题，跳过布局、媒体、数值及身份标识。
  * 选项必须有真实显示值；未解析的保存键不泄漏到标题或记录下拉中。
  */
+// Banner 推断项只使用已有的可读文本，缺少关联显示值时不重复展示保存键。
+export function getInferredFormBannerTagValue(form, field) {
+    const source = form || {};
+    const value = normalizeRecordTitleText(getFormFieldDisplayValue(source, field, { emptyText: "" }));
+    if (isUnresolvedRecordObjectValue(source, field, value)) return "";
+    return value.split("、").filter(text => !isOpaqueRecordIdentifier(text.trim())).join("、");
+}
+
 export function getFormRecordDisplayTitle(form, configuredFields, allFields) {
     const source = form && typeof form === "object" ? form : {};
     const definitions = Array.isArray(allFields) ? allFields : [];

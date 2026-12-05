@@ -211,3 +211,29 @@ test("字段权限和拖动排序完整进入可幂等官方资源",()=>{
  const engine=resource.SysApiEngines.find(e=>e.ApiEngineKey==="mci-tree-drag-sort");assert.equal(engine.AllowAnonymous,0);assert.equal(engine.Lock,0);assert.match(engine.ApiV8Code,/action === 'Move'[\s\S]*?FOR UPDATE/);assert.equal(resource.ResourcePolicies.ApiEngines[engine.ApiEngineKey].UpgradePolicy,"Managed");
  assert.equal(resource.PackageInfo.FieldCount,resource.DiyFields.length);assert.equal(resource.PackageInfo.PhysicalColumnCount,resource.PhysicalColumns.length);
 });
+test('the module designer and new-tenant snapshot install the two independent form search switches', () => {
+  const modulePackage = resource;
+  const saasPackage = JSON.parse(fs.readFileSync(path.join(resourceDir, 'app.microi.saas-engine.json'), 'utf8'));
+  const menuForm = modulePackage.DiyTables.find(form => form.Name.toLowerCase() === 'sys_menu');
+  const fields = [
+    ['HideFormFieldSearch', '隐藏表单字段搜索', '01M93F8KKHY3ZB7V5PSKSJ94XD'],
+    ['HideFormRecordSearch', '隐藏表单数据搜索切换', '01M93F94ZGPMC99DG4GP3Z69JH'],
+  ];
+  for (const [name, label, id] of fields) {
+    const matches = modulePackage.DiyFields.filter(field => field.TableId === menuForm.Id && field.Name === name);
+    assert.equal(matches.length, 1);
+    const [field] = matches;
+    assert.deepEqual([field.Id, field.Label, field.Tab, field.Component, field.DefaultValue, field.Visible],
+      [id, label, '01KGA4C04FACS3PHGCD679KT86', 'Switch', '0', 1]);
+
+    const columns = model => model.PhysicalColumns.filter(column => column.TABLE_NAME.toLowerCase() === 'sys_menu'
+      && column.COLUMN_NAME === name);
+    assert.equal(columns(modulePackage).length, 1);
+    assert.deepEqual(columns(saasPackage), columns(modulePackage));
+    assert.equal(columns(modulePackage)[0].COLUMN_TYPE, 'int(11)');
+    assert.equal(columns(modulePackage)[0].IS_NULLABLE, 'YES');
+    assert.equal(columns(modulePackage)[0].COLUMN_DEFAULT, null);
+    assert.equal(saasPackage.DiyFields.some(field => field.Name === name), false);
+    assert.ok(modulePackage.SysMenus.every(menu => !Object.hasOwn(menu, name)));
+  }
+});

@@ -198,6 +198,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Microi.MemoryDiagnostics/ProcessStartIdentity.cs" Link="Hosting/ProcessStartIdentity.cs" />
+    <Compile Include="../Microi.MemoryDiagnostics/HostIoPressure.cs" Link="Hosting/HostIoPressure.cs" />
     <!-- 独立诊断进程不装入 API 托管堆；真实项目依赖统一 Clean/Build 顺序，
          避免解决方案 Rebuild 先裸 Build、后被测试夹具 Clean 清掉引用程序集。 -->
     <ProjectReference Include="../Microi.MemoryDiagnostics/Microi.MemoryDiagnostics.csproj" ReferenceOutputAssembly="false"

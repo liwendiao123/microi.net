@@ -127,7 +127,11 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 
 每段采集主体最长 15 秒或 16 MiB，再收集方法元数据，单段硬上限 64 MiB。保留最近两段和一段在写文件，EventPipe 缓冲为 64 MiB。`CompletedRawSegments`、`CompletedRawBytes` 和 `LastRawEndedAtUtc` 显示本次采集器启动以来的已完成原始片段。节点早期退出或长时间处于磁盘压力中时，可能只有摘要和事故检查点。
 
-新参与租户立即留取首份事故快照，主租户继续每 10 秒更新节点现场。其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次独立快照，`LastTenantEvidenceAtUtc` 标明它的证据时间。重启恢复的 `Stacks.CaptureWindows` 逐段给出实际采样区间，两段之间可能有空档。
+每轮事故持久化为新参与租户留取首份快照。主租户的完整事故正文通常每 30 秒更新，
+Linux I/O PSI `full avg10` 达到 10% 时，周期写入间隔延长为 60 秒。
+其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。
+事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次快照，
+`LastTenantEvidenceAtUtc` 标明取证时间。`Stacks.CaptureWindows` 逐段给出实际采样区间。
 
 本地事故正文持久化后，系统生成列表摘要缓存。摘要缺失、损坏或早于正文时，列表从同一个租户的正文重建摘要。
 
@@ -206,7 +210,11 @@ Linux 后端同时观察宿主余量和最多16层真实可见的cgroup边界。
 | `CgroupOomKillObserved` | cgroup 的 OOM kill 计数增加；仍需核对具体被杀进程 |
 | `DiskSpacePressure` | 诊断目录所在磁盘可用空间低于 256 MiB |
 
-当前压力窗口最多 60 帧，正常每 2 秒采样。持续事故合并更新，压力消退超过 60 秒或单次记录超过 5 分钟后封存。采集与解析进程另有内存和运行时限，诊断故障会显示降级；不能把这套有界采集当成持续全量性能分析器。
+当前压力窗口最多 60 帧，每 2 秒采样。分钟任务重复触发同类压力时继续更新同一事故，
+避免反复为参与租户生成首末快照。压力消退超过 90 秒或持续约 15 分钟后封存。
+首次、结束及出现新的故障类型（例如 cgroup OOM）时立即保存证据。
+`Evidence.IncidentQuietWindowSeconds` 和 `Evidence.IncidentMaximumDurationSeconds` 显示实际策略。
+`Evidence.IncidentWriteIntervalSeconds` 和 `Evidence.IncidentIoPressureWriteIntervalSeconds` 显示事故正文的周期写入间隔。
 
 `Memory.Current` 和事故 `Current`/`Frames` 另记录 `ThreadPoolThreads`、`ThreadPoolPendingWorkItems`、`ThreadPoolCompletedWorkItems`、`ThreadPoolAvailableWorkers`、`ThreadPoolMaxWorkers`。结合请求排队、外部 HTTP 耗时和 CPU 同窗分析；单帧队列值不足以断言线程池饥饿。
 
@@ -532,6 +540,8 @@ HTTP 热路径
 - **域名流量预警**：规则 `Source=CDN` 使用 `Usage` 字节量，固定阈值、观察模式，窗口为 5 分钟的倍数；保留 15 分钟数据延迟，并要求完整的 300 秒样本。连续命中与冷却后向当前租户 `admin` 超级管理员发送站内通知，固定策略 Key 为 `cdn_traffic_alert`。规则状态区分 `AlertPending/AlertSent/AlertFailed`，实际消息回执写入结果；失败保留最近错误且不推进该窗口。未配置通知策略不能视为已送达。
 - **IP 自动规则**：`Source=SLS` 默认停用、观察模式，自动执行还需要域名总开关。支持流量/请求次数、固定阈值或历史窗口 P95 × 倍数加绝对下限，配合连续命中、冷却、单轮/每小时上限与白名单。完整窗口的独立健康查询检查请求总数、缺失字节与最新日志；排行截断、字段缺失、日志过旧或动态样本不足时不封禁。`HealthComplete` 只证明本次查询完整，`DeliveryNotGuaranteed` 提醒日志投递仍可能漏失。
 - **到期回收**：`mci-cdn-security-tick` 每分钟处理持久化操作和到期解封；只回收应用新增的 IP，保留旧黑名单。重叠封禁处于执行中或未知时延后回收；终态记录不会被重新标记成功。每条规则使用同一评估租约，域名写入在租约内重新校验限额并续租。停用规则不会停用已提交封禁的到期回收；调度停止会推迟解封，需核对最近运行时间。
+- **历史租约**：空轮次只查询是否有可执行操作。有操作时按当前租户、供应商和域名复用实际租约记录。
+  并发创建返回重复键后回读同一条记录，续租和释放都核对持有者。部署后用任务执行日志和数据库写入增量验收。
 - **空闲轮询**：安装【系统日志/监控】v8.8.18 后，持久操作调度从当前租户主库查询是否有待执行、待核实或已到期的操作。空轮次只做一次存在性查询，有待办时取得原租约并重新读取后处理。排查每分钟的数据库写入尖峰时，可将 `mci_cdn_setting` 的租约获取、释放语句增量与定时任务运行时间对照。
 
 管理员通过现有 MCP `microi_run_engine` 调用 `mci-cdn-manager`，无需第二套 Token。例如：

@@ -223,7 +223,7 @@
                                         :LabelPosition="'top'"
                                         :CodeEditorMini="true"
 
-                                        :FormData="CurrentDiyTableModel"
+                                        :FormData="FormPropertyData"
                                         @CallbackForm="CallbackForm_Table"
                                         @CallbackFormValueChange="CallbackFormValueChange_DiyTable"
                                     >
@@ -403,7 +403,8 @@ import {
 } from "../../utils/diy-field-v8.js";
 import { generateFormVue } from "../../utils/form-codegen.js";
 import { saveGeneratedFormSource } from "../../utils/form-codegen-publish.js";
-import { resolveFormPresentationConfig } from "./form-presentation-runtime.js";
+import { resolveFormPresentationConfig, resolveFormStyle } from "./form-presentation-runtime.js";
+import { formMetadataCache, formSessionKey } from "./form-metadata-cache.js";
 import { isWorkbenchPropertyTab, setFormDescriptionIconVisibility, setFormNavigationVisibility, setFormSectionDescriptionMode } from "./form-navigation-settings.js";
 
 // 异步加载完整表单组件用于预览（与 diy-table 保持一致的复用方式）
@@ -425,6 +426,11 @@ export default {
         return { diyStore, SysConfig };
     },
     computed: {
+        FormPropertyData() {
+            const table = this.CurrentDiyTableModel;
+            // 属性面板显示实际生效的默认项。打开面板本身不回写存量配置。
+            return { ...table, FormStyle: resolveFormStyle(table?.FormStyle) };
+        },
         FormPresentationSettings() {
             return resolveFormPresentationConfig(this.CurrentDiyTableModel, {});
         },
@@ -1730,9 +1736,11 @@ export default {
             param.OsClient = self.DiyCommon.GetOsClient();
             self.DiyTableJsonToStr(param);
             param.FormEngineKey = "Diy_Table";
+            const savedScope = formSessionKey(self);
             // self.DiyCommon.Post(DiyApi.UptDiyTable, param, function (result) {
             self.DiyCommon.Post(self.DiyApi.FormEngine.UptFormData, param, function (result) {
                 if (self.DiyCommon.Result(result)) {
+                    formMetadataCache.invalidateTable(savedScope, param.Id);
                     self.DiyCommon.Tips(self.$t("Msg.Success"));
                     // self.$refs.fieldForm.SetDiyTableModel(result.Data)
                 }
@@ -1763,10 +1771,11 @@ export default {
                 param.OsClient = self.DiyCommon.GetOsClient();
                 self.DiyTableJsonToStr(param);
                 param.FormEngineKey = "Diy_Table";
+                const savedScope = formSessionKey(self);
                 // self.DiyCommon.Post(DiyApi.UptDiyTable, param, function (result) {
                 self.DiyCommon.Post(self.DiyApi.FormEngine.UptFormData, param, function (result) {
                     if (self.DiyCommon.Result(result)) {
-                        // self.$refs.fieldForm.SetDiyTableModel(result.Data)
+                        formMetadataCache.invalidateTable(savedScope, param.Id);
                     }
                 });
                 // 这里copy过来被引用了

@@ -456,10 +456,15 @@ bash install-microi.sh --resource-audit
 该命令读取本机的物理内存、当前可用内存和 Swap 总量，以及当前 Docker Engine 中所有容器的
 名称、运行状态、内存/Swap 上限、`CgroupParent` 和 `OOMKilled`。审计覆盖自定义命名、
 停止的容器和同机部署的其它服务，读取字段中不包含密码或环境变量。
+
 `Memory=0` 表示没有单容器硬帽。空 `CgroupParent` 表示没有显式配置，需要结合宿主实际
 cgroup 核对父级预算。容器重建后事故前的 `OOMKilled` 状态可能丢失，需结合内核日志和历史监控判断。
-应先检查实际峰值、重 SQL、全部同机服务和备份，再在维护窗口调整原编排、数据库内部配置与父池。
-保留客户自定义限额；不要直接重跑新装、删除卷或把整套服务一次性停掉。
+
+cgroup v2 宿主还会列出运行容器实际所在的组。共享父级只输出一次，包含 `memory.high`、
+`memory.max`、文件缓存、直接回收、CPU 节流和 I/O PSI。间隔一个业务周期执行两次，
+比较 `high`、`pgscan_direct` 和 `workingset_refault_file` 增量。宿主仍有可用内存而父组
+持续回收时，检查子组阈值和共享祖先，再结合每盘等待、同机服务及数据库刷盘评估父池预算。
+调整后用同一时长复测资源指标，并回读 API 和数据库的可用性。
 
 新安装会按 Docker 驱动选择 `microi.slice` 或 `/microi.slice`。只支持具备 CPU/内存
 控制器的 rootful Docker/systemd 主机；cgroup v2 的父级设 `MemorySwapMax=0`，

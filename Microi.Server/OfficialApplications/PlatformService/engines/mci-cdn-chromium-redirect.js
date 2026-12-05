@@ -1,6 +1,6 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；官方升级恢复代码，个性化使用独立租户接口。
- * ApiEngineKey: mci-cdn-chromium-redirect | Version: v1.1.3 | StopHttp: 1
+ * ApiEngineKey: mci-cdn-chromium-redirect | Version: v1.1.4 | StopHttp: 1
  * 三条各自固定 Chromium 302，使用现有 CDN 操作表及同一域名租约。
  * 未知写入只回读；不调用复制、Pin、Enable、Ready 或文件正文。
  */
@@ -72,25 +72,32 @@ function safe(row) { if (!row) return null; var r = obj(row.ResultJson); return 
     StartedAt: row.StartedAt, RequestKey: row.RequestKey, CloudConfigId: r.CloudConfigId || null,
     CloudWriteStarted: r.CloudWriteStarted === true, AutomaticResubmission: false, ErrorCode: r.ErrorCode || null,
     BeforeHash: row.BeforeHash, OtherRulesHash: r.OtherRulesHash || null }; }
+function readLease() {
+    var found=V8.FormEngine.GetTableData('mci_cdn_setting',{_Where:[['Tenant','=',tenant],['Provider','=','aliyun'],['Domain','=',chromiumDomain]],_ReadPrimary:true,_SelectFields:['Id'],_PageSize:2});
+    if(!found||Number(found.Code)!==1||!found.Data||found.Data.length>1)fail('ChromiumLeaseReadFailed');
+    return found.Data[0]||null;
+}
 function lock(owner) {
-    // Same deterministic tenant/provider/domain key and SQL lease as mci-cdn-core.
-    var key = id('setting|aliyun|' + chromiumDomain), existing = V8.FormEngine.GetFormData('mci_cdn_setting', { Id: key, _Where: [['Tenant', '=', tenant]], _ReadPrimary: true });
-    if (!existing || [1, 2].indexOf(existing.Code) < 0) fail('ChromiumLeaseReadFailed');
-    if (existing.Code === 2) {
-        var added = V8.FormEngine.AddFormData('mci_cdn_setting', { Id: key, Tenant: tenant, Provider: 'aliyun', Domain: chromiumDomain, ConfigJson: '{}', LeaseUntil: 0, LeaseOwner: '' });
-        if (!added || added.Code !== 1) fail('ChromiumLeaseCreateFailed');
+    // 与 CDN 通用处置使用同一条域名租约，创建冲突后按实际主键继续。
+    var existing=readLease();
+    if(!existing){
+        var seed=id('setting|aliyun|'+chromiumDomain),added=V8.FormEngine.AddFormData('mci_cdn_setting',{Id:seed,Tenant:tenant,Provider:'aliyun',Domain:chromiumDomain,ConfigJson:'{}',LeaseUntil:0,LeaseOwner:''});
+        existing=added&&Number(added.Code)===1?{Id:seed}:readLease();
     }
-    return Number(V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseOwner=@owner,LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND (LeaseUntil IS NULL OR LeaseUntil<@now)')
-        .AddInParameter('@owner', owner).AddInParameter('@until', clock() + 900).AddInParameter('@id', key).AddInParameter('@tenant', tenant).AddInParameter('@now', clock()).ExecuteNonQuery()) === 1;
+    var leaseId=txt(existing&&existing.Id),now=clock();
+    if(!leaseId)fail('ChromiumLeaseCreateFailed');
+    return Number(V8.Db.FromSql("UPDATE mci_cdn_setting SET LeaseOwner=@owner,LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND Provider='aliyun' AND Domain=@domain AND (IsDeleted=0 OR IsDeleted IS NULL) AND (LeaseUntil IS NULL OR LeaseUntil<@now)")
+        .AddInParameter('@owner',owner).AddInParameter('@until',now+900).AddInParameter('@id',leaseId).AddInParameter('@tenant',tenant).AddInParameter('@domain',chromiumDomain).AddInParameter('@now',now).ExecuteNonQuery())===1?leaseId:null;
 }
-function renew(owner) {
-    if (Number(V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND LeaseOwner=@owner AND LeaseUntil>@clock')
-        .AddInParameter('@until', clock() + 900).AddInParameter('@id', id('setting|aliyun|' + chromiumDomain)).AddInParameter('@tenant', tenant)
-        .AddInParameter('@owner', owner).AddInParameter('@clock', clock()).ExecuteNonQuery()) !== 1) fail('ChromiumLeaseLost');
+function renew(owner,leaseId) {
+    var now=clock();
+    if(Number(V8.Db.FromSql("UPDATE mci_cdn_setting SET LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND Provider='aliyun' AND Domain=@domain AND (IsDeleted=0 OR IsDeleted IS NULL) AND LeaseOwner=@owner AND LeaseUntil>@clock")
+        .AddInParameter('@until',now+900).AddInParameter('@id',leaseId).AddInParameter('@tenant',tenant)
+        .AddInParameter('@domain',chromiumDomain).AddInParameter('@owner',owner).AddInParameter('@clock',now).ExecuteNonQuery())!==1)fail('ChromiumLeaseLost');
 }
-function unlock(owner) {
-    V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseUntil=0,LeaseOwner=@empty WHERE Id=@id AND Tenant=@tenant AND LeaseOwner=@owner')
-        .AddInParameter('@empty', '').AddInParameter('@id', id('setting|aliyun|' + chromiumDomain)).AddInParameter('@tenant', tenant).AddInParameter('@owner', owner).ExecuteNonQuery();
+function unlock(owner,leaseId) {
+    V8.Db.FromSql("UPDATE mci_cdn_setting SET LeaseUntil=0,LeaseOwner=@empty WHERE Id=@id AND Tenant=@tenant AND Provider='aliyun' AND Domain=@domain AND LeaseOwner=@owner")
+        .AddInParameter('@empty','').AddInParameter('@id',leaseId).AddInParameter('@tenant',tenant).AddInParameter('@domain',chromiumDomain).AddInParameter('@owner',owner).ExecuteNonQuery();
 }
 function ownedReceipt(r) {
     var q = r && r.CloudWriteReceipt;
@@ -167,8 +174,8 @@ try {
     var expiresAt = Number(p.ExpiresAt);
     if (!isFinite(expiresAt) || Math.floor(expiresAt) !== expiresAt || expiresAt <= clock() || expiresAt > clock() + 300 ||
         txt(p.BeforeHash) !== s.SnapshotHash || txt(p.PreviewToken) !== hash({ Tenant: tenant, Command: c, Plan: expected, ExpiresAt: expiresAt })) fail('ChromiumPreviewExpiredOrChanged');
-    var owner = V8.Method.NewGuid();
-    if (!lock(owner)) fail('ChromiumDomainBusy');
+    var owner = V8.Method.NewGuid(), leaseId = lock(owner);
+    if (!leaseId) fail('ChromiumDomainBusy');
     try {
         // A concurrent administrator may have submitted the same request before the lease was acquired.
         old = one(operationId);
@@ -181,7 +188,7 @@ try {
             Status: 'Running', PayloadJson: JSON.stringify(c), BeforeJson: JSON.stringify(fresh), BeforeHash: fresh.SnapshotHash,
             ResultJson: JSON.stringify(result), ExpireAt: 0, Origin: 'Manual', ExpiryOf: '', CreatedBy: txt(V8.CurrentUser && V8.CurrentUser.Account), StartedAt: clock() }, true);
         try {
-            renew(owner);
+            renew(owner,leaseId);
             result.CloudWriteStarted = true;
             operation = write({ Id: operationId, ResultJson: JSON.stringify(result) }, false);
             var submitted = cloud(c.Action === 'InstallChromiumRedirect' ? 'ChromiumRedirectInstall' : 'ChromiumRedirectRemove',
@@ -199,7 +206,7 @@ try {
             operation = write({ Id: operationId, Status: 'Unknown', ResultJson: JSON.stringify(result) }, false);
         }
         return { Code: 1, Data: safe(operation) };
-    } finally { unlock(owner); }
+    } finally { unlock(owner,leaseId); }
 } catch (e) {
     var code = txt(e.message);
     return { Code: 0, Msg: /^Chromium[A-Za-z]+$/.test(code) ? code : 'ChromiumOperationFailed' };

@@ -3,6 +3,7 @@
         v-if="visible"
         class="diy-standard-form-banner"
         :class="{
+            'is-tabular': tabular,
             'has-background-image': Boolean(resolvedBackgroundImage),
             'has-custom-background': Boolean(resolvedBackgroundImage || resolvedBackgroundCss),
             'has-metrics': metrics.length > 0
@@ -20,7 +21,7 @@
                     </div>
                     <div class="diy-standard-form-banner__copy">
                         <h2 :title="title">{{ title }}</h2>
-                        <p v-if="subtitle" :title="subtitle">{{ subtitle }}</p>
+                        <p v-if="displaySubtitle" :title="displaySubtitle">{{ displaySubtitle }}</p>
                     </div>
                 </div>
 
@@ -41,7 +42,7 @@
 
             <div v-if="metrics.length" class="diy-standard-form-banner__metrics" aria-label="记录统计">
                 <div v-for="metric in metrics" :key="metric.Key" class="diy-standard-form-banner__metric">
-                    <span v-if="metric.Icon" class="diy-standard-form-banner__metric-icon" aria-hidden="true">
+                    <span v-if="metric.Icon && !tabular" class="diy-standard-form-banner__metric-icon" aria-hidden="true">
                         <fa-icon :icon="metric.Icon" />
                     </span>
                     <div class="diy-standard-form-banner__metric-copy">
@@ -59,7 +60,7 @@
 </template>
 
 <script>
-import { getFormFieldDisplayValue, hasFormBannerConfig } from "../field-display-value.js";
+import { getFormFieldDisplayValue, getInferredFormBannerTagValue, hasFormBannerConfig } from "../field-display-value.js";
 import {
     getFormBannerChildRelationFields,
     collectFormBannerMetricApiGroups,
@@ -98,6 +99,8 @@ export default {
         table: { type: Object, default: () => ({}) },
         tableRowId: { type: String, default: "" },
         recordPending: { type: Boolean, default: false },
+        tabular: { type: Boolean, default: false },
+        hostTitle: { type: String, default: "" },
         sysMenuId: { type: String, default: "" },
         getServerPath: { type: Function, default: null },
         getPrivateFileUrl: { type: Function, default: null },
@@ -126,9 +129,18 @@ export default {
             return normalizeFormBannerConfig(this.config, this.fields, this.table);
         },
         visible() {
-            return hasFormBannerConfig(this.banner) && this.banner.Enabled !== false;
+            if (!hasFormBannerConfig(this.banner) || this.banner.Enabled === false) return false;
+            // 为异步统计和图片预留摘要行，减少完整数据返回时的网格位移。
+            return !this.tabular || this.title.trim() !== this.hostTitle.trim() || !!(
+                this.displaySubtitle || this.tags.length || this.banner.ImageField
+                || this.banner.Background || this.banner.BackgroundField
+                || this.banner.Metrics?.length || this.autoRelatedFields.length
+            );
         },
         title() {
+            // 默认 Banner 与弹层共用真实记录名称，显式配置的 Banner 标题继续优先。
+            const hostTitle = this.hostTitle.trim();
+            if (this.tabular && this.banner._TitleInferred && hostTitle) return hostTitle;
             return this.fieldText(this.banner.TitleField)
                 || String(this.banner.Title || this.table?.Description || this.table?.Name || this.$t("Msg.FormPresentation.recordDetails"));
         },
@@ -136,22 +148,31 @@ export default {
             return this.fieldText(this.banner.SubtitleField)
                 || String(this.banner.Subtitle || this.banner.Meta || "");
         },
+        displaySubtitle() {
+            const subtitle = this.subtitle;
+            return this.tabular && (subtitle.trim() === this.title.trim() || this.tags.some(tag => tag.Value === subtitle))
+                ? ""
+                : subtitle;
+        },
         titleInitial() {
             return [...String(this.title || "详")][0] || "详";
         },
         tags() {
             return (Array.isArray(this.banner.Tags) ? this.banner.Tags : []).map((tag, index) => {
-                const field = this.findField(tag.Field);
-                const value = tag.Field
-                    ? getFormFieldDisplayValue(this.form, field || { Name: tag.Field }, { emptyText: "" })
-                    : String(tag.Value ?? "");
+                const field = this.findField(tag.Field) || { Name: tag.Field };
+                const compactInferred = this.tabular && tag.Auto === true;
+                let value = String(tag.Value ?? "");
+                if (tag.Field) {
+                    value = compactInferred ? getInferredFormBannerTagValue(this.form, field)
+                        : getFormFieldDisplayValue(this.form, field, { emptyText: "" });
+                }
                 if (!value) return null;
                 return {
                     ...tag,
                     Key: tag.Key || tag.Field || `tag-${index}`,
                     Label: tag.Label || field?.Label || "",
                     Value: `${tag.Prefix || ""}${value}${tag.Suffix || ""}`,
-                    ShowLabel: tag.ShowLabel === true
+                    ShowLabel: tag.ShowLabel === true || (compactInferred && /^(?:是|否|yes|no)$/i.test(value))
                 };
             }).filter(Boolean);
         },
@@ -453,7 +474,7 @@ export default {
     margin-bottom: calc(9px * var(--mci-ui-scale, 1));
     overflow: hidden;
     border: 0;
-    border-radius: var(--mci-radius-xl, 18px);
+    border-radius: min(8px, var(--mci-shape-panel, 8px));
     color: var(--banner-text);
     background:
         radial-gradient(circle at 88% -12%, rgba(var(--banner-accent-rgb), var(--banner-radial-alpha)) 0%, transparent 44%),
@@ -676,6 +697,62 @@ export default {
         grid-template-columns: max-content minmax(0, 1fr);
         align-items: center;
     }
+}
+
+.diy-standard-form-banner.is-tabular {
+    margin-bottom: var(--mci-space-3, 12px);
+    border-radius: min(6px, var(--mci-shape-panel, 6px));
+    box-shadow: none;
+
+    .diy-standard-form-banner__content {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--mci-space-2, 8px) var(--mci-space-4, 16px);
+        min-height: calc(58px * var(--mci-ui-scale, 1));
+        padding: var(--mci-space-2, 8px) var(--mci-space-4, 16px) !important;
+    }
+    .diy-standard-form-banner__header {
+        flex: 1 1 calc(245px * var(--mci-ui-scale, 1));
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: var(--mci-space-2, 8px) var(--mci-space-3, 12px);
+    }
+    .diy-standard-form-banner__avatar {
+        flex-basis: calc(36px * var(--mci-ui-scale, 1));
+        width: calc(36px * var(--mci-ui-scale, 1));
+        height: calc(36px * var(--mci-ui-scale, 1));
+        border-radius: min(6px, var(--mci-shape-button, 6px));
+    }
+    .diy-standard-form-banner__copy h2 {
+        font-size: var(--mci-text-lg, 17px);
+        line-height: calc(23px * var(--mci-ui-scale, 1));
+    }
+    .diy-standard-form-banner__tags { justify-content: flex-start; }
+    .diy-standard-form-banner__tag {
+        max-width: min(100%, calc(180px * var(--mci-ui-scale, 1)));
+        border-radius: min(4px, var(--mci-shape-button, 4px));
+    }
+    .diy-standard-form-banner__metrics {
+        display: flex;
+        flex-wrap: wrap;
+        min-width: 0;
+        gap: var(--mci-space-1, 4px);
+    }
+    .diy-standard-form-banner__metric {
+        min-height: calc(36px * var(--mci-ui-scale, 1));
+        min-width: min(100%, calc(68px * var(--mci-ui-scale, 1)));
+        padding: var(--mci-space-1, 4px) var(--mci-space-2, 8px);
+        border-radius: min(5px, var(--mci-shape-panel, 5px));
+    }
+    .diy-standard-form-banner__avatar,
+    .diy-standard-form-banner__tag,
+    .diy-standard-form-banner__metric {
+        box-shadow: none;
+        backdrop-filter: none;
+    }
+    .diy-standard-form-banner__metric-copy small { white-space: normal; overflow-wrap: anywhere; }
 }
 
 @media (max-width: 720px) {

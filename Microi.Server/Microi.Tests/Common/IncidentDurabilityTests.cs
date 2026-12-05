@@ -28,6 +28,75 @@ public sealed class IncidentDurabilityTests
     }
 
     [Fact]
+    public void RecurringMinuteSpikesShareOneIncidentAndNewCriticalSignalsStillPersistImmediately()
+    {
+        var timeline = new MemoryDiagnosticIncidentTimeline();
+        var origin = DateTime.UtcNow;
+        var allocation = new[] { "HighAllocationRate" };
+
+        Assert.Equal((true, false, true), timeline.Observe(origin, allocation));
+        for (var second = 2; second <= 240; second += 2)
+        {
+            var signals = second % 60 == 0 ? allocation : Array.Empty<string>();
+            Assert.Equal((false, false, false), timeline.Observe(origin.AddSeconds(second), signals));
+        }
+        Assert.Equal((false, false, true), timeline.Observe(origin.AddSeconds(242), ["CgroupOomKillObserved"]));
+        Assert.Equal((false, false, false), timeline.Observe(origin.AddSeconds(244), ["CgroupOomKillObserved"]));
+        Assert.Equal((false, false, false), timeline.Observe(origin.AddSeconds(334), []));
+        Assert.Equal((false, true, true), timeline.Observe(origin.AddSeconds(336), []));
+        Assert.Equal((true, false, true), timeline.Observe(origin.AddSeconds(338), allocation));
+    }
+
+    [Fact]
+    public void SustainedIncidentRemainsBoundedEvenWhenTheSameSignalNeverClears()
+    {
+        var timeline = new MemoryDiagnosticIncidentTimeline();
+        var origin = DateTime.UtcNow;
+        var signals = new[] { "SharedCgroupMemoryPressure" };
+
+        Assert.Equal((true, false, true), timeline.Observe(origin, signals));
+        for (var minute = 1; minute < 15; minute++)
+            Assert.Equal((false, false, false), timeline.Observe(origin.AddMinutes(minute), signals));
+        Assert.Equal((false, true, true), timeline.Observe(origin.AddMinutes(15), signals));
+        Assert.Equal((true, false, true), timeline.Observe(origin.AddMinutes(15).AddSeconds(2), signals));
+    }
+
+    [Fact]
+    public void IncidentTimeLimitCannotDiscardASingleOomSignal()
+    {
+        var timeline = new MemoryDiagnosticIncidentTimeline();
+        var origin = DateTime.UtcNow;
+        timeline.Observe(origin, ["SharedCgroupMemoryPressure"]);
+        for (var minute = 1; minute < 15; minute++)
+            timeline.Observe(origin.AddMinutes(minute), ["SharedCgroupMemoryPressure"]);
+
+        Assert.Equal((false, false, true), timeline.Observe(origin.AddMinutes(15), ["CgroupOomKillObserved"]));
+        Assert.Equal((false, true, true), timeline.Observe(origin.AddMinutes(15).AddSeconds(2), []));
+    }
+
+    [Fact]
+    public void ANewSignalAfterTheQuietWindowClosesTheOldIncidentAndStartsItsOwn()
+    {
+        var timeline = new MemoryDiagnosticIncidentTimeline();
+        var origin = DateTime.UtcNow;
+        timeline.Observe(origin, ["HighAllocationRate"]);
+
+        Assert.Equal((true, true, true), timeline.Observe(origin.AddSeconds(120), ["CgroupOomKillObserved"]));
+        Assert.Equal((false, false, false), timeline.Observe(origin.AddSeconds(122), ["CgroupOomKillObserved"]));
+    }
+
+    [Fact]
+    public void CapturingWritesHaveABoundedCadenceAndIncidentBoundariesDoNotWaitForDiskPressure()
+    {
+        var origin = DateTime.UtcNow;
+        Assert.False(MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(origin, origin.AddSeconds(28), false, false));
+        Assert.True(MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(origin, origin.AddSeconds(30), false, false));
+        Assert.False(MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(origin, origin.AddSeconds(30), false, true));
+        Assert.True(MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(origin, origin.AddSeconds(60), false, true));
+        Assert.True(MemoryDiagnosticIncidentTimeline.ShouldPersistCapture(origin, origin.AddSeconds(2), true, true));
+    }
+
+    [Fact]
     public void DiagnosticCheckpointCountsUtf8BytesAndPreservesLastCommitOnOverflow()
     {
         var directory = Directory.CreateTempSubdirectory("microi-checkpoint-budget-");

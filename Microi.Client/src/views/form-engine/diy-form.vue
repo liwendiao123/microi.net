@@ -13,6 +13,8 @@
             :config="EffectivePresentationConfig.Banner"
             :form="ListFormPreview?.values || FormDiyTableModel"
             :record-pending="!!ListFormPreview"
+            :tabular="UseTabularFormStyle"
+            :host-title="HostTitle"
             :fields="DiyFieldList"
             :table="DiyTableModel"
             :table-row-id="TableRowId"
@@ -24,9 +26,9 @@
         />
         <div :class="presentationLayoutClass" :aria-busy="ListFormPreview ? 'true' : undefined">
             <aside v-if="ShowPresentationSectionNavigation" class="diy-form-section-nav" aria-label="表单分组导航">
-                <div class="diy-form-section-nav__head">
+                <div v-if="!UseTabularFormStyle || EffectivePresentationConfig.Navigation.Title !== '表单分组'" class="diy-form-section-nav__head">
                     <span>{{ PresentationNavigationTitle }}</span>
-                    <small>{{ PresentationNavigationCountText }}</small>
+                    <small v-if="!UseTabularFormStyle">{{ PresentationNavigationCountText }}</small>
                 </div>
                 <div class="diy-form-section-nav__items">
                     <div
@@ -42,7 +44,7 @@
                             :aria-current="section.Key === FieldActiveTab ? 'page' : undefined"
                             @click="ActivatePresentationSection(section)"
                         ></button>
-                        <span class="diy-form-section-nav__icon" aria-hidden="true">
+                        <span v-if="!UseTabularFormStyle || (section.Icon && section.Icon !== 'far fa-folder-open')" class="diy-form-section-nav__icon" aria-hidden="true">
                             <fa-icon :icon="section.Icon || 'far fa-folder-open'" />
                         </span>
                         <span class="diy-form-section-nav__copy">
@@ -56,10 +58,12 @@
                                     />
                                 </span>
                             </span>
-                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)"
-                                v-safe-html="section.NavigationSubtitleHtml"></small>
+                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)
+                                && (!UseTabularFormStyle || section.NavigationDescriptionHtml)"
+                                v-safe-html="UseTabularFormStyle ? section.NavigationDescriptionHtml : section.NavigationSubtitleHtml"></small>
                         </span>
-                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge" class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
+                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge && (!UseTabularFormStyle || section.Badge?.Enabled)"
+                            class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
                     </div>
                 </div>
                 <div v-if="PresentationNavigationFooter.Visible" class="diy-form-section-nav__footer">
@@ -69,7 +73,7 @@
             </aside>
             <section class="diy-form-presentation-main">
                 <header
-                    v-if="IsControlCenterPresentation"
+                    v-if="ShowPresentationSectionHeader"
                     class="diy-form-section-head diy-description-hover-area"
                     :class="{ 'has-description-hint': ShowActivePresentationSectionHint }"
                 >
@@ -95,10 +99,10 @@
                             ></div>
                         </div>
                     </div>
-                    <div class="diy-form-section-head__tags">
+                    <div v-if="!UseTabularFormStyle || ShowStandaloneSectionBadge" class="diy-form-section-head__tags">
                         <el-tag effect="plain">{{ ActivePresentationSection.CountLabel }}</el-tag>
                         <el-tag
-                            v-if="ActivePresentationSection.RequiredCount > 0"
+                            v-if="!UseTabularFormStyle && ActivePresentationSection.RequiredCount > 0"
                             type="danger"
                             effect="plain"
                         >{{ ActivePresentationSection.RequiredLabel }}</el-tag>
@@ -115,8 +119,8 @@
                 <el-tab-pane :key="'tab_name_' + tab.Name" :name="tab.Id || tab.Name" v-if="tab.Display !== false">
                     <template #label>
                         <span class="diy-form-tab-label">
-                            <fa-icon class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />{{ tab.Name }}
-                            <small v-if="IsControlCenterPresentation" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
+                            <fa-icon v-if="!UseTabularFormStyle || (tab.Icon && tab.Icon !== 'far fa-folder-open')" class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />{{ tab.Name }}
+                            <small v-if="IsControlCenterPresentation && !UseTabularFormStyle" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
                         </span>
                     </template>
                     <!-- 性能优化：只渲染已访问过的 tab，实现懒加载 -->
@@ -334,7 +338,7 @@
                             <!-- 普通模式：使用原生 el-row 以获得最佳性能。 
                                     如果这里设置:gutter="10"会导致折叠组件标题和内容对不齐，
                                     但如果不设置又会导致表单字段与字段直接挨在一起了-->
-                            <el-row v-else @click="handleFieldClick">
+                            <el-row v-else :class="{ 'diy-form-table-fields': UseTabularFormStyle }" @click="handleFieldClick">
                                 <el-col
                                     v-for="field in GetRenderedTabFields(tab.Id || tab.Name)"
                                     v-show="field._isShow && MatchesPresentationFieldSearch(field)"
@@ -342,6 +346,7 @@
                                     :key="'el_col_fieldid_' + field.Id"
                                     :span="field._span"
                                     :xs="24"
+                                    :style="UseTabularFormStyle ? { '--mci-form-grid-span': field._span } : undefined"
                                     :data-field-id="field.Id"
                                 >
                                     <div class="container-form-item diy-description-hover-area">
@@ -359,6 +364,9 @@
                                             <!-- v-if="shouldShowLabel(field)" -->
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
+                                                    <span v-if="UseTabularFormStyle && field.Component === 'TableChild'" class="diy-form-child-label__icon" aria-hidden="true">
+                                                        <fa-icon icon="fas fa-table" />
+                                                    </span>
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
                                                     <DiyFieldDescriptionHint
                                                         v-if="ShouldShowFieldDescriptionTooltip(field)"
@@ -594,6 +602,10 @@ export default {
         HideTopBanner: {
             type: Boolean,
             default: false
+        },
+        HostTitle: {
+            type: String,
+            default: ""
         },
         TableChildAuth: {
             type: Object,
@@ -2837,3 +2849,6 @@ export default {
 </script>
 <style lang="scss" scoped src="./styles/diy-form.scss"></style>
 <style lang="scss" scoped src="./styles/diy-mobile-form.scss"></style>
+<style lang="scss" scoped>
+@use "./styles/diy-form-table.scss";
+</style>

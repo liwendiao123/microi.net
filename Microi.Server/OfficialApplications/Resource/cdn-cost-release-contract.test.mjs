@@ -2,7 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=n=>JSON.parse(readFileSync(new URL(n,import.meta.url),'utf8'));
-test('CDN托管包与已交付源码一致，保留后台权限边界',()=>{const p=read('app.microi.sys-log.json');for(const key of ['mci-cdn-aliyun','mci-cdn-core','mci-cdn-manager']){const engine=p.SysApiEngines.find(x=>x.ApiEngineKey===key);assert.equal(engine.ApiV8Code,readFileSync(new URL('../PlatformService/engines/'+key+'.js',import.meta.url),'utf8'));assert.equal(p.ResourcePolicies.ApiEngines[key].UpgradePolicy,'Managed');if(key!=='mci-cdn-manager')assert.equal(Number(engine.StopHttp),1)}});
+test('CDN 托管包与已交付源码一致，保留后台权限边界', () => {
+  const keys = ['mci-cdn-aliyun', 'mci-cdn-core', 'mci-cdn-manager', 'mci-cdn-chromium-redirect'];
+  for (const name of ['system-observability-package-source.json', 'app.microi.sys-log.json']) {
+    const model = read(name);
+    for (const key of keys) {
+      const [engine, duplicate] = model.SysApiEngines.filter(row => row.ApiEngineKey === key);
+      assert.ok(engine && !duplicate, `${name}: ${key} must have one owner`);
+      assert.equal(engine.ApiV8Code, readFileSync(new URL(`../PlatformService/engines/${key}.js`, import.meta.url), 'utf8'));
+      assert.equal(model.ResourcePolicies.ApiEngines[key].UpgradePolicy, 'Managed');
+      if (key !== 'mci-cdn-manager') assert.equal(Number(engine.StopHttp), 1);
+    }
+  }
+});
 
 test('系统日志安装包为流量历史查询及节点汇总携带可增量安装的索引', () => {
   const expected = {

@@ -9,6 +9,9 @@ const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 Web
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
 const observabilityReleaseTime = '2026-12-05 11:39:23';
 const observabilityRuntimeContent = '同步内置平台服务 v2.0.59 的数据库内嵌运行包与源码清单。';
+const moduleFormSearchReleaseTime = '2026-12-06 00:13:23';
+const moduleFormSearchTitle = '增加表单搜索独立开关';
+const moduleFormSearchContent = '模块设计新增隐藏表单字段搜索和隐藏表单数据搜索切换两个独立开关。默认继续显示搜索，开启后仅影响当前模块的表单工具栏。';
 
 // 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
 export const localMediaReleaseDefinitions = Object.freeze({
@@ -33,21 +36,21 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.6",
+  "version": "v7.8.7",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
-  "title": "表单引擎平台微服务同步",
+  "title": "原生表单样式",
   "changeType": "Update",
-  "content": `${observabilityRuntimeContent} 表单引擎保留独立物理表加载入口。`,
-  "releaseTime": observabilityReleaseTime
+  "content": "表单属性增加表单样式，可在默认表格式和卡片式之间切换。查看时呈现只读值，编辑时显示录入控件。",
+  "releaseTime": "2026-12-05 22:36:11"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.12",
+  "version": "v8.4.13",
   "serverMinVersion": "9.0.5",
-  "title": "菜单组织树后代范围的受权Managed入口",
+  "title": moduleFormSearchTitle,
   "changeType": "Feature",
-  "content": "新增platform-left-tree-scope固定Managed入口，在后端9.0.5按当前有效用户、原菜单与组织树配置解析受权后代范围。客户端不能传SQL或声明权限，默认不展开后代；保留原菜单身份、模块字段、权限和个性化扩展，安装不替客户修改组织或业务记录。",
-  "releaseTime": "2026-11-12 19:07:17"
+  "content": moduleFormSearchContent,
+  "releaseTime": moduleFormSearchReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
   "version": "v9.3.8",
@@ -59,13 +62,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": observabilityReleaseTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.63",
+  "version": "v8.8.64",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "SaaS 引擎平台微服务同步",
-  "changeType": "Update",
-  "content": observabilityRuntimeContent,
-  "releaseTime": observabilityReleaseTime
+  "title": moduleFormSearchTitle,
+  "changeType": "Feature",
+  "content": moduleFormSearchContent,
+  "releaseTime": moduleFormSearchReleaseTime
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -110,12 +113,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.19",
+  "version": "v8.8.20",
   "serverMinVersion": "9.3.9",
-  "title": "存量库补齐网络流量汇总索引",
+  "title": "修复历史 CDN 租约重复写入",
   "changeType": "Fix",
-  "content": "系统日志应用随包安装流量汇总的五个索引，使节点汇总和历史查询按时间、节点或维度定位记录。已有同名等价索引继续复用。",
-  "releaseTime": "2026-12-05 22:13:04"
+  "content": "CDN 后台按唯一业务键复用存量租约。并行创建冲突后回读实际租约，空轮次跳过租约写入。已有待办继续按原租约和回读流程执行。",
+  "releaseTime": "2026-12-06 01:10:00"
 })
 });
 

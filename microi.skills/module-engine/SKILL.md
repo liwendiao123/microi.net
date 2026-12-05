@@ -356,4 +356,5 @@ PageTabs 通过 `TargetSysMenuId` 切换不同模块/表时，入口模块必须
 - 数据源【多级表头】使用现有 `sys_menu.TableHeaders`，填写 `[{"Label":"人数（人）","Fields":["Total","Male","Female"]}]`；`Fields` 必须引用可见、连续的查询列字段名。嵌套分组可使用 `Children`。缺省、非法 JSON、重复或不连续字段时客户端回退普通表头。
 - Manifest `modules[].tableHeaders` 接受同一数组，MCP 写入 `sys_menu.TableHeaders`；更新已有菜单可通过 `microi_update_module` 传同名字段并回读，不能把合并表头放入已废弃的 `DiyConfig`。
 - 模块的 `HideTableBanner`、`HideFormBanner` 分别关闭表格与表单顶部 Banner。未配置或 `0` 均显示；设为 `1` 后对应专属统计接口不执行，按钮角标接口不受影响。Manifest 使用 `hideTableBanner`、`hideFormBanner`。
+- 【模块设计 → 更多配置】的 `HideFormFieldSearch` 和 `HideFormRecordSearch` 分别隐藏表单的字段定位与记录搜索、切换及条数。两项为独立的可空 `int` 开关，`1` 隐藏，`0` 或空值显示。Manifest 使用 `hideFormFieldSearch`、`hideFormRecordSearch`，编辑和回读以当前模块的 `sys_menu` 为准。验收覆盖两项独立开启、同时开启、默认关闭，以及弹窗、抽屉、页面和窄屏工具栏。
 - 上述配置由模块引擎官方应用交付，验收应分别核对物理列、字段可见性、商城包哈希，以及普通表头、合并表头和两种 Banner 开关的真实页面与请求。

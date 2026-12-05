@@ -8,8 +8,17 @@ import {
     getFormSectionBadgeRefreshSeconds,
     getPresentationValueByPath,
     resolveFormPresentationConfig,
-    resolveFormSectionBadgeValue
+    resolveFormSectionBadgeValue,
+    resolveFormStyle
 } from "../src/views/form-engine/form-presentation-runtime.js";
+
+test("form style defaults to Table for old or unknown metadata and accepts explicit Card", () => {
+    for (const stored of [undefined, null, "", "Table", "unknown", 1, { style: "Card" }]) {
+        assert.equal(resolveFormStyle(stored), "Table");
+    }
+    assert.equal(resolveFormStyle("Card"), "Card");
+    assert.equal(resolveFormStyle(" card "), "Card");
+});
 
 test("forms default to the modern workbench while classic remains an explicit escape", () => {
     const defaults = resolveFormPresentationConfig({}, {}, "");
