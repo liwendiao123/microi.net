@@ -91,6 +91,42 @@ public sealed class IncidentDurabilityTests
     }
 
     [Fact]
+    public async Task MongoIncidentIndexesAreInitializedOncePerEndpointAndDatabase()
+    {
+        var method = typeof(V8MongoDB).GetMethod("EnsureMemoryIncidentIndexesAsync",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(method);
+        var prefix = Guid.NewGuid().ToString("N");
+        Task Ensure(string key, Func<CancellationToken, Task> initializer, CancellationToken token = default)
+            => (Task)method.Invoke(null, [prefix + key, initializer, token])!;
+
+        var calls = 0;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Prepare(CancellationToken token)
+        {
+            Interlocked.Increment(ref calls);
+            started.TrySetResult();
+            await release.Task.WaitAsync(token);
+        }
+        var owner = Ensure("first", Prepare);
+        await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        using var canceled = new CancellationTokenSource();
+        var canceledWaiter = Ensure("first", Prepare, canceled.Token);
+        var subsequent = Enumerable.Range(0, 10).Select(_ => Ensure("first", Prepare)).ToArray();
+        canceled.Cancel();
+        try { await Assert.ThrowsAnyAsync<OperationCanceledException>(() => canceledWaiter); }
+        finally { release.TrySetResult(); }
+        await Task.WhenAll(subsequent.Append(owner));
+        Assert.Equal(1, calls);
+        await Ensure("other-endpoint", Prepare);
+        Assert.Equal(2, calls);
+        await Assert.ThrowsAsync<IOException>(() => Ensure("retry", _ => Task.FromException(new IOException())));
+        await Ensure("retry", Prepare);
+        Assert.Equal(3, calls);
+    }
+
+    [Fact]
     public void UpdatingOneIncidentDoesNotRewriteEveryTenantEveryTenSeconds()
     {
         var scratch = Directory.CreateTempSubdirectory("microi-incident-fanout-");

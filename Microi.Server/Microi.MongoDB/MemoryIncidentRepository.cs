@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Caching.Memory;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Newtonsoft.Json;
@@ -12,6 +13,10 @@ namespace Microi.net
 {
     public partial class V8MongoDB : IMemoryIncidentRepository
     {
+        private static readonly MemoryCache MemoryIncidentIndexesReady = new(new MemoryCacheOptions { SizeLimit = 2048 });
+        private static readonly SemaphoreSlim[] MemoryIncidentIndexGates =
+            Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
         private static IMongoCollection<BsonDocument> MemoryCollection(string tenant)
         {
             var host = CreateTenantMongoHost(tenant, "memory_incidents");
@@ -25,16 +30,16 @@ namespace Microi.net
                 throw new ArgumentException("Invalid incident identity or tenant.");
             var json = incident.ToString(Formatting.None);
             if (json.Length > 2 * 1024 * 1024) throw new ArgumentException("Incident exceeds diagnostic storage budget.");
-            var collection = MemoryCollection(tenant);
-            // MongoDB's _id is the idempotency key across nodes and local-WAL replay.
-            // Repeating identical index creation is safe after restart/concurrent startup.
-            await collection.Indexes.CreateManyAsync(new[]
-            {
-                new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),
-                    new CreateIndexOptions { Name = "memory_incident_ttl", ExpireAfter = TimeSpan.Zero }),
-                new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Descending("OccurredAtUtc"),
-                    new CreateIndexOptions { Name = "memory_incident_time" })
-            }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var host = CreateTenantMongoHost(tenant, "memory_incidents");
+            var collection = MongodbClient<SysLog>.MongodbDatabase(host).GetCollection<BsonDocument>(host.Table);
+            await EnsureMemoryIncidentIndexesAsync(BuildSysLogIndexCacheKey(host), token =>
+                collection.Indexes.CreateManyAsync(new[]
+                {
+                    new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("ExpiresAtUtc"),
+                        new CreateIndexOptions { Name = "memory_incident_ttl", ExpireAfter = TimeSpan.Zero }),
+                    new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Descending("OccurredAtUtc"),
+                        new CreateIndexOptions { Name = "memory_incident_time" })
+                }, cancellationToken: token), cancellationToken).ConfigureAwait(false);
             var date = incident.Value<DateTime>("OccurredAtUtc").ToUniversalTime();
             var updated = incident.Value<DateTime>("UpdatedAtUtc").ToUniversalTime();
             var document = new BsonDocument
@@ -56,6 +61,25 @@ namespace Microi.net
             {
                 // _id 已存在且版本更新：旧重放视为幂等成功。
             }
+        }
+
+        private static async Task EnsureMemoryIncidentIndexesAsync(
+            string key, Func<CancellationToken, Task> createIndexes, CancellationToken cancellationToken)
+        {
+            // 同一连接指纹及库名共用近期索引确认。缓存未命中才进入有界初始化，
+            // 失败或取消时不写成功标记，切换连接、重启或到期后继续核对。
+            if (MemoryIncidentIndexesReady.TryGetValue(key, out _)) return;
+            var slot = (int)((uint)StringComparer.Ordinal.GetHashCode(key) % (uint)MemoryIncidentIndexGates.Length);
+            var gate = MemoryIncidentIndexGates[slot];
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (MemoryIncidentIndexesReady.TryGetValue(key, out _)) return;
+                await createIndexes(cancellationToken).ConfigureAwait(false);
+                MemoryIncidentIndexesReady.Set(key, true,
+                    new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1) });
+            }
+            finally { gate.Release(); }
         }
 
         public async Task<IReadOnlyList<JObject>> ListAsync(string tenant, int take, CancellationToken cancellationToken)
