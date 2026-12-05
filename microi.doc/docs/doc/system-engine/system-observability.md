@@ -129,6 +129,8 @@ Admission 数量与 HTTP 调用数量不能相加成线程数。持续等待 10 
 
 新参与租户立即留取首份事故快照，主租户继续每 10 秒更新节点现场。其余参与租户至少间隔 1 分钟更新，每轮最多刷新最久未更新的 8 个既有租户。事故关闭、正常停机或异常恢复时保存终态。退出当前执行排名的租户沿用最近一次独立快照，`LastTenantEvidenceAtUtc` 标明它的证据时间。重启恢复的 `Stacks.CaptureWindows` 逐段给出实际采样区间，两段之间可能有空档。
 
+本地事故正文持久化后，系统生成列表摘要缓存。摘要缺失、损坏或早于正文时，列表从同一个租户的正文重建摘要。
+
 完整 API 的收尾元数据实测约 35 MiB，原 16/32 MiB 缓冲出现丢事件，64 MiB 缓冲的对应验证未丢事件。微软说明 rundown 是恢复动态方法栈所需的收尾数据，大应用的文件体积会明显增加，因此不能用小型测试宿主代替完整平台验收；截断、缺栈和丢事件仍须如实展示。[EventPipe 采集配置说明](https://source.dot.net/Microsoft.Diagnostics.NETCore.Client/DiagnosticsClient/EventPipeSessionConfiguration.cs.html)
 
 事故先原子写入 API 内容根目录下的 `logs/memory-diagnostics`，然后异步写入当前租户 MongoDB 日志库的 `memory_incidents`。共享事故默认保留 14 天；本机历史有 256 MiB 预算，活动采集片段另受固定上限约束。多节点使用全局事故 Id 幂等补传，旧版本不能覆盖新证据。列表最多 50 条，只读摘要；详情按事故 Id 单独读取，执行身份和栈按可信租户过滤。Mongo 不可用时本机仍可留证，恢复后自动补传；另一节点只能看到已经上传的共享历史。

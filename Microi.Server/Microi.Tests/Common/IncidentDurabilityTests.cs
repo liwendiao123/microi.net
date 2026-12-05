@@ -48,6 +48,48 @@ public sealed class IncidentDurabilityTests
         finally { directory.Delete(true); }
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("stale")]
+    [InlineData("corrupt")]
+    public void LocalIncidentSummaryRecoversFromTheAuthoritativeTenantFile(string summaryState)
+    {
+        var directory = Directory.CreateTempSubdirectory("microi-incident-summary-");
+        try
+        {
+            var store = new MemoryDiagnosticsStore(directory.FullName);
+            var incident = Incident("summary-tenant");
+            var boot = Guid.NewGuid().ToString("N");
+            var id = incident.Value<string>("Id")!;
+            incident["BootId"] = boot;
+            incident["Status"] = "Recorded";
+            incident["Executions"] = new JArray(new JObject { ["Key"] = "detail-only" });
+            var body = store.SaveIncident(boot, incident);
+            var summary = body + ".summary.json";
+            if (summaryState == "missing")
+                File.Delete(summary);
+            else if (summaryState == "stale")
+            {
+                var stale = MemoryDiagnosticsStore.Summary(incident);
+                stale["Status"] = "Capturing";
+                File.WriteAllText(summary, stale.ToString());
+                File.SetLastWriteTimeUtc(summary, File.GetLastWriteTimeUtc(body).AddMinutes(-1));
+            }
+            else
+                File.WriteAllText(summary, "{{");
+
+            var reopened = new MemoryDiagnosticsStore(directory.FullName);
+            var row = Assert.Single(reopened.LocalIncidents("summary-tenant"));
+            Assert.Equal(id, row.Value<string>("Id"));
+            Assert.Equal("Recorded", row.Value<string>("Status"));
+            Assert.Null(row["Executions"]);
+            Assert.Equal("detail-only", Assert.Single(reopened.LocalIncidents("summary-tenant", id))["Executions"]![0]!.Value<string>("Key"));
+            Assert.Equal("summary-tenant", Assert.Single(reopened.SavedTenants(boot, id)));
+            Assert.Empty(reopened.LocalIncidents("other-tenant"));
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact]
     public void UpdatingOneIncidentDoesNotRewriteEveryTenantEveryTenSeconds()
     {

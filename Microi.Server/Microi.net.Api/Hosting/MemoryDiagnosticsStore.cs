@@ -19,7 +19,9 @@ public sealed class MemoryDiagnosticsStore(string root)
         return Path.Combine(Root, bootId);
     }
 
-    public void Write(string path, JObject value)
+    public void Write(string path, JObject value) => WriteFile(path, value, flushToDisk: true);
+
+    private void WriteFile(string path, JObject value, bool flushToDisk)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -31,7 +33,7 @@ public sealed class MemoryDiagnosticsStore(string root)
                 using var json = new JsonTextWriter(writer) { Formatting = Formatting.None, CloseOutput = false };
                 // 超限只影响临时文件。按实际 UTF-8 字节限制写入，旧检查点一直保留到完整刷盘。
                 value.WriteTo(json); json.Flush();
-                file.Flush(true);
+                file.Flush(flushToDisk);
             }
             File.Move(temp, path, overwrite: true);
             LastError = "";
@@ -81,7 +83,8 @@ public sealed class MemoryDiagnosticsStore(string root)
         var tenantHash = TenantHash(tenant);
         var path = Path.Combine(BootDirectory(bootId), $"{id}-{tenantHash}.incident.json");
         Write(path, incident);
-        Write(path + ".summary.json", Summary(incident));
+        // 正文先持久化。列表缓存仍原子替换，重启后缺失、损坏或落后时可从同一租户正文重建。
+        WriteFile(path + ".summary.json", Summary(incident), flushToDisk: false);
         return path;
     }
 
@@ -101,11 +104,11 @@ public sealed class MemoryDiagnosticsStore(string root)
         if (!Guid.TryParseExact(id, "N", out _)) yield break;
         var directory = BootDirectory(boot);
         if (!Directory.Exists(directory)) yield break;
-        foreach (var path in Directory.EnumerateFiles(directory, id + "-*.incident.json.summary.json"))
+        foreach (var path in Directory.EnumerateFiles(directory, id + "-*.incident.json"))
         {
-            var summary = Read(path);
+            var summary = ReadIncidentSummary(path);
             if (summary?.Value<string>("Tenant") is string tenant && summary.Value<string>("Id") == id && summary.Value<string>("BootId") == boot
-                && Path.GetFileName(path) == $"{id}-{TenantHash(tenant)}.incident.json.summary.json") yield return tenant;
+                && Path.GetFileName(path) == $"{id}-{TenantHash(tenant)}.incident.json") yield return tenant;
         }
     }
 
@@ -123,9 +126,23 @@ public sealed class MemoryDiagnosticsStore(string root)
         var files = IncidentFiles().Where(p => p.EndsWith(suffix, StringComparison.Ordinal)
             && (incidentId == null || Path.GetFileName(p).StartsWith(incidentId + "-", StringComparison.Ordinal)))
             .OrderByDescending(File.GetLastWriteTimeUtc).Take(incidentId == null ? 50 : 1);
-        // List operations read summaries, never dozens of full allocation/stack payloads.
-        return files.Select(p => Read(incidentId == null ? p + ".summary.json" : p)).OfType<JObject>()
+        // 正常列表读小摘要。仅在该租户选中的摘要失效时有界回读正文，详情读取路径不变。
+        return files.Select(p => incidentId == null ? ReadIncidentSummary(p) : Read(p)).OfType<JObject>()
             .Where(x => string.Equals(x.Value<string>("Tenant"), tenant, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
+    private static JObject? ReadIncidentSummary(string path)
+    {
+        var summaryPath = path + ".summary.json";
+        var bodyTime = File.GetLastWriteTimeUtc(path);
+        if (File.GetLastWriteTimeUtc(summaryPath) >= bodyTime && Read(summaryPath) is { } cached
+            && cached.Value<string>("Tenant") is { Length: > 0 } tenant
+            && cached.Value<string>("Id") is { } id && Guid.TryParseExact(id, "N", out _)
+            && Path.GetFileName(path) == $"{id}-{TenantHash(tenant)}.incident.json"
+            && File.GetLastWriteTimeUtc(path) == bodyTime)
+            return cached;
+
+        return Read(path) is { } incident ? Summary(incident) : null;
     }
 
     public void Trim(string currentBoot)
