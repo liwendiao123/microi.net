@@ -1,3 +1,7 @@
+import { markRaw } from "vue";
+import { standardFormMetadataContext } from "../form-metadata-cache.js";
+import { takeListFormPage } from "../form-list-preview.js";
+
 export default {
     methods: {
         ResetFormRelatedData() {
@@ -191,6 +195,8 @@ export default {
 
             // ========== 表单状态 ==========
             CurrentRowModel: {},
+            ListFormOpen: null,
+            ListFormPagePending: false,
             ShowDiyFieldList: null,
             DiyFieldList: [],
             FormMode: "View",
@@ -349,7 +355,24 @@ export default {
                 self.DiyCommon.Tips("缺少参数！格式：/FormMode/TableId/TableRowId", false);
                 return;
             }
-            await self.EnsureSysMenuModel();
+            const metadataContext = standardFormMetadataContext(self, self.FieldFormSelectFields);
+            let listOpen = takeListFormPage(metadataContext, self.TableRowId);
+            if (listOpen?.pending) {
+                const route = self.$route.fullPath;
+                self.ListFormPagePending = true;
+                try {
+                    listOpen = await listOpen.pending;
+                } finally {
+                    self.ListFormPagePending = false;
+                }
+                if (self._isDestroyed || self.$route.fullPath !== route || !metadataContext.current()) return;
+            }
+            if (listOpen) {
+                self.CurrentDiyTableModel = listOpen.metadata.table.Data;
+                self.DiyFieldList = listOpen.metadata.fields.Data;
+                self.ListFormOpen = markRaw(listOpen);
+            }
+            await self.EnsureSysMenuModel({ preloaded: listOpen?.metadata.menu });
             // Page 模式下 DiyForm 组件通过 props 自动初始化，无需手动调用 Init()
             // 手动调用会导致与 CallbackReloadFormPage 形成死循环
         }

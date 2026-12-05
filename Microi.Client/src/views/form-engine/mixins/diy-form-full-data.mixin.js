@@ -6,7 +6,7 @@ export default {
         // ========== 保存表单（以diy-table.vue为准） ==========
         async SaveDiyTableCommon(param, savedType) {
             var self = this;
-            if (self.BtnLoading == true) {
+            if (self.BtnLoading == true || self.ListFormOpen) {
                 return;
             }
             var isClose = false;
@@ -84,6 +84,7 @@ export default {
         // ========== 删除行 ==========
         DelDiyTableRow(rowModel, dialogId) {
             var self = this;
+            if (self.ListFormOpen || self.ListFormPagePending) return;
             var title = "";
 
             var fieldModel = self.ShowDiyFieldList && self.ShowDiyFieldList[0];
@@ -175,6 +176,7 @@ export default {
         CallbackGetDiyField(diyFieldList) {
             var self = this;
             self.DiyFieldList = diyFieldList || [];
+            self.ListFormOpen = null;
         },
         CallbackSetDiyTableModel(model) {
             var self = this;
@@ -370,6 +372,7 @@ export default {
         },
         async SaveToDraftBox() {
             var self = this;
+            if (self.ListFormOpen || self.ListFormPagePending) return;
             if (self.FormMode == "View") {
                 self.DiyCommon.Tips("查看模式不能保存草稿。", false);
                 return;
@@ -829,6 +832,7 @@ export default {
         },
         SaveDiyTableCommonPage(isBack) {
             var self = this;
+            if (self.ListFormOpen || self.ListFormPagePending) return;
             try {
                 self.SaveDiyTableCommonLoding = true;
 
@@ -866,8 +870,7 @@ export default {
             self.SaveDiyTableCommonPage(param);
         },
         CallbackGetDiyFieldPage(diyFieldList) {
-            var self = this;
-            self.DiyFieldList = diyFieldList;
+            this.CallbackGetDiyField(diyFieldList);
         },
         CallbackReloadFormPage(row, type) {
             var self = this;

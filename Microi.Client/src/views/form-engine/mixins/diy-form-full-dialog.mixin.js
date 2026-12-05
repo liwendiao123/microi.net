@@ -6,9 +6,18 @@ import { resolveFormDialogHeight } from '../form-dialog-size.js';
 
 export default {
     methods: {
-        async PrepareDialogSizeMetadata(initToken) {
-            if (['Drawer', 'Page', 'Embedded'].includes(this.DialogType)) return true;
+        async PrepareDialogSizeMetadata(initToken, metadata) {
             const self = this;
+            const needsHeight = !['Drawer', 'Page', 'Embedded'].includes(self.DialogType);
+            if (metadata) {
+                self.CurrentDiyTableModel = metadata.table.Data;
+                self.DiyFieldList = metadata.fields.Data;
+                if (needsHeight) self.ResolvedDialogHeight = resolveFormDialogHeight({
+                    height: self.Height, table: self.CurrentDiyTableModel, fields: self.DiyFieldList
+                });
+                return true;
+            }
+            if (!needsHeight) return true;
             const currentIdentity = () => JSON.stringify([self.DiyCommon?.GetApiBase?.(), self.DiyCommon?.GetOsClient?.(), self.DiyCommon?.GetCurrentUser?.()?.Id, self.TableId, self.TableName, self.SysMenuId, self.TableChildAuth]);
             const identity = currentIdentity();
             const context = { _SysMenuId: self.SysMenuId, _TableChildAuth: self.TableChildAuth };
@@ -291,6 +300,7 @@ export default {
             self._sysMenuCloseGeneration = (self._sysMenuCloseGeneration || 0) + 1;
             self._sysMenuOpeningRowId = undefined;
             self._pendingDrawerContext = null;
+            self.ListFormOpen = null;
             self.BtnLoading = false;
         },
         _clearFieldFormInitTimer() {
@@ -387,6 +397,7 @@ export default {
         // ========== 抽屉打开动画完成后初始化表单 ==========
         onDrawerOpened() {
             var self = this;
+            if (!self._pendingDrawerContext) return;
             var formMode = self._pendingDrawerContext?.formMode;
             var isOpenWorkFlowForm = self._pendingDrawerContext?.isOpenWorkFlowForm;
             var wfParam = self._pendingDrawerContext?.wfParam;
@@ -565,7 +576,7 @@ export default {
             if (self.UseViewSchemaDetail) {
                 return "far fa-eye";
             }
-            return self.DiyCommon.IsNull(self.CurrentRowModel) || self.DiyCommon.IsNull(self.CurrentRowModel.Id) ? "fas fa-plus" : "far fa-edit";
+            return self.CurrentRowModel?.Id || self.GetListFormPreviewTitle?.() ? "far fa-edit" : "fas fa-plus";
         },
         GetOpenRecordTitleFields() {
             var self = this;
@@ -596,7 +607,7 @@ export default {
                 ? "View"
                 : (["Add", "Insert"].includes(self.FormMode) ? "Add" : self.FormMode);
             var modeTitle = self.$t("Msg." + normalizeFormOpenMode(effectiveMode, self.TableRowId));
-            var recordTitle = hasRecord ? self.GetOpenRecordTitleValue() : "";
+            var recordTitle = hasRecord ? self.GetOpenRecordTitleValue() : self.GetListFormPreviewTitle?.();
             var tableTitle = self.DiyCommon.IsNull(self.CurrentDiyTableModel)
                 || self.DiyCommon.IsNull(self.CurrentDiyTableModel.Description)
                 ? ""
@@ -810,6 +821,7 @@ export default {
         },
         GotoEdit() {
             var self = this;
+            if (self.ListFormOpen || self.ListFormPagePending) return;
             self.FormMode = 'Edit';
             self.$nextTick(function () {
                 // FormMode变化后DiyForm会自动响应

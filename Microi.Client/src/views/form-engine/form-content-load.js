@@ -9,7 +9,7 @@ function contentIdentity(vm) {
         && String(claims?.OsClient || '').toLowerCase() === String(tenant).toLowerCase();
     const session = sameActor && claims?.MicroiSessionId ? claims.MicroiSessionId : token;
     return JSON.stringify([
-        api?.GetApiBase?.() || '', tenant,
+        api?.GetApiBase?.() || '', tenant, api?.GetCurrentLang?.(),
         vm.TableId || '', vm.TableName || '', vm.TableRowId || '', vm.SysMenuId || '',
         // 会话和父子授权仅作内存归属比较，不写DOM、配置、报告或异常。
         userId, session, vm.TableChildAuth || null

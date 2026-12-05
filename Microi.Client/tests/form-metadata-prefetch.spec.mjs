@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import {
+    createFormMetadataCache, standardFormMetadataContext
+} from "../src/views/form-engine/form-metadata-cache.js";
+import {
+    buildListFormPreview, makeListFormOpen, stageListFormPage, takeListFormPage
+} from "../src/views/form-engine/form-list-preview.js";
+
+const routes = { GetDiyTableModel: "/table", GetDiyField: "/fields", GetSysMenuModel: "/menu" };
+const field = (name, overrides = {}) => ({
+    Id: `field-${name}`, Name: name, Label: name, Component: "Text", Visible: 1, AppVisible: 1, ...overrides
+});
+
+function reply(url, data) {
+    if (url === routes.GetDiyTableModel) return { Code: 1, Data: { Id: data.Id, Tabs: [], ApiReplace: {} } };
+    if (url === routes.GetDiyField) return { Code: 1, Data: [field("Name")] };
+    return { Code: 1, Data: { Id: data.Id, FormBtns: [] } };
+}
+
+function fixture(post = request => reply(request.url, request.data)) {
+    let session = "first";
+    let base = "https://api.example.test";
+    let tenant = "tenant";
+    let lang = "zh";
+    const calls = [];
+    const vm = {
+        TableId: "table-1", SysMenuId: "menu-1", DiyApi: routes,
+        GetCurrentUser: { Id: "user", Level: 1, RoleIds: ["reader"] },
+        DiyCommon: {
+            GetOsClient: () => tenant,
+            GetApiBase: () => base,
+            GetCurrentLang: () => lang,
+            getToken: () => session,
+            async PostAsync(request) { calls.push(request); return post(request); }
+        }
+    };
+    return {
+        vm, calls,
+        context: () => standardFormMetadataContext(vm),
+        setSession: value => { session = value; },
+        setBase: value => { base = value; },
+        setTenant: value => { tenant = value; },
+        setLang: value => { lang = value; }
+    };
+}
+
+test("parallel opens share all three metadata requests and mutate independent copies", async () => {
+    const f = fixture();
+    const cache = createFormMetadataCache();
+    const context = f.context();
+    const [first, second] = await Promise.all([cache.load(context), cache.load(context)]);
+    assert.deepEqual(f.calls.map(request => request.data), [
+        { _SysMenuId: "menu-1", _RawMetadata: false, Id: "table-1", FormEngineKey: "Diy_Table" },
+        { _SysMenuId: "menu-1", _RawMetadata: false, TableId: "table-1" },
+        { Id: "menu-1" }
+    ]);
+    assert.ok(f.calls.every(request => request.suppressErrorNotification && request.suppressAuthFailure));
+    first.menu.Data.FormBtns.push({ IsVisible: true });
+    first.fields.Data[0].Visible = 0;
+    assert.equal(second.fields.Data[0].Visible, 1);
+    assert.deepEqual((await cache.load(context)).menu.Data.FormBtns, []);
+    assert.equal(f.calls.length, 3);
+});
+
+test("only successful whole snapshots survive; the next foreground open retries", async () => {
+    let fail = true;
+    const f = fixture(({ url, data }) => {
+        if (fail && url === routes.GetDiyField) throw new Error("offline");
+        if (fail && url === routes.GetSysMenuModel) return { Code: 0, Msg: "denied" };
+        return reply(url, data);
+    });
+    const cache = createFormMetadataCache();
+    assert.equal(await cache.load(f.context()), null);
+    assert.equal(cache.peek(f.context()), null);
+    fail = false;
+    assert.ok(await cache.load(f.context()));
+    assert.equal(f.calls.length, 6);
+    cache.invalidate(f.context());
+    assert.equal(cache.peek(f.context()), null);
+});
+
+test("aliases or overrides with different field or authorization contexts cannot reuse the default cache", () => {
+    const f = fixture();
+    for (const props of [
+        { TableChildAuth: { Parent: { RecordId: "parent" } } },
+        { LoadMode: "Design" },
+        { RawMetadata: true },
+        { PageType: "Report" },
+        { ApiReplace: { GetDiyField: "/custom-fields" } },
+        { SelectFields: ["Name"] }
+    ]) {
+        assert.equal(standardFormMetadataContext({ ...f.vm, ...props }), null);
+    }
+});
+
+test("API, tenant, language, session and permission scope partition cached metadata", async () => {
+    const f = fixture();
+    const cache = createFormMetadataCache();
+    for (const change of [
+        () => f.setBase("https://second.example.test"),
+        () => f.setTenant("other"),
+        () => f.setLang("en"),
+        () => f.setSession("new session"),
+        () => { f.vm.GetCurrentUser.RoleIds = ["other role"]; },
+        () => { f.vm.GetCurrentUser.Id = "second-user"; }
+    ]) {
+        const before = f.context();
+        assert.ok(await cache.load(before));
+        change();
+        assert.equal(cache.peek(before), null);
+        assert.equal(cache.peek(f.context()), null);
+    }
+});
+
+test("late metadata from the previous session cannot replace a same-menu response", async () => {
+    let release;
+    const deferred = new Promise(resolve => { release = resolve; });
+    const f = fixture(async ({ url, data }) => {
+        if (f.calls.length <= 3) await deferred;
+        return reply(url, data);
+    });
+    const cache = createFormMetadataCache();
+    const old = cache.load(f.context());
+    f.setSession("second");
+    assert.ok(await cache.load(f.context()));
+    release();
+    assert.equal(await old, null);
+    assert.ok(cache.peek(f.context()));
+    assert.equal(f.calls.length, 6);
+});
+
+test("a 120-menu session stays at 16 entries and refreshes the least-recently-used choice", async () => {
+    const f = fixture();
+    const cache = createFormMetadataCache();
+    const contexts = Array.from({ length: 120 }, (_, index) =>
+        standardFormMetadataContext({ ...f.vm, SysMenuId: `menu-${index}` }));
+    for (const context of contexts) await cache.load(context);
+    assert.equal(contexts.filter(context => cache.peek(context)).length, 16);
+    assert.ok(cache.peek(contexts[104]));
+    await cache.load(f.context());
+    assert.equal(cache.peek(contexts[105]), null);
+    assert.ok(cache.peek(contexts[104]));
+});
+
+test("TTL and serialized size cap expiry and unusually large metadata", async () => {
+    const f = fixture();
+    const cache = createFormMetadataCache({ ttl: 20, maxChars: 430 });
+    await cache.load(f.context());
+    assert.ok(cache.peek(f.context()));
+    f.vm.SysMenuId = "menu-2";
+    await cache.load(f.context());
+    assert.equal(cache.peek(standardFormMetadataContext({ ...f.vm, SysMenuId: "menu-1" })), null);
+    assert.ok(cache.peek(f.context()));
+    await delay(30);
+    assert.equal(cache.peek(f.context()), null);
+
+    const oversized = fixture(({ url, data }) => ({
+        ...reply(url, data), DataAppend: { text: "*".repeat(600) }
+    }));
+    assert.ok(await cache.load(oversized.context()));
+    assert.equal(cache.peek(oversized.context()), null);
+});
+
+test("rapid navigation queues only the latest menu while at most three speculative reads run", async () => {
+    let release;
+    let signalStarted;
+    const first = new Promise(resolve => { release = resolve; });
+    const started = new Promise(resolve => { signalStarted = resolve; });
+    let active = 0, peak = 0;
+    const f = fixture(async ({ url, data }) => {
+        active++;
+        peak = Math.max(peak, active);
+        if (f.calls.length === 3) signalStarted();
+        await first;
+        active--;
+        return reply(url, data);
+    });
+    const cache = createFormMetadataCache();
+    cache.prefetch(f.context(), () => true);
+    await started;
+    for (let index = 2; index < 120; index++) {
+        f.vm.SysMenuId = `menu-${index}`;
+        cache.prefetch(f.context(), () => true);
+    }
+    assert.equal(f.calls.length, 3);
+    release();
+    await delay(170);
+    assert.equal(f.calls.length, 6);
+    assert.equal(f.calls[5].data.Id, "menu-119");
+    assert.equal(peak, 3);
+});
+
+test("form preview shows available field values and leaves missing, denied and complex values out", () => {
+    const metadata = {
+        table: { Data: { Column: 2, Tabs: '[{"Id":"main","Name":"基本资料"},{"Id":"next","Name":"其他"}]' } },
+        fields: {
+            Data: [
+                field("Name", { Tab: "main" }), field("Count", { Component: "NumberText" }), field("Notes"),
+                field("Enabled", { Component: "Switch" }), field("OtherTab", { Tab: "next" }),
+                field("Hidden"), field("AccessLimited"), field("Password"), field("Photo", { Component: "ImgUpload" }),
+                field("Metadata"), field("Template", { V8TmpEngineForm: "return 1" }),
+                field("Status", { Component: "Select", Data: '[{"Key":"active","Label":"启用"}]' }),
+                field("Owner", { Component: "Select" })
+            ],
+            DataAppend: { FieldAccess: { Version: 1, Fields: { AccessLimited: { Visible: false } } } }
+        },
+        menu: { Data: {} }
+    };
+    const row = {
+        Id: "row-1", Name: "列表名称", Count: 0, Enabled: false, Hidden: "隐藏",
+        AccessLimited: "受限", Password: "敏感", Photo: "https://file.example.test/private",
+        Metadata: { Key: "复杂内容" }, Template: "列表模板结果", Status: "active", Owner: "foreign-key"
+    };
+    const options = { hideFields: ["Hidden"] };
+    const preview = buildListFormPreview(metadata, row, options);
+    assert.equal(preview.title, "列表名称");
+    assert.deepEqual(preview.tabs, ["基本资料", "其他"]);
+    assert.deepEqual(preview.fields.map(item => [item.name, item.value]), [
+        ["Name", "列表名称"], ["Count", "0"], ["Notes", ""], ["Enabled", "否"],
+        ["Password", ""], ["Photo", ""], ["Metadata", ""], ["Template", ""], ["Status", "启用"], ["Owner", ""]
+    ]);
+    assert.equal(preview.fields[0].span, 12);
+    metadata.table.Data.InFormV8 = "cached-code";
+    assert.deepEqual(buildListFormPreview(metadata, row, options), { title: "列表名称", tabs: [], fields: [] });
+});
+
+test("Page handoff can only be consumed once by its original authenticated table, menu and row", async () => {
+    const f = fixture();
+    const cache = createFormMetadataCache();
+    const context = f.context();
+    const open = makeListFormOpen(context, await cache.load(context), "row-1", { Name: "列表名称" });
+    stageListFormPage(open);
+    assert.equal(takeListFormPage(context, "row-2"), null);
+    assert.equal(takeListFormPage({ ...context, key: "other-menu" }, "row-1"), null);
+    assert.equal(takeListFormPage({ ...context, scope: "other-user" }, "row-1"), null);
+    assert.equal(takeListFormPage(context, "row-1"), open);
+    assert.equal(takeListFormPage(context, "row-1"), null);
+});

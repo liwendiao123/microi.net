@@ -2192,6 +2192,8 @@ import { getFieldConfig, isSpecialTableField } from "@/views/form-engine/utils/t
 import { scheduleTableInit, scheduleTableFilterReload } from "@/views/form-engine/utils/diy-table-init.js";
 import { resolveTabIcon } from "@/utils/tab-icon.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
+import { formMetadataCache } from "./form-metadata-cache.js";
+import { makeListFormOpen, stageListFormPage } from "./form-list-preview.js";
 import {
     buildPageTabQuery,
     findPageTabTargetRoute
@@ -3419,6 +3421,27 @@ export default {
                 isOpenPage = false;
             }
 
+            const metadataContext = isOpenWorkFlowForm ? null : self.GetListFormMetadataContext();
+            const listPreviewRow = metadataContext && ["View", "Edit"].includes(formMode)
+                ? self.GetListFormPreviewRow(tableRowModel?.Id, metadataContext)
+                : null;
+            const stagePageOpen = () => {
+                if (!metadataContext) return;
+                const rowId = tableRowModel?.Id || self.TableRowId;
+                const options = {
+                    user: self.GetCurrentUser,
+                    phone: self.diyStore.IsPhoneView,
+                    hideFields: self.FieldFormHideFields,
+                    titleFields: self.SysMenuModel.SelectFields,
+                    auditFields: self.DiyCommon.DefaultFieldNames
+                };
+                const createOpen = metadata => metadata && makeListFormOpen(metadataContext, metadata, rowId, listPreviewRow, options);
+                const cached = formMetadataCache.peek(metadataContext);
+                stageListFormPage(cached ? createOpen(cached) : {
+                    scope: metadataContext.scope, key: metadataContext.key, rowId,
+                    pending: formMetadataCache.load(metadataContext).then(createOpen)
+                });
+            };
             if (isOpenPage) {
                 var url = `/diy/form-page/${self.TableId}`;
                 if (!self.DiyCommon.IsNull(tableRowModel)) {
@@ -3426,6 +3449,7 @@ export default {
                 }
                 url += `?FormMode=${self.FormMode}&SysMenuId=${self.SysMenuId}&time=${new Date().getTime()}`;
                 self.BtnLoading = false;
+                stagePageOpen();
                 self.$router.push(url);
                 return;
             }
@@ -3486,6 +3510,8 @@ export default {
                             IsOpenWorkFlowForm: isOpenWorkFlowForm,
                             WFParam: wfParam,
                             TableChildAuth: self.TableChildAuth,
+                            UseListFormMetadata: !!metadataContext,
+                            ListFormPreviewRow: listPreviewRow,
                             // 记录上下文只复用当前列表已经按菜单权限和筛选条件返回的数据。
                             RecordNavigator: {
                                 // 嵌套子表、内嵌表和联表没有独立模块 URL；若在这些场景
@@ -3544,6 +3570,7 @@ export default {
                 }
                 url += `?FormMode=${self.FormMode}&SysMenuId=${self.SysMenuId}`;
                 self.BtnLoading = false;
+                stagePageOpen();
                 self.$router.push(url);
             }
         },

@@ -294,6 +294,7 @@ export function getFormFieldDisplayValue(form, field, options = {}) {
     const rawValue = source[fieldName] !== undefined ? source[fieldName] : source[definition.Name];
     const translated = source._BusinessTranslations && source._BusinessTranslations[fieldName];
     const emptyText = options.emptyText === undefined ? "—" : String(options.emptyText);
+    if (options.requireOptionLabel && !hasReadableOptionTitle(source, definition)) return emptyText;
     if (!isBlank(translated)) return String(translated);
     const switchValue = definition.Component === "Switch"
         ? normalizeFormSwitchValue(rawValue, { Config: config })

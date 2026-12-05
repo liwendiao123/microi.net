@@ -1,10 +1,23 @@
 <template>
-    <div :class="[rootClass, { 'mci-form-load-failed': !!FormLoadError }]" v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError">
+    <div :class="[rootClass, { 'mci-form-load-failed': !!FormLoadError }]" v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError && !ListFormPreview">
         <section v-if="FormLoadError" class="mci-form-load-error" role="alert">
             <strong>表单内容暂时无法加载</strong>
             <p>{{ FormLoadError }}</p>
             <el-button type="primary" @click="Init(true)">重新加载</el-button>
         </section>
+        <section v-if="ListFormPreview" class="mci-form-preview" aria-busy="true">
+            <div v-if="ListFormPreview.tabs.length" class="mci-form-preview__tabs" aria-hidden="true">
+                <span v-for="(tab, index) in ListFormPreview.tabs" :key="index">{{ tab }}</span>
+            </div>
+            <dl v-if="ListFormPreview.fields.length" class="mci-form-preview__fields">
+                <div v-for="field in ListFormPreview.fields" :key="field.name" :style="{ '--preview-span': field.span }">
+                    <dt>{{ field.label }}</dt>
+                    <dd>{{ field.value }}</dd>
+                </div>
+            </dl>
+            <small role="status">{{ $t("Msg.DataLoading") }}</small>
+        </section>
+        <template v-else>
         <StandardFormBanner
             v-if="ShowStandardFormBanner"
             :config="EffectivePresentationConfig.Banner"
@@ -471,6 +484,7 @@
         ></DiyCustomDialog>
         <!--抽屉或弹窗打开完整的Form（延迟渲染，防止 Page 模式下无限嵌套）-->
         <DiyFormDialog v-if="_shouldRenderDiyFormDialog" ref="refDiyTable_DiyFormDialog" :ParentV8="GetV8()" @ParentFormSet="ParentFormSet"></DiyFormDialog>
+        </template>
     </div>
 </template>
 
@@ -498,6 +512,8 @@ import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vu
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
 import { beginFormContentLoad } from "./form-content-load.js";
+import { formMetadataCache, standardFormMetadataContext } from "./form-metadata-cache.js";
+import { listFormOpenMatches } from "./form-list-preview.js";
 import { openMciLoading } from "@/utils/mci-loading.js";
 
 const formBannerChildMetadataCache = new Map();
@@ -646,6 +662,7 @@ export default {
                 return {};
             }
         },
+        ListFormOpen: { type: Object, default: null },
         BatchHourseAllPath: {
             default: "",
             type: String
@@ -779,7 +796,18 @@ export default {
         };
         window.addEventListener("microi:lang-change", self._handleLangChange);
     },
+    computed: {
+        ListFormPreview() {
+            if (!this.ListFormOpen?.preview || this.FormLoadError
+                || (this._consumedListFormOpen === this.ListFormOpen.id
+                    && this.GetDiyTableRowModelFinish && this.LoadDiyFieldList)) return null;
+            return this.MatchesListFormOpen(standardFormMetadataContext(this)) ? this.ListFormOpen.preview : null;
+        }
+    },
     methods: {
+        MatchesListFormOpen(context) {
+            return listFormOpenMatches(this.ListFormOpen, context, this.TableRowId);
+        },
         ResolveFormBannerPrivateFileUrl(filePathName, options) {
             return this.DiyCommon.GetPrivateFileUrl(filePathName, options);
         },
@@ -1390,6 +1418,21 @@ export default {
                 tableRowId: self.TableRowId
             });
             self.GetDiyTableRowModelFinish = false;
+            const listContext = self.ListFormOpen ? standardFormMetadataContext(self) : null;
+            const initialOpen = self.ListFormOpen?.id !== self._consumedListFormOpen
+                && self.MatchesListFormOpen?.(listContext) ? self.ListFormOpen : null;
+            if (initialOpen) {
+                // 已消费的快照只用于这次打开，主动刷新和重试按现有路径重新读元数据。
+                self._consumedListFormOpen = initialOpen.id;
+                self.LoadDiyFieldList = false;
+            }
+            const fail = error => {
+                if (initialOpen && loadRequest.current()) {
+                    formMetadataCache.invalidate(listContext);
+                    self.$emit("CallbackFormLoadFailed");
+                }
+                loadRequest.fail(error);
+            };
             var apiGetDiyTableModel = self.DiyApi.GetDiyTableModel;
             if (!self.DiyCommon.IsNull(self.ApiReplace.GetDiyTableModel)) {
                 apiGetDiyTableModel = self.ApiReplace.GetDiyTableModel;
@@ -1461,16 +1504,15 @@ export default {
                     }
                 });
             }
-            var loadingObj = openMciLoading({
+            var loadingObj = initialOpen ? null : openMciLoading({
                 // 同表可能同时打开多个表单；加载租约只能属于当前实例，不能 querySelector 到旧弹窗。
                 target: self.$el,
                 variant: "form",
                 label: "加载DIY表单..."
             });
 
-            try {
-            self.DiyCommon.PostAll(param, async function (results) {
-                loadingObj.close();
+            const applyMetadata = async function (results) {
+                loadingObj?.close();
                 if (!loadRequest.current()) return;
                 try {
                 formTrace("diy-form:postall-return", {
@@ -1590,6 +1632,11 @@ export default {
                             if (!roeModelResult.Data.Id && (roeModelResult.Data.id || roeModelResult.Data.ID)) {
                                 roeModelResult.Data.Id = roeModelResult.Data.id || roeModelResult.Data.ID;
                             }
+                            if (initialOpen && roeModelResult.Data.Id
+                                && String(roeModelResult.Data.Id).toLowerCase() !== String(self.TableRowId).toLowerCase()) {
+                                fail("详情响应与当前记录不一致，请重新加载。");
+                                return;
+                            }
                             // GetDiyTableRowModel、GetDiyField
                             // var formData = self.FormMode != 'Add' ? results[2].Data : {} // 之前默认的是null，后来改成了{}  //!self.DiyCommon.IsNull(self.TableRowId)
                             // var formData = !self.DiyCommon.IsNull(results[2]) ? results[2].Data : {} // 之前默认的是null，后来改成了{}  //!self.DiyCommon.IsNull(self.TableRowId)
@@ -1598,12 +1645,16 @@ export default {
                                 self.NotSaveField = roeModelResult.DataAppend.NotSaveField;
                             }
                         } else {
-                            loadRequest.fail(roeModelResult);
+                            fail(roeModelResult);
                             return;
                         }
                     }
                     // 2020-07-16新增：DefaultValues 父组件传过来的默认值。 取数据值优先还是DefaultValues优先？
                     // 以取到的数据优先
+                    if (initialOpen) {
+                        // 记录投影从未写进编辑模型；以权威重读重新建立本次字段值及审计字段。
+                        Object.keys(self.FormDiyTableModel).forEach(key => { delete self.FormDiyTableModel[key]; });
+                    }
                     for (const key in self.DefaultValues) {
                         if (self.DiyCommon.IsNull(formData[key])) { //以取到的数据优先
                             formData[key] = self.DefaultValues[key];
@@ -1771,18 +1822,25 @@ export default {
                         });
                     });
                 } else {
-                    loadRequest.fail(results?.find(result => result?.Code !== 1) || '表单配置暂时无法读取。');
+                    fail(results?.find(result => result?.Code !== 1) || '表单配置暂时无法读取。');
                 }
                 } catch (error) {
-                    loadRequest.fail(error);
+                    fail(error);
                 }
-            }, function (error) {
-                loadingObj.close();
-                loadRequest.fail(error);
-            });
+            };
+            try {
+                if (initialOpen) {
+                    const { table, fields } = initialOpen.metadata;
+                    applyMetadata(structuredClone([table, fields]));
+                } else {
+                    self.DiyCommon.PostAll(param, applyMetadata, function (error) {
+                        loadingObj.close();
+                        fail(error);
+                    });
+                }
             } catch (error) {
-                loadingObj.close();
-                loadRequest.fail(error);
+                loadingObj?.close();
+                fail(error);
             }
         },
         async GetAllDataAfter(resultGetDiyField, formData, callback, isCurrent = () => true) {
@@ -2775,3 +2833,50 @@ export default {
 </script>
 <style lang="scss" scoped src="./styles/diy-form.scss"></style>
 <style lang="scss" scoped src="./styles/diy-mobile-form.scss"></style>
+<style scoped>
+.mci-form-preview {
+    padding: 1rem var(--mci-form-content-padding, 1rem);
+}
+.mci-form-preview__tabs {
+    display: flex;
+    gap: 1.25rem;
+    overflow: hidden;
+    border-bottom: 1px solid var(--el-border-color-light);
+}
+.mci-form-preview__tabs span {
+    padding-block: 0.55rem;
+    white-space: nowrap;
+}
+.mci-form-preview__tabs span:first-child {
+    border-bottom: 2px solid var(--el-color-primary);
+}
+.mci-form-preview__fields {
+    display: grid;
+    grid-template-columns: repeat(24, minmax(0, 1fr));
+    gap: 0.75rem 0;
+    margin: 0.85rem 0;
+}
+.mci-form-preview__fields > div {
+    grid-column: span var(--preview-span);
+    padding-inline-end: 1rem;
+}
+.mci-form-preview dt,
+.mci-form-preview small {
+    color: var(--el-text-color-secondary);
+}
+.mci-form-preview dd {
+    box-sizing: border-box;
+    min-height: 2rem;
+    margin: 0.3rem 0 0;
+    padding: 0.35rem 0.65rem;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--el-border-radius-base);
+}
+@media (max-width: 768px) {
+    .mci-form-preview__fields > div {
+        grid-column: 1 / -1;
+        padding-inline-end: 0;
+    }
+}
+</style>
