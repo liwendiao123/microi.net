@@ -287,6 +287,40 @@ test("FormIn forms show authorized rendered list fields before record detail set
     assert.deepEqual(Object.keys(buildListFormPreview(metadata, row).values), []);
 });
 
+test("首帧用列表字段别名还原项目名称，跳过被隐藏或有冲突的列", () => {
+    const metadata = {
+        table: { Data: { Id: "project", InFormV8: "/* 按完整数据调整显隐 */" } },
+        fields: {
+            Data: [
+                field("ProjectName"), field("Owner"), field("Hidden", { Visible: 0 }),
+                field("FirstNote"), field("SecondNote"), field("Description"),
+                field("ListMasked", { V8TmpEngineTable: "return '***'" })
+            ]
+        },
+        menu: { Data: {} }
+    };
+    const titleFields = [
+        { Id: "field-ProjectName", Name: "ProjectName", AsName: "display_name" },
+        { Id: "field-Owner", Name: "Owner" },
+        { Id: "field-Hidden", Name: "Hidden", AsName: "internal_value" },
+        { Id: "field-FirstNote", Name: "FirstNote", AsName: "note" },
+        { Id: "field-SecondNote", Name: "SecondNote", AsName: "Note" },
+        { Id: "field-Hidden", Name: "Hidden", AsName: "Description" },
+        { Id: "field-ListMasked", Name: "ListMasked", AsName: "masked" }
+    ];
+    const row = {
+        display_name: "列表中的项目", Owner: "负责人", internal_value: "内部值",
+        note: "冲突值", Description: "占用了其他字段的别名", masked: "模板原值"
+    };
+    const options = { titleFields, listFieldIds: titleFields.map(field => field.Id) };
+    const preview = buildListFormPreview(metadata, row, options);
+
+    assert.equal(preview.title, "列表中的项目");
+    assert.deepEqual({ ...preview.values }, { ProjectName: "列表中的项目", Owner: "负责人" });
+    assert.equal(buildListFormPreview(metadata, { ...row, ProjectName: "原字段值" }, options).title, "原字段值");
+    assert.equal(buildListFormPreview(metadata, row, { ...options, listFieldIds: ["field-Owner"] }).title, "负责人");
+});
+
 test("Page handoff can only be consumed once by its original authenticated table, menu and row", async () => {
     const f = fixture();
     const cache = createFormMetadataCache();

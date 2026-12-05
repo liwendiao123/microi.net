@@ -364,6 +364,9 @@
                                             <!-- v-if="shouldShowLabel(field)" -->
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
+                                                    <span v-if="UseTabularFormStyle && field.Component === 'TableChild'" class="diy-form-child-label__icon" aria-hidden="true">
+                                                        <fa-icon icon="fas fa-table" />
+                                                    </span>
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
                                                     <DiyFieldDescriptionHint
                                                         v-if="ShouldShowFieldDescriptionTooltip(field)"

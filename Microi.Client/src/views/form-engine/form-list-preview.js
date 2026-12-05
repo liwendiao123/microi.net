@@ -23,6 +23,22 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
     const audit = new Set(Array.isArray(auditFields) ? auditFields : []);
     const listFields = new Set(Array.isArray(listFieldIds) ? listFieldIds.map(String) : []);
     const hasFormIn = Boolean(table.InFormV8);
+    const titleSelection = parseJson(titleFields, []);
+    const columns = Array.isArray(titleSelection) ? titleSelection : [];
+    const formColumnNames = new Set(["id", ...Array.from(audit, name => String(name).toLowerCase())]);
+    for (const field of metadata.fields.Data) {
+        if (field?.Name) formColumnNames.add(field.Name.toLowerCase());
+    }
+    const aliasesByFieldId = new Map();
+    const aliasOwners = new Map();
+    // 查询可以用 AsName 代替物理字段名。只还原单一归属、且不占用其他表单列名的别名。
+    for (const column of columns) {
+        const alias = typeof column?.AsName === "string" ? column.AsName.trim() : "";
+        if (!column?.Id || !alias) continue;
+        const key = alias.toLowerCase();
+        aliasOwners.set(key, aliasOwners.has(key) ? null : column.Id);
+        if (!formColumnNames.has(key)) aliasesByFieldId.set(column.Id, { column, alias, key });
+    }
     const tabs = parseJson(table.Tabs, []);
     const hiddenTabs = new Set((Array.isArray(tabs) ? tabs : [])
         .filter(tab => tab && [false, 0, "0"].includes(tab.Display))
@@ -43,10 +59,18 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
     const values = Object.create(null);
     // 只取普通字段的短标量值。列表装饰、文件地址、选项保存键、模板和自定义控件不进入预览。
     for (const field of visibleFields) {
-        if (field.V8TmpEngineForm || field.V8TmpEngineTable
-            || !row || !Object.hasOwn(row, field.Name)) continue;
+        if (!row || field.V8TmpEngineForm || field.V8TmpEngineTable) continue;
+        const fieldKey = field.Name.toLowerCase();
+        const aliasedColumn = aliasesByFieldId.get(field.Id);
+        const safeAlias = aliasedColumn?.column.Name === field.Name
+            && (!aliasedColumn.column.TableId || !field.TableId || aliasedColumn.column.TableId === field.TableId)
+            && aliasOwners.get(aliasedColumn.key) === field.Id;
+        const hasCanonicalValue = Object.hasOwn(row, field.Name)
+            && (!aliasOwners.has(fieldKey) || aliasOwners.get(fieldKey) === field.Id);
+        const key = hasCanonicalValue ? field.Name : safeAlias ? aliasedColumn.alias : "";
+        if (!key || !Object.hasOwn(row, key)) continue;
         const config = parseJson(field.Config, {});
-        const value = row[field.Name];
+        const value = row[key];
         if (config.DevComponentName || config.Password || config.ShowPassword
             || [config.InputType, config.Type, config.TextType, config.Text?.Type]
                 .some(type => typeof type === "string" && type.toLowerCase() === "password")
@@ -61,7 +85,7 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
         }
         readableFields.push(definition);
     }
-    const titleOrder = (Array.isArray(titleFields) ? titleFields : []).map(item => typeof item === "object" ? item?.Id || item?.Name : item)
+    const titleOrder = columns.map(item => typeof item === "object" ? item?.Id || item?.Name : item)
         .map(id => readableFields.find(field => field.Id === id || field.Name === id)).filter(Boolean);
     const title = getFormRecordDisplayTitle(values, titleOrder, readableFields);
     return { title, values };

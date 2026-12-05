@@ -29,7 +29,7 @@ function declaration(path, selector, property, { important = false } = {}) {
             if (parent.type === "atrule" && parent.name === "media" && parent.params.includes("print")) return;
         }
         // 验证真实 Sass/Vue 编译结果，防止 scoped 或后续断点规则使密度失效。
-        const selectors = rule.selectors.map(value => value.replace(/\[data-v-density\]/g, ""));
+        const selectors = rule.selectors.map(value => value.replace(/\[data-v-density\]/g, "").replace(/\s+/g, " "));
         if (selectors.includes(selector)) {
             rule.walkDecls(property, item => {
                 if (!important || item.important) values.push(item.value);
@@ -54,6 +54,7 @@ const cases = [
     ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__copy h2", "line-height"],
     ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__content", "padding"],
     ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__avatar", "height"],
+    ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner.is-tabular .diy-standard-form-banner__content", "min-height"],
     ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__header", "min-height"],
     ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__header", "padding"],
     ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__title", "font-size"],
@@ -113,6 +114,26 @@ test("带说明的表格字段继续沿用同一列宽和标签底色", () => {
     assert.deepEqual(declaration(path, note, "max-width", { important: true }), ["none"]);
     assert.deepEqual(declaration(path, `${note}::before`, "width"), ["var(--mci-form-table-label-width)"]);
     assert.deepEqual(declaration(path, `${note}::before`, "background"), ["var(--mci-form-table-label)"]);
+});
+
+test("表格式的分组页签和子表标题使用平台密度与主题", () => {
+    const path = "views/form-engine/styles/diy-form-table.scss";
+    const scope = ".itdos-diy-form.diy-form--table-style";
+    const nav = `${scope} > .diy-form-presentation-layout > .diy-form-section-nav`;
+    const tab = `${nav} .diy-form-section-nav__item`;
+    const nativeHeader = `${scope} > .diy-form-presentation-layout > .diy-form-presentation-main > .mci-tabs--form:is(.el-tabs--top, .el-tabs--bottom) > .el-tabs__header`;
+    const horizontalTab = `${scope} > .diy-form-presentation-layout:is(.section-nav-top, .section-nav-bottom) > .diy-form-section-nav .diy-form-section-nav__item`;
+    const childLabel = `${scope} .diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container:not(.hide-label) > .el-form-item__label`;
+    assert.deepEqual(declaration(path, nav, "border-radius"), ["0"]);
+    assert.deepEqual(declaration(path, tab, "border"), ["0"]);
+    assert.deepEqual(declaration(path, tab, "min-height"), ["var(--mci-ui-tab-height, 34px)", "var(--mci-touch-target, 44px)"]);
+    assert.deepEqual(declaration(path, `${horizontalTab}.active::before`, "display"), ["none"]);
+    assert.deepEqual(declaration(path, `${tab}.active`, "background"), ["var(--mci-form-table-tab-selection)"]);
+    assert.deepEqual(declaration(path, `${nativeHeader} .el-tabs__item.is-active`, "background"), ["var(--mci-form-table-tab-selection)"]);
+    assert.deepEqual(declaration(path, `${nativeHeader} .el-tabs__active-bar`, "display"), ["none"]);
+    assert.deepEqual(declaration(path, childLabel, "width", { important: true }), ["100%"]);
+    assert.deepEqual(declaration(path, childLabel, "min-height", { important: true }), ["var(--mci-ui-tab-height, 34px)"]);
+    assert.deepEqual(declaration(path, childLabel, "color", { important: true }), ["var(--el-text-color-primary)"]);
 });
 
 test("移动折叠标题缩小后仍保留44px触控目标，重控件不使用全画布缩放", () => {
