@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import { beginFormContentLoad } from '../src/views/form-engine/form-content-load.js';
+import { beginFormContentLoad, cancelFormContentLoad } from '../src/views/form-engine/form-content-load.js';
 import { standardFormMetadataContext } from '../src/views/form-engine/form-metadata-cache.js';
 import { listFormOpenMatches, makeListFormOpen } from '../src/views/form-engine/form-list-preview.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const method = source.slice(source.indexOf('GetAllData(param, callback) {'), source.indexOf('async GetAllDataAfter(')).trim();
+const layoutMethods = source.slice(source.indexOf('PrepareListFormLayout(open) {'), source.indexOf('MatchesListFormOpen(context) {')).trim();
+const formLayoutMethods = new Function(`return ({${layoutMethods}});`)();
 const createGetAllData = (openMciLoading, cache) => new Function('beginFormContentLoad', 'openMciLoading', 'formTrace', '_',
     'standardFormMetadataContext', 'formMetadataCache', `return ({ ${method} }).GetAllData;`)(
     beginFormContentLoad, openMciLoading, () => {}, { sortBy: x => x }, standardFormMetadataContext, cache);
@@ -14,14 +16,15 @@ const createGetAllData = (openMciLoading, cache) => new Function('beginFormConte
 function fixture() {
     const calls = [], loaders = [], callbacks = [];
     const vm = {
+        ...formLayoutMethods,
         TableId: 'table', TableName: 'Business', TableRowId: 'row-1', SysMenuId: 'menu',
-        FormMode: 'View', LoadMode: 'Dialog', ApiReplace: {}, FixedTabs: [], renderedTabs: new Set(),
+        FormMode: 'View', LoadMode: 'Dialog', ApiReplace: {}, FixedTabs: [], renderedTabs: new Set(), currentTabIndex: 0,
         $el: {}, DiyApi: { GetDiyTableModel: '/table', GetDiyField: '/fields' },
         DiyCommon: {
             GetApiBase: () => 'https://api.example.test', GetOsClient: () => 'tenant',
             IsNull: value => value === undefined || value === null || value === '',
             Result: result => result?.Code === 1,
-            DiyTableStrToJson() {}, Base64DecodeDiyTable() {},
+            DiyTableStrToJson() {}, Base64DecodeDiyTable() {}, DiyFieldConfigStrToJson() {}, Base64DecodeDiyField() {},
             PostAll: (params, success, failure) => calls.push({ params, success, failure })
         },
         $loading(options) { const handle = { options, closed: false, close() { this.closed = true; } }; loaders.push(handle); return handle; }
@@ -84,7 +87,8 @@ function warmFixture() {
         DiyCommon: {
             ...vm.DiyCommon,
             getToken: () => 'session',
-            PostAsync: (url, data) => new Promise(resolve => detailCalls.push({ url, data, resolve })),
+            PostAsync: (url, data, _callback, _error, _format, options) =>
+                new Promise(resolve => detailCalls.push({ url, data, resolve, signal: options.signal })),
             EnsureFieldProperties() {},
             SetFieldsData() {},
             ResolveFieldsSelectedData() {}
@@ -107,7 +111,7 @@ function warmFixture() {
     });
     const context = standardFormMetadataContext(vm);
     const metadata = {
-        table: { Code: 1, Data: { Id: 'table', Name: 'Business', Tabs: [], ApiReplace: {} } },
+        table: { Code: 1, Data: { Id: 'table', Name: 'Business', Tabs: [{ Id: 'main', Name: '基本信息' }], ApiReplace: {} } },
         fields: { Code: 1, Data: [{ Name: 'Name', Label: '名称', Component: 'Text', Visible: 1 }] },
         menu: { Code: 1, Data: { Id: 'menu' } }
     };
@@ -119,7 +123,15 @@ function warmFixture() {
 
 test('warm open uses its metadata and the form receives only the fresh full record', async () => {
     const f = warmFixture();
+    f.vm._preparedListFormLayout = f.vm.PrepareListFormLayout(f.vm.ListFormOpen);
+    const firstFields = f.vm.DiyFieldList;
+    assert.equal(f.vm.FieldActiveTab, 'main');
+    assert.deepEqual([...f.vm.renderedTabs], ['main']);
+    assert.equal(f.vm.ListFormOpen.preview.values.Name, '列表名称');
+    assert.equal(f.vm.FormDiyTableModel.Name, undefined, 'preview values stay outside the writable model');
+    assert.equal(f.detailCalls.length, 0);
     f.vm.GetAllData(true);
+    assert.equal(f.vm.DiyFieldList, firstFields, 'the mounted layout is used to load the record');
     assert.equal(f.vm.ListFormOpen.preview.title, '列表名称');
     assert.equal(f.loaders.length, 0);
     assert.equal(f.calls.length, 0);
@@ -132,6 +144,7 @@ test('warm open uses its metadata and the form receives only the fresh full reco
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.painted, [{ Id: 'row-1', Name: '最新名称', DetailOnly: 0 }]);
     assert.deepEqual(f.vm.FormDiyTableModel, f.painted[0]);
+    assert.equal(f.vm.DiyFieldList, firstFields, 'the detailed result uses the same field objects');
     assert.equal(f.events.filter(event => event.event === 'CallbackSetFormData').length, 1);
     f.vm.GetAllData(true);
     assert.equal(f.calls.length, 1, 'explicit refresh must read the metadata again');
@@ -157,11 +170,24 @@ test('a slow warm detail response cannot paint a different record', async () => 
     f.start();
     f.vm.TableRowId = 'row-2';
     f.start();
+    assert.equal(f.detailCalls[0].signal.aborted, true);
     f.detailCalls[0].resolve({ Code: 1, Data: { Id: 'row-1', Name: '旧记录' } });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.events, []);
     assert.deepEqual(f.painted, []);
     assert.equal(f.calls.length, 1);
+});
+
+test('closing the form aborts the outstanding detail and drops a late result', async () => {
+    const f = warmFixture();
+    f.start();
+    cancelFormContentLoad(f.vm);
+    assert.equal(f.detailCalls[0].signal.aborted, true);
+    assert.equal(f.vm._formContentAbortController, null);
+    f.detailCalls[0].resolve({ Code: 1, Data: { Id: 'row-1', Name: '关闭后的详情' } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.painted, []);
+    assert.deepEqual(f.callbacks, []);
 });
 
 test('warm initialization rejects a detail response carrying another row id', async () => {

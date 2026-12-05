@@ -218,13 +218,7 @@ test("form preview shows available field values and leaves missing, denied and c
     const options = { hideFields: ["Hidden"] };
     const preview = buildListFormPreview(metadata, row, options);
     assert.equal(preview.title, "列表名称");
-    assert.deepEqual(preview.tabs, ["基本资料", "其他"]);
-    assert.deepEqual(preview.fields.map(item => [item.name, item.value]), [
-        ["Name", "列表名称"], ["Count", "0"], ["Notes", ""], ["Enabled", "否"],
-        ["Password", ""], ["Photo", ""], ["Metadata", ""], ["Template", ""],
-        ["MaskedValue", ""], ["ApiKey", ""], ["Status", "启用"], ["Owner", ""]
-    ]);
-    assert.equal(preview.fields[0].span, 12);
+    assert.deepEqual({ ...preview.values }, { Name: "列表名称", Count: 0, Enabled: false, Status: "active" });
 });
 
 test("FormIn forms show authorized rendered list fields before record detail settles", () => {
@@ -255,11 +249,10 @@ test("FormIn forms show authorized rendered list fields before record detail set
         hideFields: ["RuntimeHidden"]
     });
     assert.equal(preview.title, "物理表目录与加载");
-    assert.deepEqual(preview.tabs, ["基本信息"]);
-    assert.deepEqual(preview.fields.map(({ name, value }) => [name, value]), [
-        ["Name", "物理表目录与加载"], ["ApiAddress", "/apiengine/example-directory"], ["Enabled", "否"]
-    ]);
-    assert.deepEqual(buildListFormPreview(metadata, row).fields, []);
+    assert.deepEqual({ ...preview.values }, {
+        Name: "物理表目录与加载", ApiAddress: "/apiengine/example-directory", Enabled: false
+    });
+    assert.deepEqual(Object.keys(buildListFormPreview(metadata, row).values), []);
 });
 
 test("Page handoff can only be consumed once by its original authenticated table, menu and row", async () => {

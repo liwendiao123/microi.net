@@ -290,9 +290,10 @@
                             v-model:commentContent="CommentContent"
                             :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                             :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                            :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                            :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
-                            :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
+                            :record-pending="!!ListFormOpen"
+                            :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                            :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
+                            :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -422,7 +423,6 @@
             :destroy-on-close="true"
             @open="HandleModernOverlayOpen"
             @close="HandleModernOverlayClose"
-            @closed="onDialogClosed"
         >
             <template #header>
                 <div class="diy-form-dialog-title">
@@ -702,9 +702,10 @@
                         v-model:commentContent="CommentContent"
                         :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                         :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                        :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                        :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
-                        :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
+                        :record-pending="!!ListFormOpen || ClosingFieldForm"
+                        :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                        :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
+                        :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -854,7 +855,6 @@
             :destroy-on-close="true"
             @open="HandleModernOverlayOpen"
             @close="HandleModernOverlayClose"
-            @closed="onDrawerClosed"
             @opened="onDrawerOpened"
         >
             <template #header>
@@ -1133,9 +1133,10 @@
                         v-model:commentContent="CommentContent"
                         :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                         :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                        :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                        :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
-                        :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
+                        :record-pending="!!ListFormOpen || ClosingFieldForm"
+                        :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                        :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
+                        :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -1277,9 +1278,10 @@
                 v-model:commentContent="CommentContent"
                 :openDiyFormWorkFlow="OpenDiyFormWorkFlow"
                 :openDiyFormWorkFlowType="OpenDiyFormWorkFlowType"
-                :enableDataLog="!ListFormOpen && !!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
-                :enableDataComment="!ListFormOpen && !!CurrentDiyTableModel.EnableDataComment"
-                :enableDataVersion="!ListFormOpen && !!CurrentDiyTableModel.EnableDataVersion"
+                :record-pending="!!ListFormOpen || ClosingFieldForm"
+                :enableDataLog="!!(CurrentDiyTableModel.EnableDataLog && isCheckDataLog)"
+                :enableDataComment="!!CurrentDiyTableModel.EnableDataComment"
+                :enableDataVersion="!!CurrentDiyTableModel.EnableDataVersion"
                             :dataLogTitle="SysMenuModel.DataLogTitle || ''"
                             :dataCommentTitle="SysMenuModel.DataCommentTitle || ''"
                             :dataVersionTitle="SysMenuModel.DataVersionTitle || ''"
@@ -1674,8 +1676,9 @@ export default {
         GetWorkspaceRecordLabel(record) {
             if (!record) return "";
             const presentation = this.GetFormPresentation();
-            const configured = this.EffectiveRecordNavigator.LabelFields
-                || presentation?.RecordSelector?.LabelFields;
+            const configured = [
+                this.EffectiveRecordNavigator.LabelFields, presentation?.RecordSelector?.LabelFields
+            ].find(fields => Array.isArray(fields) && fields.length) || this.GetOpenRecordTitleFields();
             const title = getFormRecordDisplayTitle(record, configured, this.DiyFieldList || []);
             if (title) return title;
             const id = this.GetWorkspaceRecordId(record);
@@ -2267,6 +2270,7 @@ export default {
 
             if (dialogType == "Dialog") {
                 var dialogOpenToken = self._beginFieldFormOpen();
+                self._fieldFormOverlayInitToken = self._formFullInitRequestToken;
                 self.ShowFieldForm = true;
                  // 移动端：推入历史记录，拦截返回键关闭弹窗而非路由回退
                                 // if (self.diyStore.IsPhoneView && window.history && window.history.pushState) {
@@ -2356,6 +2360,7 @@ export default {
                     });
                     return;
                 }
+                self._fieldFormOverlayInitToken = self._formFullInitRequestToken;
                 self.ShowFieldFormDrawer = true;
                 if (self.ListFormOpen) self.onDrawerOpened();
                 // 移动端：推入历史记录，拦截返回键关闭抽屉而非路由回退

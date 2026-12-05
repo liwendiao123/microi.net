@@ -16,9 +16,17 @@ function contentIdentity(vm) {
     ]);
 }
 
-// 就绪、失败、取消是不同状态；失败不能把旧表单标为 ready，迟到响应不能覆盖新记录。
-export function beginFormContentLoad(vm, callback) {
+export function cancelFormContentLoad(vm) {
     vm.FormLoadGeneration = (Number(vm.FormLoadGeneration) || 0) + 1;
+    vm._formContentAbortController?.abort();
+    vm._formContentAbortController = null;
+}
+
+// 就绪、失败、取消是不同状态；切记录同步取消上一条详情读取，并使已在执行的回调失效。
+export function beginFormContentLoad(vm, callback) {
+    cancelFormContentLoad(vm);
+    const controller = new AbortController();
+    vm._formContentAbortController = controller;
     const generation = vm.FormLoadGeneration;
     const identity = contentIdentity(vm);
     vm.FormLoadError = '';
@@ -27,6 +35,7 @@ export function beginFormContentLoad(vm, callback) {
     const current = () => generation === vm.FormLoadGeneration && identity === contentIdentity(vm);
     return {
         current,
+        signal: controller.signal,
         fail(error) {
             if (!current() || failed) return;
             failed = true;

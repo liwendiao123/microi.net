@@ -44,8 +44,9 @@ beforeUnmount() {
             self.DraftList = [];
             self.CurrentDraftId = "";
             self.ShowDraftDialog = false;
-            if (Array.isArray(self.DiyTableRowList)) self.DiyTableRowList.length = 0;
+            // 记录选择器引用父表格的行数组，卸载时只解除本实例引用。
             self.DiyTableRowList = [];
+            self.RecordNavigatorContext = {};
         } catch (e) {}
 
         // 4. 清理 V8/工作流相关的闭包引用

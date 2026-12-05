@@ -49,6 +49,12 @@ export default {
         }
     },
     watch: {
+        HasFieldFormOverlay: {
+            flush: "post",
+            handler(visible) {
+                if (!visible) this.ReleaseClosedFieldFormOverlay();
+            }
+        },
         TableRowId(newValue, oldValue) {
             if (newValue !== oldValue) {
                 this.ResetFormRelatedData();
@@ -87,6 +93,9 @@ export default {
         }
     },
     computed: {
+        HasFieldFormOverlay() {
+            return this.ShowFieldForm || this.ShowFieldFormDrawer;
+        },
         IsEmbeddedMode() {
             return this.DialogType === "Embedded";
         },
@@ -189,6 +198,7 @@ export default {
             ShowFieldForm: false,
             ResolvedDialogHeight: '',
             ShowFieldFormDrawer: false,
+            ClosingFieldForm: false,
             ShowHideField: false,
             WebosFormMaximized: false,
             WebosFormMinimized: false,

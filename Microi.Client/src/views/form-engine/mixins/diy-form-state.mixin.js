@@ -2,6 +2,7 @@ import { formTrace, isAdvancedFieldLayoutRuntimeEnabled } from "@/utils/form-eng
 import { sanitizeHtml } from "@/utils/safe-html.js";
 import { requestMenuBadge } from "@/layout/components/Sidebar/menu-badge-batch.js";
 import { hasFormBannerConfig } from "../field-display-value.js";
+import { cancelFormContentLoad } from "../form-content-load.js";
 import {
     buildFormPresentationSections,
     collectFormSectionBadgeApiGroups,
@@ -1279,6 +1280,7 @@ export default {
             GetDiyTableRowModelFinish: false,
             FormLoadError: '',
             FormLoadGeneration: 0,
+            FormContentClosing: false,
             DiyCustomDialogConfig: {},
             NotSaveField: [],
             DiyImgUploadRealPath: [],
@@ -1376,7 +1378,7 @@ export default {
     beforeUpdate() {},
     beforeEnter: (to, from, next) => {},
     beforeUnmount() {
-        this.FormLoadGeneration += 1;
+        cancelFormContentLoad(this);
         this._presentationSectionStatsRequestGeneration += 1;
         this._presentationSectionStatsQueued = false;
         if (this._presentationSectionStatsRefreshTimer) {

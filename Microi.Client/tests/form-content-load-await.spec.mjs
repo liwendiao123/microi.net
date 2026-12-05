@@ -9,6 +9,8 @@ function actualMethod(start, end, globals = {}) {
     return new Function(...Object.keys(globals), `return ({ ${body} })[${JSON.stringify(start.match(/(?:async )?(\w+)\(/)[1])}];`)(...Object.values(globals));
 }
 const after = actualMethod('async GetAllDataAfter(', 'CommonV8CodeChange(');
+const prepareFields = actualMethod('PrepareFormFieldMetadata(fields) {', 'MatchesListFormOpen(context) {');
+const prepareTable = actualMethod('ApplyFormTableMetadata(table) {', 'PrepareFormFieldMetadata(fields) {');
 const template = actualMethod('async RunFieldTemplateEngine(', 'GetV8(field)');
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const isNull = value => value === undefined || value === null || value === '';
@@ -17,6 +19,7 @@ function dataFixture() {
     const ticks = [], events = [];
     const vm = {
         TableId: 'table', TableRowId: 'old', FormDiyTableModel: { Name: 'original' },
+        PrepareFormFieldMetadata: prepareFields,
         DiyCommon: { IsNull: isNull, GetOsClient: () => 'tenant', DiyFieldConfigStrToJson() {}, Base64DecodeDiyField() {}, DefaultFieldNames: ['Id'] },
         DiyFieldStrToJson() {}, $nextTick: fn => ticks.push(fn), StartProgressiveTabRender: () => events.push('render'),
         RunFieldTemplateEngine: template, SetV8DefaultValue(v8) { v8.signal = () => events.push('hook'); }, GetColValue: () => 'fallback'
@@ -99,7 +102,8 @@ function pipelineFixture(inFormCode) {
     let success;
     const vm = {
         TableId: 'table', TableName: 'Business', TableRowId: 'record', SysMenuId: 'menu',
-        FormMode: 'Add', LoadMode: 'Dialog', ApiReplace: {}, FixedTabs: [], renderedTabs: new Set(),
+        FormMode: 'Add', LoadMode: 'Dialog', ApiReplace: {}, FixedTabs: [], renderedTabs: new Set(), currentTabIndex: 0,
+        ApplyFormTableMetadata: prepareTable,
         DefaultValues: {}, FormData: {}, DiyFieldList: [], FormDiyTableModel: {}, IsFirstLoadForm: true,
         DiyApi: { GetDiyTableModel: '/table', GetDiyField: '/fields' }, $el: {},
         DiyCommon: {
