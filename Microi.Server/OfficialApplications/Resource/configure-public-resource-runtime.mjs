@@ -7,7 +7,7 @@ export const publicResourceRuntimeEngines = ['mci-file-resource-runtime', 'mci-f
 // 这些已发布引擎只同步受管源码；匿名、StopHttp、路由和超时继续取原正式定义，不能套用通用下载模板。
 export const publicResourceSourceOnlyEngines = ['mci-file-resource-empty-database-download',
   'mci-file-resource-chromium-download', 'mci-file-resource-chromium-download-mac-x64', 'mci-file-resource-chromium-download-mac-arm64',
-  'mci-cdn-chromium-redirect', 'mci-cdn-aliyun'];
+  'mci-cdn-chromium-redirect', 'mci-cdn-aliyun', 'mci-cdn-core'];
 export function configurePublicResourceRuntime(input) {
   const pkg = structuredClone(input);
   assert.equal(pkg.PackageInfo.AppId, 'app.microi.sys-log');

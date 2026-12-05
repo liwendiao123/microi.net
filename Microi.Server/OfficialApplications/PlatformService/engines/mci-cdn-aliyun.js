@@ -1,13 +1,13 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 官方应用：系统日志/监控。Managed；租户扩展请使用独立 Provider 接口。
- * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.6 | StopHttp: 1
+ * ApiEngineKey: mci-cdn-aliyun | Version: v1.2.7 | StopHttp: 1
  * 固定阿里云端点、当前租户凭据；不接受调用方传入密钥、端点或任意 SQL。
  */
 
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-aliyun
- * Version: v1.2.6
+ * Version: v1.2.7
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -387,10 +387,11 @@ function chromiumRedirectCloud(action) {
         row.Action !== intended || payload.Action !== intended || payload.Platform !== platform || receipt.Platform !== platform || payload.Provider !== 'aliyun' || payload.Domain !== fixedDomain ||
         receipt.CloudWriteStarted !== true || row.BeforeHash !== p.ExpectedSnapshotHash || receipt.OtherRulesHash !== p.ExpectedOtherRulesHash)
         deny('OperationRequired');
-    var leaseId = String(V8.EncryptHelper.Sha256Hex(tenant + '|setting|aliyun|' + fixedDomain)).toLowerCase().slice(0,32);
-    var leaseRead = V8.FormEngine.GetFormData('mci_cdn_setting', { Id: leaseId, _Where: [['Tenant','=',tenant]], _ReadPrimary: true });
-    var lease = leaseRead && leaseRead.Code === 1 && leaseRead.Data;
-    if (!lease || lease.Tenant !== tenant || lease.LeaseOwner !== owner || Number(lease.LeaseUntil) <= Math.floor(Date.now()/1000)) deny('LeaseLost');
+    // 云写入以主库的自然键回读同一条租约，任何历史 Id 或多个候选都不能由请求指定。
+    var leaseRead=V8.FormEngine.GetTableData('mci_cdn_setting',{_Where:[['Tenant','=',tenant],['Provider','=','aliyun'],['Domain','=',fixedDomain]],
+        _ReadPrimary:true,_SelectFields:['Tenant','Provider','Domain','LeaseOwner','LeaseUntil'],_PageSize:2});
+    var lease=leaseRead&&Number(leaseRead.Code)===1&&leaseRead.Data?.length===1&&leaseRead.Data[0];
+    if(!lease||lease.Tenant!==tenant||lease.Provider!=='aliyun'||lease.Domain!==fixedDomain||lease.LeaseOwner!==owner||Number(lease.LeaseUntil)<=Math.floor(Date.now()/1000))deny('LeaseLost');
     if (!/^[a-f0-9]{64}$/.test(text(p.ExpectedSnapshotHash)) || before.SnapshotHash !== p.ExpectedSnapshotHash ||
         before.OtherRulesHash !== p.ExpectedOtherRulesHash) deny('CloudChanged');
     if (action === 'ChromiumRedirectInstall') {

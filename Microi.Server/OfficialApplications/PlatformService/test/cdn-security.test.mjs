@@ -88,6 +88,50 @@ test('due CDN work keeps the lease and rechecks the primary after acquiring it',
  }
 });
 
+test('CDN worker reuses the historical lease row and leaves its configuration intact',()=>{
+ const f=workerFixture(), leaseTable='mci_cdn_setting', legacyId='existing-worker-lease';
+ f.put('mci_cdn_operation',{Id:'expired',Status:'Succeeded',ExpireAt:f.epoch});
+ f.put(leaseTable,{Id:legacyId,Provider:'aliyun',Domain:'__worker__',ConfigJson:'{"Existing":true}',LeaseUntil:0,LeaseOwner:''});
+ const add=f.V8.FormEngine.AddFormData;
+ f.V8.FormEngine.AddFormData=(table,row)=>table===leaseTable?{Code:0,Msg:'Duplicate tenant/provider/domain'}:add(table,row);
+ const execute=f.V8.Db.FromSql;
+ f.V8.Db.FromSql=sql=>{
+  const query=execute(sql), write=query.ExecuteNonQuery;
+  if(sql.startsWith('UPDATE mci_cdn_setting SET LeaseOwner='))query.ExecuteNonQuery=()=>{f.db.mci_cdn_operation.clear();return write()};
+  return query;
+ };
+ const result=f.run({Action:'Worker'});
+ assert.equal(result.Code,1,result.Msg);
+ assert.equal(result.Data.Idle,true);
+ assert.deepEqual(f.statements.filter(x=>x.operation==='write').map(x=>x.params['@id']),[legacyId,legacyId]);
+ assert.equal(f.db[leaseTable].get(legacyId).ConfigJson,'{"Existing":true}');
+ assert.equal(f.db[leaseTable].size,1);
+});
+
+test('CDN worker reads back a concurrent lease insert and cannot release another owner',()=>{
+ const f=workerFixture(), leaseTable='mci_cdn_setting', legacyId='concurrent-worker-lease';
+ f.put('mci_cdn_operation',{Id:'expired',Status:'Succeeded',ExpireAt:f.epoch});
+ const add=f.V8.FormEngine.AddFormData;
+ f.V8.FormEngine.AddFormData=(table,row)=>{
+  if(table!==leaseTable)return add(table,row);
+  add(table,{...row,Id:legacyId,LeaseUntil:f.epoch+900,LeaseOwner:'other-owner'});
+  return {Code:0,Msg:'Duplicate tenant/provider/domain'};
+ };
+ const execute=f.V8.Db.FromSql;
+ f.V8.Db.FromSql=sql=>{
+  const query=execute(sql), write=query.ExecuteNonQuery;
+  if(sql.startsWith('UPDATE mci_cdn_setting SET LeaseOwner='))query.ExecuteNonQuery=()=>{write();return 0};
+  return query;
+ };
+ const result=f.run({Action:'Worker'});
+ assert.equal(result.Code,1,result.Msg);
+ assert.match(result.Data.Skipped,/另一个节点/);
+ assert.equal(f.statements.filter(x=>x.operation==='write').length,1);
+ assert.equal(f.statements.find(x=>x.operation==='write').params['@id'],legacyId);
+ assert.equal(f.db[leaseTable].get(legacyId).LeaseOwner,'other-owner');
+ assert.equal(f.calls.length,0);
+});
+
 test('complete V8 entry preserves top-level return with both LF and CRLF',()=>{for(const eol of ['\n','\r\n']){const s=setup({code:source.replace(/\r?\n/g,eol)});assert.equal(s.result.Code,0);assert.equal(s.result.Msg,'不支持的 CDN 管理动作');assert.equal(typeof s.api.address,'function');assert.equal(s.calls.length,0)}})
 test('IPv4 and expanded IPv6 CIDR matching protects overlapping ranges',()=>{const {api}=setup();assert.equal(api.address('2001:db8::1').value,'2001:0db8:0000:0000:0000:0000:0000:0001');assert.equal(api.matches('2001:db8::2','2001:db8::/32'),true);assert.equal(api.matches('192.0.2.3','192.0.2.0/24'),true);assert.equal(api.matches('192.0.3.3','192.0.2.0/24'),false);assert.equal(api.protectedIp('192.0.2.0/24',['192.0.2.4']),true);assert.throws(()=>api.address('127.1'));assert.throws(()=>api.address('example.com'))})
 test('block defaults protect private networks and incomplete scopes',()=>{const {api}=setup();assert.throws(()=>api.command({Action:'Block',Domain:'example.com',IPList:'10.0.0.1'}),/白名单/);assert.throws(()=>api.command({Action:'GlobalBlock',Domain:'example.com',IPList:'192.0.2.1'}),/ALL_CDN_DOMAINS/);assert.throws(()=>api.command({Action:'RateLimit',Domain:'example.com',Rate:'1k'}),/100k/);assert.throws(()=>api.command({Action:'Block',Domain:'example.com?q=1',IPList:'192.0.2.1'}))})

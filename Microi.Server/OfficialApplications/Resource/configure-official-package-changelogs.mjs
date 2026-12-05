@@ -36,13 +36,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.6",
+  "version": "v7.8.7",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
-  "title": "表单引擎平台微服务同步",
+  "title": "原生表单样式",
   "changeType": "Update",
-  "content": `${observabilityRuntimeContent} 表单引擎保留独立物理表加载入口。`,
-  "releaseTime": observabilityReleaseTime
+  "content": "表单属性增加表单样式，可在默认表格式和卡片式之间切换。查看时呈现只读值，编辑时显示录入控件。",
+  "releaseTime": "2026-12-05 22:36:11"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.13",
@@ -113,12 +113,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.19",
+  "version": "v8.8.20",
   "serverMinVersion": "9.3.9",
-  "title": "存量库补齐网络流量汇总索引",
+  "title": "修复历史 CDN 租约重复写入",
   "changeType": "Fix",
-  "content": "系统日志应用随包安装流量汇总的五个索引，使节点汇总和历史查询按时间、节点或维度定位记录。已有同名等价索引继续复用。",
-  "releaseTime": "2026-12-05 22:13:04"
+  "content": "CDN 后台按唯一业务键复用存量租约。并行创建冲突后回读实际租约，空轮次跳过租约写入。已有待办继续按原租约和回读流程执行。",
+  "releaseTime": "2026-12-06 01:10:00"
 })
 });
 

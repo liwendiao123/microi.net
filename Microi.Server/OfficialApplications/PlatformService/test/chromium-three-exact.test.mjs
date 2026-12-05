@@ -101,6 +101,17 @@ test('current managed manager exposes bounded readonly state through real core a
     assert.equal(r.Code,1);assert.equal(r.Data.ReadComplete,true);assert.equal(r.Data.EffectiveObjectMappingVerified,false);
     assert.equal(r.Data.AutomaticAliasRoutingAuthorized,false);assert.equal(s.writes,0);
 });
+test('Chromium full write path shares a legacy natural-key lease row without duplicating it',()=>{
+    const s=setup(),key='preserved-historical-lease';
+    s.db.mci_cdn_setting.set(key,{Id:key,Tenant:'iTdos',Provider:'aliyun',Domain:'file.microi.net',LeaseUntil:0,LeaseOwner:'',ConfigJson:'{"Preserve":true}'});
+    const result=submit(s,preview(s).Data,'legacy-lease');
+    assert.equal(result.Code,1,result.Msg);
+    assert.equal(result.Data.Status,'Succeeded');
+    assert.equal(s.writes,1);
+    assert.equal(s.db.mci_cdn_setting.size,1);
+    assert.equal(s.db.mci_cdn_setting.get(key).ConfigJson,'{"Preserve":true}');
+    assert.equal(s.db.mci_cdn_setting.get(key).LeaseOwner,'');
+});
 test('unbound authority cannot redirect or create preview',()=>{
     const s=setup({unbound:true});assert.equal(s.run('mci-file-resource-chromium-download').DataAppend.HttpResponse.StatusCode,503);
     assert.equal(preview(s).Code,0);assert.equal(s.writes,0);

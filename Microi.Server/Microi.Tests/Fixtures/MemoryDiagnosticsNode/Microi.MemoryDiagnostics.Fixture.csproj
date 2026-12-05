@@ -10,6 +10,7 @@
     <ProjectReference Include="../../../Microi.MongoDB/Microi.MongoDB.csproj" />
     <ProjectReference Include="../../../Microi.MemoryDiagnostics/Microi.MemoryDiagnostics.csproj" />
     <Compile Include="../../../Microi.net.Api/Hosting/MemoryDiagnosticsService.cs" Link="Runtime/MemoryDiagnosticsService.cs" />
+    <Compile Include="../../../Microi.net.Api/Hosting/MemoryDiagnosticIncidentTimeline.cs" Link="Runtime/MemoryDiagnosticIncidentTimeline.cs" />
     <Compile Include="../../../Microi.net.Api/Hosting/MemoryDiagnosticsStore.cs" Link="Runtime/MemoryDiagnosticsStore.cs" />
     <Compile Include="../../../Microi.net.Api/Hosting/MemoryDiagnosticsMetrics.cs" Link="Runtime/MemoryDiagnosticsMetrics.cs" />
     <Compile Include="../../../Microi.net.Api/Hosting/CriticalIncidentWriter.cs" Link="Runtime/CriticalIncidentWriter.cs" />

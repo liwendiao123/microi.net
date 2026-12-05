@@ -1,5 +1,5 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
- * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.2
+ * 官方应用：系统日志/监控。Managed；ApiEngineKey: mci-cdn-core | Version: v1.2.3
  * StopHttp=1。业务编排、持久化操作、白名单、规则评估。云厂商协议由适配器实现。
  * FormEngine 不传 DbTrans，操作状态独立提交，避免云端成功后外层事务回滚丢失回执。
  */
@@ -7,7 +7,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci-cdn-core
- * Version: v1.2.2
+ * Version: v1.2.3
  * Function:
  * - CDN与OSS费用诊断、计费用量、离线取证、可信流量预警和可回读安全处置；当前租户固定云端点与密钥隔离。
  */
@@ -50,10 +50,15 @@ function addresses(v,max){var values=typeof v==='string'?v.split(/[\s,;]+/):list
 function matches(ip,cidr){var a=address(ip),b=address(cidr);if(a.bytes.length!==b.bytes.length)return false;for(var i=0;i<b.prefix;i++)if((a.bytes[Math.floor(i/8)]&(128>>(i%8)))!==(b.bytes[Math.floor(i/8)]&(128>>(i%8))))return false;return true;}
 function protectedIp(ip,white){return white.some(function(w){return matches(ip,w)||matches(w,ip);});}
 var builtInWhite=['127.0.0.0/8','10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','224.0.0.0/4','0.0.0.0/8','::/128','::1/128','::ffff:0:0/96','fc00::/7','fe80::/10','ff00::/8'];
-function setting(d,prov){return one('mci_cdn_setting',id('setting|'+prov+'|'+d));}
+function setting(d,prov){
+    // 存量设置的 Id 可能由旧平台生成。租约与配置统一按主库唯一的租户、供应商、域名定位。
+    var found=rows('mci_cdn_setting',[['Provider','=',prov],['Domain','=',d]],['Id','Provider','Domain','ConfigJson'],2);
+    if(found.length>1)fail('CDN 设置归属不唯一');
+    return found[0]||null;
+}
 function config(d,prov){var row=setting(d,prov);return obj(row&&row.ConfigJson);}
 function cleanConfig(v){var c=obj(v);return {SlsRegion:txt(c.SlsRegion).slice(0,40),SlsProject:txt(c.SlsProject).slice(0,63),SlsLogstore:txt(c.SlsLogstore).slice(0,63),DelaySeconds:number(c.DelaySeconds,60,3600,300),MaxLagSeconds:number(c.MaxLagSeconds,60,3600,600),Whitelist:addresses(c.Whitelist,200),AutoEnabled:c.AutoEnabled===true,MaxActionsPerHour:number(c.MaxActionsPerHour,1,100,10)};}
-function saveConfig(){var d=domain(p.Domain),prov=provider(p.Provider),c=cleanConfig(p.Config),key=id('setting|'+prov+'|'+d),old=setting(d,prov);var model={Id:key,Domain:d,Provider:prov,ConfigJson:JSON.stringify(c)};if(old)update('mci_cdn_setting',model);else add('mci_cdn_setting',model);return ok(c);}
+function saveConfig(){var d=domain(p.Domain),prov=provider(p.Provider),c=cleanConfig(p.Config),old=setting(d,prov);var model={Id:old?old.Id:id('setting|'+prov+'|'+d),Domain:d,Provider:prov,ConfigJson:JSON.stringify(c)};if(old)update('mci_cdn_setting',model);else add('mci_cdn_setting',model);return ok(c);}
 function configs(d,prov){var r=cloud('Configs',{Domain:d,Provider:prov}),a=list(r.DomainConfigs&&r.DomainConfigs.DomainConfig);return a;}
 function args(c){var output={};list(c&&c.FunctionArgs&&c.FunctionArgs.FunctionArg).forEach(function(a){output[txt(a.ArgName)]=txt(a.ArgValue);});return output;}
 function findConfig(a,name){var found=a.filter(function(c){return c.FunctionName===name;});if(found.length>1)fail('域名存在多条 '+name+' 配置，请先在阿里云整理条件配置');return found[0]||null;}
@@ -109,10 +114,30 @@ function verifies(c,result,after){
     if(c.Action.indexOf('Global')===0){var entries=list(after.Entries);return c.IPList.every(function(ip){var found=entries.filter(function(e){try{return address(e.Ip).value===ip;}catch(_){return false;}});return c.Action==='GlobalUnblock'?found.length===0:found.length>0;});}
     if(c.Action==='SubscribeReports'){var tasks=list(obj(after.Content).data),plan=result.Subscription;if(!plan||tasks.length!==1)return false;var task=tasks[0],ds=list(task.domains).map(txt).sort(),rs=list(task.reportId).map(Number).sort(function(a,b){return a-b;}),end=Date.parse(txt(task.effectiveEnd));return txt(task.status)==='enable'&&JSON.stringify(ds)===JSON.stringify(plan.Domains)&&JSON.stringify(rs)===JSON.stringify(plan.ReportIds)&&(!isFinite(end)||end>Date.now());}
     var expected=result.Expected;if(!expected)return false;var actual=findConfig(after,expected.Name);if(expected.Remove)return !actual;if(!actual)return false;var v=args(actual);return Object.keys(expected.Values).every(function(k){return txt(v[k])===txt(expected.Values[k]);});}
-function lease(d,prov,owner){var key=id('setting|'+prov+'|'+d);if(!setting(d,prov))add('mci_cdn_setting',{Id:key,Provider:prov,Domain:d,ConfigJson:JSON.stringify(cleanConfig({})),LeaseUntil:0,LeaseOwner:''});return Number(V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseOwner=@owner,LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND (LeaseUntil IS NULL OR LeaseUntil<@now)').AddInParameter('@owner',owner).AddInParameter('@until',Math.floor(Date.now()/1000)+900).AddInParameter('@id',key).AddInParameter('@tenant',tenant).AddInParameter('@now',Math.floor(Date.now()/1000)).ExecuteNonQuery())===1;}
-function renew(d,prov,owner){var clock=Math.floor(Date.now()/1000);if(Number(V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND LeaseOwner=@owner AND LeaseUntil>@clock').AddInParameter('@until',clock+900).AddInParameter('@id',id('setting|'+prov+'|'+d)).AddInParameter('@tenant',tenant).AddInParameter('@owner',owner).AddInParameter('@clock',clock).ExecuteNonQuery())!==1)fail('处置租约已失效，拒绝云端写入');}
-function release(d,prov,owner){V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseUntil=0,LeaseOwner=@empty WHERE Id=@id AND Tenant=@tenant AND LeaseOwner=@owner').AddInParameter('@empty','').AddInParameter('@id',id('setting|'+prov+'|'+d)).AddInParameter('@tenant',tenant).AddInParameter('@owner',owner).ExecuteNonQuery();}
-function execute(op){if(op&&op.Id)op=one('mci_cdn_operation',op.Id);if(!op||op.Status!=='Pending')return op;if(obj(op.PayloadJson).Action==='RefreshCmsMedia')return cmsExecute(op);var c=obj(op.PayloadJson),owner=V8.Method.NewGuid(),lockDomain=c.Action==='SubscribeReports'?'__subscription__':c.Domain;if(!lease(lockDomain,c.Provider,owner))return op;
+function lease(d,prov,owner){
+    var row=setting(d,prov);
+    if(!row){
+        var key=id('setting|'+prov+'|'+d);
+        var created=V8.FormEngine.AddFormData('mci_cdn_setting',{Id:key,Tenant:tenant,Provider:prov,Domain:d,ConfigJson:JSON.stringify(cleanConfig({})),LeaseUntil:0,LeaseOwner:''});
+        if(created&&Number(created.Code)===1)row={Id:key};
+        else {
+            // 并发插入或响应未知时回读唯一行。无法证明已存在时保留原错误。
+            row=setting(d,prov);
+            if(!row)must(created);
+        }
+    }
+    var clock=Math.floor(Date.now()/1000),leaseId=txt(row&&row.Id);
+    if(!leaseId)fail('CDN 租约缺少设置记录标识');
+    var count=V8.Db.FromSql('UPDATE mci_cdn_setting SET LeaseOwner=@owner,LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND Provider=@provider AND Domain=@domain AND (IsDeleted=0 OR IsDeleted IS NULL) AND (LeaseUntil IS NULL OR LeaseUntil<@now)')
+        .AddInParameter('@owner',owner).AddInParameter('@until',clock+900).AddInParameter('@id',leaseId).AddInParameter('@tenant',tenant)
+        .AddInParameter('@provider',prov).AddInParameter('@domain',d).AddInParameter('@now',clock).ExecuteNonQuery();
+    return Number(count)===1?{Id:leaseId,Tenant:tenant,Provider:prov,Domain:d,Owner:owner}:null;
+}
+function leaseSql(sql,held){return V8.Db.FromSql(sql).AddInParameter('@id',held.Id).AddInParameter('@tenant',held.Tenant)
+    .AddInParameter('@provider',held.Provider).AddInParameter('@domain',held.Domain).AddInParameter('@owner',held.Owner);}
+function renew(held){var clock=Math.floor(Date.now()/1000);if(Number(leaseSql('UPDATE mci_cdn_setting SET LeaseUntil=@until WHERE Id=@id AND Tenant=@tenant AND Provider=@provider AND Domain=@domain AND (IsDeleted=0 OR IsDeleted IS NULL) AND LeaseOwner=@owner AND LeaseUntil>@clock',held).AddInParameter('@until',clock+900).AddInParameter('@clock',clock).ExecuteNonQuery())!==1)fail('处置租约已失效，拒绝云端写入');}
+function release(held){leaseSql('UPDATE mci_cdn_setting SET LeaseUntil=0,LeaseOwner=@empty WHERE Id=@id AND Tenant=@tenant AND Provider=@provider AND Domain=@domain AND LeaseOwner=@owner',held).AddInParameter('@empty','').ExecuteNonQuery();}
+function execute(op){if(op&&op.Id)op=one('mci_cdn_operation',op.Id);if(!op||op.Status!=='Pending')return op;if(obj(op.PayloadJson).Action==='RefreshCmsMedia')return cmsExecute(op);var c=obj(op.PayloadJson),lockDomain=c.Action==='SubscribeReports'?'__subscription__':c.Domain,held=lease(lockDomain,c.Provider,V8.Method.NewGuid());if(!held)return op;
     try {
         var claimed=Number(V8.Db.FromSql('UPDATE mci_cdn_operation SET Status=@running,StartedAt=@now WHERE Id=@id AND Tenant=@tenant AND Status=@pending').AddInParameter('@running','Running').AddInParameter('@now',now).AddInParameter('@id',op.Id).AddInParameter('@tenant',tenant).AddInParameter('@pending','Pending').ExecuteNonQuery());if(claimed!==1)return one('mci_cdn_operation',op.Id);
         var before=snapshot(c);if(snapshotHash(c,before)!==op.BeforeHash){update('mci_cdn_operation',{Id:op.Id,Status:'Conflict',ResultJson:JSON.stringify({Message:'云端配置已变化，请重新预览；未执行写入'})});return one('mci_cdn_operation',op.Id);}
@@ -120,10 +145,10 @@ function execute(op){if(op&&op.Id)op=one('mci_cdn_operation',op.Id);if(!op||op.S
         var planned=c.Action==='SubscribeReports'?{Subscription:subscriptionPlan(c,before)}:functionChange(c,before);
         update('mci_cdn_operation',{Id:op.Id,ResultJson:JSON.stringify({Owned:planned.Owned||[],Expected:planned,Subscription:planned.Subscription}),ExpireAt:c.Action==='Block'&&c.Duration?now+c.Duration:0});
         if(op.Origin==='Automatic'){var policy=cleanConfig(config(c.Domain,c.Provider));var count=rows('mci_cdn_operation',[['Domain','=',c.Domain],['Origin','=','Automatic'],['StartedAt','>=',now-3600]],['Id'],policy.MaxActionsPerHour+1);if(!policy.AutoEnabled||count.length>policy.MaxActionsPerHour)fail('域名自动处置已关闭或达到每小时上限');}
-        renew(lockDomain,c.Provider,owner);var result=apply(c,before),after=snapshot(c),verified=verifies(c,result,after);
+        renew(held);var result=apply(c,before),after=snapshot(c),verified=verifies(c,result,after);
         update('mci_cdn_operation',{Id:op.Id,Status:verified?'Succeeded':'AwaitingVerification',AfterJson:JSON.stringify(after),ResultJson:JSON.stringify(result)});
     } catch(e) {update('mci_cdn_operation',{Id:op.Id,Status:'Unknown',ResultJson:JSON.stringify({Message:txt(e.message).slice(0,400),Previous:obj(one('mci_cdn_operation',op.Id).ResultJson),RequiresReadback:true})});}
-    finally {release(lockDomain,c.Provider,owner);}
+    finally {release(held);}
     return one('mci_cdn_operation',op.Id);
 }
 function reconcile(op){if(!op||['Running','Unknown','AwaitingVerification'].indexOf(op.Status)<0)return op;if(['InstallChromiumRedirect','RemoveChromiumRedirect'].indexOf(obj(op.PayloadJson).Action)>=0){var cr=V8.ApiEngine.Run('mci-cdn-chromium-redirect',{Action:'Reconcile',Id:op.Id});if(!cr||cr.Code!==1)fail('ChromiumReadbackFailed');return one('mci_cdn_operation',op.Id);}if(obj(op.PayloadJson).Action==='RefreshCmsMedia')return cmsReconcile(op);var c=obj(op.PayloadJson),result=obj(op.ResultJson);if(result.Previous)result=result.Previous;var after=snapshot(c),verified=verifies(c,result,after);if(verified)update('mci_cdn_operation',{Id:op.Id,Status:'Succeeded',AfterJson:JSON.stringify(after),ResultJson:JSON.stringify(result)});return one('mci_cdn_operation',op.Id);}
@@ -207,13 +232,13 @@ function cmsReconcile(op){op=one('mci_cdn_operation',op.Id);var c=cmsPayload(op)
  var latest=cmsProof(cmsCloud('CmsRefreshTasks',c.RendId,c.CmsTaskId,ids),c);if(list(latest.Tasks).length!==ids.length||!list(latest.Tasks).every(function(t){return ids.indexOf(t.TaskId)>=0&&t.Status==='Complete'&&t.Process==='100%'&&Date.parse(t.CreationTime)>=started*1000-5000;}))fail('CMS_CDN_TASK_CHANGED');
  update('mci_cdn_operation',{Id:op.Id,Status:'Succeeded',AfterJson:JSON.stringify(tasks),ResultJson:JSON.stringify({TaskIds:ids,ProviderComplete:true,OriginalUrlHttpStatus:404,CacheVerified:true,BrowserCopiesRecallable:false,AutomaticResubmission:false})});return one('mci_cdn_operation',op.Id);
 }
-function cmsExecute(op){op=one('mci_cdn_operation',op.Id);if(!op||op.Status!=='Pending')return op;var c=cmsPayload(op),owner=V8.Method.NewGuid();if(!lease(c.Domain,c.Provider,owner))return op;
+function cmsExecute(op){op=one('mci_cdn_operation',op.Id);if(!op||op.Status!=='Pending')return op;var c=cmsPayload(op),held=lease(c.Domain,c.Provider,V8.Method.NewGuid());if(!held)return op;
  try{var claimed=Number(V8.Db.FromSql('UPDATE mci_cdn_operation SET Status=@running,StartedAt=@now WHERE Id=@id AND Tenant=@tenant AND Status=@pending').AddInParameter('@running','Running').AddInParameter('@now',now).AddInParameter('@id',op.Id).AddInParameter('@tenant',tenant).AddInParameter('@pending','Pending').ExecuteNonQuery());if(claimed!==1)return one('mci_cdn_operation',op.Id);
  var before=cmsProof(cmsCloud('CmsRefreshTasks',c.RendId,c.CmsTaskId),c);update('mci_cdn_operation',{Id:op.Id,BeforeJson:JSON.stringify(before),BeforeHash:hash(c),ResultJson:JSON.stringify({CloudWriteStarted:true,TaskIds:[],RequiresReadback:true})});
  var accepted=cmsProof(cmsCloud('RefreshCmsMedia',c.RendId,c.CmsTaskId),c);if(accepted.Accepted!==true||!list(accepted.TaskIds).length)fail('CMS_CDN_ACCEPTANCE_MISSING');
  update('mci_cdn_operation',{Id:op.Id,Status:'AwaitingVerification',ResultJson:JSON.stringify({TaskIds:list(accepted.TaskIds),CloudWriteStarted:true,ProviderRequestId:accepted.ProviderRequestId,Accepted:true,CacheVerified:false,RequiresReadback:true})});return cmsReconcile(one('mci_cdn_operation',op.Id));
  }catch(e){var current=one('mci_cdn_operation',op.Id),prior=obj(current.ResultJson);update('mci_cdn_operation',{Id:op.Id,Status:'Unknown',ResultJson:JSON.stringify({TaskIds:list(prior.TaskIds),CloudWriteStarted:prior.CloudWriteStarted===true,Accepted:prior.Accepted===true,RequiresReadback:true,AutomaticResubmission:false,Reason:'CMS_CDN_OUTCOME_UNKNOWN'})});return one('mci_cdn_operation',op.Id);}
- finally{release(c.Domain,c.Provider,owner);}
+ finally{release(held);}
 }
 function cmsSubmit(){['Url','Urls','ObjectPath','ObjectType','Command','Domain','Provider','TaskIds','RequestKey','Endpoint','Config'].forEach(function(k){if(p[k]!==undefined)fail('CMS_CDN_UNTRUSTED_ARGUMENT');});var rid=txt(p.RendId),tid=txt(p.CmsTaskId),discovery=cmsCloud('CmsRefreshTasks',rid,tid),match=/^https:\/\/([^/:]+)(?::\d+)?\//i.exec(discovery.Url);if(!match)fail('CMS_CDN_AUTHORITY_URL');var c={Action:'RefreshCmsMedia',Provider:'aliyun',Domain:domain(match[1]),RendId:discovery.RendId,CmsTaskId:discovery.CmsTaskId,Url:discovery.Url,InputHash:discovery.InputHash},request='cms-revoke-'+tid,op=one('mci_cdn_operation',id('operation|'+request));
  if(op){if(hash(c)!==hash(cmsPayload(op)))fail('CMS_CDN_REQUEST_CONFLICT');return ok(op.Status==='Pending'?cmsExecute(op):['Running','Unknown','AwaitingVerification'].indexOf(op.Status)>=0?cmsReconcile(op):op);}
@@ -242,7 +267,7 @@ function hasDueWorkerOperation(){
 
 function worker(){
     if(!hasDueWorkerOperation())return ok({Idle:true});
-    var owner=V8.Method.NewGuid();if(!lease('__worker__','aliyun',owner))return ok({Skipped:'另一个节点正在运行'});
+    var held=lease('__worker__','aliyun',V8.Method.NewGuid());if(!held)return ok({Skipped:'另一个节点正在运行'});
     try {
         var pending=rows('mci_cdn_operation',[['Status','=','Pending']],['Id','Status','PayloadJson','BeforeHash'],1);if(pending.length)return ok(execute(pending[0]));
         var uncertain=rows('mci_cdn_operation',[['Status','In',['Running','Unknown','AwaitingVerification']],['StartedAt','<',now-300]],['Id','Status','PayloadJson','ResultJson','ExpiryOf'],10,'UpdateTime',true);
@@ -250,7 +275,7 @@ function worker(){
         var due=rows('mci_cdn_operation',[['Status','=','Succeeded'],['ExpireAt','>',0],['ExpireAt','<=',now]],['Id','Provider','Domain','PayloadJson','ResultJson','ExpireAt'],1);if(due.length)return ok(expiry(due[0]));
         // Each rule has its own staggered, leased schedule; this sweep only handles durable operations.
         return ok({Idle:true});
-    } finally {release('__worker__','aliyun',owner);}
+    } finally {release(held);}
 }
 try {
     var action=txt(p.Action);
@@ -269,10 +294,10 @@ try {
     if(action==='Operations')return ok(operations());
     if(action==='Reconcile'){var op=one('mci_cdn_operation',txt(p.Id));if(!op)fail('操作不存在');return ok(reconcile(op));}
     if(action==='Worker')return worker();
-    if(action==='RuleTick'||action==='EvaluateRule'){var target=one('mci_cdn_rule',txt(p.Id));if(!target||Number(target.Enabled)!==1)return ok({Skipped:'规则未启用'});var ruleOwner=V8.Method.NewGuid(),lockName='rule-'+target.Id;if(!lease(lockName,target.Provider,ruleOwner))return ok({Skipped:'规则正在另一节点执行'});try{return ok(scanRule(target));}catch(scanError){
+    if(action==='RuleTick'||action==='EvaluateRule'){var target=one('mci_cdn_rule',txt(p.Id));if(!target||Number(target.Enabled)!==1)return ok({Skipped:'规则未启用'});var held=lease('rule-'+target.Id,target.Provider,V8.Method.NewGuid());if(!held)return ok({Skipped:'规则正在另一节点执行'});try{return ok(scanRule(target));}catch(scanError){
         // 云权限或网络失败必须留在规则状态中；不推进成功窗口，下一轮可安全重试。
         var failedState=obj((one('mci_cdn_rule',target.Id)||target).StateJson);failedState.LastError=txt(scanError.message||'规则扫描失败').slice(0,300);failedState.LastFailureAt=now;update('mci_cdn_rule',{Id:target.Id,LastScan:now,StateJson:JSON.stringify(failedState)});throw scanError;
-    }finally{release(lockName,target.Provider,ruleOwner);}}
+    }finally{release(held);}}
     if(action==='OriginRouting') {
         if(['FunctionNames','FunctionName','Functions','Endpoint','AccessKeyId','AccessKeySecret','CloudAction','ApiAction','ConfigId','Domains','Search','Page','PageSize','PageNumber','MaxResults','Marker','NextMarker','NextToken','Config','Url','URL'].some(function(k){return p[k]!==undefined;}))return {Code:0,Msg:'OriginRouting 不接受云操作、功能、凭据或分页覆盖'};
         return ok(cloud('OriginRouting',{Provider:provider(p.Provider),Domain:domain(p.Domain)}));
