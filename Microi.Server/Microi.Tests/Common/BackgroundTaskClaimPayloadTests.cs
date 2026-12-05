@@ -13,6 +13,30 @@ namespace Microi.Tests.Common;
 [Collection("TenantContextGlobal")]
 public sealed class BackgroundTaskClaimPayloadTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecoveryScanOnlyWritesWhenTheTenantHasMaintenanceWork(bool hasWork)
+    {
+        var row = Claim();
+        row.OsClient = "maintenance-" + Guid.NewGuid().ToString("N");
+        var factory = new Factory(row) { MaintenanceHasWork = hasWork };
+        Assert.True(OsClientExtend.ClientList.TryAdd(row.OsClient, Client(factory)));
+        try
+        {
+            Assert.Null(BackgroundTaskStore.TryClaimTenant(row.OsClient, "worker"));
+            Assert.Equal(1, factory.MaintenanceReads);
+            Assert.Equal(hasWork ? 3 : 0, factory.Updates);
+            Assert.Contains(factory.Reads, read => read.Sql.Contains("[ExecutionCount]")
+                && !read.Sql.Contains("[ParamJson]") && read.Timeout == 2);
+
+            Assert.Null(BackgroundTaskStore.TryClaimTenant(row.OsClient, "worker"));
+            Assert.Equal(1, factory.MaintenanceReads);
+            Assert.Equal(hasWork ? 3 : 0, factory.Updates);
+        }
+        finally { OsClientExtend.ClientList.TryRemove(row.OsClient, out _); }
+    }
+
     [Fact]
     public void SlowLargePayloadDoesNotUseTheTwoSecondDispatcherScanBudget()
     {
@@ -285,6 +309,8 @@ public sealed class BackgroundTaskClaimPayloadTests
     {
         public readonly List<(string Sql, int Timeout)> Reads = [];
         public string Tenant => persisted.OsClient;
+        public bool? MaintenanceHasWork;
+        public int MaintenanceReads;
         public int Updates;
         public int Affected;
         public int ScalarTimeout;
@@ -298,6 +324,7 @@ public sealed class BackgroundTaskClaimPayloadTests
             var full = sql.Contains("ParamJson");
             var eligible = true;
             if (sql.Contains("WHERE 1=0")) eligible = false;
+            else if (!full && MaintenanceHasWork.HasValue) eligible = false;
             else if (full)
             {
                 foreach (var predicate in new[] { "[Id]=@id", "[OsClient]=@tenant", "[Status]='Running'",
@@ -332,6 +359,18 @@ public sealed class BackgroundTaskClaimPayloadTests
         public int Update(string sql, DbParameterCollection parameters)
         {
             Updates++;
+            if (MaintenanceHasWork.HasValue)
+            {
+                Assert.Equal(persisted.OsClient, parameters["@p1"].Value);
+                Assert.Contains(Updates switch
+                {
+                    1 => "[Msg]=@waitingForGroup",
+                    2 => "[Status]='Failed'",
+                    3 => "[Status]='Canceled'",
+                    _ => throw new InvalidOperationException("Unexpected maintenance update.")
+                }, sql);
+                return 0;
+            }
             foreach (var predicate in new[] { "[Id]=@ownerId", "[OsClient]=@ownerOsClient", "[Status]='Running'",
                 "[LeaseOwner]=@ownerLease", "[FencingToken]=@ownerFence" })
                 Assert.Contains(predicate, sql);
@@ -352,6 +391,21 @@ public sealed class BackgroundTaskClaimPayloadTests
         public object Scalar(string sql, int timeout, DbParameterCollection parameters)
         {
             ScalarTimeout = timeout;
+            if (MaintenanceHasWork.HasValue)
+            {
+                MaintenanceReads++;
+                Assert.StartsWith("SELECT TOP 1 1 FROM [mci_background_task]", sql);
+                Assert.DoesNotContain("FOR UPDATE", sql);
+                Assert.Equal(2, timeout);
+                Assert.Equal(persisted.OsClient, parameters["@p1"].Value);
+                Assert.Contains("[RuntimeOsClientType]=@runtimeType", sql);
+                Assert.Contains("[RuntimeOsClientNetwork]=@runtimeNetwork", sql);
+                Assert.Contains("[Msg]=@waitingForGroup", sql);
+                Assert.Contains("[CancelRequested]=0", sql);
+                Assert.Contains("[CancelRequested]=1", sql);
+                Assert.Contains("[LeaseExpiresAt]<@p0", sql);
+                return MaintenanceHasWork.Value ? 1 : null!;
+            }
             Assert.Contains("SELECT COUNT(1)", sql);
             Assert.Contains("[LeaseOwner]=@p2", sql);
             Assert.Contains("[FencingToken]=@p3", sql);

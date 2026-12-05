@@ -99,6 +99,15 @@ CASE WHEN Log IS NULL OR Log='' THEN 0 ELSE 1 END AS HasLog,
 CASE WHEN ResultJson IS NULL OR ResultJson='' THEN 0 ELSE 1 END AS HasResult";
         internal const string RuntimeScopePredicate = @"(RuntimeOsClientType IS NULL OR RuntimeOsClientType='' OR RuntimeOsClientType=@runtimeType)
   AND (RuntimeOsClientNetwork IS NULL OR RuntimeOsClientNetwork='' OR RuntimeOsClientNetwork=@runtimeNetwork)";
+        private const string MaintenanceTenantPredicate =
+            "(IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND " + RuntimeScopePredicate;
+        private const string MaintenanceStatusPredicate = @"(Status IN ('Pending','Retrying')
+       OR (Status='Running' AND (LeaseExpiresAt IS NULL OR LeaseExpiresAt<@p0)))";
+        private const string DeferredMaintenancePredicate = @"Status='Pending'
+  AND (LeaseOwner IS NULL OR LeaseOwner='') AND AttemptCount>=MaxAttempts AND Msg=@waitingForGroup";
+        private const string ExhaustedMaintenancePredicate =
+            "CancelRequested=0 AND (MaxAttempts IS NULL OR MaxAttempts<=0 OR AttemptCount>=MaxAttempts)";
+        private const string CanceledMaintenancePredicate = "CancelRequested=1";
         private static readonly HashSet<string> SqlIdentifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             TableName,
@@ -654,77 +663,14 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
             var runtimeType = CurrentRuntimeOsClientType();
             var runtimeNetwork = CurrentRuntimeOsClientNetwork();
 
-            // Fresh enqueue hints use a lane-specific fast path and never wait for
-            // recovery maintenance. Recovery scans run maintenance at a bounded
-            // cadence before claiming so stale/canceled rows cannot starve behind a
-            // permanently busy queue.
+            // 即时入队继续走快路径。恢复轮询在主库先检查有没有待处理行，空闲租户不执行
+            // UPDATE。预读只决定是否进入维护，真正写入仍按原谓词重新校验状态和租约。
             if (runMaintenance && IsTenantMaintenanceDue(osClient, DateTime.UtcNow))
             {
                 if (shouldYieldToPriorityTenant?.Invoke() == true) return null;
-                // A stale execution can be reclaimed just before its still-running
-                // predecessor releases the distributed concurrency lease. The claim is
-                // then deferred before user code starts, so it must not consume the last
-                // recovery attempt and leave a resumable chunk permanently Pending.
-                if (shouldYieldToPriorityTenant?.Invoke() == true) return null;
-                FromSql(client, $@"UPDATE {TableName}
-SET AttemptCount=CASE WHEN MaxAttempts>0 THEN MaxAttempts-1 ELSE 0 END,UpdateTime=@p0
-WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1
-  AND {RuntimeScopePredicate}
-  AND Status='Pending' AND (LeaseOwner IS NULL OR LeaseOwner='')
-  AND AttemptCount>=MaxAttempts
-  AND Msg=@waitingForGroup")
-                .AddInParameter("waitingForGroup", "等待同一并发组的上一项任务完成")
-                .AddInParameter("p0", DbTime(now))
-                .AddInParameter("p1", osClient)
-                .AddInParameter("runtimeType", runtimeType)
-                .AddInParameter("runtimeNetwork", runtimeNetwork)
-                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
-                .ExecuteNonQuery();
-                if (shouldYieldToPriorityTenant?.Invoke() == true) return null;
-                // Legacy rows and interrupted workers could leave exhausted work in an
-                // active state forever. Finalize only ownerless work (or Running work
-                // whose lease has expired), preserving a live owner's execution.
-                FromSql(client, $@"UPDATE {TableName}
-SET Status='Failed',StatusText=@failedText,
-    Msg=@exhaustedMessage,
-    LastError=CASE WHEN LastError IS NULL OR LastError='' THEN @exhaustedError ELSE LastError END,
-    EndTime=@p0,EstimatedEndTime=NULL,RemainingSeconds=NULL,EstimateConfidence='None',
-    LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p0
-WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND CancelRequested=0
-  AND {RuntimeScopePredicate}
-  AND (MaxAttempts IS NULL OR MaxAttempts<=0 OR AttemptCount>=MaxAttempts)
-  AND (Status IN ('Pending','Retrying')
-       OR (Status='Running' AND (LeaseExpiresAt IS NULL OR LeaseExpiresAt<@p0)))")
-                .AddInParameter("failedText", "执行失败")
-                .AddInParameter("exhaustedMessage", "任务已耗尽重试次数，系统已自动终结；请查看错误与日志，修复原因后重新提交。")
-                .AddInParameter("exhaustedError", "任务已耗尽重试次数。")
-                .AddInParameter("p0", DbTime(now))
-                .AddInParameter("p1", osClient)
-                .AddInParameter("runtimeType", runtimeType)
-                .AddInParameter("runtimeNetwork", runtimeNetwork)
-                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
-                .ExecuteNonQuery();
-                if (shouldYieldToPriorityTenant?.Invoke() == true) return null;
-                // Heal cancellation races and cancellations whose owning node died.
-                // A running task is finalized only after its lease expires; pending or
-                // retrying work has no active owner and can be finalized immediately.
-                FromSql(client, $@"UPDATE {TableName}
-SET Status='Canceled',StatusText=@canceledText,
-    Msg=@canceledMessage,EndTime=@p0,
-    EstimatedEndTime=NULL,RemainingSeconds=NULL,EstimateConfidence='None',
-    LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p0
-WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND CancelRequested=1
-  AND {RuntimeScopePredicate}
-  AND (Status IN ('Pending','Retrying')
-       OR (Status='Running' AND (LeaseExpiresAt IS NULL OR LeaseExpiresAt<@p0)))")
-                .AddInParameter("canceledText", "已停止")
-                .AddInParameter("canceledMessage", "任务已停止；失败或取消不会伪装成 100%。")
-                .AddInParameter("p0", DbTime(now))
-                .AddInParameter("p1", osClient)
-                .AddInParameter("runtimeType", runtimeType)
-                .AddInParameter("runtimeNetwork", runtimeNetwork)
-                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
-                .ExecuteNonQuery();
+                if (HasTenantMaintenanceWork(client, osClient, now, runtimeType, runtimeNetwork)
+                    && !RunTenantMaintenance(client, osClient, now, runtimeType, runtimeNetwork, shouldYieldToPriorityTenant))
+                    return null;
                 MarkTenantMaintenanceComplete(osClient, DateTime.UtcNow);
             }
 
@@ -748,6 +694,82 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND CancelRequested=1
                     now,
                     runtimeType,
                     runtimeNetwork);
+        }
+
+        private static bool HasTenantMaintenanceWork(
+            OsClientSecret client, string osClient, DateTime now, string runtimeType, string runtimeNetwork)
+        {
+            var sql = FirstSql(client, $@"SELECT 1 FROM {TableName}
+WHERE {MaintenanceTenantPredicate}
+  AND {MaintenanceStatusPredicate}
+  AND (({DeferredMaintenancePredicate}) OR ({ExhaustedMaintenancePredicate}) OR ({CanceledMaintenancePredicate}))");
+            return FromSql(client, sql)
+                .AddInParameter("waitingForGroup", "等待同一并发组的上一项任务完成")
+                .AddInParameter("p0", DbTime(now))
+                .AddInParameter("p1", osClient)
+                .AddInParameter("runtimeType", runtimeType)
+                .AddInParameter("runtimeNetwork", runtimeNetwork)
+                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
+                .ToScalar<int>() == 1;
+        }
+
+        private static bool RunTenantMaintenance(
+            OsClientSecret client, string osClient, DateTime now, string runtimeType, string runtimeNetwork,
+            Func<bool> shouldYieldToPriorityTenant)
+        {
+            // 等待并发组释放的任务尚未执行用户代码，须在检查重试耗尽前恢复它的可领取次数。
+            if (shouldYieldToPriorityTenant?.Invoke() == true) return false;
+            FromSql(client, $@"UPDATE {TableName}
+SET AttemptCount=CASE WHEN MaxAttempts>0 THEN MaxAttempts-1 ELSE 0 END,UpdateTime=@p0
+WHERE {MaintenanceTenantPredicate}
+  AND {DeferredMaintenancePredicate}")
+                .AddInParameter("waitingForGroup", "等待同一并发组的上一项任务完成")
+                .AddInParameter("p0", DbTime(now))
+                .AddInParameter("p1", osClient)
+                .AddInParameter("runtimeType", runtimeType)
+                .AddInParameter("runtimeNetwork", runtimeNetwork)
+                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
+                .ExecuteNonQuery();
+            if (shouldYieldToPriorityTenant?.Invoke() == true) return false;
+
+            // 有效租约内的执行由持有者完成，恢复扫描仅处理无主或租约已到期的任务。
+            FromSql(client, $@"UPDATE {TableName}
+SET Status='Failed',StatusText=@failedText,
+    Msg=@exhaustedMessage,
+    LastError=CASE WHEN LastError IS NULL OR LastError='' THEN @exhaustedError ELSE LastError END,
+    EndTime=@p0,EstimatedEndTime=NULL,RemainingSeconds=NULL,EstimateConfidence='None',
+    LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p0
+WHERE {MaintenanceTenantPredicate}
+  AND {ExhaustedMaintenancePredicate}
+  AND {MaintenanceStatusPredicate}")
+                .AddInParameter("failedText", "执行失败")
+                .AddInParameter("exhaustedMessage", "任务已耗尽重试次数，系统已自动终结；请查看错误与日志，修复原因后重新提交。")
+                .AddInParameter("exhaustedError", "任务已耗尽重试次数。")
+                .AddInParameter("p0", DbTime(now))
+                .AddInParameter("p1", osClient)
+                .AddInParameter("runtimeType", runtimeType)
+                .AddInParameter("runtimeNetwork", runtimeNetwork)
+                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
+                .ExecuteNonQuery();
+            if (shouldYieldToPriorityTenant?.Invoke() == true) return false;
+
+            FromSql(client, $@"UPDATE {TableName}
+SET Status='Canceled',StatusText=@canceledText,
+    Msg=@canceledMessage,EndTime=@p0,
+    EstimatedEndTime=NULL,RemainingSeconds=NULL,EstimateConfidence='None',
+    LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p0
+WHERE {MaintenanceTenantPredicate}
+  AND {CanceledMaintenancePredicate}
+  AND {MaintenanceStatusPredicate}")
+                .AddInParameter("canceledText", "已停止")
+                .AddInParameter("canceledMessage", "任务已停止；失败或取消不会伪装成 100%。")
+                .AddInParameter("p0", DbTime(now))
+                .AddInParameter("p1", osClient)
+                .AddInParameter("runtimeType", runtimeType)
+                .AddInParameter("runtimeNetwork", runtimeNetwork)
+                .SetCommandTimeout(TenantScanCommandTimeoutSeconds)
+                .ExecuteNonQuery();
+            return true;
         }
 
         internal static BackgroundTaskRecord TryReadCandidate(
