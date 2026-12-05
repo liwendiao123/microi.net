@@ -34,14 +34,14 @@
         }
         .diy-form-section-nav .diy-form-section-nav__item.active { background: var(--el-color-primary-light-9); }
         .diy-form-section-nav__icon { display: none; }
-        .diy-form-section-nav__copy b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+        .diy-form-section-nav__copy b { font-size: var(--mci-mobile-body-font, 14px); font-weight: 600; white-space: nowrap; }
         .diy-form-section-nav__head,
         .diy-form-section-nav__count,
         .diy-form-section-nav__copy small { display: none; }
         .diy-form-presentation-main { min-height: 0; padding: 0 10px; border: 1px solid var(--el-border-color-lighter); border-radius: var(--mci-radius-sm, 6px); background: var(--el-bg-color); box-shadow: none; }
         .diy-form-section-head { align-items: center; gap: 6px; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
         .diy-form-section-head__icon { display: none; }
-        .diy-form-section-head h3 { margin: 0; font-size: 14px; line-height: 22px; }
+        .diy-form-section-head h3 { margin: 0; font-size: var(--mci-mobile-body-font, 14px); line-height: 1.4; }
         .diy-form-section-head__tags { gap: 4px; }
         .diy-form-section-head__tags :deep(.el-tag) { height: 20px; padding-inline: 5px; font-size: 11px; }
         .diy-form-section-head__tags :deep(.el-tag.el-tag--primary) { border-color: transparent; background: var(--el-fill-color-light); color: var(--el-text-color-regular); }
@@ -76,7 +76,7 @@
             }
             .diy-field-label__text { white-space: normal !important; }
             :deep(.diy-modern-field-card .el-form-item__content) { min-height: 22px; margin-left: 0 !important; line-height: 22px; }
-            :deep(.diy-readonly-value) { min-height: 22px; padding: 0; font-size: 14px; font-weight: 500; line-height: 22px; }
+            :deep(.diy-readonly-value) { min-height: 22px; padding: 0; font-size: var(--mci-mobile-body-font, 14px); font-weight: 500; line-height: 1.5; }
             :deep(.diy-modern-field-card--tall .el-form-item__content) { margin-top: 4px; }
             .diy-form-section-head__tags :deep(.el-tag.el-tag--danger) { display: none; }
         }

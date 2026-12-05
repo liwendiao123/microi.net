@@ -668,17 +668,13 @@
 }
 
 .diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer).diy-form-shell--table {
-    --mci-form-table-heading: color-mix(in srgb, var(--diy-dialog-accent) 40%, #101b2a);
-
-    // 外壳自身的浅边框会露出在主题色标题栏的顶部及两侧。
+    // 继承普通 Dialog / Drawer 的标题栏表面，表格式只负责紧凑几何。
     border: 0;
     &.el-dialog:not(.is-fullscreen):not(.diy-form-mobile-fullscreen) {
         border-radius: min(8px, var(--mci-shape-panel, 8px));
     }
     > :is(.el-dialog__header, .el-drawer__header) {
         border-top: 0 !important;
-        border-bottom: 0;
-        background: var(--mci-form-table-heading);
     }
     > :is(.el-dialog__body, .el-drawer__body) {
         background: var(--diy-dialog-surface);
@@ -698,16 +694,6 @@
         }
     }
     .diy-form-dialog-title__eyebrow { display: none; }
-    .diy-form-dialog-title :is(.diy-form-dialog-title__heading, .diy-form-dialog-title__description) {
-        color: #fff;
-    }
-    .diy-form-dialog-actions :is(.diy-form-record-count, .diy-form-field-search-count) {
-        color: #fff;
-    }
-    .diy-form-dialog-actions .diy-form-record-count {
-        border-color: rgba(255, 255, 255, .28);
-        background: rgba(255, 255, 255, .12);
-    }
     .diy-form-dialog-actions .el-button,
     .diy-form-dialog-actions .el-dropdown .el-button {
         border-radius: min(6px, var(--mci-shape-button, 6px));
@@ -1029,7 +1015,7 @@ html:is([data-mci-ui-density="90"], [data-mci-ui-density="95"]) {
     .itdos-diy-form .diy-form-presentation-main { padding: calc(7px * var(--mci-ui-scale, 1)); }
     // 收回重复留白而非整块再乘密度；度量卡仍按内容自然增高，窄容器允许折成两行。
     .diy-standard-form-banner__content { padding: calc(4px * var(--mci-ui-scale, 1)) calc(10px * var(--mci-ui-scale, 1)) !important; gap: calc(4px * var(--mci-ui-scale, 1)); }
-    .diy-standard-form-banner.has-metrics .diy-standard-form-banner__content { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+    .diy-standard-form-banner.has-metrics:not(.is-tabular) .diy-standard-form-banner__content { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
     .diy-standard-form-banner__avatar { width: calc(30px * var(--mci-ui-scale, 1)); height: calc(30px * var(--mci-ui-scale, 1)); flex-basis: calc(30px * var(--mci-ui-scale, 1)); }
     .diy-standard-form-banner__copy h2 { font-size: calc(15px * var(--mci-ui-scale, 1)); line-height: calc(20px * var(--mci-ui-scale, 1)); }
     .diy-standard-form-banner__copy p { margin-top: 0; line-height: calc(14px * var(--mci-ui-scale, 1)); }
@@ -1197,8 +1183,8 @@ body.Dark .diy-form-container.el-drawer.diy-form-modern-drawer {
     }
 
     .diy-form-container:is(.diy-form-modern-dialog, .diy-form-modern-drawer) {
-        --mci-ui-control-height: 44px;
-        --mci-ui-base-font: 14px;
+        --mci-ui-control-height: var(--mci-touch-target, 44px);
+        --mci-ui-base-font: var(--mci-mobile-body-font, 14px);
         display: flex;
         flex-direction: column;
         padding: 0;
@@ -1224,7 +1210,7 @@ body.Dark .diy-form-container.el-drawer.diy-form-modern-drawer {
 
         .diy-form-dialog-scroll-content { margin-inline: 0 !important; }
         .diy-form-dialog-scroll-content > .el-col { padding-inline: 0 !important; }
-        .diy-form-dialog-title__heading { font-size: 17px; line-height: 24px; }
+        .diy-form-dialog-title__heading { font-size: max(17px, var(--mci-text-lg, 17px)); line-height: 1.4; }
         .diy-form-dialog-title__heading > :is(svg, i, .el-icon) { display: none; }
         .diy-form-dialog-actions.is-mobile .el-button { width: 44px; min-width: 44px; height: 44px; }
         .diy-form-field-search-toolbar--mobile .el-autocomplete { width: 100%; min-width: 0; }

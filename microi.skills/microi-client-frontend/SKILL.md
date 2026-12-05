@@ -22,7 +22,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 吾码前端框架与官网的动效不读取系统「减少动态效果」偏好。侧栏底部水纹在前台自动循环播放，文档隐藏时暂停，恢复可见时继续，不设置独立的播放控件。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=microi-client-frontend-000 sha256=1e12d59450cdc3334b5571e2a7fb08d5c56e2b047485feb6e213dc5d996f6b6a -->
+<!-- microi-progressive:chunk id=microi-client-frontend-000 sha256=f17c34d746dde6a9d37774bc7a2d9ebfc68e48de299421b6be81b9dd396684fa -->
 ## 单行文本插槽按钮约定
 
 - `diy-input.vue` 的插槽按钮行为存储在 `diy_field.Config.SlotButtonV8Code`。
@@ -42,6 +42,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 手机列表在摘要旁直接显示主新增／发起申请，继续复用原新增权限、父记录写模式、显隐和工作流管线；不能把唯一新增入口藏在操作菜单里。搜索右侧使用【更多】与【收缩／展开】文字说明，前者打开高级筛选，后者仅改变卡片次级字段展示。搜索框可用36px可见表面配合44px命中范围，不能为了紧凑裁掉输入、焦点或按钮。手机PageTabs使用小字号、独立选中表面和可滚动完整标签，保留角标、键盘和真实筛选；收缩必须连字段标签、值及生成分隔符一起隐藏，并保留原编辑状态。
 - 手机表单同时清除`.field-form`继承的300px最小高度，短分组自然收缩；同一分组使用一层主题表面与轻分隔，不给每个字段套卡片。只改外层`min-height:0`不能解决内部空白，必须量测实际Tab、表单与末字段的几何。输入和说明保留44px，长控件独占整行。
 - 手机表单分组横向单行可滚动，查看态由`diy-form--view-mode`区分，短字段按名称和值同行，长字段保持展开；普通字段说明通过可聚焦、可点击的提示按钮读取，布局组件自身说明保留。全屏须量测遮罩内层padding，而不能只断言Dialog的width=100%。
+- 手机【我的 → 主题】以底部抽屉复用 `ThemeSelect` 和账号保存队列，密度滑杆放在显示模式之后。手机表单、列表正文和密度预览采用 `ui-density.scss` 的字号令牌，90/100/110 分别实测 14/15/16.5px，交互目标保持至少 44px。验收普通字段标签、查看值、编辑控件及保存回执。
 - 全屏表单的容器和标题栏都使用直角，包括Dialog及Drawer，不能只清外壳圆角后残留标题栏的圆角或顶部装饰边。表单【更多】是任务入口，可按用户要求保留主题色圆形、轻阴影、入场／菜单动效，与列表停靠操作分别设计。底部AI入口只显示机器人图标，仍保留“打开AI助手”的可访问名称及原路由、开关和安全区。
 - 完整 AI 助手在桌面默认显示历史摘要，标题右侧收起、主区域左上角展开，新建对话保留桌面侧栏；手机默认收起，打开时历史单独滚动，首页嵌入态继续按需加载。显示侧栏不能预取所有历史正文，既有本人、团队只读及租户授权边界保持不变。
 - 修改后运行 `Microi.Client/tests/mobile-framework-layout.spec.mjs`、表单工具栏及密度回归，真实量测 390px 手机的搜索/按钮、全屏边界、字段高度和底栏遮挡，并回归桌面历史收起展开、明暗及租户主题。编译与静态测试不能代替真实截图。
@@ -80,7 +81,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | 通用 V8/低代码工具 | `src/utils/diy.common.js`、`src/utils/v8-*.js` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=f3f794193f3ff4dc101e778a789e02e4b2e9885f4466c6134b4116503b2630a4 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=20286e83e47b7887226e0e97cd823aac12740b4ba20796b4a2251502ab164590 -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -117,7 +118,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 ### `diy-form-full.vue`
 
 - 原生表单通过可空 `diy_table.FormStyle` 使用 `Table`（默认）或 `Card`。表格式复用 `DiyForm` 的字段、权限、Tab 和缓存，只使用单套字段 DOM。查看态用只读值，复杂附件、子表和模板继续使用专用展示。保存表单属性后，作废当前会话中同表所有菜单的元数据，避免重新打开仍显示旧样式。
-- 表格式在 `diy-form-table.scss` 复用平台密度字号、标签高度和表格单元格内边距。直接子表字段采用整行标题栏，沿用标签显隐及字段说明。横向分组导航与 `Navigation.Mode=Tabs` 共用选中页签底色，小圆角渐变 Banner 随界面密度缩放。默认 Banner 标题复用弹层记录名称，显式配置的标题字段优先。用真实 90%/100%/110% 核对查看和编辑尺寸，窄屏核对可读字号及至少 44px 的分组触控区域。
+- 表格式在 `diy-form-table.scss` 复用平台密度字号、标签高度和表格单元格内边距。直接子表采用整行标题栏，工具栏与分页使用各自的紧凑留白。横向分组导航与 `Navigation.Mode=Tabs` 共用选中页签底色。渐变 Banner 统计采用单行布局，摘要配置决定是否占位，量测列表快照、详情和统计回填时的高度。对话框和抽屉标题栏沿用对应的弹层表面。默认 Banner 标题复用弹层记录名称，显式标题字段优先。用真实 90%/100%/110% 核对查看和编辑尺寸。
 - 顶部保存/工作流主操作优先于业务按钮和 `workspace-actions` 插槽；记录选择、数量、字段搜索及按钮共用 `--mci-form-toolbar-height`。Page/Dialog/Drawer 与手机分支一起验收，不移动或删除业务 V8 保存链路。
 - 标题和记录选择复用 `field-display-value.js` 的可读标题解析：配置优先后按可见字段顺序兜底，跳过媒体、数值和 Id/GUID/ULID；下拉只用真实显示值，不借用未解析保存键。无合理业务值显示友好序号，禁止截取记录 Id。
 - `form-field-search.js` 提供模糊建议与定位：只展开目标 Tab/分组，先计算未访问 Tab 的运行态归属，再滚动/聚焦当前表单内字段。不得通过搜索恢复权限/V8隐藏字段；切记录、关闭后的旧定位响应作废，不修改业务值。

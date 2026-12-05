@@ -169,18 +169,18 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "0dc3055e3c9593e1ebe2e1bbc5f8496febbd35221f67e5ac09d3566b46a73324",
-      "originalLines": 798,
+      "originalSha256": "882f78268f07d6cab1918e7f771b5a710255bf58767cb9a4342bf5fba5c371b4",
+      "originalLines": 799,
       "prefixSha256": "79c16a9bcc1a24b3ba13115d5654c9fabcd34382b9466bf31ecaa539be6a27d5",
       "prefixBytes": 2446,
-      "entryLines": 272,
+      "entryLines": 273,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
           "ordinal": 0,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "1e12d59450cdc3334b5571e2a7fb08d5c56e2b047485feb6e213dc5d996f6b6a",
-          "lines": 26,
+          "sha256": "f17c34d746dde6a9d37774bc7a2d9ebfc68e48de299421b6be81b9dd396684fa",
+          "lines": 27,
           "heading": "单行文本插槽按钮约定"
         },
         {
@@ -195,7 +195,7 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "f3f794193f3ff4dc101e778a789e02e4b2e9885f4466c6134b4116503b2630a4",
+          "sha256": "20286e83e47b7887226e0e97cd823aac12740b4ba20796b4a2251502ab164590",
           "lines": 156,
           "heading": "2. 表单引擎三层结构"
         },

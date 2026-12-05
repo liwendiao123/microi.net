@@ -15,6 +15,7 @@
                 :step="UI_DENSITY_STEP"
                 :show-tooltip="false"
                 :marks="marks"
+                :aria-label="$t('Msg.FrameworkAppearance.density')"
                 @input="changeScale"
             />
 
@@ -98,6 +99,20 @@ onBeforeUnmount(unsubscribe);
     .preview-kicker { color: var(--el-color-primary); font-size: var(--el-font-size-extra-small); }
     strong { display: block; margin-top: var(--mci-space-1, 4px); color: var(--el-text-color-primary); font-size: var(--el-font-size-base); }
     p { margin: var(--mci-space-1, 4px) 0 0; color: var(--el-text-color-secondary); font-size: var(--el-font-size-small); }
+}
+
+@media (max-width: 768px) {
+    .ui-density-panel :deep(.el-slider) {
+        min-height: 44px;
+        --el-slider-button-wrapper-size: 44px;
+        --el-slider-button-wrapper-offset: calc((var(--el-slider-height, 6px) - 44px) / 2);
+    }
+    .ui-density-panel header p,
+    .ui-density-panel :deep(.el-slider__marks-text),
+    .ui-density-preview .preview-kicker,
+    .ui-density-preview p { font-size: var(--mci-mobile-caption-font, 12px); }
+    .ui-density-panel header strong,
+    .ui-density-preview strong { font-size: var(--mci-mobile-body-font, 14px); }
 }
 
 </style>

@@ -1,11 +1,25 @@
 <template>
-    <span v-if="centered && showTrigger" class="mci-theme-dialog-trigger" @click="open">
+    <span v-if="(centered || mobileSheet) && showTrigger" class="mci-theme-dialog-trigger" @click="open">
         <slot name="trigger"><button type="button" class="theme-select-trigger" :aria-label="$t('Msg.Mobile.profile.themeSettings')"><el-icon><Setting /></el-icon></button></slot>
     </span>
-    <component :is="centered ? 'el-dialog' : 'el-popover'" v-model="ShowThemes" v-model:visible="ShowThemes" placement="bottom" :width="centered ? 'min(520px, calc(100vw - 28px))' : 340" trigger="click" popper-class="mci-theme-popover" :class="{ 'mci-theme-dialog': centered }" :align-center="centered" :draggable="centered" :append-to-body="centered" :title="centered ? $t('Msg.Mobile.profile.themeSettings') : undefined" @open="loadWallpapers" @show="loadWallpapers">
+    <component
+        :is="mobileSheet ? 'el-drawer' : centered ? 'el-dialog' : 'el-popover'"
+        v-model="ShowThemes"
+        v-model:visible="ShowThemes"
+        v-bind="mobileSheet
+            ? { direction: 'btt', size: 'auto', zIndex: 2001 }
+            : { placement: 'bottom', width: centered ? 'min(520px, calc(100vw - 28px))' : 340, trigger: 'click', popperClass: 'mci-theme-popover' }"
+        :class="{ 'mci-theme-dialog': centered, 'mci-drawer mci-drawer--above-tabbar mci-theme-mobile-sheet': mobileSheet }"
+        :align-center="centered"
+        :draggable="centered"
+        :append-to-body="centered || mobileSheet"
+        :title="centered || mobileSheet ? $t('Msg.Mobile.profile.themeSettings') : undefined"
+        @open="loadWallpapers"
+        @show="loadWallpapers"
+    >
         <div class="mci-theme-panel">
-            <div class="mci-theme-panel-head" :class="{ 'is-centered': centered }">
-                <div v-if="!centered" class="mci-theme-heading">
+            <div class="mci-theme-panel-head" :class="{ 'is-centered': centered || mobileSheet }">
+                <div v-if="!centered && !mobileSheet" class="mci-theme-heading">
                     <span class="mci-theme-heading-icon"><el-icon><Setting /></el-icon></span>
                     <strong>{{ $t('Msg.Mobile.profile.themeSettings') }}</strong>
                 </div>
@@ -51,6 +65,8 @@
                     </div>
                 </div>
 
+                <div v-if="mobileSheet" class="mci-theme-section"><UiDensitySelect :persist="false" @change="changeDensity" /></div>
+
                 <!-- 主题色（MCI 设计系统统一调色板） -->
                 <div class="mci-theme-section">
                     <div class="mci-theme-title">
@@ -74,6 +90,7 @@
                             @click="changeTheme(item.value)"
                         >
                             <el-icon v-if="isActive(item.value)" class="check"><Check /></el-icon>
+                            <span v-if="mobileSheet" class="mci-mobile-color-label">{{ item.name }}</span>
                         </button>
                     </div>
                 </div>
@@ -90,7 +107,7 @@
                         <span class="mci-custom-hint">{{ themeColor }}</span>
                     </div>
                   </div>
-                  <div class="mci-menu-text-option">
+                  <div v-if="!mobileSheet" class="mci-menu-text-option">
                     <label class="mci-theme-title" for="mci-menu-text-color">{{ $t('Msg.FrameworkAppearance.menuTextColor') }}</label>
                     <select id="mci-menu-text-color" class="mci-menu-text-select" :value="menuTextPreference" :aria-label="$t('Msg.FrameworkAppearance.menuTextColor')" @change="changeMenuTextColor($event.target.value)">
                       <option v-for="option in menuTextOptions" :key="option.value" :value="option.value">{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</option>
@@ -121,21 +138,21 @@
                     </div>
                 </div>
 
-                <div class="mci-theme-section">
+                <div v-if="!mobileSheet" class="mci-theme-section">
                     <div class="mci-theme-title"><el-icon><Menu /></el-icon><span>{{ $t('Msg.FrameworkAppearance.navigation') }}</span></div>
                     <div class="mci-mode-row mci-navigation-mode-row" role="group" :aria-label="$t('Msg.FrameworkAppearance.navigation')">
                         <button v-for="option in navigationOptions" :key="option.value" type="button" class="mci-mode-btn" :aria-pressed="navigationPreference === option.value" :class="{ active: navigationPreference === option.value }" @click="changeNavigationLayout(option.value)">{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</button>
                     </div>
                 </div>
 
-                <div class="mci-theme-section">
+                <div v-if="!mobileSheet" class="mci-theme-section">
                     <div class="mci-theme-title"><el-icon><Expand /></el-icon><span>{{ $t('Msg.FrameworkAppearance.menuExpand') }}</span></div>
                     <div class="mci-mode-row" role="group" :aria-label="$t('Msg.FrameworkAppearance.menuExpand')">
                         <button v-for="option in menuExpandOptions" :key="option.value" type="button" class="mci-mode-btn" :aria-pressed="menuExpandPreference === option.value" :class="{ active: menuExpandPreference === option.value }" @click="changeMenuChildExpandMode(option.value)">{{ $t('Msg.FrameworkAppearance.' + option.labelKey) }}</button>
                     </div>
                 </div>
 
-                <div class="mci-theme-section"><UiDensitySelect :persist="false" @change="changeDensity" /></div>
+                <div v-if="!mobileSheet" class="mci-theme-section"><UiDensitySelect :persist="false" @change="changeDensity" /></div>
 
                 <div class="mci-theme-section">
                     <div class="mci-theme-title"><el-icon><Grid /></el-icon><span>{{ $t('Msg.FrameworkAppearance.loginStyle') }}</span></div>
@@ -174,7 +191,7 @@
             </div>
         </div>
 
-        <template v-if="!centered" #reference>
+        <template v-if="!centered && !mobileSheet" #reference>
             <slot name="trigger">
                 <button type="button" class="theme-select-trigger" :aria-label="$t('Msg.Mobile.profile.themeSettings')" :title="$t('Msg.Mobile.profile.themeSettings')">
                     <el-icon class="theme-icon"><Setting /></el-icon>
@@ -232,6 +249,7 @@ export default {
     components: { Brush, Sunny, Moon, Check, MagicStick, InfoFilled, Grid, Menu, Expand, Setting, UiDensitySelect },
     props: {
         centered: { type: Boolean, default: false },
+        mobileSheet: { type: Boolean, default: false },
         showTrigger: { type: Boolean, default: true },
         anonymous: { type: Boolean, default: false },
         showMode: {
@@ -304,7 +322,7 @@ export default {
         canOpenSystemSettings() {
             const user = this.CurrentUser;
             // 此入口只辅助导航；仍由既有系统设置页面和后端核验真实权限。
-            return !this.anonymous && Boolean(user?.Id) && user?._AccessKeySession !== true
+            return !this.anonymous && !this.mobileSheet && Boolean(user?.Id) && user?._AccessKeySession !== true
                 && Number.isFinite(Number(user?.Level)) && Number(user.Level) >= 9999;
         },
         pendingPreferencePatch: { get() { return this.preferenceSaveSession.pendingPreferencePatch; }, set(value) { this.preferenceSaveSession.pendingPreferencePatch = value; } },
@@ -875,5 +893,39 @@ export default {
     .el-dialog__body { padding: 0; }
     .mci-theme-panel-body { max-height: min(600px, calc(100dvh - 260px)); }
     .mci-theme-panel-head { display: flex; }
+}
+
+.mci-theme-mobile-sheet.el-drawer {
+    max-height: 88dvh;
+
+    .el-drawer__body { min-height: 0; padding: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+    .el-drawer__close-btn { min-width: 44px; min-height: 44px; }
+    .mci-theme-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .mci-theme-panel-head { grid-area: 1 / 2; padding: 4px 12px 0 4px; }
+    .mci-theme-status-row { grid-area: 1 / 1; align-items: center; justify-content: flex-start; padding: 4px 0 0 12px; }
+    .mci-theme-panel-body,
+    .mci-theme-panel-foot { grid-column: 1 / -1; }
+    .mci-theme-panel-body { max-height: none; overflow: visible; padding-inline: 12px; }
+    .mci-theme-section + .mci-theme-section { margin-top: 12px; padding-top: 12px; }
+    .mci-theme-title,
+    .mci-mode-btn,
+    .mci-appearance-switch { font-size: var(--mci-mobile-body-font, 14px); }
+    .mci-mode-btn,
+    .mci-theme-reset,
+    .mci-wallpaper-inherit,
+    .mci-appearance-switch,
+    .mci-theme-save-status.is-error { min-height: var(--mci-touch-target, 44px); }
+    .mci-color-grid { grid-template-columns: repeat(auto-fit, minmax(48px, 1fr)); }
+    .mci-color-dot { width: 44px; height: 44px; justify-self: center; margin-block-end: 1.5em; }
+    .mci-mobile-color-label {
+        position: absolute;
+        top: calc(100% + 3px);
+        left: 50%;
+        transform: translateX(-50%);
+        color: var(--mci-text-secondary);
+        font-size: var(--mci-mobile-caption-font, 12px);
+        white-space: nowrap;
+    }
+    .mci-material-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 </style>
