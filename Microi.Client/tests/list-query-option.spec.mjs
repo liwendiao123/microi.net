@@ -78,7 +78,7 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
                 GetApiBase: () => "https://tenant.example",
                 GetOsClient: () => "tenant",
                 GetCurrentLang: () => "zh-CN",
-                Post: (url, payload, _callback, _error, _options, type) => queries.push({ url, payload, type }),
+                Post: ({ url, data, dataType, signal }) => queries.push({ url, payload: data, type: dataType, signal }),
                 FormExportFileV2: async (url, payload, _callback, _name, type) => exports.push({ url, payload, type }),
                 Tips: (message) => notices.push(message)
             },
@@ -122,6 +122,7 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
         table.ListQueryOptionValue = "overdue";
         assert.equal(table.ActiveListQueryOption?.ApiEngineKey, "task-timeliness-query");
         table.GetDiyTableRow({ _PageIndex: 1 });
+        assert.equal(queries[0].signal.aborted, true);
         assert.equal(queries[1].url, "/apiengine/task-timeliness-query");
         assert.equal(queries[1].payload._PageIndex, 1);
         assert.equal(queries[1].payload.ListQueryDownload, undefined);
@@ -148,6 +149,7 @@ test("Vue 实例读取空条件后选择、清空，列表和导出使用同一�
         assert.equal(table.ActiveListQueryOption, null);
         table.GetDiyTableRow({ _PageIndex: 1 });
         await table.ExportDiyTableRow();
+        assert.equal(queries[1].signal.aborted, true);
         assert.equal(queries[2].url, "/api/FormEngine/GetTableData-tasks");
         assert.match(exports[2].url, /\/api\/FormEngine\/ExportDiyTableRow$/);
         for (const { payload } of [queries[2], exports[2]]) assert.equal(payload.ListQueryOption, undefined);
