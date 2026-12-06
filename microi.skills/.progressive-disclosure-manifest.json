@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-06T05:58:17.801Z",
+  "generatedAt": "2026-12-06T13:35:21.131Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "8e7d5fcb1b39e4822e827c550741318f9802a099ccf81caccf929a55148c5dc9",
-      "originalLines": 808,
-      "prefixSha256": "ec0eb22ead9d7f9c64853544e5c89ec3ec1cf3b446e9784786b70603e2caf80c",
-      "prefixBytes": 32325,
-      "entryLines": 247,
+      "originalSha256": "bce26487b37ce5f1bfb9fb44e2591dcad90245b745bd0b84bdd962c5283a9da3",
+      "originalLines": 811,
+      "prefixSha256": "9e8bbfb7d072c9db2ee6aa7ad5ec7a058f4d86ddffa88c769e776c1ee71eb331",
+      "prefixBytes": 32580,
+      "entryLines": 248,
       "chunks": [
         {
           "id": "workspace-conventions-000",
@@ -3349,8 +3349,8 @@
           "id": "workspace-conventions-009",
           "ordinal": 9,
           "destination": "workspace-conventions/references/progressive-04-工作区与平台专项保障.md",
-          "sha256": "9056add84ccdd3ee8d75883aa9b19bd271bc4fc179de1b4c142b8c5f3531e6e2",
-          "lines": 44,
+          "sha256": "bd15427de5969102f6d6e72eb631b525cc9ed234c50d0b40fa564f5da145eb0a",
+          "lines": 46,
           "heading": "多对话共享工作区变更归属保护（强制）"
         },
         {
