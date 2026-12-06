@@ -2056,10 +2056,10 @@ namespace Microi.net
                         {
                             // 【重要】.From<T>() 必须使用 Dos.ORM
                             var dosOrmDbRead2 = osClientModel.DbRead;
+                            // 字段列表只依赖表标识和说明。旧库可先读取系统设置，再安装补充显示属性的表单引擎应用。
                             diyTableModel = (metadataTransaction == null
                                     ? dosOrmDbRead2.From<DiyTable>() : metadataTransaction.From<DiyTable>())
-                                .Select(_cachedDiyTableFields)
-                                //.Where(d => d.Id == (param.TableId ?? "") || d.Name == (param.TableName ?? ""))
+                                .Select(DiyTable._.Id, DiyTable._.Name, DiyTable._.Description)
                                 .Where(_where)
                                 .First<DiyTable>();
                         }

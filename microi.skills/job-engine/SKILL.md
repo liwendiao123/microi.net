@@ -41,6 +41,7 @@ Quartz 管理能力包含查询、添加、更新、暂停、恢复、删除任�
 - 表单使用字段级 Tabs，分别放置“运行日志”和“历史日志”只读表格；仅显示的页签发起查询。历史 `diy_schedule_job_log` 保留，不自动删除、搬迁或清空。
 - `platform-schedule-job` 的 `logs/historylogs` 要求任务名、月份，每页最多 100 条，按时间+Id 游标多取一条判断 `HasMore`，不计算多年数据总数。Mongo 索引为 `(TargetType,TargetId,CreateTime,EventId)`；历史表索引 `(JobName,CreateTime,Id)` 通过声明式应用包交付并现场回读。
 - 用 `microi_query_job_runtime` 或 `microi_run_engine` 的 `Action=diagnostics` 核验启动、待机、实际执行数、领取进展、设置读取失败、触发器与心跳。一个租户的设置读取超时只能关闭该租户，不能拖住其它租户；每租户最多一个在途读，不能按轮询叠加请求。
+- 旧库缺少 `diy_table.FieldDescriptionMode` 时，核对字段列表冷读取的表元数据投影。读取字段列表只需要 `Id`、`Name` 和 `Description`。用缺列夹具覆盖普通读取与事务读取，升级后核对原租户的系统设置读取及下一次任务执行。显示属性由表单引擎应用安装，系统设置真实读取失败时继续拒绝领取该租户任务。
 - `logs` 优先读 MongoDB，MongoDB 查询失败时自动读关系库；成功的空集合不回退。`historylogs` 固定读关系库。两个库都不可用必须显示查询失败，不能伪装为空日志。镜像更新不等于 Mongo 升级；后台系统日志队列的 spool 仍应在持久卷并验收恢复重放。
 - 接口引擎任务在执行点记录业务 `Code`，定制 .NET Job 由 Quartz 监听器记录成功或失败；监听器不重复写接口引擎任务。执行日志最多序列化 16,384 字符、32 层 JSON，超限时以 `LogContentSuppressed` 保留省略原因，同时记录执行状态和耗时。读取 `Code` 不遍历业务回包。MongoDB 和关系库同时失败时，每节点每分钟最多一条控制台存储告警。
 

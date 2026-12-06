@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 namespace Microi.Tests.Common;
 
 /// <summary>Exercise the real designer request, entity mapping and ORM write projection, without a tenant write.</summary>
+[Collection("TenantContextGlobal")]
 public sealed class FormPresentationMetadataTests
 {
     [Theory]
@@ -46,6 +47,36 @@ public sealed class FormPresentationMetadataTests
         AssertProjected(entity, DiyTable._.FieldDescriptionMode, mode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColdFieldReadUsesStableTableColumnsOnOlderDatabases(bool useTransaction)
+    {
+        using var fixture = new PasswordSqliteFixture();
+        using var services = new PasswordMemorySessionScope(
+            mongo: DispatchProxy.Create<IMongoDB, MetadataLogProxy>());
+        fixture.Run("ALTER TABLE diy_table DROP COLUMN FieldDescriptionMode");
+        fixture.Run("ALTER TABLE diy_field DROP COLUMN TableAlign");
+        fixture.Run("INSERT INTO diy_table(Id,Name,Description,IsDeleted) VALUES('settings','sys_config','Settings',0)");
+        fixture.Run("INSERT INTO diy_field(Id,TableId,Name,Component,Type,IsDeleted) VALUES('setting-1','settings','DisableTaskScheduling','NumberText','int',0)");
+
+        var param = new DiyFieldParam
+        {
+            TableId = "settings",
+            OsClient = fixture.Tenant,
+            _Lang = "cn",
+            _OnlyRealField = true
+        };
+        using var transaction = useTransaction ? fixture.Db.BeginTransaction() : null;
+        var result = await new MetadataReader().ReadFields(param, transaction);
+
+        Assert.True(result.Code == 1, result.Msg);
+        var field = Assert.Single(result.Data);
+        Assert.Equal("DisableTaskScheduling", (string?)field["Name"]);
+        Assert.Equal("sys_config", (string?)field["TableName"]);
+        Assert.Equal("Settings", (string?)field["TableDescription"]);
+    }
+
     [Fact]
     public void DesignerBatchPatchPreservesOmissionAndAllowsExplicitClear()
     {
@@ -70,5 +101,20 @@ public sealed class FormPresentationMetadataTests
         var index = Array.IndexOf(fields, field);
         Assert.True(index >= 0, "Property must be a real ORM column, not just a JSON property.");
         Assert.Equal(value, values[index]);
+    }
+
+    private sealed class MetadataReader : FormEngineExtend
+    {
+        public Task<DosResultList<JObject>> ReadFields(DiyFieldParam param, DbTrans? transaction)
+            => GetDiyField(param, transaction);
+    }
+
+    public class MetadataLogProxy : DispatchProxy
+    {
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            Assert.Equal(nameof(IMongoDB.AddSysLog), method?.Name);
+            return Task.FromResult(new DosResult(1));
+        }
     }
 }

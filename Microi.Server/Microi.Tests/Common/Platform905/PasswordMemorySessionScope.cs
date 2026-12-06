@@ -18,7 +18,7 @@ internal sealed class PasswordMemorySessionScope : IDisposable
     internal IMicroiCache Cache { get; }=DispatchProxy.Create<IMicroiCache,CacheProxy>();
     internal CacheProxy CacheState=>(CacheProxy)Cache;
     internal RedisProxy RedisState=>(RedisProxy)Database;
-    internal PasswordMemorySessionScope(IFormEngine? formEngine=null)
+    internal PasswordMemorySessionScope(IFormEngine? formEngine=null, IMongoDB? mongo=null)
     {
         CacheState.Database=Database;previous=field.GetValue(null);
         previousHttp=(IHttpContextAccessor?)typeof(DiyHttpContext).GetField("_httpContextAccessor",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null);
@@ -26,6 +26,7 @@ internal sealed class PasswordMemorySessionScope : IDisposable
         var registrations=new ServiceCollection().AddSingleton<IMicroiCacheTenant>(new TenantCache(Cache))
             .AddSingleton<IMicroiLock>(new SessionLock());
         if(formEngine!=null)registrations.AddSingleton<IFormEngine>(formEngine);
+        if(mongo!=null)registrations.AddSingleton<IMongoDB>(mongo);
         services=registrations.BuildServiceProvider();field.SetValue(null,services);
     }
     public void Dispose(){field.SetValue(null,previous);DiyHttpContext.Configure(previousHttp!);services.Dispose();}

@@ -56,6 +56,8 @@
 
 调度器“已启动”不代表任务在运行。用 MCP `microi_query_system_observability` 或 `platform-schedule-job` 的 `action=diagnostics` 读取 `Scheduler.IsStarted`、`Scheduler.NumberOfJobsExecuted` 与 `Acquisition.LastAcquisitionError`，不要用 `diy_schedule_job.Status=正常` 或 Quartz 已启动推断任务成功执行。
 
+如果日志显示系统设置读取失败，并提示旧库缺少 `diy_table.FieldDescriptionMode`，请核对后端版本。兼容修复将字段列表的表元数据查询收敛到表 ID、名称和说明，旧租户也能读取系统设置。升级后检查原租户的设置读取错误和下一次计划任务的执行结果。字段说明显示配置仍由【表单引擎】应用提供。
+
 `NumberOfJobsExecuted` 长时间为 `0` 且领取错误包含 `Key 'IDX_...\' doesn't exist` 时，是 Quartz 3.19 的 MySQL 方言在领取语句里使用了索引提示，而触发器表缺少对应索引：
 
 ```sql
