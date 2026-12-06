@@ -201,12 +201,18 @@ namespace Microi.net
                 var normalizedPrefix = prefix ?? "Msg.";
                 if (normalizedPrefix.Length > 100)
                     return new DosResult(0, null, "Prefix长度不能超过100。");
-                if (!await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(osClient).ConfigureAwait(false))
+
+                if (string.Equals(normalizedPrefix, "Msg.", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (string.Equals(normalizedPrefix, "Msg.", StringComparison.OrdinalIgnoreCase))
-                        return await FormEngineExtend.ReadLoginMessageBundleAsync(osClient, lang).ConfigureAwait(false);
-                    return new DosResult(0, null, "语言词条正在加载，请稍后重试。");
+                    // 匿名登录只需要固定前缀。可以复用已确认的全量缓存，但不能由这个入口发起全库预热。
+                    var revision = await DiyLangRuntimeWarmup.ReadRevisionAsync(osClient).ConfigureAwait(false);
+                    if (DiyLangRuntimeWarmup.Shared.IsTenantCurrent(osClient, revision))
+                        return new DosResult(1, DiyMessage.GetLangBundle(osClient, lang, normalizedPrefix));
+                    return await FormEngineExtend.ReadLoginMessageBundleAsync(osClient, lang, revision).ConfigureAwait(false);
                 }
+
+                if (!await DiyLangRuntimeWarmup.Shared.EnsureTenantAsync(osClient).ConfigureAwait(false))
+                    return new DosResult(0, null, "语言词条正在加载，请稍后重试。");
                 return new DosResult(1, DiyMessage.GetLangBundle(osClient, lang, normalizedPrefix));
             }
             catch (Exception)

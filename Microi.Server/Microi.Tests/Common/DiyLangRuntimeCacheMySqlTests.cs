@@ -26,7 +26,10 @@ public class DiyLangRuntimeCacheMySqlTests
         master.FromSql("CREATE DATABASE `" + tenant + "` CHARACTER SET utf8mb4").ExecuteNonQuery();
         connection.Database = tenant;
         var db = MicroiORMExtensions.CreateDbSession(connection.ConnectionString, DatabaseType.MySql);
-        var services = new ServiceCollection(); services.AddMicroiORM();
+        var engine = new FormEngine();
+        var services = new ServiceCollection();
+        services.AddMicroiORM();
+        services.AddSingleton<IFormEngine>(engine);
         using var provider = services.BuildServiceProvider();
         var providerField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previous = providerField.GetValue(null);
@@ -38,18 +41,46 @@ public class DiyLangRuntimeCacheMySqlTests
         try
         {
             db.FromSql("CREATE TABLE sys_config (Id varchar(36) PRIMARY KEY, IsEnable int NULL, SysLangs text NULL); INSERT INTO sys_config VALUES ('config',1,'[\"zh-CN\",\"en\",\"vi\"]'); CREATE TABLE diy_lang (Id varchar(36) PRIMARY KEY, `Key` varchar(100) NULL, Code varchar(100) NULL, ZhCN text NULL, En text NULL, vi text NULL, IsDeleted int NULL)").ExecuteNonQuery();
-            for (var offset = 0; offset < 10509; offset += 500)
+            const int fixtureRows = 48960;
+            const int loginRows = 141;
+            for (var offset = 0; offset < fixtureRows; offset += 500)
             {
-                var values = Enumerable.Range(offset, Math.Min(500, 10509 - offset))
+                var values = Enumerable.Range(offset, Math.Min(500, fixtureRows - offset))
                     .Select(n => $"('{n:D6}','key-{n}','code-{n}','词条{n}','Text {n}','Mục {n}',0)");
                 db.FromSql("INSERT INTO diy_lang VALUES " + string.Join(",", values)).ExecuteNonQuery();
             }
-            var engine = new FormEngineExtend();
             SaaSRuntimeConfigurationScope.Run(new JObject(), () =>
             {
+                var messages = Enumerable.Range(0, loginRows - 1)
+                    .Select(n => $"('login-{n}','Msg.Ui{n}','登录词条{n}','Message {n}',0)");
+                db.FromSql("INSERT INTO diy_lang (Id,`Key`,ZhCN,En,IsDeleted) VALUES ('000vendor','Msg.Cold','登录词条','Login message',NULL),('000hidden','Msg.Hidden','已删除','Deleted',1),"
+                    + string.Join(",", messages)).ExecuteNonQuery();
+                var allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
+                var loginBundle = V8Method.GetLangBundleCoreAsync(tenant, "en", "mSg.").GetAwaiter().GetResult();
+                var allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
+                Assert.Equal(1, loginBundle.Code);
+                var loginValues = Assert.IsType<JObject>((object)loginBundle.Data);
+                Assert.Equal(loginRows, loginValues.Count);
+                Assert.Equal("Login message", loginValues.Value<string>("Msg.Cold"));
+                Assert.Null(loginValues["Msg.Hidden"]);
+                Assert.Null(loginValues["key-10508"]);
+                Assert.False(DiyMessage.HasLoadedTenantMessages(tenant));
+                Assert.InRange(allocated, 0, 64 * 1024 * 1024);
+                Assert.Equal("登录词条", ((JObject)V8Method.GetLangBundleCoreAsync(
+                    tenant, "zh-CN", "Msg.").GetAwaiter().GetResult().Data).Value<string>("Msg.Cold"));
+
+                // 模拟另一个节点发布版本。旧缓存的调用者仍保留此前的独立响应。
+                var oldPage = FormEngineExtend.ReadLoginMessageBundleAsync(tenant, "en", "100").GetAwaiter().GetResult();
+                db.FromSql("UPDATE diy_lang SET En='New wording' WHERE Id='000vendor'").ExecuteNonQuery();
+                var newPage = FormEngineExtend.ReadLoginMessageBundleAsync(tenant, "en", "101").GetAwaiter().GetResult();
+                Assert.Equal("Login message", ((JObject)oldPage.Data).Value<string>("Msg.Cold"));
+                Assert.Equal("New wording", ((JObject)newPage.Data).Value<string>("Msg.Cold"));
+
+                db.FromSql("DELETE FROM diy_lang WHERE Id IN ('000vendor','000hidden') OR Id LIKE 'login-%'").ExecuteNonQuery();
+                FormEngineExtend.InvalidateLoginMessages(tenant);
                 var result = engine.ReloadDiyLangCacheAsync(tenant).GetAwaiter().GetResult();
                 Assert.Equal(1, result.Code);
-                Assert.Equal(10509, result.DataCount);
+                Assert.Equal(fixtureRows, result.DataCount);
                 Assert.Equal("词条10508", DiyMessage.GetLang(tenant, "key-10508"));
                 Assert.Equal("Mục 10508", DiyMessage.GetLang(tenant, "key-10508", "vi"));
             });
