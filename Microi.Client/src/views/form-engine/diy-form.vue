@@ -344,9 +344,16 @@
                             <!-- 普通模式：使用原生 el-row 以获得最佳性能。 
                                     如果这里设置:gutter="10"会导致折叠组件标题和内容对不齐，
                                     但如果不设置又会导致表单字段与字段直接挨在一起了-->
-                            <el-row v-else :class="{ 'diy-form-table-fields': UseTabularFormStyle }" @click="handleFieldClick">
+                            <el-row v-else :class="{ 'diy-form-table-blocks': UseTabularFormStyle }" @click="handleFieldClick">
+                                <component
+                                    v-for="block in GetRenderedFormBlocks(tab.Id || tab.Name)"
+                                    :is="UseTabularFormStyle ? 'div' : Fragment"
+                                    :key="block.key"
+                                    :class="UseTabularFormStyle ? ['diy-form-table-fields', { 'diy-form-table-group': block.isGroup }] : undefined"
+                                    :hidden="UseTabularFormStyle && !block.fields.some(field => field._isShow && MatchesPresentationFieldSearch(field)) ? true : undefined"
+                                >
                                 <el-col
-                                    v-for="field in GetRenderedTabFields(tab.Id || tab.Name)"
+                                    v-for="field in block.fields"
                                     v-show="field._isShow && MatchesPresentationFieldSearch(field)"
                                     :class="[CurrentDiyFieldModel.Id == field.Id ? field._activeClass : field._class, field._collapseClass, GetPresentationFieldClass(field)]"
                                     :key="'el_col_fieldid_' + field.Id"
@@ -464,6 +471,7 @@
                                         </el-tooltip>
                                     </div>
                                 </el-col>
+                                </component>
                             </el-row>
                         </el-form>
                     </div>
@@ -506,7 +514,7 @@ import { createFormBoundSetter } from './form-v8-context.js';
 import { validateChangedField } from './form-field-validation.js';
 import { projectCredentialFormPayload } from './credential-form-payload.mjs';
 import draggable from "vuedraggable";
-import { computed, defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent, Fragment } from "vue";
 import _ from "underscore";
 import { useDiyStore } from "@/pinia";
 
@@ -570,7 +578,7 @@ export default {
         const diyStore = useDiyStore();
         const SysConfig = computed(() => diyStore.SysConfig);
         const GetCurrentUser = computed(() => diyStore.GetCurrentUser);
-        return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache };
+        return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache, Fragment };
     },
     provide() {
         // 嵌套表单重新提供自己的设置，弹层与子字段按当前表单的选项渲染。

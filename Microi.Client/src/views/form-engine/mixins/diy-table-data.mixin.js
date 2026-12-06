@@ -2,7 +2,8 @@ import _u from "underscore";
 import { markRaw } from "vue";
 import { debounce } from "lodash";
 import { appendPresentationSelectFields } from "../utils/table-presentation-query.js";
-import { formMetadataCache, standardFormMetadataContext } from "../form-metadata-cache.js";
+import { formMetadataCache, standardFormMetadataContext, workflowStartMetadataContext } from "../form-metadata-cache.js";
+import { getBoundWorkflowDesignId } from "@/utils/workflow-menu-binding.js";
 import {
     appendWhereList,
     buildSearchWhere,
@@ -1375,7 +1376,16 @@ export default {
                                 : null;
                             if (recParam?.WarmFormMetadata === true) {
                                 self.$nextTick(() => {
-                                    if (listIsCurrent()) formMetadataCache.prefetch(formContext, listIsCurrent);
+                                    if (!listIsCurrent()) return;
+                                    formMetadataCache.prefetch(formContext, listIsCurrent);
+                                    const designId = getBoundWorkflowDesignId(self.SysMenuModel);
+                                    const startContext = self._LimitAdd && self.CanAddInCurrentTableContext && self.IsVisibleAdd
+                                        ? workflowStartMetadataContext(formContext, designId)
+                                        : null;
+                                    if (startContext) {
+                                        formMetadataCache.prefetch(startContext,
+                                            () => listIsCurrent() && getBoundWorkflowDesignId(self.SysMenuModel) === designId);
+                                    }
                                 });
                             }
                         }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-    createFormMetadataCache, standardFormMetadataContext
+    createFormMetadataCache, standardFormMetadataContext, workflowStartMetadataContext
 } from "../src/views/form-engine/form-metadata-cache.js";
 import {
     buildListFormPreview, makeListFormOpen, stageListFormPage, takeListFormPage
@@ -62,6 +62,35 @@ test("parallel opens share all three metadata requests and mutate independent co
     assert.equal(second.fields.Data[0].Visible, 1);
     assert.deepEqual((await cache.load(context)).menu.Data.FormBtns, []);
     assert.equal(f.calls.length, 3);
+});
+
+test("workflow start warms both the form and its own authorized start node in the same bounded queue", async () => {
+    let active = 0;
+    let peak = 0;
+    const f = fixture(async ({ url, data }) => {
+        peak = Math.max(peak, ++active);
+        await delay(8);
+        active--;
+        return url.endsWith("getStartWFNode")
+            ? { Code: 1, Data: { Id: "start", FlowDesignId: data.FlowDesignId, FieldsConfig: "[]" } }
+            : reply(url, data);
+    });
+    const cache = createFormMetadataCache();
+    const form = f.context();
+    const start = workflowStartMetadataContext(form, "flow-1");
+    cache.prefetch(form, () => true);
+    cache.prefetch(start, () => true);
+    const deadline = Date.now() + 1500;
+    while (!cache.peek(start) && Date.now() < deadline) await delay(25);
+    assert.ok(await cache.load(form));
+    assert.equal((await cache.load(start)).FieldsConfig, "[]");
+    assert.deepEqual(f.calls.map(request => request.url), [
+        routes.GetDiyTableModel, routes.GetDiyField, routes.GetSysMenuModel, "/api/WorkFlow/getStartWFNode"
+    ]);
+    assert.equal(peak, 3);
+    assert.equal(cache.peek(workflowStartMetadataContext(form, "flow-2")), null);
+    f.setSession("second");
+    assert.equal(cache.peek(workflowStartMetadataContext(f.context(), "flow-1")), null);
 });
 
 test("only successful whole snapshots survive; the next foreground open retries", async () => {

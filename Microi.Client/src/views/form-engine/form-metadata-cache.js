@@ -1,4 +1,5 @@
 const TTL_MS = 120_000;
+const WORKFLOW_START_TTL_MS = 30_000;
 const MAX_ENTRIES = 16;
 const MAX_CHARS = 2 * 1024 * 1024;
 const PREFETCH_DELAY_MS = 120;
@@ -36,6 +37,40 @@ export function standardFormMetadataContext(vm, selectFields = vm.SelectFields) 
     };
 }
 
+export const workflowStartNodeKey = Symbol("workflow-start-node");
+
+export function workflowStartMetadataContext(formContext, designId) {
+    if (!formContext || !designId) return null;
+    return {
+        ...formContext,
+        key: JSON.stringify([...JSON.parse(formContext.key), String(designId)]),
+        workflowDesignId: String(designId)
+    };
+}
+
+async function readMetadata(context, post) {
+    const { tableId, menuId, childAuth, routes, workflowDesignId } = context;
+    if (workflowDesignId) {
+        const result = await post("/api/WorkFlow/getStartWFNode", { FlowDesignId: workflowDesignId });
+        return result?.Code === 1 && result.Data?.Id
+            && String(result.Data.FlowDesignId).toLowerCase() === workflowDesignId.toLowerCase()
+            ? result.Data : null;
+    }
+    const authorization = childAuth ? { _TableChildAuth: childAuth } : {};
+    const tableContext = { ...authorization, _SysMenuId: menuId, _RawMetadata: false };
+    const results = await Promise.allSettled([
+        post(routes.GetDiyTableModel, { ...tableContext, Id: tableId, FormEngineKey: "Diy_Table" }),
+        post(routes.GetDiyField, { ...tableContext, TableId: tableId }),
+        post(routes.GetSysMenuModel, { ...authorization, Id: menuId })
+    ]);
+    const [table, fields, menu] = results.map(result => result.value);
+    const sameId = (data, id) => String(data?.Id || "").toLowerCase() === id.toLowerCase();
+    return table?.Code === 1 && sameId(table.Data, tableId)
+        && fields?.Code === 1 && Array.isArray(fields.Data)
+        && menu?.Code === 1 && sameId(menu.Data, menuId)
+        ? { table, fields, menu } : null;
+}
+
 export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES, maxChars = MAX_CHARS } = {}) {
     const entries = new Map();
     const pending = new Map();
@@ -43,7 +78,7 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
     let chars = 0;
     let expiryTimer;
     let prefetchTimer;
-    let queued;
+    const queued = new Map();
     let prefetchRunning = false;
 
     function remove(key) {
@@ -70,7 +105,7 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
             scope = context.scope;
             entries.clear();
             pending.clear();
-            queued = null;
+            queued.clear();
             chars = 0;
             scheduleExpiry();
         }
@@ -96,7 +131,8 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
 
     async function load(context) {
         if (!useScope(context)) return null;
-        const { key, tableId, menuId, api, routes } = context;
+        const { key, api } = context;
+        queued.delete(key);
         const cached = getEntry(context);
         if (cached) return JSON.parse(cached.text);
 
@@ -105,23 +141,14 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
             const post = (url, data) => api.PostAsync({
                 url, data, suppressErrorNotification: true, suppressAuthFailure: true, timeout: 8_000
             });
-            const tableContext = { _SysMenuId: menuId, _RawMetadata: false };
             request = (async () => {
                 // 一个预热批次最多三笔并行读取，全部结束前不启动下一批。
-                const results = await Promise.allSettled([
-                    post(routes.GetDiyTableModel, { ...tableContext, Id: tableId, FormEngineKey: "Diy_Table" }),
-                    post(routes.GetDiyField, { ...tableContext, TableId: tableId }),
-                    post(routes.GetSysMenuModel, { Id: menuId })
-                ]);
-                if (scope !== context.scope || !context.current() || pending.get(key) !== request) return null;
-                const [table, fields, menu] = results.map(result => result.value);
-                const sameId = (data, id) => String(data?.Id || "").toLowerCase() === id.toLowerCase();
-                if (table?.Code !== 1 || !sameId(table.Data, tableId)
-                    || fields?.Code !== 1 || !Array.isArray(fields.Data)
-                    || menu?.Code !== 1 || !sameId(menu.Data, menuId)) return null;
-                const text = JSON.stringify({ table, fields, menu });
+                const metadata = await readMetadata(context, post);
+                if (!metadata || scope !== context.scope || !context.current() || pending.get(key) !== request) return null;
+                const text = JSON.stringify(metadata);
                 if (text.length <= maxChars) {
-                    entries.set(key, { text, expires: Date.now() + ttl });
+                    const entryTtl = context.workflowDesignId ? Math.min(ttl, WORKFLOW_START_TTL_MS) : ttl;
+                    entries.set(key, { text, expires: Date.now() + entryTtl });
                     chars += text.length;
                     while (entries.size > maxEntries || chars > maxChars) remove(entries.keys().next().value);
                     scheduleExpiry();
@@ -138,21 +165,29 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
 
     function startPrefetch() {
         prefetchTimer = undefined;
-        if (prefetchRunning || !queued) return;
-        const next = queued;
-        queued = null;
-        if (!next.isCurrent()) return;
-        prefetchRunning = true;
-        load(next.context).finally(() => {
-            prefetchRunning = false;
-            if (queued) prefetchTimer = setTimeout(startPrefetch, PREFETCH_DELAY_MS);
-        });
+        if (prefetchRunning) return;
+        for (const [key, job] of queued) {
+            queued.delete(key);
+            if (!job.isCurrent()) continue;
+            prefetchRunning = true;
+            load(job.context).finally(() => {
+                prefetchRunning = false;
+                if (queued.size) prefetchTimer = setTimeout(startPrefetch, PREFETCH_DELAY_MS);
+            });
+            return;
+        }
     }
 
     function prefetch(context, isCurrent) {
         if (!useScope(context) || getEntry(context) || pending.has(context.key)) return;
-        // 快速切菜单时只留下最新的未启动任务；用户主动打开可直接复用在途请求。
-        queued = { context, isCurrent };
+        for (const [key, job] of queued) {
+            if (!job.isCurrent() || context.tableId !== job.context.tableId || context.menuId !== job.context.menuId) {
+                queued.delete(key);
+            }
+        }
+        // 同一列表的表单和开始节点共用队列，快速切菜单仍只保留最新目标。
+        queued.set(context.key, { context, isCurrent });
+        if (queued.size > 2) queued.delete(queued.keys().next().value);
         if (!prefetchRunning && prefetchTimer === undefined) {
             prefetchTimer = setTimeout(startPrefetch, PREFETCH_DELAY_MS);
         }
@@ -161,7 +196,7 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
     function discard(key) {
         remove(key);
         pending.delete(key);
-        if (queued?.context.key === key) queued = null;
+        queued.delete(key);
     }
 
     function invalidate(context) {
@@ -173,8 +208,7 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
         if (!savedScope || savedScope !== scope || !tableId) return;
         const id = String(tableId).toLowerCase();
         // 同一张表可被多个菜单引用。保存设计后连同在途旧配置一起失效。
-        const keys = new Set([...entries.keys(), ...pending.keys()]);
-        if (queued) keys.add(queued.context.key);
+        const keys = new Set([...entries.keys(), ...pending.keys(), ...queued.keys()]);
         for (const key of keys) {
             if (JSON.parse(key)[0].toLowerCase() === id) discard(key);
         }

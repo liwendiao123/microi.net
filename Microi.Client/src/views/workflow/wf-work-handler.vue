@@ -106,8 +106,12 @@
         </template>
 
         <!--流转记录-->
-        <el-tabs v-model="WorkFlowInfo" style="margin-top: 10px">
-            <el-tab-pane label="流转记录" name="History">
+        <el-tabs v-model="WorkFlowInfo" class="wf-history-tabs mci-tabs mci-tabs--right-panel">
+            <el-tab-pane name="History">
+                <template #label>
+                    <fa-icon icon="far fa-clock" class="mci-tab-icon" />
+                    <span>流转记录</span>
+                </template>
                 <div style="min-height: 100px">
                     <WFHistory ref="refWFHistory"></WFHistory>
                 </div>
@@ -119,6 +123,7 @@
 <script>
 import "./css/index.css";
 import { parseWorkflowFieldPermissions } from "@/utils/workflow-field-permissions.js";
+import { workflowStartNodeKey } from "@/views/form-engine/form-metadata-cache.js";
 import { computed } from "vue";
 import { useDiyStore } from "@/pinia";
 import _ from "underscore";
@@ -703,6 +708,9 @@ export default {
             // 节点请求按打开代次隔离；失败或未完成时不保留上一节点的权限和模型。
             var initToken = ++self.FieldPermissionsInitToken;
             self.CurrentNodeModel = {};
+            self.CurrentNodeId = "";
+            self.CurrentFlowId = "";
+            self.CurrentTableRowId = "";
             self.CurrentFieldsConfigEnabled = true;
             self.CurrentShowFields = [];
             self.CurrentReadonlyFields = [];
@@ -730,42 +738,36 @@ export default {
                 }
             });
 
-            self.CurrentHideFields = [];
-            self.DiyCommon.Post("/api/FormEngine/NewGuid", {}, function (result) {
-                if (initToken !== self.FieldPermissionsInitToken) return;
-                if (self.DiyCommon.Result(result)) {
-                    self.CurrentTableRowId = result.Data;
-                    //获取字段设置
-                    var startNode = self.DiyCommon.Post(
-                        "/api/WorkFlow/getStartWFNode",
-                        {
-                            FlowDesignId: self.CurrentFlowDesignId
-                        },
-                        async function (result) {
-                            if (initToken !== self.FieldPermissionsInitToken) return;
-                            if (self.DiyCommon.Result(result)) {
-                                // self.CurrentStartNodeModel = result.Data;
-                                self.CurrentNodeModel = result.Data;
-                                self.CurrentNodeId = result.Data.Id;
-
-                                self.SetNodeFieldPermissions(result.Data.FieldsConfig);
-
-                                // self.ShowStartFlowForm = true;//回调执行
-                                self.$emit("CallbackInitStartWork");
-
-                                self.$nextTick(function () {
-                                    if (callback) {
-                                        // self.$refs.diyFormWfWork.Init();//这句放到callback里面执行
-                                        if (initToken !== self.FieldPermissionsInitToken) return;
-                                        callback({ CurrentTableRowId: self.CurrentTableRowId, ...self.GetNodeFieldPermissions() });
-                                    }
-                                });
-                            }
-                        }
-                    );
-                } else {
+            const applyStartNode = node => {
+                if (initToken !== self.FieldPermissionsInitToken || !node?.Id) return;
+                self.CurrentNodeModel = node;
+                self.CurrentNodeId = node.Id;
+                self.SetNodeFieldPermissions(node.FieldsConfig);
+                self.$emit("CallbackInitStartWork");
+                self.$nextTick(() => {
+                    if (initToken !== self.FieldPermissionsInitToken) return;
+                    callback?.({ CurrentTableRowId: self.CurrentTableRowId, ...self.GetNodeFieldPermissions() });
+                });
+            };
+            const initNode = rowId => {
+                self.CurrentTableRowId = rowId;
+                const preloaded = param[workflowStartNodeKey];
+                if (preloaded) {
+                    applyStartNode(preloaded);
+                    return;
                 }
-            });
+                self.DiyCommon.Post("/api/WorkFlow/getStartWFNode", { FlowDesignId: self.CurrentFlowDesignId }, result => {
+                    if (initToken === self.FieldPermissionsInitToken && self.DiyCommon.Result(result)) applyStartNode(result.Data);
+                });
+            };
+            // 从模块打开时复用表单的 ULID；工作流专页等历史入口仍可自行取得编号。
+            if (param.CurrentTableRowId) {
+                initNode(param.CurrentTableRowId);
+            } else {
+                self.DiyCommon.Post("/api/FormEngine/NewGuid", {}, result => {
+                    if (initToken === self.FieldPermissionsInitToken && self.DiyCommon.Result(result)) initNode(result.Data);
+                });
+            }
         },
         InitSendWork(param, callback) {
             var self = this;
@@ -1341,6 +1343,9 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.wf-history-tabs {
+    margin-block-start: var(--mci-space-2, 8px);
+}
 .wf-next-user-dialog {
     display: flex;
     flex-direction: column;

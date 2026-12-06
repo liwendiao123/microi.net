@@ -42,6 +42,7 @@ export default {
         OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
             self.ResetWorkflowFieldPermissions(isOpenWorkFlowForm === true && ["StartWork", "DoWork"].includes(wfParam?.WorkType));
+            if (isOpenWorkFlowForm === true) self.ApplyPreloadedWorkflowStartPermissions(wfParam);
             self.ResetFormRelatedData?.();
             formMode = normalizeFormOpenMode(formMode, tableRowModel?.Id);
             formTrace("diy-form-full:open-detail", {

@@ -141,6 +141,22 @@ export default {
             const count = Number(this.renderedFieldCounts[tabKey] || this.BATCH_SIZE_FIRST);
             return fields.slice(0, Math.max(this.BATCH_SIZE_FIRST, count));
         },
+        GetRenderedFormBlocks(tabKey) {
+            const fields = this.GetRenderedTabFields(tabKey);
+            if (!this.UseTabularFormStyle) return [{ key: tabKey, fields }];
+            const blocks = [];
+            for (const [index, field] of fields.entries()) {
+                // 分组边界沿用运行态归属，同组折叠和字段搜索继续使用现有的显隐状态。
+                const groupIndex = field.Component === "CollapseGroup" ? index : (field._collapseGroupIndex ?? -1);
+                let block = blocks.at(-1);
+                if (!block || block.groupIndex !== groupIndex) {
+                    block = { key: field.Id || field.Name, groupIndex, isGroup: groupIndex >= 0, fields: [] };
+                    blocks.push(block);
+                }
+                block.fields.push(field);
+            }
+            return blocks;
+        },
         IsModuleDesignProgressiveRender() {
             const tableName = String(this.TableName || (this.DiyTableModel && this.DiyTableModel.Name) || "")
                 .toLowerCase()

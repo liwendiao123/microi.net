@@ -111,22 +111,16 @@
         margin-block: var(--mci-space-1, 4px);
     }
 
-    // 折叠组标题贴合字段网格，主题色集中在图标，说明和数量仍走原来的配置。
-    :deep(.diy-form-table-fields > .field_CollapseGroup > .container-form-item > .el-form-item > .el-form-item__content) {
-        min-height: 0;
-        padding: var(--mci-space-1, 4px) 0 0;
-    }
-
-    :deep(.diy-form-table-fields > .field_CollapseGroup .diy-collapse-group) {
+    :deep(.diy-form-table-group > .field_CollapseGroup .diy-collapse-group) {
         --group-bg: var(--mci-form-table-label);
-        border-radius: min(5px, var(--mci-shape-button, 5px));
+        border: 0;
+        border-radius: 0;
         box-shadow: none;
 
-        &.is-expanded { border-end-start-radius: 0; border-end-end-radius: 0; }
         .diy-collapse-group__accent { display: none; }
 
         .diy-collapse-group__header {
-            min-height: var(--mci-ui-tab-height, 34px) !important;
+            min-height: calc(44px * var(--mci-ui-scale, 1)) !important;
             padding: var(--mci-space-1, 4px) var(--mci-space-2, 8px);
             gap: var(--mci-space-2, 8px);
         }
@@ -204,7 +198,7 @@
         }
     }
 
-    :deep(.field-form:has(> .el-form > .diy-form-table-fields)) {
+    :deep(.field-form:has(> .el-form > .diy-form-table-blocks)) {
         // 通用紧凑规则会给表单容器加内边距。表格式从同一条网格边线起排。
         padding: 0 !important;
         min-height: 0;
@@ -212,12 +206,40 @@
         background: transparent;
     }
 
+    :deep(.diy-form-table-blocks) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: calc(7px * var(--mci-ui-scale, 1));
+    }
+
     :deep(.diy-form-table-fields) {
+        position: relative;
         display: grid;
         grid-template-columns: repeat(24, minmax(0, 1fr));
         align-items: stretch;
+        min-width: 0;
         border-block-start: 1px solid var(--mci-form-table-line);
         border-inline-start: 1px solid var(--mci-form-table-line);
+        background: var(--mci-form-table-surface);
+
+        &[hidden] { display: none; }
+
+        // 补齐未铺满一行时的外沿，与单元格自己的边线重合。
+        &::after {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            border-block-end: 1px solid var(--mci-form-table-line);
+            border-inline-end: 1px solid var(--mci-form-table-line);
+            border-radius: inherit;
+            pointer-events: none;
+            content: "";
+        }
+    }
+
+    :deep(.diy-form-table-group) {
+        border-radius: min(5px, var(--mci-shape-panel, 5px));
+        overflow: clip;
     }
 
     :deep(.diy-form-table-fields > .el-col) {
@@ -263,6 +285,15 @@
 
     :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item > .el-form-item__content) {
         padding-block: 0;
+    }
+
+    :deep(.diy-form-table-group > .field_CollapseGroup) {
+        grid-column: 1 / -1;
+
+        > .container-form-item > .el-form-item > .el-form-item__content {
+            min-height: 0;
+            padding: 0;
+        }
     }
 
     :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container)) {
