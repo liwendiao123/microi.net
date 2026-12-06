@@ -363,11 +363,15 @@
                                         >
                                             <!-- v-if="shouldShowLabel(field)" -->
                                             <template #label>
-                                                <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
+                                                <span class="diy-field-label" :title="UseTabularFormStyle ? undefined : GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span v-if="UseTabularFormStyle && field.Component === 'TableChild'" class="diy-form-child-label__icon" aria-hidden="true">
                                                         <fa-icon icon="fas fa-table" />
                                                     </span>
-                                                    <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
+                                                    <span
+                                                        class="diy-field-label__text"
+                                                        @mouseenter="$refs.fieldLabelTooltip?.show($event)"
+                                                        @mouseleave="$refs.fieldLabelTooltip?.hide()"
+                                                    >{{ GetFormItemLabel(field) }}</span>
                                                     <DiyFieldDescriptionHint
                                                         v-if="ShouldShowFieldDescriptionTooltip(field)"
                                                         :description="field.Description"
@@ -470,6 +474,7 @@
         </el-tabs>
             </section>
         </div>
+        <DiyFieldLabelTooltip v-if="UseTabularFormStyle" :key="FieldActiveTab" ref="fieldLabelTooltip" />
         <DiyCustomDialog
             v-if="!ListFormPreview"
             :DataAppend="GetDiyCustomDialogDataAppend()"
@@ -509,6 +514,7 @@ import { resolveTabIcon } from "@/utils/tab-icon.js";
 import { formDescriptionAppearanceKey } from "./utils/layout-description.js";
 import DiyReadonlyValue from "./diy-field-component/diy-readonly-value.vue";
 import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vue";
+import DiyFieldLabelTooltip from "./diy-components/DiyFieldLabelTooltip.vue";
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
 import { beginFormContentLoad, cancelFormContentLoad } from "./form-content-load.js";
@@ -548,6 +554,7 @@ export default {
     ],
     components: {
         draggable,
+        DiyFieldLabelTooltip,
         DiyReadonlyValue,
         DiyFieldDescriptionHint,
         StandardFormBanner,

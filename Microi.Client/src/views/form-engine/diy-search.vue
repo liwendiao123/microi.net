@@ -1,5 +1,5 @@
 <template>
-    <section class="diy-search-container">
+    <section class="diy-search-container" :class="{ 'diy-search-container--compact': SearchType === 'Out' }">
         <!-- DIY搜索 - 复选框类型 -->
         <div class="search-checkbox-wrapper" v-if="GetSearchFieldList('Checkbox', SearchType).length > 0">
             <template v-for="(field, index) in GetSearchFieldList('Checkbox', SearchType)">
@@ -507,6 +507,114 @@
     .range-separator {
         color: #909399;
         // font-weight: 500;
+    }
+}
+
+@media (min-width: 769px) and (pointer: fine) {
+    .diy-search-container--compact {
+        --mci-search-stepper-width: calc(22px * var(--mci-ui-scale, 1));
+        min-width: 0;
+        max-width: 100%;
+
+        .search-fields-wrapper {
+            gap: var(--mci-space-1, 4px) var(--mci-space-2, 8px);
+        }
+
+        .search-checkbox-item,
+        .search-input-block,
+        .search-dateTime-block,
+        .date-timer,
+        .number-range-wrapper {
+            align-items: center;
+            flex-wrap: wrap;
+            gap: var(--mci-space-1, 4px);
+        }
+
+        // 条件按可用宽度换行，日期与数字范围在窄容器也能完整操作。
+        .search-dateTime-block {
+            width: max-content;
+            max-width: 100%;
+        }
+
+        .date-timer,
+        .number-range-wrapper {
+            min-width: 0;
+            max-width: 100%;
+        }
+
+        .search-label,
+        .search-input-label {
+            max-width: 100%;
+
+            :deep(.el-tag) {
+                box-sizing: border-box;
+                max-width: 100%;
+                height: auto;
+                min-height: var(--mci-ui-control-height, 28px);
+                padding: 0 var(--mci-space-2, 8px);
+                white-space: normal;
+
+                .el-tag__content {
+                    font-size: var(--mci-ui-base-font, 13px);
+                    line-height: 1.3;
+                    overflow-wrap: anywhere;
+                }
+
+                .el-icon { flex: none; }
+            }
+        }
+
+        .search-fields-wrapper :deep(.el-input__wrapper) {
+            min-width: 0;
+            padding-inline: var(--mci-space-1, 4px);
+        }
+
+        .text-input {
+            min-width: 0;
+            max-width: 100%;
+
+            :deep(.el-input-group__prepend) {
+                flex-shrink: 0;
+                max-width: 70%;
+                padding-inline: var(--mci-space-2, 8px);
+                line-height: 1.3;
+                white-space: normal;
+                overflow-wrap: anywhere;
+            }
+
+            :deep(.el-input__wrapper) {
+                flex: 0 1 auto;
+                width: calc(124px * var(--mci-ui-scale, 1));
+                padding-inline: var(--mci-space-2, 8px);
+            }
+        }
+
+        .relative-days-input :deep(.el-input-group__append) {
+            padding-inline: var(--mci-space-2, 8px);
+        }
+
+        .number-range-wrapper .number-input {
+            flex: 0 1 auto;
+            width: calc(108px * var(--mci-ui-scale, 1));
+            max-width: 100%;
+
+            :deep(.el-input__wrapper) {
+                padding-inline-end: calc(var(--mci-search-stepper-width) + var(--mci-space-1, 4px));
+            }
+
+            :deep(:is(.el-input-number__decrease, .el-input-number__increase)) {
+                width: var(--mci-search-stepper-width);
+            }
+        }
+
+        .date-timer :deep(.el-date-editor.el-input) {
+            width: calc(174px * var(--mci-ui-scale, 1));
+            max-width: 100%;
+        }
+
+        .date-timer :deep(.el-input__prefix-inner > :last-child) {
+            margin-inline-end: var(--mci-space-1, 4px);
+        }
     }
 }
 

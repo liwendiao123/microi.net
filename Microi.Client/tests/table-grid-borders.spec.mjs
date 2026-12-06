@@ -31,3 +31,13 @@ test("DiyTable 保留原生 border 拖列机制且列头分隔线不拦截鼠标
     for (const [, , declarations] of duplicates) assert.match(declarations, /content:\s*none/);
     assert.ok(duplicates.length, "显式关闭历史装饰线，避免其它规则恢复双线");
 });
+
+test("原生数据表格与加载骨架共用直角边框", () => {
+    const rules = [...result.code.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const frame = rules.find(([, selector, declarations]) => selector.trim().endsWith(".table-data[data-v-grid]")
+        && declarations.includes("overflow: hidden"));
+    assert.ok(frame);
+    assert.match(frame[2], /border-radius:\s*0;/);
+    const loading = readFileSync(new URL("../src/styles/mci-loading.scss", import.meta.url), "utf8");
+    assert.match(loading, /\.mci-loading-skeleton\s*\{[^}]*border-radius:\s*inherit;/);
+});

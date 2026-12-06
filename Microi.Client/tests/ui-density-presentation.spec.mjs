@@ -116,6 +116,29 @@ test("带说明的表格字段继续沿用同一列宽和标签底色", () => {
     assert.deepEqual(declaration(path, `${note}::before`, "background"), ["var(--mci-form-table-label)"]);
 });
 
+test("桌面外部筛选使用随密度变化的宽度和间距", () => {
+    const path = "views/form-engine/diy-search.vue";
+    const scope = ".diy-search-container--compact";
+    const { descriptor } = parse(readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8"));
+    assert.match(descriptor.template.content.trim().split("\n", 1)[0], /'diy-search-container--compact': SearchType === 'Out'/);
+    assert.deepEqual(declaration(path, `${scope} .search-fields-wrapper`, "gap"), [
+        "var(--mci-space-1, 4px) var(--mci-space-2, 8px)"
+    ]);
+    for (const control of [".text-input .el-input__wrapper", ".number-range-wrapper .number-input", ".date-timer .el-date-editor.el-input"]) {
+        assert.match(declaration(path, `${scope} ${control}`, "width").at(-1), /var\(--mci-ui-scale, 1\)/);
+    }
+});
+
+test("表格式的长标签在自己的单元格内省略，触控设备可完整换行", () => {
+    const path = "views/form-engine/styles/diy-form-table.scss";
+    const label = ".itdos-diy-form.diy-form--table-style .diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label > .diy-field-label__text";
+    assert.deepEqual(declaration(path, label, "flex"), ["0 1 auto"]);
+    assert.deepEqual(declaration(path, label, "min-width"), ["0"]);
+    assert.deepEqual(declaration(path, label, "text-overflow"), ["ellipsis"]);
+    assert.deepEqual(declaration(path, label, "white-space"), ["nowrap", "normal"]);
+    assert.deepEqual(declaration(path, label, "pointer-events"), ["auto"]);
+});
+
 test("表格式的分组页签和子表标题使用平台密度与主题", () => {
     const path = "views/form-engine/styles/diy-form-table.scss";
     const scope = ".itdos-diy-form.diy-form--table-style";

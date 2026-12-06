@@ -263,9 +263,20 @@
         text-align: start;
     }
 
-    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label__text) {
-        overflow-wrap: anywhere;
-        white-space: normal !important;
+    :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label > .diy-field-label__text) {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        // 查看态标签禁用了指针事件，长名称仍需响应悬停。
+        pointer-events: auto;
+
+        @media (hover: none) {
+            overflow: visible;
+            overflow-wrap: anywhere;
+            white-space: normal;
+        }
     }
 
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__content > .diy-readonly-value) {
