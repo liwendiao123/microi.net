@@ -238,6 +238,33 @@ public class MicroiTaskSchedulingTests
         }
     }
 
+    [Theory]
+    [InlineData(MicroiOfficialScheduleProbe.CdnJobName, "mci-cdn-worker")]
+    [InlineData(MicroiOfficialScheduleProbe.ReminderJobName, MicroiOfficialScheduleProbe.ReminderJobName)]
+    public async Task OfficialCatalogKeyRecreatedByQuartzCanReachTheTenantProbe(string jobName, string engineKey)
+    {
+        const string tenant = "ready";
+        var group = MicroiQuartzScheduledTask.GetTenantGroup(tenant);
+        var listed = new JobKey(jobName, group);
+        var restored = JobBuilder.Create<MicroiApiEngineJob>().WithIdentity(jobName, group)
+            .UsingJobData(MicroiJobConst.OsClient, tenant)
+            .UsingJobData(MicroiJobConst.ApiEngineKey, engineKey).Build();
+        Assert.NotSame(listed, restored.Key);
+        Assert.Equal(listed, restored.Key);
+
+        var calls = new List<(string JobName, string Tenant)>();
+        var probe = new MicroiOfficialScheduleProbe((_, name, owner, _, _) =>
+        {
+            calls.Add((name, owner));
+            return Task.FromResult(true);
+        });
+        var now = DateTimeOffset.UtcNow;
+        var cancellation = TestContext.Current.CancellationToken;
+        Assert.True(await probe.IsIdleAsync(listed, restored, null!, tenant, now, cancellation));
+        Assert.False(await probe.IsIdleAsync(new JobKey(jobName, "other"), restored, null!, tenant, now, cancellation));
+        Assert.Equal((jobName, tenant), Assert.Single(calls));
+    }
+
     [Fact]
     public void SkipObservation_DoesNotAdvanceTrigger_AndDeduplicatesAcrossNodes()
     {

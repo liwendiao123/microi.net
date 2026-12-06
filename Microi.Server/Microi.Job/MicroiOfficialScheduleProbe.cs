@@ -55,8 +55,20 @@ namespace Microi.net
 
         private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(15);
         private readonly SemaphoreSlim refresh = new(1, 1);
+        private readonly Func<DbSession, string, string, DateTimeOffset, CancellationToken, Task<bool>> hasNoWork;
         private HashSet<JobKey> idleJobs = new();
         private long refreshAfterUtcTicks;
+
+        internal MicroiOfficialScheduleProbe()
+            : this(HasNoWorkAsync)
+        {
+        }
+
+        internal MicroiOfficialScheduleProbe(
+            Func<DbSession, string, string, DateTimeOffset, CancellationToken, Task<bool>> hasNoWork)
+        {
+            this.hasNoWork = hasNoWork;
+        }
 
         internal IReadOnlyCollection<JobKey> KnownIdleJobs => DateTimeOffset.UtcNow.UtcTicks < Interlocked.Read(ref refreshAfterUtcTicks)
             ? Volatile.Read(ref idleJobs)
@@ -103,8 +115,7 @@ namespace Microi.net
                             try
                             {
                                 var job = await readJob(key, token).ConfigureAwait(false);
-                                if (job?.Key == key && Matches(job, tenant.Key)
-                                    && await HasNoWorkAsync(tenant.Value.Db, key.Name, tenant.Key, now, token).ConfigureAwait(false))
+                                if (await IsIdleAsync(key, job, tenant.Value.Db, tenant.Key, now, token).ConfigureAwait(false))
                                 {
                                     lock (next) next.Add(key);
                                 }
@@ -123,6 +134,15 @@ namespace Microi.net
                 return idleJobs;
             }
             finally { refresh.Release(); }
+        }
+
+        internal Task<bool> IsIdleAsync(JobKey listedKey, IJobDetail storedJob, DbSession session, string tenant,
+            DateTimeOffset now, CancellationToken token)
+        {
+            // Quartz 分别读取目录和任务正文，由不同的 JobKey 实例表示同一条记录。
+            if (storedJob == null || !listedKey.Equals(storedJob.Key) || !Matches(storedJob, tenant))
+                return Task.FromResult(false);
+            return hasNoWork(session, listedKey.Name, tenant, now, token);
         }
 
         private static async Task<bool> HasNoWorkAsync(DbSession session, string jobName, string tenant,
