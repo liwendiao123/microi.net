@@ -1,7 +1,8 @@
 <template>
     <div class="form-right-panel" :class="{ 'is-mobile-drawer': isMobileDrawer }"
         :aria-busy="recordPending ? 'true' : undefined" :inert="recordPending">
-        <el-tabs v-model="innerActiveTab" class="form-right-tabs mci-tabs mci-tabs--right-panel" @update:model-value="OnTabChange">
+        <el-tabs v-model="innerActiveTab" class="form-right-tabs mci-tabs mci-tabs--right-panel"
+            :stretch="availableTabs.length > 1" @update:model-value="OnTabChange">
             <el-tab-pane v-if="openDiyFormWorkFlow" name="WorkFlow">
                 <template #label>
                     <span class="tab-label">
@@ -42,6 +43,7 @@
                             <el-button
                                 circle
                                 size="small"
+                                :aria-label="$t ? $t('Msg.Refresh') : '刷新'"
                                 :loading="dataLogListLoading"
                                 @click="OnRefreshDataLog"
                             >
@@ -241,6 +243,7 @@
                             <el-button
                                 circle
                                 size="small"
+                                :aria-label="$t ? $t('Msg.Refresh') : '刷新'"
                                 :loading="dataVersionListLoading"
                                 @click="OnRefreshDataVersion"
                             >
@@ -621,38 +624,67 @@ export default {
         overflow-wrap: anywhere;
     }
 
-    :deep(.form-right-tabs) {
-        .el-tabs__header {
-            margin: 0 0 10px 0;
-        }
+    :deep(.form-right-tabs > .el-tabs__header) {
+        margin: 0 0 calc(5px * var(--mci-ui-scale, 1));
+
         .el-tabs__item {
-            padding: 0 2px;
-            font-size: 13px;
-            font-weight: 500;
+            padding-inline: var(--mci-space-1, 4px);
 
             .tab-label {
                 display: inline-flex;
                 align-items: center;
-                gap: 2px;
+                gap: 4px;
                 .el-icon {
-                    font-size: 14px;
+                    font-size: 1em;
                 }
                 .mci-tab-badge {
-                    min-width: 16px;
-                    height: 16px;
-                    margin-left: 1px;
-                    padding: 0 3px;
-                    font-size: 10px;
+                    min-width: 0;
+                    height: auto;
+                    margin: 0;
+                    padding: 0;
+                    border: 0;
+                    background: transparent;
+                    color: var(--el-text-color-secondary);
+                    font-size: .86em;
+                    font-weight: 500;
+                    line-height: inherit;
+                    font-variant-numeric: tabular-nums;
                 }
             }
+
+            &.is-active .mci-tab-badge { color: inherit; }
         }
     }
 
     .panel-card {
-        background: var(--el-bg-color, #fff);
-        border: 1px solid var(--el-border-color-lighter, #ebeef5);
-        border-radius: 8px;
-        padding: 12px;
+        background: var(--mci-bg-card, var(--el-bg-color));
+        border: 1px solid var(--mci-border-color, var(--el-border-color-lighter));
+        border-radius: min(5px, var(--mci-shape-panel, 5px));
+        padding: var(--mci-space-2, 8px);
+    }
+
+    .panel-card:has(.panel-empty):not(:has(.comment-input-wrapper)) {
+        position: relative;
+        padding: 0;
+
+        .panel-toolbar {
+            position: absolute;
+            inset-block-start: var(--mci-space-1, 4px);
+            inset-inline-end: var(--mci-space-1, 4px);
+            z-index: 1;
+            margin: 0;
+
+            .panel-toolbar-title { display: none; }
+            :deep(.el-button) {
+                border-color: transparent;
+                background: transparent;
+            }
+        }
+
+        .panel-empty {
+            min-height: calc(126px * var(--mci-ui-scale, 1));
+            padding: 0;
+        }
     }
 
     .panel-toolbar {
@@ -689,12 +721,12 @@ export default {
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        padding: 40px 0;
+        padding: var(--mci-space-3, 12px) 0;
         gap: 6px;
         color: var(--el-text-color-placeholder, #a8abb2);
         font-size: 13px;
         .el-icon {
-            font-size: 28px;
+            font-size: calc(18px * var(--mci-ui-scale, 1));
             opacity: 0.6;
         }
     }

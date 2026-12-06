@@ -116,21 +116,52 @@ test("带说明的表格字段继续沿用同一列宽和标签底色", () => {
     assert.deepEqual(declaration(path, `${note}::before`, "background"), ["var(--mci-form-table-label)"]);
 });
 
+test("桌面外部筛选使用随密度变化的宽度和间距", () => {
+    const path = "views/form-engine/diy-search.vue";
+    const scope = ".diy-search-container--compact";
+    const { descriptor } = parse(readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8"));
+    assert.match(descriptor.template.content.trim().split("\n", 1)[0], /'diy-search-container--compact': SearchType === 'Out'/);
+    assert.deepEqual(declaration(path, `${scope} .search-fields-wrapper`, "gap"), [
+        "var(--mci-space-1, 4px) var(--mci-space-2, 8px)"
+    ]);
+    for (const control of [".text-input .el-input__wrapper", ".number-range-wrapper .number-input", ".date-timer .el-date-editor.el-input"]) {
+        assert.match(declaration(path, `${scope} ${control}`, "width").at(-1), /var\(--mci-ui-scale, 1\)/);
+    }
+});
+
+test("表格式的长标签在自己的单元格内省略，触控设备可完整换行", () => {
+    const path = "views/form-engine/styles/diy-form-table.scss";
+    const label = ".itdos-diy-form.diy-form--table-style .diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label > .diy-field-label__text";
+    assert.deepEqual(declaration(path, label, "flex"), ["0 1 auto"]);
+    assert.deepEqual(declaration(path, label, "min-width"), ["0"]);
+    assert.deepEqual(declaration(path, label, "text-overflow"), ["ellipsis"]);
+    assert.deepEqual(declaration(path, label, "white-space"), ["nowrap", "normal"]);
+    assert.deepEqual(declaration(path, label, "pointer-events"), ["auto"]);
+});
+
 test("表格式的分组页签和子表标题使用平台密度与主题", () => {
     const path = "views/form-engine/styles/diy-form-table.scss";
     const scope = ".itdos-diy-form.diy-form--table-style";
     const nav = `${scope} > .diy-form-presentation-layout > .diy-form-section-nav`;
     const tab = `${nav} .diy-form-section-nav__item`;
     const nativeHeader = `${scope} > .diy-form-presentation-layout > .diy-form-presentation-main > .mci-tabs--form:is(.el-tabs--top, .el-tabs--bottom) > .el-tabs__header`;
-    const horizontalTab = `${scope} > .diy-form-presentation-layout:is(.section-nav-top, .section-nav-bottom) > .diy-form-section-nav .diy-form-section-nav__item`;
+    const leftLayout = `${scope} > .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-left`;
+    const sideIcon = `${nav} .diy-form-section-nav__icon`;
+    const foldHeader = `${scope} .diy-form-table-group > .field_CollapseGroup .diy-collapse-group .diy-collapse-group__header`;
+    const frame = `${scope} .diy-form-table-fields::after`;
     const childLabel = `${scope} .diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container:not(.hide-label) > .el-form-item__label`;
     assert.deepEqual(declaration(path, nav, "border-radius"), ["0"]);
     assert.deepEqual(declaration(path, tab, "border"), ["0"]);
     assert.deepEqual(declaration(path, tab, "min-height"), ["var(--mci-ui-tab-height, 34px)", "var(--mci-touch-target, 44px)"]);
-    assert.deepEqual(declaration(path, `${horizontalTab}.active::before`, "display"), ["none"]);
+    assert.deepEqual(declaration(path, `${tab}.active::before`, "display"), ["none"]);
     assert.deepEqual(declaration(path, `${tab}.active`, "background"), ["var(--mci-form-table-tab-selection)"]);
-    assert.deepEqual(declaration(path, `${nativeHeader} .el-tabs__item.is-active`, "background"), ["var(--mci-form-table-tab-selection)"]);
-    assert.deepEqual(declaration(path, `${nativeHeader} .el-tabs__active-bar`, "display"), ["none"]);
+    assert.deepEqual(declaration(path, scope, "--mci-form-table-nav-width"), ["calc(156px * var(--mci-ui-scale, 1))"]);
+    assert.deepEqual(declaration(path, leftLayout, "grid-template-columns"), ["var(--mci-form-table-nav-width) minmax(0, 1fr)"]);
+    assert.deepEqual(declaration(path, sideIcon, "flex"), ["0 0 16px"]);
+    assert.deepEqual(declaration(path, nativeHeader, "margin-block"), ["var(--mci-space-1, 4px)"]);
+    assert.deepEqual(declaration(path, foldHeader, "min-height", { important: true }), ["calc(44px * var(--mci-ui-scale, 1))", "var(--mci-touch-target, 44px)"]);
+    assert.deepEqual(declaration(path, frame, "border-block-end"), ["1px solid var(--mci-form-table-line)"]);
+    assert.deepEqual(declaration(path, frame, "border-inline-end"), ["1px solid var(--mci-form-table-line)"]);
     assert.deepEqual(declaration(path, childLabel, "width", { important: true }), ["100%"]);
     assert.deepEqual(declaration(path, childLabel, "min-height", { important: true }), ["var(--mci-ui-label-height, 28px)"]);
     assert.deepEqual(declaration(path, childLabel, "color", { important: true }), ["var(--el-text-color-primary)"]);

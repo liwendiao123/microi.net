@@ -283,7 +283,7 @@
                             @CallbackFormClose="CallbackFormClose"
                         />
                     </el-col>
-                    <el-col v-if="ShowDesktopFormRight" :span="5" class="page-right-col">
+                    <el-col v-if="ShowDesktopFormRight" :span="5" class="page-right-col diy-form-right-panel-col">
                         <FormRightPanel :key="[TableId, TableRowId, SysMenuId, FormRelatedGeneration].join(':')"
                             ref="formRightPanel"
                             v-model="FormRightType"
@@ -697,7 +697,7 @@
                         @CallbackFormClose="CallbackFormClose"
                     />
                 </el-col>
-                <el-col v-if="ShowDesktopFormRight" :span="5" class="page-right-col diy-form-right-panel-col" style="background-color: var(--el-fill-color-light, #f5f7fa); height: 100%; padding-left: 10px; padding-right: 10px">
+                <el-col v-if="ShowDesktopFormRight" :span="5" class="page-right-col diy-form-right-panel-col">
                     <FormRightPanel :key="[TableId, TableRowId, SysMenuId, FormRelatedGeneration].join(':')"
                         ref="formRightPanel"
                         v-model="FormRightType"
@@ -1129,7 +1129,7 @@
                         @CallbackFormClose="CallbackFormClose"
                     />
                 </el-col>
-                <el-col v-if="ShowDesktopFormRight" :span="5" class="page-right-col diy-form-right-panel-col" style="background-color: var(--el-fill-color-light, #f5f7fa); height: 100%; padding-left: 10px; padding-right: 10px">
+                <el-col v-if="ShowDesktopFormRight" :span="5" class="page-right-col diy-form-right-panel-col">
                     <FormRightPanel :key="[TableId, TableRowId, SysMenuId, FormRelatedGeneration].join(':')"
                         ref="formRightPanel"
                         v-model="FormRightType"
@@ -1460,7 +1460,7 @@ import { normalizeFormSwitchValue } from "@/utils/form-switch-value.js";
 import { getFormRecordDisplayTitle } from "./field-display-value.js";
 import { getFormFieldSuggestions, revealFormField } from "./form-field-search.js";
 import { createDetailPageGuard } from "./form-detail-takeover.js";
-import { formMetadataCache, standardFormMetadataContext } from "./form-metadata-cache.js";
+import { formMetadataCache, standardFormMetadataContext, workflowStartMetadataContext, workflowStartNodeKey } from "./form-metadata-cache.js";
 import { listFormOpenMatches, makeListFormOpen } from "./form-list-preview.js";
 import {
     diyFormFullCleanupMixin,
@@ -2139,10 +2139,16 @@ export default {
                 ? standardFormMetadataContext(self, self.FieldFormSelectFields)
                 : null;
 
+            const startContext = isOpenWorkFlowForm === true && formMode === "Add" && wfParam?.WorkType === "StartWork"
+                ? workflowStartMetadataContext(metadataContext, wfParam.FlowDesignId)
+                : null;
             self.$nextTick(async function () {
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken) { return; }
                 var menuIdentity = self.GetSysMenuModelIdentity();
-                const metadata = metadataContext ? await formMetadataCache.load(metadataContext) : null;
+                const [metadata, startNode] = await Promise.all([
+                    metadataContext ? formMetadataCache.load(metadataContext) : null,
+                    startContext ? formMetadataCache.load(startContext) : null
+                ]);
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken
                     || menuIdentity !== self.GetSysMenuModelIdentity()
                     || (metadataContext && !metadataContext.current())) return;
@@ -2176,7 +2182,8 @@ export default {
                             listedOnly: param.ListFormPreviewOnlyVisible === true
                         }));
                 }
-                self.OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam);
+                const openingWorkflow = startNode ? { ...wfParam, [workflowStartNodeKey]: startNode } : wfParam;
+                self.OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, openingWorkflow);
             });
         },
 

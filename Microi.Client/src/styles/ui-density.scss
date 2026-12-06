@@ -77,6 +77,10 @@ html[data-mci-ui-density] body {
     .el-button { font-size: var(--mci-ui-base-font) !important; }
     .el-button:not(.is-circle):not(.is-text):not(.is-link) { min-height: var(--mci-ui-control-height); }
     .el-tabs__item { height: var(--mci-ui-tab-height) !important; line-height: var(--mci-ui-tab-height) !important; font-size: var(--mci-ui-base-font) !important; }
+    .mci-tabs--form > .el-tabs__header .el-tabs__item {
+        height: auto !important;
+        line-height: 1.35 !important;
+    }
     .el-table .el-table__cell { padding-block: var(--mci-ui-table-cell-padding) !important; }
     // 普通行不再被历史 scoped 38/40px 行高撑大；复合列、图片和多行内容仍自然撑高。
     .diy-table .el-table th .cell,

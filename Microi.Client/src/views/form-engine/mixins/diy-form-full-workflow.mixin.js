@@ -1,4 +1,7 @@
 
+import { parseWorkflowFieldPermissions } from "@/utils/workflow-field-permissions.js";
+import { workflowStartNodeKey } from "../form-metadata-cache.js";
+
 export default {
     methods: {
         ResetWorkflowFieldPermissions(pending = false) {
@@ -12,6 +15,20 @@ export default {
             this.WorkflowShowFields = payload.CurrentShowFields || [];
             this.WorkflowReadonlyFields = payload.CurrentReadonlyFields || [];
             this.WorkflowFieldsRestricted = payload.CurrentFieldsConfigEnabled === true;
+        },
+        ApplyPreloadedWorkflowStartPermissions(wfParam) {
+            const startNode = wfParam?.[workflowStartNodeKey];
+            if (wfParam?.WorkType !== "StartWork" || !startNode) return;
+            try {
+                const permissions = parseWorkflowFieldPermissions(startNode.FieldsConfig);
+                this.ApplyWorkflowFieldPermissions({
+                    CurrentFieldsConfigEnabled: permissions.enabled,
+                    CurrentShowFields: permissions.showFields,
+                    CurrentReadonlyFields: permissions.readonlyFields
+                });
+            } catch {
+                // 解析失败时仍保持空白名单，由工作流面板沿用原错误提示。
+            }
         },
         // ========== 获取当前激活的右侧面板（PC=formRightPanel；移动端抽屉=formRightPanelMobile） ==========
         GetActiveRightPanel() {
@@ -209,6 +226,7 @@ export default {
         InitWorkFlow(wfParam) {
             var self = this;
             self.ResetWorkflowFieldPermissions(wfParam.WorkType === "DoWork" || wfParam.WorkType === "StartWork");
+            self.ApplyPreloadedWorkflowStartPermissions(wfParam);
             var workflowToken = self.WorkflowInitToken;
             var isCurrent = () => !self._isDestroyed && workflowToken === self.WorkflowInitToken;
             var applyPermissions = payload => {
@@ -304,7 +322,9 @@ export default {
                 var param = {
                     CurrentFlowDesignId: wfParam.FlowDesignId,
                     OpenFormMode: wfParam.FormMode,
-                    CurrentTableId: self.TableId
+                    CurrentTableId: self.TableId,
+                    CurrentTableRowId: self.TableRowId,
+                    [workflowStartNodeKey]: wfParam[workflowStartNodeKey]
                 };
                 // 使用重试机制等待WFWorkHandler组件挂载完成
                 // 因为OpenDiyFormWorkFlow刚设为true，多层v-if嵌套的组件可能需要多个tick才能完成挂载

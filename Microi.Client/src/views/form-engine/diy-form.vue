@@ -43,8 +43,13 @@
                             :aria-label="section.Title"
                             :aria-current="section.Key === FieldActiveTab ? 'page' : undefined"
                             @click="ActivatePresentationSection(section)"
+                            @mouseenter="showSectionTitleTooltip"
+                            @focus="showSectionTitleTooltip"
+                            @mouseleave="$refs.fieldLabelTooltip?.hide()"
+                            @blur="$refs.fieldLabelTooltip?.hide()"
+                            @keydown.esc="$refs.fieldLabelTooltip?.hide()"
                         ></button>
-                        <span v-if="!UseTabularFormStyle || (section.Icon && section.Icon !== 'far fa-folder-open')" class="diy-form-section-nav__icon" aria-hidden="true">
+                        <span class="diy-form-section-nav__icon" aria-hidden="true">
                             <fa-icon :icon="section.Icon || 'far fa-folder-open'" />
                         </span>
                         <span class="diy-form-section-nav__copy">
@@ -119,7 +124,8 @@
                 <el-tab-pane :key="'tab_name_' + tab.Name" :name="tab.Id || tab.Name" v-if="tab.Display !== false">
                     <template #label>
                         <span class="diy-form-tab-label">
-                            <fa-icon v-if="!UseTabularFormStyle || (tab.Icon && tab.Icon !== 'far fa-folder-open')" class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />{{ tab.Name }}
+                            <fa-icon class="mci-tab-icon" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />
+                            <span class="diy-form-tab-label__text" :title="tab.Name">{{ tab.Name }}</span>
                             <small v-if="IsControlCenterPresentation && !UseTabularFormStyle" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
                         </span>
                     </template>
@@ -338,9 +344,16 @@
                             <!-- 普通模式：使用原生 el-row 以获得最佳性能。 
                                     如果这里设置:gutter="10"会导致折叠组件标题和内容对不齐，
                                     但如果不设置又会导致表单字段与字段直接挨在一起了-->
-                            <el-row v-else :class="{ 'diy-form-table-fields': UseTabularFormStyle }" @click="handleFieldClick">
+                            <el-row v-else :class="{ 'diy-form-table-blocks': UseTabularFormStyle }" @click="handleFieldClick">
+                                <component
+                                    v-for="block in GetRenderedFormBlocks(tab.Id || tab.Name)"
+                                    :is="UseTabularFormStyle ? 'div' : Fragment"
+                                    :key="block.key"
+                                    :class="UseTabularFormStyle ? ['diy-form-table-fields', { 'diy-form-table-group': block.isGroup }] : undefined"
+                                    :hidden="UseTabularFormStyle && !block.fields.some(field => field._isShow && MatchesPresentationFieldSearch(field)) ? true : undefined"
+                                >
                                 <el-col
-                                    v-for="field in GetRenderedTabFields(tab.Id || tab.Name)"
+                                    v-for="field in block.fields"
                                     v-show="field._isShow && MatchesPresentationFieldSearch(field)"
                                     :class="[CurrentDiyFieldModel.Id == field.Id ? field._activeClass : field._class, field._collapseClass, GetPresentationFieldClass(field)]"
                                     :key="'el_col_fieldid_' + field.Id"
@@ -363,11 +376,15 @@
                                         >
                                             <!-- v-if="shouldShowLabel(field)" -->
                                             <template #label>
-                                                <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
+                                                <span class="diy-field-label" :title="UseTabularFormStyle ? undefined : GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span v-if="UseTabularFormStyle && field.Component === 'TableChild'" class="diy-form-child-label__icon" aria-hidden="true">
                                                         <fa-icon icon="fas fa-table" />
                                                     </span>
-                                                    <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
+                                                    <span
+                                                        class="diy-field-label__text"
+                                                        @mouseenter="$refs.fieldLabelTooltip?.show($event.currentTarget)"
+                                                        @mouseleave="$refs.fieldLabelTooltip?.hide()"
+                                                    >{{ GetFormItemLabel(field) }}</span>
                                                     <DiyFieldDescriptionHint
                                                         v-if="ShouldShowFieldDescriptionTooltip(field)"
                                                         :description="field.Description"
@@ -454,6 +471,7 @@
                                         </el-tooltip>
                                     </div>
                                 </el-col>
+                                </component>
                             </el-row>
                         </el-form>
                     </div>
@@ -470,6 +488,7 @@
         </el-tabs>
             </section>
         </div>
+        <DiyFieldLabelTooltip v-if="UseTabularFormStyle || ShowPresentationSectionNavigation" :key="FieldActiveTab" ref="fieldLabelTooltip" />
         <DiyCustomDialog
             v-if="!ListFormPreview"
             :DataAppend="GetDiyCustomDialogDataAppend()"
@@ -495,7 +514,7 @@ import { createFormBoundSetter } from './form-v8-context.js';
 import { validateChangedField } from './form-field-validation.js';
 import { projectCredentialFormPayload } from './credential-form-payload.mjs';
 import draggable from "vuedraggable";
-import { computed, defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent, Fragment } from "vue";
 import _ from "underscore";
 import { useDiyStore } from "@/pinia";
 
@@ -509,6 +528,7 @@ import { resolveTabIcon } from "@/utils/tab-icon.js";
 import { formDescriptionAppearanceKey } from "./utils/layout-description.js";
 import DiyReadonlyValue from "./diy-field-component/diy-readonly-value.vue";
 import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vue";
+import DiyFieldLabelTooltip from "./diy-components/DiyFieldLabelTooltip.vue";
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
 import { beginFormContentLoad, cancelFormContentLoad } from "./form-content-load.js";
@@ -546,6 +566,7 @@ export default {
     ],
     components: {
         draggable,
+        DiyFieldLabelTooltip,
         DiyReadonlyValue,
         DiyFieldDescriptionHint,
         StandardFormBanner,
@@ -555,7 +576,7 @@ export default {
         const diyStore = useDiyStore();
         const SysConfig = computed(() => diyStore.SysConfig);
         const GetCurrentUser = computed(() => diyStore.GetCurrentUser);
-        return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache };
+        return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache, Fragment };
     },
     provide() {
         // 嵌套表单重新提供自己的设置，弹层与子字段按当前表单的选项渲染。
@@ -982,6 +1003,10 @@ export default {
         },
         ResolveTabIcon(icon, index) {
             return resolveTabIcon(icon, index);
+        },
+        showSectionTitleTooltip(event) {
+            const label = event.currentTarget.parentElement.querySelector(".diy-form-section-nav__title-row > b");
+            this.$refs.fieldLabelTooltip?.show(label);
         },
                 /**
          * 安全获取组件 ref 实例（兼容 Vue 2/3）

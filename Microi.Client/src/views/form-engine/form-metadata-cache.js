@@ -1,4 +1,5 @@
 const TTL_MS = 120_000;
+const WORKFLOW_START_TTL_MS = 30_000;
 const MAX_ENTRIES = 16;
 const MAX_CHARS = 2 * 1024 * 1024;
 const PREFETCH_DELAY_MS = 120;
@@ -41,6 +42,40 @@ export function standardFormMetadataContext(vm, selectFields = vm.SelectFields) 
         api: vm.DiyCommon,
         routes: vm.DiyApi
     };
+}
+
+export const workflowStartNodeKey = Symbol("workflow-start-node");
+
+export function workflowStartMetadataContext(formContext, designId) {
+    if (!formContext || !designId) return null;
+    return {
+        ...formContext,
+        key: JSON.stringify([...JSON.parse(formContext.key), String(designId)]),
+        workflowDesignId: String(designId)
+    };
+}
+
+async function readMetadata(context, post) {
+    const { tableId, menuId, childAuth, routes, workflowDesignId } = context;
+    if (workflowDesignId) {
+        const result = await post("/api/WorkFlow/getStartWFNode", { FlowDesignId: workflowDesignId });
+        return result?.Code === 1 && result.Data?.Id
+            && String(result.Data.FlowDesignId).toLowerCase() === workflowDesignId.toLowerCase()
+            ? result.Data : null;
+    }
+    const authorization = childAuth ? { _TableChildAuth: childAuth } : {};
+    const tableContext = { ...authorization, _SysMenuId: menuId, _RawMetadata: false };
+    const results = await Promise.allSettled([
+        post(routes.GetDiyTableModel, { ...tableContext, Id: tableId, FormEngineKey: "Diy_Table" }),
+        post(routes.GetDiyField, { ...tableContext, TableId: tableId }),
+        post(routes.GetSysMenuModel, { ...authorization, Id: menuId })
+    ]);
+    const [table, fields, menu] = results.map(result => result.value);
+    const sameId = (data, id) => String(data?.Id || "").toLowerCase() === id.toLowerCase();
+    return table?.Code === 1 && sameId(table.Data, tableId)
+        && fields?.Code === 1 && Array.isArray(fields.Data)
+        && menu?.Code === 1 && sameId(menu.Data, menuId)
+        ? { table, fields, menu } : null;
 }
 
 function snapshotTableChildAuthorization(context, depth = 0) {
@@ -118,7 +153,7 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
 
     async function load(context, prefetchJob = null) {
         if (!useScope(context)) return null;
-        const { key, tableId, menuId, childAuth, api, routes } = context;
+        const { key, api } = context;
         queued.delete(key);
         const cached = getEntry(context);
         if (cached) return prefetchJob ? null : JSON.parse(cached.text);
@@ -131,27 +166,18 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
                 url, data, signal: controller.signal,
                 suppressErrorNotification: true, suppressAuthFailure: true, timeout: 8_000
             });
-            const authorization = childAuth ? { _TableChildAuth: childAuth } : {};
-            const tableContext = { ...authorization, _SysMenuId: menuId, _RawMetadata: false };
             pending.set(key, request);
             request.promise = (async () => {
                 // 一个预热批次最多三笔并行读取，全部结束前不启动下一批。
-                const results = await Promise.allSettled([
-                    post(routes.GetDiyTableModel, { ...tableContext, Id: tableId, FormEngineKey: "Diy_Table" }),
-                    post(routes.GetDiyField, { ...tableContext, TableId: tableId }),
-                    post(routes.GetSysMenuModel, { ...authorization, Id: menuId })
-                ]);
+                const metadata = await readMetadata(context, post);
                 if (scope !== context.scope || !context.current() || pending.get(key) !== request) return null;
                 if (request.prefetchJob && !request.prefetchJob.isCurrent()) return null;
-                const [table, fields, menu] = results.map(result => result.value);
-                const sameId = (data, id) => String(data?.Id || "").toLowerCase() === id.toLowerCase();
-                if (table?.Code !== 1 || !sameId(table.Data, tableId)
-                    || fields?.Code !== 1 || !Array.isArray(fields.Data)
-                    || menu?.Code !== 1 || !sameId(menu.Data, menuId)) return null;
-                const text = JSON.stringify({ table, fields, menu });
+                if (!metadata) return null;
+                const text = JSON.stringify(metadata);
                 const size = key.length + text.length;
                 if (size <= maxChars) {
-                    entries.set(key, { text, size, expires: Date.now() + ttl });
+                    const entryTtl = context.workflowDesignId ? Math.min(ttl, WORKFLOW_START_TTL_MS) : ttl;
+                    entries.set(key, { text, size, expires: Date.now() + entryTtl });
                     chars += size;
                     while (entries.size > maxEntries || chars > maxChars) remove(entries.keys().next().value);
                     scheduleExpiry();
@@ -190,9 +216,10 @@ export function createFormMetadataCache({ ttl = TTL_MS, maxEntries = MAX_ENTRIES
     function prefetch(context, isCurrent, owner) {
         if (!useScope(context) || getEntry(context) || pending.has(context.key)) return;
         for (const [key, job] of queued) {
-            if (!job.isCurrent() || (!context.childAuth && !job.context.childAuth)) queued.delete(key);
+            const isOtherMenu = context.menuId !== job.context.menuId || context.tableId !== job.context.tableId;
+            if (!job.isCurrent() || (isOtherMenu && !context.childAuth && !job.context.childAuth)) queued.delete(key);
         }
-        // 子表保留同一父表中已完成加载的同级任务，普通菜单只保留最近的等待目标。
+        // 普通列表仅保留最近模块的表单与发起节点，子表保留同一父表下的同级任务。
         queued.set(context.key, { context, isCurrent, owner });
         if (queued.size > MAX_QUEUED) queued.delete(queued.keys().next().value);
         schedulePrefetch();

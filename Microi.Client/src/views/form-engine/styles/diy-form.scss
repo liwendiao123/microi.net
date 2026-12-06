@@ -1,5 +1,16 @@
 @use "@/styles/diy-form-base.scss";
 
+.diy-form-tab-label {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    gap: var(--mci-space-1, 4px);
+
+    .mci-tab-icon { width: 16px; flex: 0 0 16px; }
+    &__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
 /* ViewSchema FormWorkbench 的通用控制中心外观。
  * SettingsCenter 是旧配置别名；两者只改变呈现层，不分叉 DiyForm 数据和 V8 执行链。 */
 .diy-form--settingscenter,
@@ -163,7 +174,6 @@
     }
     .diy-form-section-nav__footer :deep(:first-child) { margin-top: 0; }
     .diy-form-section-nav__footer :deep(:last-child) { margin-bottom: 0; }
-    .diy-form-tab-label { display: inline-flex; align-items: center; gap: calc(6px * var(--mci-ui-scale, 1)); }
     .diy-form-presentation-main {
         grid-area: section-main;
         min-width: 0;

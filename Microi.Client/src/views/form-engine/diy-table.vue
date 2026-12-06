@@ -3338,7 +3338,11 @@ export default {
             }
 
             self.TableRowId = self.DiyCommon.IsNull(tableRowModel) ? "" : tableRowModel.Id;
-            if (self.FormMode == "Add" || self.FormMode == "Insert") {
+            if (formMode === "Add" && isOpenWorkFlowForm === true && wfParam?.WorkType === "StartWork") {
+                // 新表单只需要一个尚未写库的 ULID，发起面板复用同一个表单 Id。
+                self.TableRowId = self.DiyCommon.NewGuid();
+                self.$nextTick(() => self.OpenDetailHandler(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam));
+            } else if (self.FormMode == "Add" || self.FormMode == "Insert") {
                 self.DiyCommon.Post("/api/FormEngine/NewGuid", {}, function (result) {
                     if (self.DiyCommon.Result(result)) {
                         self.TableRowId = result.Data;
@@ -3432,8 +3436,9 @@ export default {
                 isOpenPage = false;
             }
 
-            const metadataContext = isOpenWorkFlowForm ? null : self.GetListFormMetadataContext();
-            const listPreviewRow = metadataContext && ["View", "Edit"].includes(formMode)
+            const isWorkflowStart = isOpenWorkFlowForm === true && wfParam?.WorkType === "StartWork" && formMode === "Add";
+            const metadataContext = !isOpenWorkFlowForm || isWorkflowStart ? self.GetListFormMetadataContext() : null;
+            const listPreviewRow = metadataContext && !isOpenWorkFlowForm && ["View", "Edit"].includes(formMode)
                 ? self.GetListFormPreviewRow(tableRowModel?.Id, metadataContext)
                 : null;
             const listPreviewFieldIds = listPreviewRow ? getDisplayedTableFields(self)

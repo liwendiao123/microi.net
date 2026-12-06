@@ -123,11 +123,13 @@ test("all toolbar controls share one density height and compact form spacing kee
         });
         assert.ok(found, `${control} must share the save toolbar density height`);
     }
-    for (const selector of [".diy-standard-form-banner__content", ".diy-form-section-head", ".diy-modern-field-card", ".diy-collapse-group__header", ".diy-field-tabs", ".el-tabs__item"]) {
+    for (const selector of [".diy-standard-form-banner__content", ".diy-form-section-head", ".diy-modern-field-card", ".diy-collapse-group__header", ".el-tabs__item"]) {
         let compact = false;
         root.walkRules(rule => { if (rule.selector.includes('data-mci-ui-density="90"') && rule.selector.includes(selector)) compact = true; });
         assert.ok(compact, `${selector} must have explicit compact geometry`);
     }
+    const sharedTabs = readFileSync(new URL("../src/styles/mci-design.scss", import.meta.url), "utf8");
+    assert.match(sharedTabs, /\.mci-tabs:is\(\.mci-tabs--module, \.mci-tabs--right-panel, \.mci-tabs--form\)[\s\S]*?\.el-tabs__item\s*\{[^}]*min-height:\s*var\(--mci-ui-tab-height, 34px\)/);
     let mobileTarget = false;
     root.walkRules(rule => {
         if (!rule.selector.includes(".diy-form-toolbar") && !rule.selector.includes(".diy-collapse-group__header")) return;
