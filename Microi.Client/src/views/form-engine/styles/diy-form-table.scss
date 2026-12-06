@@ -132,7 +132,6 @@
             border-radius: min(4px, var(--mci-shape-button, 4px));
         }
 
-        .diy-collapse-group__count { margin-inline-start: auto; }
         .diy-collapse-group__desc { white-space: normal; overflow-wrap: anywhere; }
 
         @media (max-width: 768px), (pointer: coarse) {
@@ -240,6 +239,21 @@
     :deep(.diy-form-table-group) {
         border-radius: min(5px, var(--mci-shape-panel, 5px));
         overflow: clip;
+
+        // 卡片布局用首尾留白和伪元素接合成员。表格已有整组外框，直接让字段接到标题和底边。
+        > .el-col:is(.collapse-group-header, .collapse-group-item) {
+            margin-block: 0;
+            border-radius: 0;
+            box-shadow: none;
+
+            &::before { content: none; }
+        }
+
+        > .collapse-group-item.diy-modern-field-card > .container-form-item {
+            margin: 0;
+            padding: 0;
+            border-radius: 0;
+        }
     }
 
     :deep(.diy-form-table-fields > .el-col) {
@@ -296,7 +310,8 @@
         }
     }
 
-    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container)) {
+    // Element Plus 已根据字段、表单和移动端设置标出标签位置。只有左右标签需要双列网格。
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item:not(.hide-label):not(.is-field-container):not(.el-form-item--label-top)) {
         display: grid;
         grid-template-columns: minmax(0, var(--mci-form-table-label-width)) minmax(0, 1fr);
         column-gap: 0;
@@ -322,6 +337,18 @@
         // 多行标签使用正文行距，行高仍由密度和内容共同决定。
         line-height: 1.4 !important;
         text-align: start;
+    }
+
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item.el-form-item--label-top:not(.hide-label):not(.is-field-container)) {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+
+        > .el-form-item__label {
+            align-self: stretch;
+            border-inline-end: 0;
+            border-block-end: 1px solid var(--mci-form-table-line);
+        }
     }
 
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label > .diy-field-label__text) {

@@ -55,6 +55,7 @@ const cases = [
     ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__content", "padding"],
     ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner__avatar", "height"],
     ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner.is-tabular .diy-standard-form-banner__content", "min-height"],
+    ["views/form-engine/form-view-blocks/standard-form-banner.vue", ".diy-standard-form-banner.is-compact .diy-standard-form-banner__content", "min-height"],
     ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__header", "min-height"],
     ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__header", "padding"],
     ["views/form-engine/diy-field-component/diy-collapse-group.vue", ".diy-collapse-group__title", "font-size"],
@@ -114,6 +115,16 @@ test("带说明的表格字段继续沿用同一列宽和标签底色", () => {
     assert.deepEqual(declaration(path, note, "max-width", { important: true }), ["none"]);
     assert.deepEqual(declaration(path, `${note}::before`, "width"), ["var(--mci-form-table-label-width)"]);
     assert.deepEqual(declaration(path, `${note}::before`, "background"), ["var(--mci-form-table-label)"]);
+});
+
+test("表格式表单分别排版上方标签和左右标签", () => {
+    const path = "views/form-engine/styles/diy-form-table.scss";
+    const field = ".itdos-diy-form.diy-form--table-style .diy-form-table-fields > .diy-modern-field-card > .container-form-item";
+    const side = `${field} > .el-form-item:not(.hide-label):not(.is-field-container):not(.el-form-item--label-top)`;
+    const top = `${field} > .el-form-item.el-form-item--label-top:not(.hide-label):not(.is-field-container)`;
+    assert.deepEqual(declaration(path, side, "display"), ["grid"]);
+    assert.deepEqual(declaration(path, top, "flex-direction"), ["column"]);
+    assert.deepEqual(declaration(path, `${top} > .el-form-item__label`, "border-inline-end"), ["0"]);
 });
 
 test("桌面外部筛选使用随密度变化的宽度和间距", () => {

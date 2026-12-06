@@ -143,7 +143,8 @@ test("heavy form tabs mount fields progressively and keep programmatic tab navig
     const schemaSource = read(formSchemaFilename);
     const cleanupSource = read(formCleanupFilename);
 
-    assert.match(formSource, /v-for="field in GetRenderedTabFields\(tab\.Id \|\| tab\.Name\)"/);
+    assert.match(formSource, /v-for="block in GetRenderedFormBlocks\(tab\.Id \|\| tab\.Name\)"/);
+    assert.match(extractBalancedBlock(schemaSource, "GetRenderedFormBlocks(tabKey)"), /GetRenderedTabFields\(tabKey\)/);
     assert.match(schemaSource, /ShouldProgressivelyRenderTab/);
     assert.match(schemaSource, /JsonTable/);
     assert.match(schemaSource, /BATCH_SIZE_NEXT/);

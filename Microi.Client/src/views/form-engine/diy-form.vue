@@ -14,6 +14,7 @@
             :form="ListFormPreview?.values || FormDiyTableModel"
             :record-pending="!!ListFormPreview"
             :tabular="UseTabularFormStyle"
+            :compact="compactBanner || LoadMode === 'Design'"
             :host-title="HostTitle"
             :fields="DiyFieldList"
             :table="DiyTableModel"
@@ -347,7 +348,7 @@
                             <el-row v-else :class="{ 'diy-form-table-blocks': UseTabularFormStyle }" @click="handleFieldClick">
                                 <component
                                     v-for="block in GetRenderedFormBlocks(tab.Id || tab.Name)"
-                                    :is="UseTabularFormStyle ? 'div' : Fragment"
+                                    :is="UseTabularFormStyle ? 'div' : FormFieldFragment"
                                     :key="block.key"
                                     :class="UseTabularFormStyle ? ['diy-form-table-fields', { 'diy-form-table-group': block.isGroup }] : undefined"
                                     :hidden="UseTabularFormStyle && !block.fields.some(field => field._isShow && MatchesPresentationFieldSearch(field)) ? true : undefined"
@@ -436,6 +437,7 @@
                                                 :DevComponents="DevComponents"
                                                 :pageLifetimes="pageLifetimes"
                                                 :ParentV8="ListFormPreview ? null : GetV8(field)"
+                                                v-bind="field.Component === 'CollapseGroup' ? { tabular: UseTabularFormStyle } : {}"
                                                 :ParentFormLoadFinish="GetDiyTableRowModelFinish"
                                                  :DiyFieldList="DiyFieldList"
                                                  :TableChildAuth="TableChildAuth"
@@ -514,7 +516,7 @@ import { createFormBoundSetter } from './form-v8-context.js';
 import { validateChangedField } from './form-field-validation.js';
 import { projectCredentialFormPayload } from './credential-form-payload.mjs';
 import draggable from "vuedraggable";
-import { computed, defineAsyncComponent, Fragment } from "vue";
+import { computed, defineAsyncComponent } from "vue";
 import _ from "underscore";
 import { useDiyStore } from "@/pinia";
 
@@ -549,6 +551,11 @@ import {
     diyFormNavigationMixin
 } from "./mixins";
 
+// 卡片式字段仍直接参与 el-row 的栅格。通过组件返回子节点数组，确保 Vue 能检查槽内的 Fragment。
+function FormFieldFragment(_props, { slots }) {
+    return slots.default?.();
+}
+
 export default {
     // name: "DiyForm",
     directives: {},
@@ -576,7 +583,7 @@ export default {
         const diyStore = useDiyStore();
         const SysConfig = computed(() => diyStore.SysConfig);
         const GetCurrentUser = computed(() => diyStore.GetCurrentUser);
-        return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache, Fragment };
+        return { diyStore, SysConfig, GetCurrentUser, DynamicComponentCache, FormFieldFragment };
     },
     provide() {
         // 嵌套表单重新提供自己的设置，弹层与子字段按当前表单的选项渲染。
@@ -645,6 +652,10 @@ export default {
         LoadMode: {
             type: String,
             default: ""
+        },
+        compactBanner: {
+            type: Boolean,
+            default: false
         },
         // 设计器可接管双击行为，统一打开字段属性工作台；默认关闭以兼容组件自身配置弹层。
         UseParentFieldSettingsDialog: {

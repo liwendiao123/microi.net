@@ -3069,6 +3069,7 @@ var DiyCommon = {
             },
             RichText: {
                 EditorProduct: "WangEditor",
+                Height: null,
                 Limit: true,
                 Image: {
                     Enabled: true,

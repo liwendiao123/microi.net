@@ -13,7 +13,8 @@ const formRoot = path.join(client, "src/views/form-engine");
 const files = [
     "diy-components/DiyFieldDescriptionHint.vue",
     "diy-field-component/diy-collapse-group.vue",
-    "diy-field-component/diy-tabs.vue"
+    "diy-field-component/diy-tabs.vue",
+    "diy-field-component/diy-input.vue"
 ];
 const read = (file) => readFileSync(file, "utf8");
 const sass = (source, file) => compileString(source, {
@@ -46,14 +47,22 @@ const components = new Map(files.map((name, index) => {
 const forms = read(path.join(formRoot, "diy-form.vue"));
 const navigation = forms.match(/<aside v-if="ShowPresentationSectionNavigation"[\s\S]*?<\/aside>/)?.[0];
 const heading = forms.match(/<header\s+v-if="ShowPresentationSectionHeader"[\s\S]*?<\/header>/)?.[0];
-assert.ok(navigation && heading);
+const fieldBlock = forms.match(/<component\s+v-for="block in GetRenderedFormBlocks[^]*?\r?\n\s*>/)?.[0];
+const fieldFragment = forms.match(/function FormFieldFragment\([^]*?\r?\n}/)?.[0];
+assert.ok(navigation && heading && fieldBlock && fieldFragment);
+const tableFormCss = ["styles/diy-form.scss", "styles/diy-form-table.scss"].map(name => {
+    const filename = path.join(formRoot, name);
+    const result = compileStyle({ source: sass(read(filename), filename), id: "data-v-table-fixture", scoped: true });
+    assert.deepEqual(result.errors, []);
+    return result.code;
+}).join("\n");
 const css = [
     read(path.join(client, "node_modules/element-plus/dist/index.css")),
     ...["styles/itdos.diy.scss", "styles/mci-design.scss", "styles/ui-density.scss"].map((name) => {
         const file = path.join(client, "src", name);
         return sass(read(file), file);
     }),
-    ...[...components.values()].map((component) => component.style),
+    ...[...components.values()].map((component) => component.style), tableFormCss,
     ...["styles/diy-form.scss", "styles/diy-form-full.global.scss"].map((name) => {
         const file = path.join(formRoot, name);
         return sass(read(file), file);
@@ -67,7 +76,9 @@ const bundle = await build({
         import Hint from "./src/views/form-engine/${files[0]}";
         import CollapseGroup from "./src/views/form-engine/${files[1]}";
         import FieldTabs from "./src/views/form-engine/${files[2]}";
+        import DiyInput from "./src/views/form-engine/${files[3]}";
         import { SafeHtmlDirective } from "./src/utils/safe-html.js";
+        import schema from "./src/views/form-engine/mixins/diy-form-schema.mixin.js";
         import { applyUiDensity } from "./src/utils/ui-density.js";
         import { formDescriptionAppearanceKey } from "./src/views/form-engine/utils/layout-description.js";
         import { buildFormPresentationSections, resolveFormPresentationConfig } from "./src/views/form-engine/form-presentation-runtime.js";
@@ -124,6 +135,61 @@ const bundle = await build({
         window.setFixtureTabType = (value) => { tabs.Config.FieldTabs.Type=value; };
         window.openFixtureConfig = (ref) => instance.$refs[ref].openConfig();
         window.readFixtureModes = () => [group.Config.CollapseGroup.DescriptionMode, tabs.Config.FieldTabs.DescriptionMode];
+
+        // 使用实际的分组插槽包裹方式与单行文本控件，夹具仅提供字段元数据和值。
+        ${fieldFragment}
+        window.mountFieldFixture = () => {
+            const product = { Id: "product", Name: "Product", Label: "商品名称", Component: "Text", Config: {}, _span: 24, _isShow: true };
+            const header = reactive({ Id: "group", Component: "CollapseGroup", Label: "商品资料", _isShow: true,
+                _collapseChildCount: 1, Config: { CollapseGroup: { Description: "商品基础信息" } } });
+            const value = reactive({ Product: "" });
+            const tabular = ref(true);
+            const rules = { Product: [{ required: true, message: "请输入[商品名称]", trigger: "blur" }] };
+            const fixture = createApp({
+                components: { DiyInput, CollapseGroup },
+                setup() {
+                    return {
+                        tab: { Name: "basic" }, product, header, value, rules, FormFieldFragment,
+                        UseTabularFormStyle: tabular,
+                        MatchesPresentationFieldSearch: () => true,
+                        setStyle: () => { tabular.value = !tabular.value; },
+                        GetRenderedTabFields: () => [header, { ...product, _isShow: !header._collapseCollapsed, _collapseGroupIndex: 0 }],
+                        validate: () => fixtureInstance.$refs.form.validate().catch(() => {})
+                    };
+                },
+                methods: { GetRenderedFormBlocks: schema.methods.GetRenderedFormBlocks },
+                template: ${JSON.stringify(`<div data-v-table-fixture class="itdos-diy-form diy-form--modern" :class="{ 'diy-form--table-style': UseTabularFormStyle }">
+                    <button @click="setStyle">切换样式</button>
+                    <el-form ref="form" :model="value" :rules="rules" status-icon>
+                        <el-row :class="{ 'diy-form-table-blocks': UseTabularFormStyle }">
+                            ${fieldBlock}
+                                <el-col v-for="field in block.fields" v-show="field._isShow" :key="field.Id" :span="24"
+                                    :class="field === header ? 'field_CollapseGroup collapse-group-header' : 'collapse-group-item collapse-group-row-first collapse-group-row-last collapse-group-row-start diy-modern-field-card'">
+                                    <div class="container-form-item">
+                                        <el-form-item v-if="field === header" class="hide-label is-field-container">
+                                            <CollapseGroup :field="field" :tabular="UseTabularFormStyle"
+                                                @callback-group-collapse-change="(_, collapsed) => header._collapseCollapsed = collapsed" />
+                                        </el-form-item>
+                                        <el-form-item v-else prop="Product" label-position="top" label="商品名称">
+                                            <DiyInput :field="field" :FormDiyTableModel="value" v-model="value.Product" />
+                                        </el-form-item>
+                                    </div>
+                                </el-col>
+                            </component>
+                        </el-row>
+                    </el-form>
+                    <button @click="validate">验证</button>
+                </div>`)}
+            });
+            fixture.config.idPrefix = "table-fixture";
+            fixture.config.globalProperties.DiyCommon = { IsNull: value => value == null || value === "", Tips() {} };
+            fixture.component("fa-icon", { template:"<span aria-hidden='true'>▪</span>" });
+            fixture.directive("safe-html", SafeHtmlDirective);
+            const root = document.createElement("div");
+            root.style.width = "min(320px, 100%)";
+            document.body.appendChild(root);
+            const fixtureInstance = fixture.use(ElementPlus).mount(root);
+        };
     ` },
     bundle: true, write: false, format: "iife", logLevel: "silent",
     alias: { "@": path.join(client, "src") },
@@ -148,7 +214,7 @@ after(async () => { await browser?.close(); });
 async function mount(options) {
     const page = await browser.newPage(options);
     try {
-        await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}\nbody{margin:12px}.diy-collapse-group,.diy-field-tabs{margin-bottom:8px}</style><div id="fixture"></div>`);
+        await page.setContent(`<meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}\nbody{margin:12px}#fixture .diy-collapse-group,#fixture .diy-field-tabs{margin-bottom:8px}</style><div id="fixture"></div>`);
         page.setDefaultTimeout(5000);
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         return page;
@@ -351,5 +417,65 @@ test("hover-only mode reveals the icon for the current field, group or tab witho
         assert.equal(await opacity(field), "1");
         await page.getByRole("tooltip").filter({ hasText: "附件格式说明" }).waitFor({ state: "visible" });
         assert.equal(await opacity(tabs), "0");
+    } finally { await page.close(); }
+});
+
+test("a narrow table form keeps validation, stacked labels and the group frame in place when expanded", async () => {
+    const page = await mount({ viewport: { width: 320, height: 780 } });
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    try {
+        await page.evaluate(() => window.mountFieldFixture());
+        const block = page.locator(".diy-form-table-group");
+        const group = block.locator(".diy-collapse-group__header");
+        const toggle = group.getByRole("button", { name: "商品资料", exact: true });
+        const field = block.locator(".collapse-group-item");
+        const input = field.getByRole("textbox", { name: "商品名称" });
+        const alert = field.getByRole("alert");
+        await input.waitFor();
+
+        const center = box => box.y + box.height / 2;
+        const count = await group.getByText("1 项", { exact: true }).boundingBox();
+        const arrow = await group.locator(".diy-collapse-group__arrow").boundingBox();
+        assert.ok(Math.abs(center(count) - center(arrow)) < 1);
+        const fieldBox = await field.boundingBox();
+        const headerBox = await group.boundingBox();
+        const blockBox = await block.boundingBox();
+        const headerGap = fieldBox.y - (headerBox.y + headerBox.height);
+        const footerGap = blockBox.y + blockBox.height - (fieldBox.y + fieldBox.height);
+        assert.ok(Math.abs(headerGap) <= 1, `header gap ${headerGap}px`);
+        assert.ok(Math.abs(footerGap) <= 1, `footer gap ${footerGap}px`);
+        const label = await field.locator(".el-form-item__label").boundingBox();
+        const content = await field.locator(".el-form-item__content").boundingBox();
+        assert.ok(label.y + label.height <= content.y + 1);
+        assert.ok(Math.abs(label.width - content.width) < 1);
+
+        await page.getByRole("button", { name: "验证", exact: true }).click();
+        await alert.waitFor();
+        assert.equal(await alert.textContent(), "请输入[商品名称]");
+        assert.equal(await input.getAttribute("aria-describedby"), await alert.getAttribute("id"));
+        const suffix = await alert.boundingBox();
+        const control = await field.locator(".el-input__wrapper").boundingBox();
+        const status = await field.locator(".el-input__validateIcon").boundingBox();
+        assert.ok(suffix.x > control.x && suffix.y >= control.y && suffix.y + suffix.height <= control.y + control.height);
+        assert.ok(suffix.x + suffix.width <= status.x && status.x + status.width <= control.x + control.width);
+        assert.ok(suffix.width < control.width / 2);
+        assert.equal(await field.locator(".el-form-item__error:visible").count(), 0);
+        assert.equal((await field.boundingBox()).height, fieldBox.height);
+        await input.fill("样例商品");
+        assert.equal(await input.inputValue(), "样例商品");
+        await input.press("Tab");
+        await alert.waitFor({ state: "hidden" });
+        assert.equal(await input.inputValue(), "样例商品");
+
+        await toggle.click();
+        await field.waitFor({ state: "hidden" });
+        await toggle.click();
+        await field.waitFor();
+        await page.getByRole("button", { name: "切换样式" }).click();
+        await page.locator(".itdos-diy-form.diy-form--modern .el-row > .el-col").first().waitFor();
+        assert.equal(await page.locator(".itdos-diy-form.diy-form--modern .el-row > .el-col").count(), 2);
+        assert.equal(await page.getByRole("textbox", { name: "商品名称" }).inputValue(), "样例商品");
+        assert.deepEqual(errors, []);
     } finally { await page.close(); }
 });

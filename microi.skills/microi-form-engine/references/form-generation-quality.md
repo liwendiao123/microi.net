@@ -36,7 +36,7 @@ MCP 对超过 64 字符报错，对 31–64 字符告警；规划和 dryRun 不�
 | Button | 行为、图标、预览可点击和 loading；提交业务调用授权接口，不能只生成外观按钮 |
 | Divider、CollapseGroup、Tabs | Divider 标签/图标；折叠组范围和字段数；字段 Tabs 存 `FieldTabs`，表级 Tabs 存 `diy_table.Tabs`；不让分组吞掉必填字段 |
 | Alert、StaticText、Html | 独立内容、主题、类型和显示来源；说明不是业务数据；HTML 需可信并净化 |
-| RichText | `RichText.Limit` 以及图片/视频/文件开关、大小、数量和压缩；私有正文不保存临时地址 |
+| RichText | `RichText.Height` 可选，使用 80–1200 的整数像素值；`RichText.Limit` 及媒体开关、大小、数量和压缩；私有正文保存稳定标识 |
 | CodeEditor | `CodeEditor.Language/Height/DisplayMode/ButtonText`；语言按实际内容选择，长配置可用 Dialog；保留 V8 代码 |
 | JsonTable | `JsonTable.Columns` 的 Key/Label/Component/Config、唯一列键、数据源、必填、只读和 JSON 存储；不能只生成空表控件 |
 | ImgUpload、FileUpload | `mediumtext`、公私桶、单/多文件、数量与大小；图片压缩/裁剪、文件媒体类型/Office/角色权限；角色 Id 来自当前租户 |

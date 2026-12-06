@@ -62,6 +62,7 @@ if(V8.Form.Phone.length != 11){
 
 ## 富文本 RichText
 >* 富文本编辑器支持图片、视频和普通文件附件，并在编辑器上方用一行紧凑摘要显示当前存储与大小策略。
+>* 在表单设计器中双击富文本字段，打开【富文本与附件配置】，将【默认高度（px）】设为 80 到 1200 之间的整数，再保存表单。该高度用于 PC 的正文编辑区与 HTML 源码编辑区。清空后恢复自动高度，查看时正文按内容展开。
 >* 控件配置可以统一选择公有桶或私有桶，并分别开关图片、视频、文件上传及设置单个大小、单次数量；图片还支持服务端压缩目标体积和最大宽度。旧字段没有这些配置时安全默认为私有桶，图片默认压缩到约 `500 KB`、最长边 `1920 px`。
 >* 官网公告、商品详情等需要被匿名网页直接读取的正文应由平台超级管理员显式配置 `Limit=false`；内部通知、合同说明等使用 `Limit=true`。普通交互式帐号不能用前端配置绕过后端强制私有策略。
 >* 私有正文不会把 30 分钟短效 URL 或 Token 保存进数据库，而是保存稳定对象标识；每次重新打开记录时，组件按当前菜单、表、记录和字段权限换取新的审计代理地址，所以旧临时地址过期不影响再次预览。外部网站不会获得这段权限上下文，因此要公开展示的正文必须使用公有桶。
@@ -72,6 +73,7 @@ if(V8.Form.Phone.length != 11){
 {
   "RichText": {
     "EditorProduct": "WangEditor",
+    "Height": 240,
     "Limit": false,
     "Image": {
       "Enabled": true,
@@ -653,7 +655,7 @@ PC 的前端 V8 按钮不会自动在小程序执行。需要小程序原生交�
 | Cascader / SelectTree / Department / Address / TreeCheckbox | `Lazy`、`Filterable`、`Value`、`Label`、`Children`、`ParentField`、`ParentFields`、`Multiple`、`EmitPath`、`TreeCheckbox.*` |
 | OpenTable / JoinForm / JoinTable | `OpenTable.BtnName`、`OpenTable.MultipleSelect`、`OpenTable.BeforeOpenV8`、`OpenTable.SubmitV8`、`JoinForm.*`、`JoinTable.*` |
 | CodeEditor / JsonTable / Html | `CodeEditor.Height`、`CodeEditor.DisplayMode=Inline/Dialog`、`JsonTable.Columns`、`JsonTable.Columns[].Config`、JSON/HTML 内容配置 |
-| RichText | `RichText.Limit`；`Image.Enabled/MaxSize/MaxCount/Preview/CompressMaxSize/CompressMaxWidth`；`Video.Enabled/MaxSize/MaxCount`；`File.Enabled/MaxSize/MaxCount/Accept` |
+| RichText | `RichText.Height`（编辑区默认高度，单位 px，空值为自动）；`RichText.Limit`；`Image.Enabled/MaxSize/MaxCount/Preview/CompressMaxSize/CompressMaxWidth`；`Video.Enabled/MaxSize/MaxCount`；`File.Enabled/MaxSize/MaxCount/Accept` |
 | Map / MapArea / Qrcode / FontAwesome / DevComponent | `MapCompany=System/AMap/Baidu/Tencent`（凭据只在“安全与服务接入”维护）；`Qrcode.DisplayWidth`、`Qrcode.ShowDownload`、`Qrcode.DownloadText`（二维码内容由 `DataAppend.Code` 提供）；图标类名；`DevComponentName`、`DevComponentPath` |
 
 `ImgUpload.Preview` 新配置默认开启；未配置时后端也按开启处理。展示图默认约 `500 KB`、最长边 `1920 px`，原图会先保存到 HDFS 私有桶。只有明确需要原始画质且已评估页面性能时才应关闭，列表、卡片和商品图不应关闭。

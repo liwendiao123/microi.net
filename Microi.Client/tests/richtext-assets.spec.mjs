@@ -13,12 +13,26 @@ import {
 test("legacy rich text fields safely default to private storage and compression", () => {
     const config = normalizeRichTextConfig({ EditorProduct: "WangEditor" });
 
+    assert.equal(config.Height, null);
     assert.equal(config.Limit, true);
     assert.equal(config.Image.Preview, true);
     assert.equal(config.Image.CompressMaxSize, 500);
     assert.equal(config.Image.CompressMaxWidth, 1920);
     assert.equal(config.Video.MaxSize, 200);
     assert.equal(config.File.MaxSize, 100);
+});
+
+test("rich text editing height is optional and bounded after saving and reopening", () => {
+    const config = normalizeRichTextConfig({ Height: "240", Limit: false });
+    const reopened = normalizeRichTextConfig(JSON.parse(JSON.stringify(config)));
+
+    assert.equal(reopened.Height, 240);
+    assert.equal(reopened.Limit, false);
+    for (const Height of [null, "", "240px", 0, -1, false, Infinity, []]) {
+        assert.equal(normalizeRichTextConfig({ Height }).Height, null);
+    }
+    assert.equal(normalizeRichTextConfig({ Height: 60 }).Height, 80);
+    assert.equal(normalizeRichTextConfig({ Height: 2000 }).Height, 1200);
 });
 
 test("explicit public storage and per-media limits are preserved", () => {

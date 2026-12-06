@@ -4,6 +4,7 @@
         class="diy-standard-form-banner"
         :class="{
             'is-tabular': tabular,
+            'is-compact': compact,
             'has-background-image': Boolean(resolvedBackgroundImage),
             'has-custom-background': Boolean(resolvedBackgroundImage || resolvedBackgroundCss),
             'has-metrics': metrics.length > 0
@@ -100,6 +101,7 @@ export default {
         tableRowId: { type: String, default: "" },
         recordPending: { type: Boolean, default: false },
         tabular: { type: Boolean, default: false },
+        compact: { type: Boolean, default: false },
         hostTitle: { type: String, default: "" },
         sysMenuId: { type: String, default: "" },
         getServerPath: { type: Function, default: null },
@@ -700,7 +702,8 @@ export default {
     }
 }
 
-.diy-standard-form-banner.is-tabular {
+.diy-standard-form-banner.is-tabular,
+.diy-standard-form-banner.is-compact {
     margin-bottom: var(--mci-space-2, 8px);
     border-radius: min(6px, var(--mci-shape-panel, 6px));
     box-shadow: none;

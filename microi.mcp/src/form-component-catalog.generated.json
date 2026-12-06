@@ -3,7 +3,7 @@
   "sourceHashFormat": "UTF-8 with LF newlines",
   "boundary": "PC 前端静态配置目录。designerFieldType 是历史设计器默认值，不是服务器允许的建模类型。configPaths 为源码静态路径，动态键、外部 API 语义及跨端支持须查看 sourceFiles 和责任 Skill。defaultConfig 是源码字面量，不是业务推荐值，也不能整体覆盖存量字段。",
   "sources": {
-    "Microi.Client/src/utils/diy.common.js": "1d02931df40605917267d95ce99a7ed6f5f8fc4326cae6fe10e81ab81ec883bf",
+    "Microi.Client/src/utils/diy.common.js": "76471e585902f3b48ffa23e9711e2ff769bc75e5b1b57962d06ec3633322565c",
     "Microi.Client/src/utils/file-role-permission.js": "3e802215aa5c6bb06fa389c1f68db9818d53906f3aa4c0c52cd3bfd5461ddd7c",
     "Microi.Client/src/utils/form-switch-value.js": "ca59354805ab14d16b11e6283287ec525b54fb592adef0acecc7748a8a39ad19",
     "Microi.Client/src/views/form-engine/diy-field-component/AiChatPanel.vue": "5699abfe2e9145be5a5e807940a9fe6f85336e2a3f37e2f28d445e805b31f19f",
@@ -16,7 +16,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-cascader.vue": "3ec248b0741eb233abccfe58d0b168c0e961f804fc2671ca1c0092ef1b3472ee",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-checkbox.vue": "8cd27ca705808acaedd1491722ce80a5c3b863e35d2b62a35714fec78ea029ca",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-code-editor.vue": "a457681d329c7e0c7bf775331e649fb50b52588813e7c85017e1c975bb27702e",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue": "1a35c2c12e30acf764f195341d06b5c2a35f516cb2c0c8463fb1a267e2d9791a",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-collapse-group.vue": "f7245abe9d0d4dba9c529a840c295bec042bda1ba16839f5398dfdf16ecd4cc8",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-colorpicker.vue": "d1ecf633c09adbf44a8b7785cbe3a87c040fce623a9e10bf22d215f21cef1f18",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-component-list.json": "6ec7e5672b574e27ae7c38a2871a79aa737cb10ad8a07a28d6d6183bac9dab28",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-datetime.vue": "39828ff48c5652c6495b9c9321ae42f756f7aa47ab361c36a82a495f6cd19c84",
@@ -31,7 +31,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-image-crop-dialog.vue": "b284c2c01e91e3fdfb99240fde7ef1ec5b03901267fda54a537727df8ecb2677",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-imgupload.vue": "087e01f18809f76a5cd4a46ea2709fece99c29f3dc10e85db64f772140f8b29c",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-input-number.vue": "5b624fbd17ec491960d8b1f25e6342451e09f87e1c4eb773245ea40ac04e7435",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-input.vue": "d94144893f581f09369178367cd09b0f09bd904b88735899a2df588bde537c2d",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-input.vue": "72b39aec6940f9e9e6acd20499270ae3f98045b4b2ea78407b4000d6f3e3d95a",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-joinform.vue": "699a3c793ea0bd422ddce1d883f7a1e7d734d305eaab6f5882a271528ab5b08a",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-jointable.vue": "e1c55902b19a081d7af9246c6ead8e13b365da3d37f42e3782636973e02afcf7",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-jsontable.vue": "a57bf53a6c5221ec86bfb4f715d3ec50c21d48dedcb975acce4e8faf7dd71e46",
@@ -41,14 +41,14 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-qrcode.vue": "9961e0dee3d1b4f492a774b3aad4009c6d5c070991854137ecbd4ffefc7f0727",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-radio.vue": "b23f2ac98d91c7a55df1d0bed7e0130a1ae57f956d95034badc933bd25455e60",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-rate.vue": "88c1f30504952e04ca0fdad0925612126ea823f8b28316c5fa750bea920a891d",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-richtext.vue": "c3a03d56027413c44fed60916aee4f12d5965c3911546a2df4eb98a37a92380c",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-richtext.vue": "3b1ecb77619cb7172df770ef3c1d4b3a9f80f459733ebf50ed067e901204a85f",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-select-tree.vue": "b431b0d098dc9dd75d0db96737254a559022550b3554676982ff648976795cbe",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-select.vue": "1d16d446f5413761a30cba332067c0198bc2e06e6b3dcf705c0f41926e26a6b9",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-slider.vue": "bef17d58be452a8b8aaee643354e46c720a23963011861c317e628e98096d01c",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-statictext.vue": "fcd6cedc763fe69606c93f95ce68086c694590ad2904f8b66cb90a7f2f6a39e5",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-switch.vue": "af49848a2e7462be598527d42aa42dbc3318c825a844b67f2ecddf0512493271",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-tablechild.vue": "0cd0631fa0b8a835d4e88258e74687252fb6374dac98bcbf06510e59f3cf3e8c",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue": "cb330c32ad7a4e98065b83e1660795ce4046a8417a0fc3dd1a6e6a549b951c1c",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-tabs.vue": "d172dd5f77c05426f6a9e3a0efe3958ca4fd53c88e221c7dab119db5b26b1ad4",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-taginput.vue": "bfbfd6a9d66ec5fe6c7b6d3b78926a00920e309fe610e6bcbad85f882eccdfd6",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-textarea.vue": "c5392da31ab0fbe5b62bd0ce3295a28b5f72aaa439bd40b929467bc35206aaeb",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-transfer.vue": "a40f506e0ba867d3972d99cfd3cff49f9ce12f76c8166d374e4a4faebec35b47",
@@ -60,7 +60,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/json-table-column-field-runtime.js": "54e484edd75db09a2ec9dbb50453b449c5ec9ef99ffff44f00cb86beaeee0e15",
     "Microi.Client/src/views/form-engine/diy-field-component/map-runtime.js": "11190408642dd643a09aedf53c8377b30721e93d4f4c9142b80e9fb1ef907856",
     "Microi.Client/src/views/form-engine/diy-field-component/paged-select-tree.vue": "5d93b9f51138d909e9cfe905d78d4ca17041a727c2a4fead45f2ed1c39ee0aca",
-    "Microi.Client/src/views/form-engine/diy-field-component/richtext-assets.js": "15a3c78d73fb82ae3d5b456883367f31a709baa0433fb815ef07ba55984a8320",
+    "Microi.Client/src/views/form-engine/diy-field-component/richtext-assets.js": "b19473045d0c08f05f1270c938407aa7e81363f89fae948970ee5fd082149066",
     "Microi.Client/src/views/form-engine/diy-field-component/select-tree-paging.js": "7079395c7a2941536415760c62e35d6a5e33b44ee31faf6fef45ad17a682a54a",
     "Microi.Client/src/views/form-engine/diy-field-component/shared/DiyDataSourceConfig.vue": "f6440f93ef230b9533ebf7be8265e71c854f06f0c76a14a52a79dad107d96b1a",
     "Microi.Client/src/views/form-engine/diy-field-component/shared/DiySimpleFieldConfigDialog.vue": "013e229a3049d46deef42b0fb72c3473d68b21c5c24a4e81db6257f664a76e71"
@@ -2665,6 +2665,7 @@
         "RichText.File.Enabled",
         "RichText.File.MaxCount",
         "RichText.File.MaxSize",
+        "RichText.Height",
         "RichText.Image",
         "RichText.Image.CompressMaxSize",
         "RichText.Image.CompressMaxWidth",
@@ -2683,6 +2684,7 @@
         "File.Enabled",
         "File.MaxCount",
         "File.MaxSize",
+        "Height",
         "Image.CompressMaxSize",
         "Image.CompressMaxWidth",
         "Image.Enabled",
@@ -2695,6 +2697,16 @@
         "Video.MaxSize"
       ],
       "settings": [
+        {
+          "binding": "configForm.Height",
+          "label": "默认高度（px）",
+          "editor": "el-input-number",
+          "min": 80,
+          "max": 1200,
+          "step": 1,
+          "source": "Microi.Client/src/views/form-engine/diy-field-component/diy-richtext.vue",
+          "configPath": "RichText.Height"
+        },
         {
           "binding": "configForm.Limit",
           "label": "",
@@ -2813,6 +2825,7 @@
       "defaultConfig": {
         "RichText": {
           "EditorProduct": "WangEditor",
+          "Height": null,
           "Limit": true,
           "Image": {
             "Enabled": true,

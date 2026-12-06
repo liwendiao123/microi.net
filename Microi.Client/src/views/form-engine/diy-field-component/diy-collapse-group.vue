@@ -22,7 +22,7 @@
                     <span v-if="showDescriptionHint" class="diy-collapse-group__hint">
                         <DiyFieldDescriptionHint label="折叠分组说明" :description="description" rich-text />
                     </span>
-                    <span v-if="showFieldCount" class="diy-collapse-group__count">{{ childCount }} 项</span>
+                    <span v-if="showFieldCount && !tabular" class="diy-collapse-group__count">{{ childCount }} 项</span>
                 </div>
                 <div
                     v-if="description"
@@ -31,10 +31,13 @@
                     v-safe-html="description"
                 ></div>
             </div>
-            <el-icon class="diy-collapse-group__arrow">
-                <ArrowRight v-if="isCollapsed" />
-                <ArrowDown v-else />
-            </el-icon>
+            <span class="diy-collapse-group__meta">
+                <span v-if="showFieldCount && tabular" class="diy-collapse-group__count">{{ childCount }} 项</span>
+                <el-icon class="diy-collapse-group__arrow" aria-hidden="true">
+                    <ArrowRight v-if="isCollapsed" />
+                    <ArrowDown v-else />
+                </el-icon>
+            </span>
         </div>
     </div>
 
@@ -141,6 +144,10 @@ const props = defineProps({
     LoadMode: {
         type: String,
         default: ""
+    },
+    tabular: {
+        type: Boolean,
+        default: false
     }
 });
 
@@ -309,6 +316,14 @@ defineExpose({
     &__icon-shell {
         flex: 0 0 auto;
         color: var(--group-color);
+    }
+
+    &__meta {
+        display: inline-flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: var(--mci-space-2, 8px);
+        white-space: nowrap;
     }
 
     &__arrow {

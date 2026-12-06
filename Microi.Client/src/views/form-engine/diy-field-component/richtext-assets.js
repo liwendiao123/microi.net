@@ -69,8 +69,11 @@ function normalizeMediaConfig(value, defaults) {
  */
 export function normalizeRichTextConfig(value) {
     const source = value && typeof value === "object" ? value : {};
+    const height = typeof source.Height === "number" || typeof source.Height === "string" ? Number(source.Height) : NaN;
     return {
         EditorProduct: source.EditorProduct || "WangEditor",
+        // 无有效高度时仍由编辑器按原有方式排版。
+        Height: Number.isFinite(height) && height > 0 ? Math.min(1200, Math.max(80, Math.round(height))) : null,
         Limit: toBoolean(source.Limit, true),
         Image: normalizeMediaConfig(source.Image, {
             Enabled: true,

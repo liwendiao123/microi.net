@@ -33,6 +33,7 @@
                 :mode="mode"
                 v-model="editorValue"
                 class="richtext-wysiwyg"
+                :style="editorHeightStyle"
                 @onCreated="handleCreated"
                 @onChange="handleChange"
                 @onDestroyed="handleDestroyed"
@@ -44,6 +45,7 @@
             <textarea
                 v-show="sourceCodeVisible"
                 class="richtext-source-code"
+                :style="editorHeightStyle"
                 :disabled="privateAssetsResolving"
                 :value="sourceCodeValue"
                 spellcheck="false"
@@ -86,6 +88,18 @@
         class="richtext-config-dialog"
     >
         <el-form label-position="top" size="default" class="richtext-config-form">
+            <el-form-item label="默认高度（px）" class="richtext-height-setting">
+                <el-input-number
+                    v-model="configForm.Height"
+                    :min="80"
+                    :max="1200"
+                    :step="1"
+                    :value-on-clear="null"
+                    controls-position="right"
+                    placeholder="自动"
+                />
+                <div class="form-item-tip">设置正文编辑区高度，留空沿用自动高度。</div>
+            </el-form-item>
             <section class="richtext-storage-card">
                 <div>
                     <div class="richtext-config-heading">统一存储范围</div>
@@ -353,6 +367,9 @@ const runtimeUrlMarkers = new Map();
 const uploadedRuntimeUrls = new Map();
 let hydrationVersion = 0;
 const richTextConfig = computed(() => normalizeRichTextConfig(props.field?.Config?.RichText));
+const editorHeightStyle = computed(() => richTextConfig.value.Height == null
+    ? undefined
+    : { height: `${richTextConfig.value.Height}px` });
 let uploadsDisposed = false;
 let applyingHydration = false;
 let hydrationEditorLock = null;
@@ -902,16 +919,16 @@ defineExpose({
 }
 
 .richtext-policy-bar {
-    min-height: 38px;
+    min-height: calc(28px * var(--mci-ui-scale, 1));
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 6px;
-    padding: 6px 10px;
+    gap: 4px;
+    padding: 3px 8px;
     color: var(--el-text-color-secondary);
     background: var(--el-fill-color-lighter);
     border-bottom: 1px solid var(--el-border-color-lighter);
-    font-size: 12px;
+    font-size: max(11px, calc(11px * var(--mci-ui-scale, 1)));
 }
 
 .richtext-policy-bar__title {
@@ -923,8 +940,8 @@ defineExpose({
 .richtext-policy-chip {
     display: inline-flex;
     align-items: center;
-    min-height: 22px;
-    padding: 1px 8px;
+    min-height: calc(18px * var(--mci-ui-scale, 1));
+    padding: 0 6px;
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 999px;
     background: var(--el-bg-color);
@@ -944,12 +961,39 @@ defineExpose({
 }
 
 .richtext-toolbar {
+    --richtext-tool-height: max(26px, calc(28px * var(--mci-ui-scale, 1)));
     border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.richtext-toolbar :deep(.w-e-bar-item) {
+    height: var(--richtext-tool-height);
+    padding: 2px 1px;
+}
+
+.richtext-toolbar :deep(.w-e-bar-item button) {
+    height: 100%;
+    min-width: calc(var(--richtext-tool-height) - 4px);
+    padding: 0 4px;
+    font-size: max(11px, calc(12px * var(--mci-ui-scale, 1)));
+}
+
+.richtext-toolbar :deep(.w-e-bar-item button svg) {
+    width: calc(12px * var(--mci-ui-scale, 1));
+    height: calc(12px * var(--mci-ui-scale, 1));
+}
+
+.richtext-toolbar :deep(.w-e-bar-divider) {
+    height: var(--richtext-tool-height);
+    margin-inline: 2px;
 }
 
 .richtext-wysiwyg {
     height: 400px;
     overflow-y: hidden;
+}
+
+.richtext-wysiwyg :deep(.w-e-text-container) {
+    font-size: var(--mci-ui-base-font, 14px);
 }
 
 .richtext-source-code {
@@ -1008,6 +1052,20 @@ defineExpose({
     display: flex;
     flex-direction: column;
     gap: 12px;
+}
+
+.richtext-height-setting {
+    margin-bottom: 0;
+}
+
+.richtext-height-setting .form-item-tip {
+    margin-inline-start: 10px;
+}
+
+@media (pointer: coarse) {
+    .richtext-toolbar {
+        --richtext-tool-height: var(--mci-touch-target, 44px);
+    }
 }
 
 :global(.el-dialog.richtext-config-dialog.mci-field-config-dialog),

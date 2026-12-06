@@ -165,6 +165,7 @@
                                     <DiyDevComponentSourceInfo v-if="CurrentDiyFieldModel.Component === 'DevComponent'" :field="CurrentDiyFieldModel" />
                                     <DiyForm
                                         ref="diyform_diy_field"
+                                        compact-banner
                                         :LoadMode="''"
                                         :RawMetadata="true"
                                         :FormMode="'Edit'"
@@ -213,6 +214,7 @@
                                 >
                                     <DiyForm
                                         ref="diyform_diy_table"
+                                        compact-banner
                                         :LoadMode="''"
                                         :RawMetadata="true"
                                         :FormMode="'Edit'"
@@ -314,6 +316,7 @@
                 <DiyDevComponentSourceInfo v-if="CurrentDiyFieldModel.Component === 'DevComponent'" :field="CurrentDiyFieldModel" />
                 <DiyForm
                     ref="diyform_diy_field_dialog"
+                    compact-banner
                     :LoadMode="''"
                     :RawMetadata="true"
                     :FormMode="'Edit'"
