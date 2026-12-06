@@ -45,7 +45,7 @@ export const bootstrapApplicationOnlyFields = {
   // 企业目录身份是可选应用的内部状态；启动恢复仍保留其物理列和运行时校验。
   sys_user: ['LoginWallpaper', 'ThemeMaterial', 'PwdChangeRequired', 'PwdRevision', 'EnterpriseDirectoryOnly'],
   sys_role: ['RoleTablePermissionSection', 'RoleMcpPermissionSection'],
-  sys_menu: ['HideFormFieldSearch', 'HideFormRecordSearch'],
+  sys_menu: ['HideFormFieldSearch', 'HideFormRecordSearch', 'HideFormRecordCount'],
   diy_field: ['TableAlign'],
   diy_table: [
     'FieldDescriptionMode', 'FormOpenHeight', 'FormStyle',

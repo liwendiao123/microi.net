@@ -7,9 +7,9 @@ const webosIconReleaseTime = '2026-09-02 12:05:00';
 const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
-const moduleFormSearchReleaseTime = '2026-12-06 00:13:23';
-const moduleFormSearchTitle = '增加表单搜索独立开关';
-const moduleFormSearchContent = '模块设计新增隐藏表单字段搜索和隐藏表单数据搜索切换两个独立开关。默认继续显示搜索，开启后仅影响当前模块的表单工具栏。';
+const moduleFormCountReleaseTime = '2026-12-06 13:15:30';
+const moduleFormCountTitle = '支持隐藏表单数据总数统计';
+const moduleFormCountContent = '模块设计新增隐藏表单数据总数统计。开启后隐藏表单工具栏的记录总数，记录搜索、切换和列表分页照常使用。';
 const releaseSourceSyncTime = '2026-12-06 03:16:22';
 const releaseSourceSyncContent = '同步已发布平台服务的运行产物与本版 CDN 后台任务源码清单。';
 
@@ -45,12 +45,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-05 22:36:11"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.13",
+  "version": "v8.4.14",
   "serverMinVersion": "9.0.5",
-  "title": moduleFormSearchTitle,
+  "title": moduleFormCountTitle,
   "changeType": "Feature",
-  "content": moduleFormSearchContent,
-  "releaseTime": moduleFormSearchReleaseTime
+  "content": moduleFormCountContent,
+  "releaseTime": moduleFormCountReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
   "version": "v9.3.9",
@@ -62,13 +62,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.66",
+  "version": "v8.8.67",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": moduleFormSearchTitle,
+  "title": moduleFormCountTitle,
   "changeType": "Feature",
-  "content": moduleFormSearchContent,
-  "releaseTime": moduleFormSearchReleaseTime
+  "content": moduleFormCountContent,
+  "releaseTime": moduleFormCountReleaseTime
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

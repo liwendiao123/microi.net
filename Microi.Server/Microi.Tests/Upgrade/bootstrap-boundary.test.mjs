@@ -210,6 +210,20 @@ test('模块表单搜索开关由模块应用交付，启动保留实体列和�
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
 });
 
+test('模块记录总数开关的管理字段不会进入最小启动恢复包', async () => {
+  const {buildBootstrapPackage, isBootstrapApplicationOnlyField} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
+  const field = {Name: 'HideFormRecordCount', Component: 'Switch', Type: 'int'};
+  assert.equal(isBootstrapApplicationOnlyField('sys_menu', field), true);
+  assert.equal(isBootstrapApplicationOnlyField('sys_config', field), false);
+
+  const model = buildBootstrapPackage();
+  const menu = model.DiyTables.find(row => row.Name.toLowerCase() === 'sys_menu');
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.module-engine.json')));
+  assert.equal(model.DiyFields.some(row => row.TableId === menu.Id && row.Name === field.Name), false);
+  assert.equal(model.PhysicalColumns.some(row => row.TABLE_NAME.toLowerCase() === 'sys_menu' && row.COLUMN_NAME === field.Name),
+    full.PhysicalColumns.some(row => row.TABLE_NAME.toLowerCase() === 'sys_menu' && row.COLUMN_NAME === field.Name));
+});
+
 test('首次改密状态和运行卡片保留空库物理契约，管理界面由责任应用交付', () => {
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));
   for (const [owner, table, fields] of [
