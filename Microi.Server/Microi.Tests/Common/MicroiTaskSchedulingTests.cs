@@ -171,6 +171,42 @@ public class MicroiTaskSchedulingTests
     }
 
     [Fact]
+    public void IdleOfficialCdnSweepDoesNotExcludeManualRunsRulesOrOtherTenantJobs()
+    {
+        var group = MicroiQuartzScheduledTask.GetTenantGroup("ready");
+        var custom = MicroiQuartzScheduledTask.GetTenantGroup("custom");
+        IJobDetail Create(string name, string jobGroup, string apiEngineKey, string? parameters)
+        {
+            var job = JobBuilder.Create<MicroiApiEngineJob>().WithIdentity(name, jobGroup)
+                .UsingJobData(MicroiJobConst.OsClient, "ready").UsingJobData(MicroiJobConst.ApiEngineKey, apiEngineKey);
+            if (parameters != null) job.UsingJobData(MicroiJobConst.JobParam, parameters);
+            return job.Build();
+        }
+        Assert.True(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", null), "ready"));
+        Assert.True(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", "{}"), "ready"));
+        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", """{"RuleId":"rule"}"""), "ready"));
+        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "tenant-worker", null), "ready"));
+        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", "default_group", "mci-cdn-worker", null), "ready"));
+        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", custom, "mci-cdn-worker", null), "ready"));
+
+        var selection = new MicroiTaskSchedulingSelection(new() { ["ready"] = false, ["custom"] = false },
+            new[] { "legacy-custom" }, new[] { group });
+        using (MicroiTaskSchedulingPolicy.Enter(selection))
+        {
+            foreach (var sql in new MySqlProbe().Queries())
+            {
+                Assert.Contains("NOT (", sql);
+                Assert.Contains($"JOB_GROUP IN ('{group}')", sql);
+                Assert.Contains("JOB_NAME='mci-cdn-security-tick'", sql);
+                Assert.Contains(custom, sql);
+                Assert.Contains("legacy-custom", sql);
+                // 手动触发与崩溃恢复的触发器名不同，继续由 Quartz 处理。
+                Assert.Contains("TRIGGER_NAME='mci-cdn-security-tick'", sql);
+            }
+        }
+    }
+
+    [Fact]
     public void SkipObservation_DoesNotAdvanceTrigger_AndDeduplicatesAcrossNodes()
     {
         var from = new DateTimeOffset(2026, 9, 8, 1, 0, 0, TimeSpan.Zero);
