@@ -23,9 +23,14 @@ import {
 export default {
     methods: {
         GetListFormMetadataContext() {
-            if (this._isDestroyed || this.IsTableChild() || this.PropsEmbedded || this.PropsIsJoinTable || this.PropsTableType === "OpenTable"
+            if (this._isDestroyed || (this.IsTableChild() && (!this.TableChildAuth || this.ParentFormLoadFinish === false))
+                || this.PropsEmbedded || this.PropsIsJoinTable
+                || (this.PropsTableType === "OpenTable" && !this.PropsIsTableChildPopup)
                 || this.IsTrashMode || this.LoadMode === "Design") return null;
             return standardFormMetadataContext(this, []);
+        },
+        CancelListFormPrefetch() {
+            formMetadataCache.cancelPrefetch(this._listFormPrefetchOwner);
         },
         GetListFormPreviewRow(rowId, context) {
             const source = this._listFormPreviewSource;
@@ -403,10 +408,14 @@ export default {
             this.ModuleResolvedFieldAccess = null;
             var self = this;
             const language = self.DiyCommon.GetCurrentLang();
-            const sameLanguage = () => language === self.DiyCommon.GetCurrentLang();
             var contextVersion = Object.prototype.hasOwnProperty.call(param, "ContextVersion")
                 ? Number(param.ContextVersion || 0)
                 : Number(self._moduleContextVersion || 0);
+            const moduleIdentity = () => JSON.stringify([self.TableId, self.SysMenuId, self.TableChildAuth]);
+            const identity = moduleIdentity();
+            const isCurrent = () => !self._isDestroyed && self.ParentFormLoadFinish !== false
+                && language === self.DiyCommon.GetCurrentLang()
+                && contextVersion === Number(self._moduleContextVersion || 0) && identity === moduleIdentity();
             const hasSeparatePageTabHost = Boolean(self.PageTabHostSysMenuId)
                 && String(self.PageTabHostSysMenuId) !== String(self.SysMenuId);
             const refreshPageTabHost = param.EstablishPageTabHost === true
@@ -458,7 +467,7 @@ export default {
                 // 同时获取 SysMenuModel、DiyTableModel、DiyFieldList。跨模块 PageTabs
                 // 会产生并行上下文请求，只有最新版本允许提交到当前实例。
                 var results = await self.DiyCommon.PostAllAsync(params);
-                if (!sameLanguage() || contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
+                if (!isCurrent()) {
                     return { Ok: false, Stale: true };
                 }
                 if (self.DiyCommon.Result(results[0]) && self.DiyCommon.Result(results[1])) {
@@ -478,7 +487,7 @@ export default {
                                 && String(self.SysMenuId || "") !== String(self.PageTabHostSysMenuId || "")),
                         PageTabName: param.PageTabName
                     });
-                    if (!sameLanguage() || contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
+                    if (!isCurrent()) {
                         return { Ok: false, Stale: true };
                     }
                     var selectedTab = menuState && menuState.PageTabModel;
@@ -499,8 +508,12 @@ export default {
                     self.GetDiyFieldAfter(results[2]);
 
                     // 补充加载SearchFieldIds引用但DiyFieldList中缺失的表字段
-                    await self.EnsureSearchFieldsLoaded();
-                    if (!sameLanguage() || contextVersion !== Number(self._moduleContextVersion || 0) || self._isDestroyed) {
+                    // 已经返回的表字段不会因补取同一张表而包含失效的字段 ID。
+                    const loadedTables = results[2]?.Code === 1 && Array.isArray(results[2].Data)
+                        ? [self.TableId, ...results[2].Data.map(field => field?.TableId)]
+                        : [];
+                    await self.EnsureSearchFieldsLoaded(loadedTables, isCurrent);
+                    if (!isCurrent()) {
                         return { Ok: false, Stale: true };
                     }
 
@@ -525,7 +538,7 @@ export default {
                 self.pageTabSwitching = false;
                 return { Ok: false, Error: "Module metadata request failed" };
             } catch (error) {
-                if (contextVersion === Number(self._moduleContextVersion || 0)) {
+                if (isCurrent()) {
                     self.moduleShellLoading = false;
                     self.pageTabSwitching = false;
                 }
@@ -744,8 +757,9 @@ export default {
             if (self._currentAbortController) {
                 self._currentAbortController.abort();
             }
-            self._currentAbortController = new AbortController();
-            const abortSignal = self._currentAbortController.signal;
+            self._currentAbortController = null;
+            const previousPreviewSource = self._listFormPreviewSource;
+            self._listFormPreviewSource = null;
 
             // 🔥 移动端追加模式不显示加载状态，避免骨架屏闪烁
             if (!(isAppendMode && self.diyStore.IsPhoneView)) {
@@ -766,6 +780,9 @@ export default {
                 self.tableLoading = false;
                 return;
             }
+            const controller = new AbortController();
+            self._currentAbortController = controller;
+            const abortSignal = controller.signal;
             if (recParam) {
                 if (recParam.SearchCheckbox) {
                     self.SearchCheckbox = recParam.SearchCheckbox;
@@ -998,19 +1015,29 @@ export default {
                 param._Where = normalizeMixedWhereList(param._Where);
             }
             const requestLanguage = self.DiyCommon.GetCurrentLang();
-            self.DiyCommon.Post(
+            const requestIdentity = () => JSON.stringify([self.TableId, self.SysMenuId, self.TableChildAuth]);
+            const identity = requestIdentity();
+            const requestIsCurrent = () => !abortSignal.aborted && !self._isDestroyed
+                && self.ParentFormLoadFinish !== false && self._paginationVersion === currentVersion
+                && requestLanguage === self.DiyCommon.GetCurrentLang() && identity === requestIdentity();
+            const finishRequest = failed => {
+                if (self._currentAbortController === controller) self._currentAbortController = null;
+                if (!requestIsCurrent()) return;
+                self.tableLoading = false;
+                if (failed && isAppendMode) self.mobileLoadingMore = false;
+            };
+            const extendsPreviewRows = !isAppendMode || (previousPreviewSource?.rows === self.DiyTableRowList
+                && previousPreviewSource?.scope === formContext?.scope && previousPreviewSource?.key === formContext?.key);
+            self.DiyCommon.Post({
                 url,
-                param,
-                async function (result) {
-                    // ========== 内存优化：检查组件是否已销毁或版本号不匹配 ==========
-                    if (self._isDestroyed || self._paginationVersion !== currentVersion
-                        || requestLanguage !== self.DiyCommon.GetCurrentLang()) {
-                        return;
-                    }
-
-                    self.tableLoading = false;
-
-                    if (self.DiyCommon.Result(result)) {
+                data: param,
+                dataType: paramType,
+                signal: abortSignal,
+                error: () => finishRequest(true),
+                async success(result) {
+                    let loaded = false;
+                    try {
+                        if (!requestIsCurrent() || !self.DiyCommon.Result(result)) return;
                         self.ModuleResolvedFieldAccess = result.DataAppend?.FieldAccess || null;
                         console.log('[数据加载调试] 返回数据条数:', result.Data?.length, '总数:', result.DataCount);
                         console.log('[数据加载调试] isAppendMode:', isAppendMode, 'IsPhoneView:', self.diyStore.IsPhoneView);
@@ -1142,7 +1169,10 @@ export default {
                             } catch (error) {
                                 console.warn("[AppStore] apply local install state failed", error);
                             }
+                            if (!requestIsCurrent()) return;
                         }
+
+                        self.tableLoading = false;
 
                         // 先设置总数（但不设置数据，等V8处理完再一次性显示）
                         // 如果不是追加模式，更新总数
@@ -1174,11 +1204,16 @@ export default {
                                 item => item && String(item.FkId || "").toLowerCase() === menuId
                             );
 
-                            // 初始化共享V8
-                            var sharedV8 = self.DiyCommon.InitV8CodeSync({}, self.$router);
-                            sharedV8.EventName = "V8BtnLimit";
+                            // 静态按钮只需权限检查。有显隐脚本时继续按原顺序共用逐行 V8 上下文。
+                            const hasRowButtonScript = moreBtnsOutTemplate.concat(moreBtnsInTemplate)
+                                .some(btn => !self.DiyCommon.IsNull(btn.V8CodeShow));
+                            const sharedV8 = hasRowButtonScript
+                                ? self.DiyCommon.InitV8CodeSync({}, self.$router) : {};
                             sharedV8._cachedRoleLimit = cachedRoleLimit;
-                            self.SetV8DefaultValue(sharedV8);
+                            if (hasRowButtonScript) {
+                                sharedV8.EventName = "V8BtnLimit";
+                                self.SetV8DefaultValue(sharedV8);
+                            }
                             if (!self.DiyCommon.IsNull(self.SysMenuModel.AddCodeShowV8)) {
                                 self.IsVisibleAdd = self.LimitMoreBtn1Sync(self.SysMenuModel.AddCodeShowV8, {}, "AddCodeShowV8");
                             }
@@ -1200,13 +1235,12 @@ export default {
                                 var rowBtnsOut = moreBtnsOutTemplate.map(btn => ({ ...btn }));
                                 var rowBtnsIn = moreBtnsInTemplate.map(btn => ({ ...btn }));
 
-                                // 为每行更新Form属性
-                                var form = { ...row };
-                                // sharedV8.Form = self.DeleteFormProperty(form);
-                                sharedV8.Form = form;
-                                sharedV8.FormSet = (fieldName, value) => self.FormSet(fieldName, value, row);
-                                sharedV8.OpenForm = (r, type) => self.OpenDetail(r, type, true);
-                                sharedV8.OpenFormWF = (r, type, wfParam) => self.OpenDetail(r, type, true, true, wfParam);
+                                if (hasRowButtonScript) {
+                                    sharedV8.Form = { ...row };
+                                    sharedV8.FormSet = (fieldName, value) => self.FormSet(fieldName, value, row);
+                                    sharedV8.OpenForm = (r, type) => self.OpenDetail(r, type, true);
+                                    sharedV8.OpenFormWF = (r, type, wfParam) => self.OpenDetail(r, type, true, true, wfParam);
+                                }
 
                                 if (!self.DiyCommon.IsNull(self.SysMenuModel.DetailCodeShowV8)) {
                                     row.IsVisibleDetail = self.LimitMoreBtn1Sync(self.SysMenuModel.DetailCodeShowV8, row, "DetailCodeShowV8");
@@ -1364,18 +1398,22 @@ export default {
                             self.NotSaveField = result.DataAppend.NotSaveField;
                         }
 
-                        const listIsCurrent = () => !self._isDestroyed && !self._moduleViewDeactivated
-                            && self._paginationVersion === currentVersion && self.$route.path === listRoute
+                        const canWarmForm = () => !self._isDestroyed && !self._moduleViewDeactivated
+                            && self.ParentFormLoadFinish !== false && self.$route.path === listRoute
                             && formContext?.tableId === String(self.TableId) && formContext?.menuId === String(self.SysMenuId)
                             && formContext.current();
-                        if (listIsCurrent()) {
+                        if (requestIsCurrent() && canWarmForm()) {
                             // 只有本次正常列表返回的数据可作为投影来源；不会为每条记录复制快照。
-                            self._listFormPreviewSource = standardRows
+                            self._listFormPreviewSource = standardRows && extendsPreviewRows
                                 ? { scope: formContext.scope, key: formContext.key, rows: self.DiyTableRowList }
                                 : null;
-                            if (recParam?.WarmFormMetadata === true) {
+                            const isRelatedList = formContext.childAuth || self.PropsIsTableChildPopup;
+                            const shouldWarm = isRelatedList ? standardRows && result.Data?.length > 0 : recParam?.WarmFormMetadata === true;
+                            if (shouldWarm) {
                                 self.$nextTick(() => {
-                                    if (listIsCurrent()) formMetadataCache.prefetch(formContext, listIsCurrent);
+                                    if (!requestIsCurrent() || !canWarmForm()) return;
+                                    self._listFormPrefetchOwner ||= Symbol();
+                                    formMetadataCache.prefetch(formContext, canWarmForm, self._listFormPrefetchOwner);
                                 });
                             }
                         }
@@ -1388,12 +1426,14 @@ export default {
                         if (formDataId && recParam && recParam.IsInit && !self.IsTableChild()) {
                             self.OpenDetail({ Id: formDataId }, "View", true);
                         }
+                        loaded = true;
+                    } catch (error) {
+                        if (requestIsCurrent()) console.error("[DiyTable] 列表数据处理失败", error);
+                    } finally {
+                        finishRequest(!loaded);
                     }
-                },
-                null,
-                null,
-                paramType
-            );
+                }
+            });
         },
         InputGetDiyTableRow(obj) {
             this.DebounceGetDiyTableRow(obj, this);

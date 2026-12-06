@@ -153,13 +153,14 @@ export default {
          * 当SearchFieldIds引用了JoinTable或其他表的字段，而GetDiyFieldByDiyTables未返回时，
          * 此方法会额外请求缺失表的字段并追加到DiyFieldList中
          */
-        async EnsureSearchFieldsLoaded() {
+        async EnsureSearchFieldsLoaded(loadedTableIds = [], isCurrent = () => !this._isDestroyed) {
             var self = this;
             if (!self.SearchFieldIds || self.SearchFieldIds.length === 0) return;
             if (!self.DiyFieldList) return;
 
             // 收集DiyFieldList中已有的字段Id集合
             var loadedFieldIds = new Set(self.DiyFieldList.map(function (f) { return f.Id; }));
+            const loadedTables = new Set(loadedTableIds.filter(Boolean).map(id => String(id).toLowerCase()));
 
             // 收集SearchFieldIds中引用但DiyFieldList中缺失的TableId
             var missingTableIds = [];
@@ -168,8 +169,9 @@ export default {
                 if (!item || typeof item === 'string') return;
                 var fieldId = item.Id;
                 var tableId = item.TableId;
-                if (fieldId && !loadedFieldIds.has(fieldId) && tableId && !missingTableIdSet.has(tableId)) {
-                    missingTableIdSet.add(tableId);
+                const key = String(tableId || "").toLowerCase();
+                if (fieldId && !loadedFieldIds.has(fieldId) && key && !loadedTables.has(key) && !missingTableIdSet.has(key)) {
+                    missingTableIdSet.add(key);
                     missingTableIds.push(tableId);
                 }
             });
@@ -182,6 +184,7 @@ export default {
                     TableIds: missingTableIds,
                     SysMenuId: self.SysMenuId
                 }));
+                if (!isCurrent()) return;
                 if (result && self.DiyCommon.Result(result, false) && Array.isArray(result.Data)) {
                     result.Data.forEach(function (field) {
                         // 避免重复添加
@@ -203,7 +206,7 @@ export default {
                     self.DiyCommon.SetFieldsData(searchDataSourceFields, null, self.TableChildAuth);
                 }
             } catch (e) {
-                console.warn('[DiyTable] 补充加载搜索字段失败:', e);
+                if (isCurrent()) console.warn('[DiyTable] 补充加载搜索字段失败:', e);
             }
         },
         GetDiyField() {

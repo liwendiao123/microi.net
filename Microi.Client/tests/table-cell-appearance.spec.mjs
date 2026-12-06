@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { compileTemplate, compileStyle, parse } from "@vue/compiler-sfc";
-import { compile, createSSRApp } from "vue";
+import { compile, computed, createSSRApp, reactive } from "vue";
 import { renderToString } from "@vue/server-renderer";
 import { localizeCompletedStatus } from "../src/views/form-engine/form-view-blocks/module-presentation-runtime.js";
 
@@ -14,14 +14,16 @@ function mixin(path) {
 const presentation = mixin("../src/views/form-engine/mixins/diy-table-presentation.mixin.js");
 const schema = mixin("../src/views/form-engine/mixins/diy-table-schema.mixin.js");
 function context() {
-    const result = {
+    const result = reactive({
         DiyCommon: { IsNull: value => value === undefined || value === null || value === "" },
         DiyFieldList: [], ShowDiyFieldList: [], PresentationListColumns: [],
         isMuban: field => field.Template === true
-    };
+    });
     for (const methods of [schema.methods, presentation.methods]) {
         for (const [key, value] of Object.entries(methods)) result[key] = value.bind(result);
     }
+    const resolved = computed(() => presentation.computed.PresentationListColumnFields.call(result));
+    Object.defineProperty(result, "PresentationListColumnFields", { get: () => resolved.value });
     return result;
 }
 
@@ -37,14 +39,32 @@ test("composite trailing fields hide blank display values and preserve zero, fal
     for (const value of [0, false, "现场管理资料01", ["A", "B"], { Label: "现场管理资料01" }]) {
         assert.equal(ctx.GetVisibleListColumnTrailingFields(main, { Extra: value }).length, 1, JSON.stringify(value));
     }
-    extra.AsName = "ExtraAlias";
+    ctx.DiyFieldList[1].AsName = "ExtraAlias";
     assert.equal(ctx.GetVisibleListColumnTrailingFields(main, { ExtraAlias: false }).length, 1);
-    extra.Component = "MultipleSelect";
-    extra.Config = { SelectLabel: "Name", SelectSaveField: "Id" };
+    ctx.DiyFieldList[1].Component = "MultipleSelect";
+    ctx.DiyFieldList[1].Config = { SelectLabel: "Name", SelectSaveField: "Id" };
     for (const value of [[], "[]", [{ Id: "a", Name: " " }]]) {
         assert.equal(ctx.GetVisibleListColumnTrailingFields(main, { ExtraAlias: value }).length, 0);
     }
     assert.equal(ctx.GetVisibleListColumnTrailingFields(main, { ExtraAlias: [{ Id: "a", Name: "名称" }] }).length, 1);
+});
+
+test("composite columns resolve field metadata once across a 200-row page and refresh when fields change", () => {
+    const ctx = context();
+    const main = { Id: "name", Name: "Name" };
+    ctx.DiyFieldList = [main, { Id: "line", Name: "Line" }, { Id: "extra", Name: "Extra" }];
+    ctx.PresentationListColumns = [{ Field: "Name", Lines: ["Line"], TrailingFields: ["Extra"] }];
+    const resolve = ctx.ResolvePresentationField;
+    let lookups = 0;
+    ctx.ResolvePresentationField = field => { lookups++; return resolve(field); };
+    for (let row = 0; row < 200; row++) {
+        assert.equal(ctx.GetListColumnLines(main)[0].Name, "Line");
+        assert.equal(ctx.GetVisibleListColumnTrailingFields(main, { Extra: row }).length, 1);
+    }
+    assert.equal(lookups, 3);
+    ctx.DiyFieldList[2].AsName = "ExtraAlias";
+    assert.equal(ctx.GetVisibleListColumnTrailingFields(main, { ExtraAlias: false })[0].AsName, "ExtraAlias");
+    assert.equal(lookups, 6);
 });
 
 test("empty template output is hidden while complete templated visuals keep their own markup", () => {

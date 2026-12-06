@@ -854,6 +854,7 @@ export default {
     deactivated() {
         var self = this;
         self._moduleViewDeactivated = true;
+        self.CancelListFormPrefetch();
         console.log('%c[DiyTableRowlist] ========== deactivated 被触发 ==========', 'color: orange; font-size: 13px; font-weight: bold');
 
         // 保存当前滚动位置（移动端）

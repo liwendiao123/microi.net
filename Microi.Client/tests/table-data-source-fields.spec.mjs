@@ -62,6 +62,32 @@ test("keeps every primary-table field but filters unrelated joined-table data so
     );
 });
 
+test("supplemental search metadata skips covered tables and discards stale cross-table responses", async () => {
+    const source = fs.readFileSync(path.join(clientRoot, "src/views/form-engine/mixins/diy-table-schema.mixin.js"), "utf8");
+    const ast = parse(source, { sourceType: "module" });
+    const methods = ast.program.body.find(n => n.type === "ExportDefaultDeclaration").declaration.properties
+        .find(n => n.key.name === "methods").value.properties;
+    const node = methods.find(n => n.key.name === "EnsureSearchFieldsLoaded");
+    const { EnsureSearchFieldsLoaded } = vm.runInNewContext(`({${source.slice(node.start, node.end)}})`, { selectTableDataSourceFields });
+    const state = {
+        TableId: "main", SysMenuId: "menu", SysMenuModel: {}, DiyFieldList: [],
+        SearchFieldIds: [{ Id: "deleted", TableId: "MAIN" }, { Id: "other-field", TableId: "other-table" }],
+        ApplyTableChildAuthContext: value => value, DiyApi: { GetDiyFieldByDiyTables: "/fields" },
+        DiyCommon: {
+            PostAsync: async (_url, request) => {
+                assert.deepEqual(Array.from(request.TableIds), ["other-table"]);
+                return { Code: 1, Data: [{ Id: "other-field", TableId: "other-table" }] };
+            },
+            Result: result => result.Code === 1,
+            DiyFieldConfigStrToJson() {}, Base64DecodeDiyField() {}, EnsureFieldProperties() {}, SetFieldsData() {}
+        }
+    };
+    await EnsureSearchFieldsLoaded.call(state, ["main"], () => false);
+    assert.deepEqual(state.DiyFieldList, []);
+    await EnsureSearchFieldsLoaded.call(state, ["main"], () => true);
+    assert.deepEqual(state.DiyFieldList, [{ Id: "other-field", TableId: "other-table" }]);
+});
+
 test("collects field ids from object arrays, id arrays and serialized menu values", () => {
     const ids = collectMenuFieldReferenceIds({
         SelectFields: [{ Id: "select-a" }],

@@ -37,4 +37,24 @@ public class V8McpChildSaveOptionsTests
             foreach (var bad in new JToken[] { new JValue("unknown"), new JValue(0), new JValue(false), new JObject(), new JArray() })
                 Assert.NotEmpty(Normalize(new JObject { [key] = bad }));
     }
+
+    [Theory]
+    [InlineData("HideFormFieldSearch")]
+    [InlineData("HideFormRecordSearch")]
+    [InlineData("HideFormRecordCount")]
+    public void ToolbarPatchesAcceptNullableSwitchesAndLeaveOtherFlagsAlone(string name)
+    {
+        var patch = new JObject { [name] = true, ["Name"] = "模块" };
+        Assert.Equal("", V8McpLogic.NormalizeModuleFormToolbarFlags(patch));
+        Assert.Equal(1, patch.Value<int>(name));
+        Assert.Equal(2, patch.Count);
+        patch[name] = "0";
+        Assert.Equal("", V8McpLogic.NormalizeModuleFormToolbarFlags(patch));
+        Assert.Equal(0, patch.Value<int>(name));
+        patch[name] = JValue.CreateNull();
+        Assert.Equal("", V8McpLogic.NormalizeModuleFormToolbarFlags(patch));
+        Assert.Equal(JTokenType.Null, patch[name]!.Type);
+        patch[name] = 2;
+        Assert.Contains(name, V8McpLogic.NormalizeModuleFormToolbarFlags(patch));
+    }
 }

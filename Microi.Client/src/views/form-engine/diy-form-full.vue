@@ -1549,6 +1549,7 @@ export default {
             });
         },
         WorkspaceRecordCount() {
+            if (normalizeFormSwitchValue(this.SysMenuModel?.HideFormRecordCount)) return null;
             const value = this.EffectiveRecordNavigator.RowCount;
             if (value === null || value === undefined || value === "") {
                 return this.WorkspaceRecordOptions.length ? this.WorkspaceRecordOptions.length : null;
@@ -2171,7 +2172,8 @@ export default {
                             hideFields: self.FieldFormHideFields,
                             titleFields: self.SysMenuModel.SelectFields,
                             auditFields: self.DiyCommon.DefaultFieldNames,
-                            listFieldIds: param.ListFormPreviewFieldIds
+                            listFieldIds: param.ListFormPreviewFieldIds,
+                            listedOnly: param.ListFormPreviewOnlyVisible === true
                         }));
                 }
                 self.OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam);

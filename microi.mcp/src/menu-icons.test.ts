@@ -58,6 +58,33 @@ test('旧后端虚假成功但未保存图标时拒绝宣称创建验收通过',
   assert.equal((await client.createModule({ Name: '产品管理' })).Code, 0);
 });
 
+test('Manifest 创建沿用窄范围模块更新并回读三个工具栏开关', async t => {
+  const original = globalThis.fetch;
+  const client = new MicroiClient({ apiBaseUrl: 'https://microi.test', osClient: 'fixture', username: '', password: '', token: 'fixture-token' });
+  t.after(() => { globalThis.fetch = original; client.destroy(); });
+  const updates: Record<string, unknown>[] = [];
+  const row = { Id: 'menu-1', IconClass: 'UserFilled', HideFormFieldSearch: 1, HideFormRecordSearch: 0 };
+  globalThis.fetch = async (input, options) => {
+    const url = String(input);
+    let result;
+    if (url.endsWith('/CreateModule')) result = { Code: 1, Data: { ModuleId: row.Id, Skipped: true } };
+    else if (url.endsWith('/GetModule')) result = { Code: 1, Data: row };
+    else if (url.endsWith('/UpdateModule')) {
+      const patch = JSON.parse(String(options?.body));
+      updates.push(patch);
+      Object.assign(row, patch);
+      result = { Code: 1, Data: { ModuleId: row.Id } };
+    } else throw Error(url);
+    return new Response(JSON.stringify(result), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const patch = { Name: '客户管理', HideFormFieldSearch: 1, HideFormRecordCount: 1 };
+  assert.equal((await client.createModule(patch)).Code, 1);
+  assert.deepEqual(updates, [{ OsClient: 'fixture', ModuleId: row.Id, HideFormRecordCount: 1 }]);
+  assert.equal((await client.createModule(patch)).Code, 1);
+  assert.equal(updates.length, 1);
+  assert.equal(row.HideFormRecordSearch, 0);
+});
+
 test('侧栏 IconClass 与桌面图片 Icon 独立，兼容旧 icon 类名', () => {
   assert.equal(resolveMenuIconClass('客户管理', 'Calendar', 'https://example.test/icon.webp'), 'Calendar');
   assert.equal(resolveMenuIconClass('客户管理', undefined, 'https://example.test/icon.webp'), 'UserFilled');

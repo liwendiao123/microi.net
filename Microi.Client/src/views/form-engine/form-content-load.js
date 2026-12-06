@@ -20,6 +20,8 @@ export function cancelFormContentLoad(vm) {
     vm.FormLoadGeneration = (Number(vm.FormLoadGeneration) || 0) + 1;
     vm._formContentAbortController?.abort();
     vm._formContentAbortController = null;
+    vm._formBannerChildMetadata?.clear();
+    vm._formBannerChildMetadata = null;
 }
 
 // 就绪、失败、取消是不同状态；切记录同步取消上一条详情读取，并使已在执行的回调失效。

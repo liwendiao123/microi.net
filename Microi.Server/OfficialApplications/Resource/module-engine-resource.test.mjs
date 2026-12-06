@@ -211,13 +211,14 @@ test("字段权限和拖动排序完整进入可幂等官方资源",()=>{
  const engine=resource.SysApiEngines.find(e=>e.ApiEngineKey==="mci-tree-drag-sort");assert.equal(engine.AllowAnonymous,0);assert.equal(engine.Lock,0);assert.match(engine.ApiV8Code,/action === 'Move'[\s\S]*?FOR UPDATE/);assert.equal(resource.ResourcePolicies.ApiEngines[engine.ApiEngineKey].UpgradePolicy,"Managed");
  assert.equal(resource.PackageInfo.FieldCount,resource.DiyFields.length);assert.equal(resource.PackageInfo.PhysicalColumnCount,resource.PhysicalColumns.length);
 });
-test('the module designer and new-tenant snapshot install the two independent form search switches', () => {
+test('the module designer and new-tenant snapshot support the three form toolbar switches', () => {
   const modulePackage = resource;
   const saasPackage = JSON.parse(fs.readFileSync(path.join(resourceDir, 'app.microi.saas-engine.json'), 'utf8'));
   const menuForm = modulePackage.DiyTables.find(form => form.Name.toLowerCase() === 'sys_menu');
   const fields = [
     ['HideFormFieldSearch', '隐藏表单字段搜索', '01M93F8KKHY3ZB7V5PSKSJ94XD'],
     ['HideFormRecordSearch', '隐藏表单数据搜索切换', '01M93F94ZGPMC99DG4GP3Z69JH'],
+    ['HideFormRecordCount', '隐藏表单数据总数统计', '01M94W01PA568TPP807R88RXDH'],
   ];
   for (const [name, label, id] of fields) {
     const matches = modulePackage.DiyFields.filter(field => field.TableId === menuForm.Id && field.Name === name);

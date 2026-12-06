@@ -117,6 +117,20 @@ public class FormDataFilterGlobalCodeTests
         Assert.Contains("if (v8RunResult.Code != 1)", list);
     }
 
+    [Fact]
+    public void ListAndTreeCreateDataFilterRuntimeOnlyForAConfiguredClientRead()
+    {
+        var folder = Environment.GetEnvironmentVariable("TEST_FORM_FILTER_SOURCE")
+            ?? Path.Combine(FindRoot(), "Microi.Server", "Microi.net", "FormEngine");
+        if (!Directory.Exists(folder)) return;
+        var list = File.ReadAllText(Path.Combine(folder, "FormEngineGetTableData.cs"));
+        var guard = @"if \(!ServerDataV8\.DosIsNullOrWhiteSpace\(\)\s*&& param\._InvokeType == InvokeType\.Client\.ToString\(\)\)\s*\{\s*";
+        var initialize = @"string GlobalServerV8Code = V8Base64\.Base64ToString\([^;]+;\s*var v8EngineParam = CreateDataFilterContext\(\);";
+        Assert.Equal(2, Regex.Matches(list, guard + initialize).Count);
+        Assert.Single(Regex.Matches(list, @"MicroiEngine\.V8Engine\.CreateEngine\(").Cast<Match>());
+        Assert.Contains("MicroiEngine.V8Engine.ReturnEngine(engineObj);", list);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

@@ -25,6 +25,24 @@ test("各类表单工具栏分别遵循模块的字段搜索与记录切换开�
     assert.match(source, /ShowWorkspaceRecordSelector\(\)[\s\S]*?normalizeFormSwitchValue\(this\.SysMenuModel\?\.HideFormRecordSearch\)/);
 });
 
+test("隐藏总数只关闭计数，各种表单打开方式继续使用同一记录切换控件", async () => {
+    const { normalizeFormSwitchValue } = await import("../src/utils/form-switch-value.js");
+    const start = source.indexOf("        WorkspaceRecordCount() {");
+    const end = source.indexOf("        WorkspaceRecordSelectorPlaceholder()", start);
+    const { WorkspaceRecordCount } = new Function("normalizeFormSwitchValue",
+        `return ({${source.slice(start, end)}});`)(normalizeFormSwitchValue);
+    const vm = { EffectiveRecordNavigator: { RowCount: 88 }, WorkspaceRecordOptions: [1], SysMenuModel: {} };
+    for (const value of [undefined, null, 0, "0", false]) {
+        vm.SysMenuModel.HideFormRecordCount = value;
+        assert.equal(WorkspaceRecordCount.call(vm), 88);
+    }
+    for (const value of [1, "1", true]) {
+        vm.SysMenuModel.HideFormRecordCount = value;
+        assert.equal(WorkspaceRecordCount.call(vm), null);
+    }
+    assert.equal((descriptor.template.content.match(/v-if="WorkspaceRecordCount !== null" class="diy-form-record-count"/g) || []).length, 4);
+});
+
 test("page workspace puts primary save before injected business actions", () => {
     const start = source.indexOf('class="form-actions diy-form-dialog-actions diy-form-toolbar"');
     const end = source.indexOf('<!--移动端底部固定操作条', start);

@@ -1003,6 +1003,9 @@ export declare class MicroiClient {
         SqlWhere?: string;
         MenuBadgeEnabled?: number;
         MenuBadgeApiEngineKey?: string;
+        HideFormFieldSearch?: number;
+        HideFormRecordSearch?: number;
+        HideFormRecordCount?: number;
         EnableViewSchema?: number;
         ViewSchemaVersion?: string;
         ViewConfigVersion?: number;

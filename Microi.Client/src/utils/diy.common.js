@@ -2204,6 +2204,7 @@ var DiyCommon = {
         var self = this;
         var realUrl = "";
         var header = {};
+        var signal;
         if (typeof url == "object") {
             realUrl = url.url;
             param = url.data;
@@ -2212,6 +2213,7 @@ var DiyCommon = {
             other = url.other;
             paramType = url.dataType;
             header = url.header;
+            signal = url.signal;
         } else {
             realUrl = url;
         }
@@ -2232,7 +2234,8 @@ var DiyCommon = {
             method: "post",
             other: other,
             paramType: paramType,
-            header: header
+            header: header,
+            signal: signal
         };
 
         DiyCommon.UseAxios(axiosOption);

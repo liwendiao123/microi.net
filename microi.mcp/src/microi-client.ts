@@ -4170,6 +4170,7 @@ export class MicroiClient {
     Icon?: string; IconClass?: string; SearchFieldIds?: string; TableDiyFieldIds?: string;
     DefaultOrderBy?: string; SqlWhere?: string;
     MenuBadgeEnabled?: number; MenuBadgeApiEngineKey?: string;
+    HideFormFieldSearch?: number; HideFormRecordSearch?: number; HideFormRecordCount?: number;
     EnableViewSchema?: number; ViewSchemaVersion?: string;
     ViewConfigVersion?: number; ViewSchema?: string;
     // 业务按钮 / 高级配置（JSON 字符串）
@@ -4221,11 +4222,18 @@ export class MicroiClient {
     if (current.Code !== 1 || !current.Data || typeof current.Data !== 'object') {
       return { Code: 0, Data: { ModuleId: moduleId, CreateResponse: result.Data }, Msg: '菜单已创建，但侧栏图标回读失败。' };
     }
-    const savedIconClass = String((current.Data as Record<string, unknown>).IconClass || '');
+    const savedModule = current.Data as Record<string, unknown>;
+    const savedIconClass = String(savedModule.IconClass || '');
     const preserveExistingIcon = responseData.Skipped === true && Boolean(savedIconClass.trim());
     const iconPatch = !preserveExistingIcon && savedIconClass !== desiredIconClass
       ? { IconClass: desiredIconClass } : {};
-    if (!hasMicroServiceBinding && !hasWorkflowBinding && !Object.keys(iconPatch).length) {
+    // 创建入口的旧参数未覆盖这三列，复用同一个有白名单及回读的增量更新入口。
+    const toolbarPatch: Record<string, number> = {};
+    for (const field of ['HideFormFieldSearch', 'HideFormRecordSearch', 'HideFormRecordCount'] as const) {
+      const value = data[field];
+      if (value !== undefined && Number(savedModule[field] ?? 0) !== value) toolbarPatch[field] = value;
+    }
+    if (!hasMicroServiceBinding && !hasWorkflowBinding && !Object.keys(iconPatch).length && !Object.keys(toolbarPatch).length) {
       return { ...result, Data: { ...responseData, IconClass: savedIconClass, IconClassVerified: true } };
     }
 
@@ -4245,7 +4253,7 @@ export class MicroiClient {
       MicroServicePageId: data.MicroServicePageId,
       MicroServiceRoutePath: data.MicroServiceRoutePath,
     } : { ModuleId: moduleId };
-    Object.assign(bindingPatch, iconPatch);
+    Object.assign(bindingPatch, iconPatch, toolbarPatch);
     const bindingResult = await this.updateModule(bindingPatch);
     if (bindingResult.Code !== 1) {
       return {
@@ -4255,7 +4263,7 @@ export class MicroiClient {
           CreateResponse: result.Data,
           BindingResponse: bindingResult.Data,
         },
-        Msg: `菜单基础记录已创建，但流程或微服务关联字段写入或回读失败：${bindingResult.Msg || '未知错误'}`,
+        Msg: `菜单基础记录已创建，但附加配置写入或回读失败：${bindingResult.Msg || '未知错误'}`,
       };
     }
     return {

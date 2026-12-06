@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import { beginFormContentLoad, cancelFormContentLoad } from '../src/views/form-engine/form-content-load.js';
-import { standardFormMetadataContext } from '../src/views/form-engine/form-metadata-cache.js';
+import { formSessionKey, standardFormMetadataContext } from '../src/views/form-engine/form-metadata-cache.js';
 import { listFormOpenMatches, makeListFormOpen } from '../src/views/form-engine/form-list-preview.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
@@ -76,7 +76,7 @@ test('row read failure is not converted to an empty successfully loaded record',
     assert.deepEqual(f.callbacks, [false]);
 });
 
-function warmFixture() {
+function warmFixture(TableChildAuth = null) {
     const f = fixture();
     const detailCalls = [];
     const invalidated = [];
@@ -84,6 +84,7 @@ function warmFixture() {
     const painted = [];
     const vm = f.vm;
     Object.assign(vm, {
+        TableChildAuth,
         DiyCommon: {
             ...vm.DiyCommon,
             getToken: () => 'session',
@@ -91,7 +92,8 @@ function warmFixture() {
                 new Promise(resolve => detailCalls.push({ url, data, resolve, signal: options.signal })),
             EnsureFieldProperties() {},
             SetFieldsData() {},
-            ResolveFieldsSelectedData() {}
+            ResolveFieldsSelectedData() {},
+            InitV8Code: async () => ({})
         },
         GetCurrentUser: { Id: 'reader' },
         DefaultValues: {},
@@ -107,15 +109,17 @@ function warmFixture() {
             notify({ CurrentRowModel: data });
         },
         GetShowTabs: () => [],
-        RefreshDiyFieldRuntimeState() {}
+        RefreshDiyFieldRuntimeState() {},
+        SetV8DefaultValue() {}
     });
     const context = standardFormMetadataContext(vm);
     const metadata = {
         table: { Code: 1, Data: { Id: 'table', Name: 'Business', Tabs: [{ Id: 'main', Name: '基本信息' }], ApiReplace: {} } },
-        fields: { Code: 1, Data: [{ Name: 'Name', Label: '名称', Component: 'Text', Visible: 1 }] },
+        fields: { Code: 1, Data: [{ Id: 'field-name', Name: 'Name', Label: '名称', Component: 'Text', Visible: 1 }] },
         menu: { Code: 1, Data: { Id: 'menu' } }
     };
-    vm.ListFormOpen = makeListFormOpen(context, metadata, 'row-1', { Id: 'row-1', Name: '列表名称' });
+    vm.ListFormOpen = makeListFormOpen(context, metadata, 'row-1', { Id: 'row-1', Name: '列表名称' },
+        { listFieldIds: ['field-name'] });
     vm.MatchesListFormOpen = candidate => listFormOpenMatches(vm.ListFormOpen, candidate, vm.TableRowId);
     vm.GetAllData = createGetAllData(vm.$loading.bind(vm), { invalidate: value => invalidated.push(value.key) }).bind(vm);
     return { ...f, detailCalls, invalidated, events, painted };
@@ -165,6 +169,30 @@ test('a denied fresh read clears the warm presentation and permits a cold retry'
     assert.equal(f.calls.length, 1);
 });
 
+test('warm child detail paints the list projection while the delegated authoritative request is unresolved', async () => {
+    const ancestor = {
+        ParentSysMenuId: 'grand-menu', ParentTableId: 'grand-table', ParentFieldId: 'parent-field',
+        ParentRowId: 'grand-record', ParentValue: 'grand-record', ParentFormMode: 'View', Parent: null
+    };
+    const auth = {
+        ParentSysMenuId: 'parent-menu', ParentTableId: 'parent-table', ParentFieldId: 'child-field',
+        ParentRowId: 'parent-record', ParentValue: 'parent-record', ParentFormMode: 'View', Parent: ancestor
+    };
+    const f = warmFixture(auth);
+    f.vm._preparedListFormLayout = f.vm.PrepareListFormLayout(f.vm.ListFormOpen);
+    f.start();
+    assert.equal(f.vm.FieldActiveTab, 'main');
+    assert.equal(f.vm.ListFormOpen.preview.values.Name, '列表名称');
+    assert.equal(f.loaders.length, 0);
+    assert.equal(f.calls.length, 0);
+    assert.deepEqual(f.detailCalls[0].data._TableChildAuth, auth);
+    assert.equal(f.detailCalls[0].data.Id, 'row-1');
+    assert.deepEqual(f.painted, []);
+    f.detailCalls[0].resolve({ Code: 1, Data: { Id: 'row-1', Name: '最新值', DetailOnly: '补齐' } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(f.painted[0], { Id: 'row-1', Name: '最新值', DetailOnly: '补齐' });
+});
+
 test('a slow warm detail response cannot paint a different record', async () => {
     const f = warmFixture();
     f.start();
@@ -188,6 +216,36 @@ test('closing the form aborts the outstanding detail and drops a late result', a
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.painted, []);
     assert.deepEqual(f.callbacks, []);
+});
+
+test('banner child metadata is bounded to the active form and uses its cancellation signal', async () => {
+    const start = source.indexOf('async GetFormBannerChildMetadata(');
+    const end = source.indexOf('async LoadSingleFormBannerRelatedMetric(', start);
+    const { GetFormBannerChildMetadata } = new Function('formSessionKey',
+        `return ({${source.slice(start, end)}});`)(formSessionKey);
+    const { vm } = warmFixture();
+    vm.DiyApi.GetDiyFieldByDiyTables = '/fields';
+    const requests = [];
+    vm.DiyCommon.PostAsync = async request => {
+        requests.push(request);
+        return { Code: 1, Data: request.url === '/table' ? { Name: 'child' } : [] };
+    };
+    const load = beginFormContentLoad(vm);
+    const auth = { ParentFieldId: 'field', ParentRowId: 'parent', Parent: { ParentRowId: 'ancestor' } };
+    const read = (index, context = auth) => GetFormBannerChildMetadata.call(vm, `table-${index}`, 'menu', context, load.signal);
+    await Promise.all([read(1), read(1)]);
+    assert.equal(requests.length, 2);
+    for (const index of [2, 3, 4]) await read(index);
+    assert.equal(vm._formBannerChildMetadata.size, 3);
+    await read(4, { ...auth, Parent: { ParentRowId: 'another ancestor' } });
+    assert.equal(requests.length, 10);
+    assert.deepEqual(requests[9].data._TableChildAuth.Parent, { ParentRowId: 'another ancestor' });
+    assert.ok(requests.every(request => request.signal === load.signal));
+    const retained = vm._formBannerChildMetadata;
+    cancelFormContentLoad(vm);
+    assert.equal(load.signal.aborted, true);
+    assert.equal(retained.size, 0);
+    assert.equal(vm._formBannerChildMetadata, null);
 });
 
 test('warm initialization rejects a detail response carrying another row id', async () => {

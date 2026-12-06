@@ -512,11 +512,9 @@ import DiyFieldDescriptionHint from "./diy-components/DiyFieldDescriptionHint.vu
 import StandardFormBanner from "./form-view-blocks/standard-form-banner.vue";
 import { buildFormBannerRelatedMetrics } from "./form-banner-runtime.js";
 import { beginFormContentLoad, cancelFormContentLoad } from "./form-content-load.js";
-import { formMetadataCache, standardFormMetadataContext } from "./form-metadata-cache.js";
+import { formMetadataCache, formSessionKey, standardFormMetadataContext } from "./form-metadata-cache.js";
 import { listFormOpenMatches } from "./form-list-preview.js";
 import { openMciLoading } from "@/utils/mci-loading.js";
-
-const formBannerChildMetadataCache = new Map();
 
 // Mixins
 import {
@@ -886,54 +884,37 @@ export default {
                 return {};
             }
         },
-        async GetFormBannerChildMetadata(childTableId, childSysMenuId, authorizationContext) {
-            const userId = this.GetCurrentUser && this.GetCurrentUser.Id || "anonymous";
-            const cacheKey = [
-                this.DiyCommon.GetApiBase(),
-                this.DiyCommon.GetOsClient(),
-                this.DiyCommon.GetCurrentLang(),
-                userId,
-                childTableId,
-                childSysMenuId,
-                authorizationContext.ParentFieldId,
-                authorizationContext.ParentRowId
-            ].join(":");
-            if (!formBannerChildMetadataCache.has(cacheKey)) {
-                const request = Promise.all([
-                    this.DiyCommon.PostAsync({
-                        url: this.DiyApi.GetDiyTableModel,
-                        data: {
-                            Id: childTableId,
-                            FormEngineKey: "Diy_Table",
-                            _SysMenuId: childSysMenuId,
-                            _TableChildAuth: authorizationContext
-                        },
-                        suppressErrorNotification: true
-                    }),
-                    this.DiyCommon.PostAsync({
-                        url: this.DiyApi.GetDiyFieldByDiyTables,
-                        data: {
-                            TableIds: [childTableId],
-                            SysMenuId: childSysMenuId,
-                            _TableChildAuth: authorizationContext
-                        },
-                        suppressErrorNotification: true
-                    })
-                ]).then(([tableResult, fieldResult]) => {
-                    if (Number(tableResult?.Code) !== 1 || Number(fieldResult?.Code) !== 1) {
-                        throw new Error(tableResult?.Msg || fieldResult?.Msg || "读取子表元数据失败");
-                    }
-                    return {
-                        Table: tableResult.Data || {},
-                        Fields: Array.isArray(fieldResult.Data) ? fieldResult.Data : []
-                    };
-                }).catch((error) => {
-                    formBannerChildMetadataCache.delete(cacheKey);
-                    throw error;
-                });
-                formBannerChildMetadataCache.set(cacheKey, request);
+        async GetFormBannerChildMetadata(childTableId, childSysMenuId, authorizationContext, signal) {
+            const scope = formSessionKey(this);
+            const key = JSON.stringify([scope, childTableId, childSysMenuId, authorizationContext]);
+            const cache = this._formBannerChildMetadata ||= new Map();
+            if (scope && cache.has(key)) return cache.get(key);
+            const post = (url, data) => this.DiyCommon.PostAsync({
+                url, data, signal, timeout: 8_000, suppressErrorNotification: true, suppressAuthFailure: true
+            });
+            const request = Promise.all([
+                post(this.DiyApi.GetDiyTableModel, {
+                    Id: childTableId, FormEngineKey: "Diy_Table", _SysMenuId: childSysMenuId,
+                    _TableChildAuth: authorizationContext
+                }),
+                post(this.DiyApi.GetDiyFieldByDiyTables, {
+                    TableIds: [childTableId], SysMenuId: childSysMenuId, _TableChildAuth: authorizationContext
+                })
+            ]).then(([tableResult, fieldResult]) => {
+                if (Number(tableResult?.Code) !== 1 || Number(fieldResult?.Code) !== 1) {
+                    throw new Error(tableResult?.Msg || fieldResult?.Msg || "读取子表元数据失败");
+                }
+                return { Table: tableResult.Data || {}, Fields: Array.isArray(fieldResult.Data) ? fieldResult.Data : [] };
+            }).catch(error => {
+                if (cache.get(key) === request) cache.delete(key);
+                throw error;
+            });
+            // 每个表单横幅最多展示三项关联统计。换记录或关闭时释放这些元数据。
+            if (scope) {
+                if (cache.size >= 3) cache.delete(cache.keys().next().value);
+                cache.set(key, request);
             }
-            return formBannerChildMetadataCache.get(cacheKey);
+            return request;
         },
         async LoadSingleFormBannerRelatedMetric(field, context) {
             const config = this.GetFormBannerTableChildConfig(field);
@@ -958,11 +939,15 @@ export default {
                 ParentFormMode: this.FormMode || "",
                 Parent: this.TableChildAuth || null
             };
+            const signal = this._formContentAbortController?.signal;
+            const scope = formSessionKey(this);
             const metadata = await this.GetFormBannerChildMetadata(
                 childTableId,
                 childSysMenuId,
-                authorizationContext
+                authorizationContext,
+                signal
             );
+            if (signal?.aborted || scope !== formSessionKey(this)) return [];
             const tableName = metadata.Table && metadata.Table.Name;
             if (!tableName) return [];
             const endpoint = "/api/FormEngine/GetTableData-" + String(tableName).replace(/_/g, "-").toLowerCase();
@@ -977,8 +962,9 @@ export default {
                     _TableChildAuth: authorizationContext
                 },
                 dataType: "json",
-                suppressErrorNotification: true
+                signal, timeout: 8_000, suppressErrorNotification: true, suppressAuthFailure: true
             });
+            if (signal?.aborted || scope !== formSessionKey(this)) return [];
             return buildFormBannerRelatedMetrics(field, metadata.Fields, result, 3,
                 (key, _fallback, params) => this.$t(`Msg.FormPresentation.${key}`, params || {}));
         },
@@ -2584,6 +2570,9 @@ export default {
                         if (self.DiyCommon.Result(result)) {
                             if (result.Data && result.Data.Id) {
                                 formData.Id = result.Data.Id;
+                            }
+                            if (param.FormEngineKey.toLowerCase() === "sys_menu") {
+                                formMetadataCache.invalidateMenu(formSessionKey(self), formData.Id || param.Id);
                             }
                             await self.RunRecordActivityAfter(activityPlan, result);
                             if (!activityPlan.current()) return;

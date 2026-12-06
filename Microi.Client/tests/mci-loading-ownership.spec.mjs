@@ -12,14 +12,23 @@ class Element {
         this.hidden = false;
         this.inert = false;
         this.className = '';
+        const styles = new Map();
+        this.style = {
+            setProperty: (name, value) => styles.set(name, value),
+            getPropertyValue: name => styles.get(name) || '',
+            removeProperty: name => styles.delete(name)
+        };
         this.classList = {
             add: (...names) => { this.className = [...new Set([...this.className.split(/\s+/).filter(Boolean), ...names])].join(' '); },
             remove: (...names) => { this.className = this.className.split(/\s+/).filter(name => !names.includes(name)).join(' '); },
             contains: name => this.className.split(/\s+/).includes(name)
         };
     }
+    get firstElementChild() { return this.children[0]; }
+    get lastElementChild() { return this.children.at(-1); }
     appendChild(child) { this.children.push(child); child.parentNode = child.parentElement = this; return child; }
     removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentNode = child.parentElement = null; }
+    replaceChildren() { while (this.children.length) this.removeChild(this.firstElementChild); }
     setAttribute(key, value) { this.attributes.set(key, String(value)); }
     getAttribute(key) { return this.attributes.get(key) ?? null; }
     removeAttribute(key) { this.attributes.delete(key); }
@@ -53,6 +62,50 @@ function environment() {
 const binding = (active, variant = 'form') => ({ value: active, arg: variant });
 const overlays = host => host.children.filter(child => child.classList.contains('mci-loading-skeleton'));
 const visibleOverlays = host => overlays(host).filter(child => !child.hidden);
+
+test('native list skeleton follows live column widths and row heights and disconnects on teardown', () => {
+    const env = environment();
+    const previousResize = globalThis.ResizeObserver;
+    const active = new Set();
+    globalThis.ResizeObserver = class {
+        constructor(notify) { this.notify = notify; }
+        observe() { active.add(this); }
+        disconnect() { active.delete(this); }
+    };
+    const host = env.body.appendChild(new Element());
+    let headerHeight = 34;
+    const header = {
+        tHead: { getBoundingClientRect: () => ({ height: headerHeight }) },
+        querySelectorAll: () => [55, 100, 142].map(width => ({ getBoundingClientRect: () => ({ width }) }))
+    };
+    const body = { tBodies: [{ rows: [33, 56].map(height => ({ getBoundingClientRect: () => ({ height }) })) }] };
+    const find = host.querySelector.bind(host);
+    host.matches = selector => selector === '.el-table.table-data';
+    host.querySelector = selector => ({
+        '.el-table__header-wrapper table': header,
+        '.el-table__header-wrapper': header,
+        '.el-table__body-wrapper table': body
+    })[selector] || find(selector);
+    try {
+        MciLoadingDirective.mounted(host, binding(true, 'table'));
+        const layout = visibleOverlays(host)[0].firstElementChild;
+        assert.equal(layout.classList.contains('is-table-aligned'), true);
+        assert.equal(layout.style.getPropertyValue('--mci-loading-table-columns'), '55px 100px 142px');
+        assert.deepEqual(layout.children.map(row => row.style.getPropertyValue('--mci-loading-row-height')),
+            ['34px', '33px', '56px']);
+        assert.deepEqual(layout.children.map(row => row.children.length), [3, 3, 3]);
+        headerHeight = 45;
+        for (const observer of active) observer.notify();
+        assert.equal(layout.firstElementChild.style.getPropertyValue('--mci-loading-row-height'), '45px');
+        MciLoadingDirective.updated(host, binding(false, 'table'));
+        assert.equal(active.size, 0);
+        assert.equal(visibleOverlays(host).length, 0);
+    } finally {
+        MciLoadingDirective.beforeUnmount(host);
+        globalThis.ResizeObserver = previousResize;
+        env.restore();
+    }
+});
 
 test('content loading replaces the stale presentation and restores existing accessibility state', () => {
     const env = environment();

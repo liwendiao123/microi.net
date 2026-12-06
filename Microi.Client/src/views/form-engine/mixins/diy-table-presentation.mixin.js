@@ -233,15 +233,20 @@ export default {
         PresentationListColumns() {
             return this.ModuleListView?.Layout?.List?.Columns || [];
         },
+        PresentationListColumnFields() {
+            // 复合列引用与行数据无关。列定义或字段改变时更新一次，列表各行复用。
+            return new Map(this.PresentationListColumns.map(column => [column, {
+                primary: this.ResolvePresentationField(column.Field),
+                lines: this.ResolvePresentationFields(column.Lines),
+                trailing: this.ResolvePresentationFields(column.TrailingFields)
+            }]));
+        },
         PresentationListFieldList() {
             const result = [];
-            this.PresentationListColumns.forEach((column) => {
-                [column.Field, ...(column.Lines || []), ...(column.TrailingFields || [])]
-                    .forEach((field) => {
-                        const resolved = this.ResolvePresentationField(field);
-                        if (resolved) result.push(resolved);
-                    });
-            });
+            for (const { primary, lines, trailing } of this.PresentationListColumnFields.values()) {
+                if (primary) result.push(primary);
+                result.push(...lines, ...trailing);
+            }
             return uniqueFields(result);
         },
         PresentationTableFieldList() {
@@ -418,11 +423,11 @@ export default {
         },
         GetListColumnLines(field) {
             const config = this.GetListColumnConfig(field);
-            return this.ResolvePresentationFields(config?.Lines);
+            return this.PresentationListColumnFields.get(config)?.lines || [];
         },
         GetListColumnTrailingFields(field) {
             const config = this.GetListColumnConfig(field);
-            return this.ResolvePresentationFields(config?.TrailingFields);
+            return this.PresentationListColumnFields.get(config)?.trailing || [];
         },
         GetVisibleListColumnTrailingFields(field, row) {
             if (!row) return [];

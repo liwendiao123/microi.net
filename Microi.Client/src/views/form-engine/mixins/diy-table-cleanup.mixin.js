@@ -10,6 +10,10 @@ beforeUnmount() {
 
         // 标记组件已销毁
         self._isDestroyed = true;
+        self.CancelListFormPrefetch();
+        self._listFormPreviewSource = null;
+        self._currentAbortController?.abort();
+        self._currentAbortController = null;
         if (self._handleLangChange) {
             window.removeEventListener('microi:lang-change', self._handleLangChange);
             self._handleLangChange = null;

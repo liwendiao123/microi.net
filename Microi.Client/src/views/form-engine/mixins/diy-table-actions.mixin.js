@@ -119,7 +119,7 @@ IsPermission(type) {
         //这里之所以需要一个HandlerBtns，是因为v-if不支持async LimitMoreBtn，需要提前将结果计算出来放到属性中去
         HandlerBtns(btns, row, v8) {
             var self = this;
-            if (btns) {
+            if (btns?.length) {
                 if (self.DiyCommon.IsNull(row)) {
                     row = {};
                 }

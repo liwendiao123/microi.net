@@ -2005,6 +2005,7 @@
                             :ref="'refOpenAnyTable_' + (OpenAnyTableParam.SysMenuId || OpenAnyTableParam.ModuleEngineKey)"
                             :key="'refOpenAnyTable_' + (OpenAnyTableParam.SysMenuId || OpenAnyTableParam.ModuleEngineKey)"
                             :PropsTableType="'OpenTable'"
+                            :PropsIsTableChildPopup="OpenAnyTableParam.IsTableChildPopup === true"
                             @getOpenAnyTableParam="getOpenAnyTableParam"
                             @closeOpenAnyTable="CloseOpenAnyTable"
                             :PropsSysMenuId="OpenAnyTableParam.SysMenuId"
@@ -2067,6 +2068,7 @@
                             :ref="'refOpenAnyTable_' + (OpenAnyTableParam.SysMenuId || OpenAnyTableParam.ModuleEngineKey)"
                             :key="'refOpenAnyTable_' + (OpenAnyTableParam.SysMenuId || OpenAnyTableParam.ModuleEngineKey)"
                             :PropsTableType="'OpenTable'"
+                            :PropsIsTableChildPopup="OpenAnyTableParam.IsTableChildPopup === true"
                             @getOpenAnyTableParam="getOpenAnyTableParam"
                             @closeOpenAnyTable="CloseOpenAnyTable"
                             :PropsSysMenuId="OpenAnyTableParam.SysMenuId"
@@ -2260,6 +2262,7 @@ export default {
         TypeFieldName: { type: String, default: "" },
         // OpenTable、JoinTable、TableChild
         PropsTableType: { type: String, default: "" }, // 追加全能搜索条件：[{FieldName:'xxx',Value:'xx',Type:'='}]   Type可以的值：Equal、Like、In
+        PropsIsTableChildPopup: { type: Boolean, default: false },
         SelectionDisabledField: { type: [String, Array], default: '' },
         PropTableMultipleSelection: {
             type: Array,
@@ -2457,6 +2460,7 @@ export default {
                 DialogType: "Dialog",
                 Width: "92vw",
                 MultipleSelect: false,
+                IsTableChildPopup: true,
                 PropsWhere: propsWhere,
                 TableChildFkFieldName: fkFieldName,
                 PrimaryTableFieldName: primaryFieldName,
@@ -2586,6 +2590,10 @@ export default {
         },
         async Init(parentFormModel, v8) {
             var self = this;
+            self.CancelListFormPrefetch();
+            self._listFormPreviewSource = null;
+            self._currentAbortController?.abort();
+            self._currentAbortController = null;
             var establishPageTabHost = self.IsTopLevelModuleContext;
             if (establishPageTabHost) {
                 self._moduleContextVersion = Number(self._moduleContextVersion || 0) + 1;
@@ -3178,6 +3186,8 @@ export default {
             }
             self.InitSearch();
             self.Where = [];
+            self.CancelListFormPrefetch();
+            self._listFormPreviewSource = null;
             self.DiyTableRowList = [];
             self.OldDiyTableRowList = [];
             self.DiyTableRowCount = 0;
@@ -3438,7 +3448,8 @@ export default {
                     hideFields: self.FieldFormHideFields,
                     titleFields: self.SysMenuModel.SelectFields,
                     auditFields: self.DiyCommon.DefaultFieldNames,
-                    listFieldIds: listPreviewFieldIds
+                    listFieldIds: listPreviewFieldIds,
+                    listedOnly: self.PropsIsTableChildPopup
                 };
                 const createOpen = metadata => metadata && makeListFormOpen(metadataContext, metadata, rowId, listPreviewRow, options);
                 const cached = formMetadataCache.peek(metadataContext);
@@ -3480,13 +3491,18 @@ export default {
                         : (self.CurrentDiyTableModel.FormOpenType || "Dialog");
                     var openFormDialogToken = (self._openFormDialogToken || 0) + 1;
                     self._openFormDialogToken = openFormDialogToken;
+                    const openingContextIsCurrent = () => !self._isDestroyed && !self._moduleViewDeactivated
+                        && openFormDialogToken === self._openFormDialogToken
+                        && (!metadataContext || (metadataContext.current()
+                            && metadataContext.tableId === String(self.TableId)
+                            && metadataContext.menuId === String(self.SysMenuId)));
                     if (self._openFormDialogTimer) {
                         try { clearTimeout(self._openFormDialogTimer); } catch (e) {}
                         self._openFormDialogTimer = null;
                     }
                     // 延迟渲染：首次调用时才渲染组件
                     const initFormDialog = () => {
-                        if (self._isDestroyed || openFormDialogToken !== self._openFormDialogToken) {
+                        if (!openingContextIsCurrent()) {
                             return false;
                         }
                         var formDialog = self.$refs.refDiyTable_DiyFormDialog;
@@ -3518,6 +3534,7 @@ export default {
                             UseListFormMetadata: !!metadataContext,
                             ListFormPreviewRow: listPreviewRow,
                             ListFormPreviewFieldIds: listPreviewFieldIds,
+                            ListFormPreviewOnlyVisible: self.PropsIsTableChildPopup,
                             // 记录上下文只复用当前列表已经按菜单权限和筛选条件返回的数据。
                             RecordNavigator: {
                                 // 嵌套子表、内嵌表和联表没有独立模块 URL；若在这些场景
@@ -3552,7 +3569,7 @@ export default {
                         var retryCount = 0;
                         var maxRetries = 100;
                         var tryInitFormDialog = function() {
-                            if (self._isDestroyed || openFormDialogToken !== self._openFormDialogToken) {
+                            if (!openingContextIsCurrent()) {
                                 return;
                             }
                             if (initFormDialog()) {

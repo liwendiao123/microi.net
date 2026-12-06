@@ -356,5 +356,7 @@ PageTabs 通过 `TargetSysMenuId` 切换不同模块/表时，入口模块必须
 - 数据源【多级表头】使用现有 `sys_menu.TableHeaders`，填写 `[{"Label":"人数（人）","Fields":["Total","Male","Female"]}]`；`Fields` 必须引用可见、连续的查询列字段名。嵌套分组可使用 `Children`。缺省、非法 JSON、重复或不连续字段时客户端回退普通表头。
 - Manifest `modules[].tableHeaders` 接受同一数组，MCP 写入 `sys_menu.TableHeaders`；更新已有菜单可通过 `microi_update_module` 传同名字段并回读，不能把合并表头放入已废弃的 `DiyConfig`。
 - 模块的 `HideTableBanner`、`HideFormBanner` 分别关闭表格与表单顶部 Banner。未配置或 `0` 均显示；设为 `1` 后对应专属统计接口不执行，按钮角标接口不受影响。Manifest 使用 `hideTableBanner`、`hideFormBanner`。
-- 【模块设计 → 更多配置】的 `HideFormFieldSearch` 和 `HideFormRecordSearch` 分别隐藏表单的字段定位与记录搜索、切换及条数。两项为独立的可空 `int` 开关，`1` 隐藏，`0` 或空值显示。Manifest 使用 `hideFormFieldSearch`、`hideFormRecordSearch`，编辑和回读以当前模块的 `sys_menu` 为准。验收覆盖两项独立开启、同时开启、默认关闭，以及弹窗、抽屉、页面和窄屏工具栏。
+- 【模块设计 → 更多配置】中的 `HideFormFieldSearch` 隐藏表单字段定位，`HideFormRecordSearch` 隐藏记录搜索、切换及条数，`HideFormRecordCount`（隐藏表单数据总数统计）仅隐藏工具栏「共 N 条」。三项均为可空 `int`，`1` 隐藏，`0` 或空值使用默认显示规则，列表分页继续使用原总数。Manifest 使用同名小驼峰属性。
+- 处理「隐藏某模块表单总数」「隐藏字段搜索」「关闭表单记录搜索切换」等意图时，先 `microi_get_module` 核对目标名称、路由和 Id。对子表弹窗使用实际目标模块，通过 `microi_update_module` 仅提交 `Id` 和用户要求的开关，写后回读。验收覆盖独立隐藏总数、隐藏搜索、恢复默认和弹窗、抽屉、整页工具栏。
+- 旧后端的模块更新入口可能丢弃这些字段。遇到回读不一致，先确认实际保存值和模块引擎应用是否已安装。具备平台管理员权限时，可用 `microi_admin_table_data` 对目标 `sys_menu` 行写入已确认的开关，并指定 `readbackFields` 回读。普通模块写权限使用已升级的 `microi_update_module`。
 - 上述配置由模块引擎官方应用交付，验收应分别核对物理列、字段可见性、商城包哈希，以及普通表头、合并表头和两种 Banner 开关的真实页面与请求。

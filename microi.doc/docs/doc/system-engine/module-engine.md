@@ -782,15 +782,20 @@ PC 普通列表可在模块 `ViewSchema` 顶层配置 `ListQueryOption`，把数
 
 模块引擎【更多配置】新增两个独立开关：`HideTableBanner` 对应“关闭表格顶部 Banner 区域”，`HideFormBanner` 对应“关闭表单顶部 Banner 区域”。默认均为关闭，即两个 Banner 正常显示。开启后对应 Banner 不渲染，其专属统计接口也不会执行；按钮角标等其它功能接口保持正常。AI 可在 Manifest 模块中传 `hideTableBanner: 1` 或 `hideFormBanner: 1`。这些开关仅控制当前模块，不修改 `diy_table.FormPresentation` 的共享配置。
 
-### 表单搜索开关
+### 表单工具栏显隐
 
-在【模块设计 → 更多配置】可以分别开启**隐藏表单字段搜索**和**隐藏表单数据搜索切换**。
-前者隐藏表单中的字段定位框。后者同时隐藏表单中的记录搜索下拉框和记录条数。
-两个开关默认关闭，按当前模块保存。列表搜索和工作台的记录列表仍可使用。
+在【模块设计 → 更多配置】中为当前模块设置以下开关。
 
-`sys_menu` 使用 `HideFormFieldSearch` 和 `HideFormRecordSearch` 保存设置，`1` 表示隐藏，
-`0` 或空值表示显示。Manifest 对应 `hideFormFieldSearch` 和 `hideFormRecordSearch`。
-存量环境通过模块引擎官方应用安装这两项配置，并使用支持该设置的 PC 前端。
+| 开关 | `sys_menu` 字段 | Manifest 属性 | 开启后的效果 |
+| --- | --- | --- | --- |
+| 隐藏表单字段搜索 | `HideFormFieldSearch` | `hideFormFieldSearch` | 隐藏表单的字段定位框 |
+| 隐藏表单数据搜索切换 | `HideFormRecordSearch` | `hideFormRecordSearch` | 隐藏记录搜索、切换和条数 |
+| 隐藏表单数据总数统计 | `HideFormRecordCount` | `hideFormRecordCount` | 只隐藏工具栏中的「共 N 条」，保留记录搜索和切换 |
+
+`1` 隐藏，`0` 或空值沿用默认显示规则。列表的搜索、分页和工作台记录列表照常使用。
+存量环境可升级模块引擎官方应用，并使用支持该设置的 PC 前端。
+
+可以对吾码 AI 说「把个人薪资模块的表单总数隐藏，保留字段搜索和记录切换」。AI 根据菜单名和路由确认目标模块，用 `microi_update_module` 更新 `HideFormRecordCount` 并回读。
 
 >* **不显示列**：有些id字段select后不需要显示在表格上
 

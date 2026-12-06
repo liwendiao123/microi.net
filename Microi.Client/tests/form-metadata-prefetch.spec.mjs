@@ -12,6 +12,10 @@ const routes = { GetDiyTableModel: "/table", GetDiyField: "/fields", GetSysMenuM
 const field = (name, overrides = {}) => ({
     Id: `field-${name}`, Name: name, Label: name, Component: "Text", Visible: 1, AppVisible: 1, ...overrides
 });
+const childAuth = (index, Parent = null) => ({
+    ParentSysMenuId: "parent-menu", ParentTableId: "parent-table", ParentRowId: "parent-row",
+    ParentFieldId: `child-field-${index}`, ParentValue: "parent-row", ParentFormMode: "View", Parent
+});
 
 function reply(url, data) {
     if (url === routes.GetDiyTableModel) return { Code: 1, Data: { Id: data.Id, Tabs: [], ApiReplace: {} } };
@@ -62,6 +66,30 @@ test("parallel opens share all three metadata requests and mutate independent co
     assert.equal(second.fields.Data[0].Visible, 1);
     assert.deepEqual((await cache.load(context)).menu.Data.FormBtns, []);
     assert.equal(f.calls.length, 3);
+});
+
+test("only the related-list OpenTable enters the native form warm path", async () => {
+    const source = (await import("node:fs")).readFileSync(
+        new URL("../src/views/form-engine/mixins/diy-table-data.mixin.js", import.meta.url), "utf8");
+    const start = source.indexOf("        GetListFormMetadataContext() {");
+    const end = source.indexOf("        CancelListFormPrefetch()", start);
+    const { GetListFormMetadataContext } = new Function("standardFormMetadataContext",
+        `return ({${source.slice(start, end)}});`)(standardFormMetadataContext);
+    const { vm } = fixture();
+    Object.assign(vm, { PropsTableType: "OpenTable", IsTableChild: () => false });
+    assert.equal(GetListFormMetadataContext.call(vm), null, "ordinary selection lists stay lightweight");
+    vm.PropsIsTableChildPopup = true;
+    const context = GetListFormMetadataContext.call(vm);
+    const cache = createFormMetadataCache();
+    const metadata = await cache.load(context);
+    assert.ok(metadata);
+    const row = { Name: "已显示的名称" };
+    assert.deepEqual(Object.keys(makeListFormOpen(context, metadata, "child-row", row, { listedOnly: true }).preview.values), []);
+    const preview = makeListFormOpen(context, metadata, "child-row", row,
+        { listedOnly: true, listFieldIds: ["field-Name"] }).preview;
+    assert.equal(preview.values.Name, row.Name);
+    vm.PropsEmbedded = true;
+    assert.equal(GetListFormMetadataContext.call(vm), null);
 });
 
 test("only successful whole snapshots survive; the next foreground open retries", async () => {
@@ -163,6 +191,26 @@ test("saving one table clears its cached and pending form layouts across menus",
     }
 });
 
+test("saving a module drops the old toolbar flags across that module's parent contexts", async () => {
+    let hide = 0;
+    const f = fixture(({ url, data }) => {
+        const result = reply(url, data);
+        if (url === routes.GetSysMenuModel) result.Data.HideFormRecordCount = hide;
+        return result;
+    });
+    const cache = createFormMetadataCache();
+    const context = f.context();
+    const delegated = standardFormMetadataContext({ ...f.vm, TableChildAuth: childAuth(1) });
+    const anotherMenu = standardFormMetadataContext({ ...f.vm, SysMenuId: "another-menu" });
+    await Promise.all([cache.load(context), cache.load(delegated), cache.load(anotherMenu)]);
+    hide = 1;
+    cache.invalidateMenu(context.scope, context.menuId);
+    assert.equal(cache.peek(context), null);
+    assert.equal(cache.peek(delegated), null);
+    assert.equal(cache.peek(anotherMenu).menu.Data.HideFormRecordCount, 0);
+    assert.equal((await cache.load(context)).menu.Data.HideFormRecordCount, 1);
+});
+
 test("a 120-menu session stays at 16 entries and refreshes the least-recently-used choice", async () => {
     const f = fixture();
     const cache = createFormMetadataCache();
@@ -222,6 +270,128 @@ test("rapid navigation queues only the latest menu while at most three speculati
     assert.equal(f.calls.length, 6);
     assert.equal(f.calls[5].data.Id, "menu-119");
     assert.equal(peak, 3);
+});
+
+test("each child metadata request carries the full parent chain and cache hits require that same chain", async () => {
+    const f = fixture();
+    f.vm.TableChildAuth = childAuth(1, childAuth(2));
+    const cache = createFormMetadataCache();
+    const before = f.context();
+    const metadata = await cache.load(before);
+    assert.ok(metadata);
+    for (const request of f.calls) assert.deepEqual(request.data._TableChildAuth, f.vm.TableChildAuth);
+    f.vm.TableChildAuth.Parent.ParentValue = "another-ancestor";
+    const next = f.context();
+    assert.notEqual(next.key, before.key);
+    assert.equal(before.current(), false);
+    assert.equal(cache.peek(next), null);
+    assert.ok(await cache.load(next));
+    assert.equal(f.calls.length, 6);
+    f.vm.TableChildAuth.Parent.ParentFormMode = "Add";
+    assert.equal(f.context(), null);
+});
+
+test("five sibling prefetches retain separate jobs and run at most three background requests at once", async () => {
+    let active = 0;
+    let peak = 0;
+    const f = fixture(async ({ url, data }) => {
+        peak = Math.max(peak, ++active);
+        await delay(10);
+        active--;
+        return reply(url, data);
+    });
+    const cache = createFormMetadataCache();
+    const children = Array.from({ length: 5 }, (_, index) =>
+        standardFormMetadataContext({ ...f.vm, TableChildAuth: childAuth(index) }));
+    for (const context of children) cache.prefetch(context, () => true);
+    const deadline = Date.now() + 3000;
+    while (children.some(context => !cache.peek(context)) && Date.now() < deadline) await delay(20);
+    assert.equal(children.filter(context => cache.peek(context)).length, 5);
+    assert.equal(f.calls.length, 15);
+    assert.equal(peak, 3);
+});
+
+test("a burst of 120 child targets schedules only the last eight waiting jobs", async () => {
+    const f = fixture();
+    const cache = createFormMetadataCache();
+    const targets = Array.from({ length: 120 }, (_, index) =>
+        standardFormMetadataContext({ ...f.vm, TableChildAuth: childAuth(index) }));
+    for (const context of targets) cache.prefetch(context, () => true);
+    const deadline = Date.now() + 3000;
+    while (!cache.peek(targets.at(-1)) && Date.now() < deadline) await delay(20);
+    assert.deepEqual(targets.flatMap((context, index) => cache.peek(context) ? [index] : []),
+        [112, 113, 114, 115, 116, 117, 118, 119]);
+    assert.equal(f.calls.length, 24);
+});
+
+test("foreground opening joins an active child prefetch and bypasses queued siblings", async () => {
+    let release, started;
+    const finishFirst = new Promise(resolve => { release = resolve; });
+    const firstStarted = new Promise(resolve => { started = resolve; });
+    const f = fixture(async ({ url, data }) => {
+        if (data._TableChildAuth.ParentFieldId === "child-field-1") {
+            started();
+            await finishFirst;
+        }
+        return reply(url, data);
+    });
+    const cache = createFormMetadataCache();
+    const owner = Symbol();
+    const first = standardFormMetadataContext({ ...f.vm, TableChildAuth: childAuth(1) });
+    const second = standardFormMetadataContext({ ...f.vm, TableChildAuth: childAuth(2) });
+    cache.prefetch(first, () => true, owner);
+    cache.prefetch(second, () => true, owner);
+    await firstStarted;
+    const foreground = cache.load(first);
+    assert.ok(await cache.load(second));
+    cache.cancelPrefetch(owner);
+    assert.equal(f.calls.length, 6);
+    assert.ok(f.calls.every(request => !request.signal.aborted));
+    release();
+    assert.ok(await foreground);
+});
+
+test("closing a parent aborts background transport and drops queued or stale sibling jobs", async () => {
+    let started;
+    const firstStarted = new Promise(resolve => { started = resolve; });
+    const f = fixture(({ url, data, signal }) => new Promise(resolve => {
+        if (data._TableChildAuth.ParentFieldId !== "child-field-0") {
+            resolve(reply(url, data));
+            return;
+        }
+        signal.addEventListener("abort", () => resolve(reply(url, data)), { once: true });
+        started();
+    }));
+    const cache = createFormMetadataCache();
+    const owner = Symbol();
+    const context = index => standardFormMetadataContext({ ...f.vm, TableChildAuth: childAuth(index) });
+    cache.prefetch(context(0), () => true, owner);
+    await firstStarted;
+    for (let index = 1; index <= 120; index++) cache.prefetch(context(index), () => true, owner);
+    cache.cancelPrefetch(owner);
+    cache.prefetch(context(121), () => false);
+    cache.prefetch(context(122), () => true);
+    const deadline = Date.now() + 3000;
+    while (!cache.peek(context(122)) && Date.now() < deadline) await delay(20);
+    assert.ok(cache.peek(context(122)));
+    assert.ok(f.calls.slice(0, 3).every(request => request.signal.aborted));
+    assert.equal(cache.peek(context(0)), null, "a late response from the closed form must be discarded");
+    assert.deepEqual(f.calls.slice(3).map(request => request.data._TableChildAuth.ParentFieldId),
+        Array(3).fill("child-field-122"));
+});
+
+test("child preview includes only authorized visible list columns and keeps full values for the detail read", async () => {
+    const f = fixture(({ url, data }) => url === routes.GetDiyField
+        ? { Code: 1, Data: [field("Name"), field("NotInList"), field("Denied")],
+            DataAppend: { FieldAccess: { Version: 1, Fields: { Denied: { Visible: false } } } } }
+        : reply(url, data));
+    f.vm.TableChildAuth = childAuth(1);
+    const context = f.context();
+    const metadata = await createFormMetadataCache().load(context);
+    const open = makeListFormOpen(context, metadata, "child-row",
+        { Name: "already visible", NotInList: "detail only", Denied: "restricted" },
+        { listFieldIds: ["field-Name", "field-Denied"] });
+    assert.deepEqual({ ...open.preview.values }, { Name: "already visible" });
 });
 
 test("form preview shows available field values and leaves missing, denied and complex values out", () => {

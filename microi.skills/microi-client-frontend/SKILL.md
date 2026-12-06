@@ -81,7 +81,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | 通用 V8/低代码工具 | `src/utils/diy.common.js`、`src/utils/v8-*.js` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=20286e83e47b7887226e0e97cd823aac12740b4ba20796b4a2251502ab164590 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=7486e60eecb82f6e80a76bdc2e6e2e54fa8d7cecccdfd47f0201d47926d91adf -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -125,10 +125,14 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 仅90/95启用额外紧凑留白，覆盖 Banner、FORM SECTION、字段间距、子表标题、折叠和 Tab；其余档位沿常规密度缩放，手机目标仍至少44px。修改运行 `form-workspace-tools.spec.mjs`、`field-display-value.spec.mjs`、`ui-density-presentation.spec.mjs`，再做真实几何与主题验收；静态回归不等于截图通过。
 - TableChild 详情的菜单元数据和关联数据请求都要携带完整 `_TableChildAuth`，嵌套子表保留 `Parent` 链；后端 `FormRelatedDataService` 的父记录授权参数也必须转交。不能以隐藏子菜单普遍授予 Read 代替父模块权限、父行范围、配置绑定和子行归属校验。
 - 同次打开按服务器、租户、菜单、表、完整授权上下文和打开代次合并菜单请求；初始化失败后的记录回调不重复请求/提示，但主动重试、重开和切记录仍可重试。关闭或切记录后旧响应不得覆盖新状态。
-- 标准列表成功渲染后，`form-metadata-cache.js` 预热运行态表、完整字段和菜单。按 API、租户、会话、身份范围、语言、表及菜单隔离，2 分钟、16 项和约 4 MiB 序列化文本预算共同限制容量。同一目标合并在途请求，后台仅一批加一个等待目标。设计态、投影字段、元数据替换和父子委托走各自授权读取。
-- Dialog 定尺寸、Drawer 与从列表进入的 Page 共用本次元数据。`DiyForm` 挂载时由缓存准备正式横幅、分组、字段网格及右侧面板，详情回填复用同一套布局。`form-list-preview.js` 投影安全的普通字段值，按字段 Id、原名和可用的表标识核对唯一 `SelectFields.AsName` 后还原列表别名。存在 `InFormV8` 时，预览取实际展示的列表字段与表单权限的交集。编辑器、业务模板、私有文件、统计和 V8 在权威数据就绪后初始化或读取。
+- 标准列表及已有记录的子表列表成功渲染后，`form-metadata-cache.js` 预热运行态表、完整字段和菜单。三笔子表请求均携带完整 `_TableChildAuth`。按 API、租户、会话、身份范围、语言、表、菜单和父记录授权链隔离，2 分钟、16 项和约 4 MiB 序列化文本预算共同限制容量。同一目标合并在途请求，后台最多一批三笔读取和八个等待目标，普通菜单仅保留最近一个等待目标。设计态、未保存父表、投影字段和元数据替换走原授权读取。离开列表时移除排队任务并取消无人使用的在途预热。
+- 列表「查看子表」走 `OpenTableChildCell → OpenAnyTable`。Dialog/Drawer 子表弹出列表显式启用相同预热，按目标模块已有授权读取；首帧仅使用本弹出列表已显示且表单授权的安全值。普通弹窗选记录仍沿用选表流程。通过「部门信息 → 查看子表」类真实入口验收，避免仅从主表内嵌 `TableChild` 验证。
+- 原生列表 `v-mci-loading:table` 复用 Element Plus 表头高度、实际列宽及现有行高。冷加载尚未生成表头或数据行时，沿用界面密度的表头、控件和单元格间距。加载结束及卸载时断开几何监听，回归应在相同视口和密度下比较骨架与真实表格。
+- Dialog 定尺寸、Drawer 与从列表进入的 Page 共用本次元数据。`DiyForm` 挂载时由缓存准备正式横幅、分组、字段网格及右侧面板，详情回填复用同一套布局。`form-list-preview.js` 投影安全的普通字段值，按字段 Id、原名和可用的表标识核对唯一 `SelectFields.AsName` 后还原列表别名。子表和存在 `InFormV8` 的表单取实际展示的列表字段与表单权限的交集。编辑器、业务模板、私有文件、统计和 V8 在权威数据就绪后初始化或读取。
+- 列表首屏补取搜索字段时，跳过已成功读取的表，仍补取真正缺少的跨表字段。翻页、筛选和卸载通过 `AbortSignal` 结束旧列表读取，响应提交前核对模块、父记录和请求版本。静态行按钮沿用权限判断，配置了显隐脚本的按钮继续按行提供 V8 上下文。复合列按列解析字段定义，各行复用，按行判断显示值和模板。
 - 预热保存组件模块与有界元数据。弹窗和抽屉关闭时销毁表单内容、取消仍在途的详情读取。外壳随菜单保活，监听可见状态统一清理记录、字段和菜单引用，释放列表引用时保留父表格的数据。迟到的关闭或读取回调只能处理原打开代次。运行 `form-metadata-prefetch.spec.mjs`、`form-content-load.spec.mjs`、`tablechild-detail-context.spec.mjs`、`workflow-field-permissions.spec.mjs`，再在真实列表暂停详情，核对等待和回填时的 Banner、分组、字段位置与关联面板，并复测关闭、切换记录和取消。
 - 关联 Counts 等真实表元数据与记录回调完成再调度；日志、评论、代码版本全部关闭时跳过。相同上下文在途读取可合并，菜单与 Counts 的错误提示按各自分支判断。修改时运行 `tests/tablechild-detail-context.spec.mjs`，并用只有父模块 Read 的真实账号验证正常详情、嵌套、重开、重试及伪造/跨父记录拒绝。
+- 横幅的子表统计读取沿用当前表单的取消信号。统计元数据最多保留三份，随表单关闭或切换记录释放，缓存归属包含完整父授权链。
 
 表单外壳，不直接渲染字段。它负责：
 

@@ -115,6 +115,38 @@ function createOverlay(variant, label, fullscreen = false) {
     return overlay;
 }
 
+function updateTableSkeleton(el, state) {
+    const layout = state.overlay?.firstElementChild;
+    if (!layout || state.overlay.hidden) return;
+    const header = el.querySelector(".el-table__header-wrapper table");
+    const columns = Array.from(header?.querySelectorAll(":scope > colgroup > col:not([name='gutter'])") || [])
+        .slice(0, 32)
+        .map(col => Math.round(col.getBoundingClientRect().width * 10) / 10)
+        .filter(width => width > 0);
+    const heightOf = node => Math.round((node?.getBoundingClientRect().height || 0) * 10) / 10;
+    const head = heightOf(header?.tHead);
+    const body = el.querySelector(".el-table__body-wrapper table")?.tBodies[0];
+    const heights = Array.from({ length: Math.min(body?.rows.length || 7, 8) }, (_, index) => heightOf(body?.rows[index]));
+    const signature = JSON.stringify([columns, head, heights]);
+    if (state.tableSignature === signature) return;
+    state.tableSignature = signature;
+    state.overlay.classList.add("mci-loading-skeleton--aligned-table");
+    layout.classList.add("is-table-aligned");
+    if (columns.length) layout.style.setProperty("--mci-loading-table-columns", columns.map(width => `${width}px`).join(" "));
+    else layout.style.removeProperty("--mci-loading-table-columns");
+    layout.replaceChildren();
+    for (const [index, height] of [head, ...heights].entries()) {
+        appendRows(layout, 1, columns.length || 5, index === 0 ? "is-header" : "");
+        if (height) layout.lastElementChild.style.setProperty("--mci-loading-row-height", `${height}px`);
+    }
+}
+
+function stopTableSkeleton(state) {
+    state.tableObserver?.disconnect();
+    state.tableObserver = null;
+    state.tableSignature = null;
+}
+
 function restoreHost(el, state) {
     el.classList.remove("mci-loading-host", "mci-loading-host--relative", ...HOST_VARIANT_CLASSES);
     if (state.previousAriaBusy === null) el.removeAttribute("aria-busy");
@@ -132,6 +164,8 @@ function getHostState(el) {
             services: new Map(),
             content: new Map(),
             observer: null,
+            tableObserver: null,
+            tableSignature: null,
             previousAriaBusy: el.getAttribute("aria-busy")
         };
     }
@@ -179,11 +213,13 @@ function reconcileLoadingOwners() {
         const fullscreen = [...state.services.values()].some(service => service.fullscreen);
         if (!state.overlay || state.variant !== options.variant || state.fullscreen !== fullscreen) {
             if (state.overlay?.parentNode) state.overlay.parentNode.removeChild(state.overlay);
+            stopTableSkeleton(state);
             state.overlay = createOverlay(options.variant, options.label, fullscreen);
             state.variant = options.variant;
             state.fullscreen = fullscreen;
             el.appendChild(state.overlay);
         }
+        const wasHidden = state.overlay.hidden;
         state.overlay.hidden = hasLoadingAncestor(el);
         state.overlay.setAttribute("aria-label", options.label);
         state.overlay.querySelector(".mci-loading-skeleton__sr-only").textContent = options.label;
@@ -195,6 +231,16 @@ function reconcileLoadingOwners() {
         }
         el.setAttribute("aria-busy", "true");
         suspendContent(el, state);
+        if (options.variant === "table" && !fullscreen && el.matches?.(".el-table.table-data")) {
+            if (!state.tableSignature || wasHidden) updateTableSkeleton(el, state);
+            if (!state.tableObserver && typeof ResizeObserver !== "undefined") {
+                // 表头可能比骨架晚挂载。监听实际布局，结束加载立即释放。
+                state.tableObserver = new ResizeObserver(() => updateTableSkeleton(el, state));
+                state.tableObserver.observe(el);
+                const header = el.querySelector(".el-table__header-wrapper");
+                if (header) state.tableObserver.observe(header);
+            }
+        }
     }
 }
 
@@ -203,6 +249,7 @@ function refreshLoading(el, state) {
     else {
         ACTIVE_LOADING_HOSTS.delete(el);
         if (state.overlay) state.overlay.hidden = true;
+        stopTableSkeleton(state);
         restoreContent(state);
         restoreHost(el, state);
     }
@@ -218,6 +265,7 @@ function removeState(el) {
     if (el === document.body && SERVICE_BUSY_STATE.get(el)?.lockCount) document.body.classList.remove("mci-loading-service-active");
     SERVICE_BUSY_STATE.delete(el);
     if (state.overlay?.parentNode) state.overlay.parentNode.removeChild(state.overlay);
+    stopTableSkeleton(state);
     restoreContent(state);
     restoreHost(el, state);
     delete el[LOADING_STATE];
@@ -229,7 +277,9 @@ function updateLoading(el, binding) {
     const state = getHostState(el);
     state.hasDirective = true;
     state.directiveOptions = options.active ? options : null;
+    const refreshGeometry = options.active && state.tableSignature !== null;
     refreshLoading(el, state);
+    if (refreshGeometry) updateTableSkeleton(el, state);
 }
 
 export const MciLoadingDirective = {

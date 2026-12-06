@@ -14,7 +14,7 @@ function isVisible(value) {
     return value === true || value === 1 || value === "1" || value === "true";
 }
 
-export function buildListFormPreview(metadata, row, { user, phone, hideFields = [], titleFields = [], auditFields = [], listFieldIds = [] } = {}) {
+export function buildListFormPreview(metadata, row, { user, phone, hideFields = [], titleFields = [], auditFields = [], listFieldIds = [], listedOnly = false } = {}) {
     const table = metadata.table.Data;
     const menu = metadata.menu.Data;
     const fieldAccess = metadata.fields.DataAppend?.FieldAccess;
@@ -48,7 +48,7 @@ export function buildListFormPreview(metadata, row, { user, phone, hideFields = 
             || !isVisible(phone ? field.AppVisible : field.Visible)
             || (!isVisible(table.DisplayDefaultField) && audit.has(field.Name))) return false;
         // FormIn 可能按照完整记录调整显隐。先复用正在展示的列表列，把其他字段留给正式初始化。
-        if (hasFormIn && (!row || !listFields.has(String(field.Id)))) return false;
+        if ((hasFormIn || listedOnly) && (!row || !listFields.has(String(field.Id)))) return false;
         const bindRoles = permissionIds(field.BindRole);
         if (bindRoles.length && user?._IsAdmin !== true && !bindRoles.some(role => roles.has(role))) return false;
         const access = resolvedModuleFieldAccess(fieldAccess, field.Name)
@@ -103,7 +103,7 @@ export function makeListFormOpen(context, metadata, rowId, row, options) {
         key: context.key,
         rowId,
         metadata,
-        preview: buildListFormPreview(metadata, row, options)
+        preview: buildListFormPreview(metadata, row, { ...options, listedOnly: Boolean(context.childAuth) || options?.listedOnly })
     };
 }
 
