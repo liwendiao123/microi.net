@@ -49,7 +49,7 @@ test("permission guard re-resolves dynamic routes by URL and preserves the mount
     assert.doesNotMatch(permission, /next\(\{\s*\.\.\.to,\s*replace:\s*true\s*\}\)/);
 });
 
-test("horizontal workspace, module and form tabs expose the animated Element Plus active bar", () => {
+test("workspace tabs keep the native active bar and data tabs highlight the selected item", () => {
     const design = read("src/styles/mci-design.scss");
     const tags = read("src/layout/components/TagsView/index.vue");
     const fieldTabs = read("src/views/form-engine/diy-field-component/diy-tabs.vue");
@@ -58,7 +58,11 @@ test("horizontal workspace, module and form tabs expose the animated Element Plu
     assert.match(design, /\.el-tabs__active-bar[\s\S]*?transition:\s*width \.3s cubic-bezier[\s\S]*?transform \.3s cubic-bezier/);
     assert.match(design, /\.mci-tabs\.el-tabs--left,[\s\S]*?\.el-tabs__active-bar[\s\S]*?display:\s*none/);
     assert.match(tags, /\.el-tabs__active-bar\s*\{\s*display:\s*block/);
-    assert.match(fieldTabs, /:deep\(\.el-tabs__active-bar\)[\s\S]*?display:\s*block[\s\S]*?transition:/);
+    const dataTabs = design.slice(design.indexOf(".mci-tabs:is(.mci-tabs--module, .mci-tabs--right-panel, .mci-tabs--form)"));
+    assert.match(dataTabs, /\.el-tabs__nav-wrap::after,\s*\.el-tabs__active-bar\s*\{\s*display:\s*none/);
+    assert.match(dataTabs, /\.el-tabs__nav\s*\{[^}]*background:\s*transparent/);
+    assert.match(dataTabs, /&\.is-active:not\(\.is-disabled\)\s*\{[^}]*background:\s*var\(--mci-tabs-selection\)/);
+    assert.doesNotMatch(fieldTabs, /--field-tabs-rail-height|--field-tabs-item-height/);
 });
 
 test("platform tabs preserve configured icons and provide ten distinct defaults", () => {

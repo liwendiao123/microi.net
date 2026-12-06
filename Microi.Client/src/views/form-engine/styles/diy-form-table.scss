@@ -4,7 +4,7 @@
     --mci-form-table-label: color-mix(in srgb, var(--el-fill-color-light) 65%, var(--mci-form-table-surface));
     --mci-form-table-accent: var(--mci-color-primary-on-surface, var(--el-color-primary));
     --mci-form-table-tab-selection: color-mix(in srgb, var(--mci-form-table-accent) 10%, var(--mci-form-table-surface));
-    --mci-form-table-tab-border: color-mix(in srgb, var(--mci-form-table-accent) 30%, var(--mci-form-table-line));
+    --mci-form-table-nav-width: calc(156px * var(--mci-ui-scale, 1));
     --mci-form-table-font: var(--mci-ui-base-font, 13px);
     --mci-form-table-label-width: min(calc(9.25 * var(--mci-form-table-font)), 38%);
     --mci-form-table-cell-inline-padding: var(--mci-space-2, 8px);
@@ -13,6 +13,26 @@
 
     > .diy-form-presentation-layout.is-control-center {
         gap: var(--mci-ui-form-gap, 8px);
+    }
+
+    @media (min-width: 901px) {
+        > .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-left {
+            grid-template-columns: var(--mci-form-table-nav-width) minmax(0, 1fr);
+
+            > .diy-form-section-nav {
+                padding-inline-end: var(--mci-space-1, 4px);
+                border-inline-end: 1px solid var(--mci-form-table-line);
+            }
+        }
+
+        > .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-right {
+            grid-template-columns: minmax(0, 1fr) var(--mci-form-table-nav-width);
+
+            > .diy-form-section-nav {
+                padding-inline-start: var(--mci-space-1, 4px);
+                border-inline-start: 1px solid var(--mci-form-table-line);
+            }
+        }
     }
 
     // 复用正式表单的字段顺序、可见性、分组和渲染节点。容器变窄时重排同一组字段。
@@ -49,15 +69,15 @@
         background: transparent;
         box-shadow: none;
 
-        .diy-form-section-nav__items { gap: var(--mci-space-1, 4px); }
+        .diy-form-section-nav__items { gap: calc(2px * var(--mci-ui-scale, 1)); }
         .diy-form-section-nav__item {
             position: relative;
             min-width: 0;
             min-height: var(--mci-ui-tab-height, 34px);
-            gap: var(--mci-space-1, 4px);
-            padding: var(--mci-space-1, 4px) var(--mci-space-3, 12px);
+            gap: 8px;
+            padding: var(--mci-space-1, 4px) var(--mci-space-2, 8px);
             border: 0;
-            border-radius: min(4px, var(--mci-shape-button, 4px));
+            border-radius: min(5px, var(--mci-shape-button, 5px));
             color: var(--el-text-color-regular);
         }
         .diy-form-section-nav__item:hover:not(.active) {
@@ -67,13 +87,15 @@
         .diy-form-section-nav__item.active {
             color: var(--mci-form-table-accent);
             background: var(--mci-form-table-tab-selection);
-            box-shadow: inset 0 0 0 1px var(--mci-form-table-tab-border);
+            box-shadow: none;
         }
+        .diy-form-section-nav__item.active::before { display: none; }
         .diy-form-section-nav__activate:focus-visible { outline-color: var(--mci-form-table-accent); }
         .diy-form-section-nav__icon {
-            width: 1em;
-            height: 1em;
-            flex-basis: 1em;
+            width: 16px;
+            height: 16px;
+            flex: 0 0 16px;
+            color: inherit;
             background: transparent;
         }
         .diy-form-section-nav__copy b {
@@ -83,36 +105,44 @@
         .diy-form-section-nav__item.active .diy-form-section-nav__copy b { font-weight: 650; }
     }
 
-    > .diy-form-presentation-layout:is(.section-nav-top, .section-nav-bottom) > .diy-form-section-nav {
-        .diy-form-section-nav__item.active::before { display: none; }
-    }
-
-    // 显式使用原生 Tab 的表单也沿用选中表面，继续由 Element Plus 处理焦点、滚动和切换。
+    // 表格式表单的原生页签共用框架选中样式，正文只保留一段密度间距。
     > .diy-form-presentation-layout > .diy-form-presentation-main >
     :deep(.mci-tabs--form:is(.el-tabs--top, .el-tabs--bottom) > .el-tabs__header) {
         margin-block: var(--mci-space-1, 4px);
+    }
 
-        .el-tabs__nav { gap: var(--mci-space-1, 4px); }
-        .el-tabs__nav-wrap::after,
-        .el-tabs__active-bar,
-        .el-tabs__item::before { display: none; }
+    // 折叠组标题贴合字段网格，主题色集中在图标，说明和数量仍走原来的配置。
+    :deep(.diy-form-table-fields > .field_CollapseGroup > .container-form-item > .el-form-item > .el-form-item__content) {
+        min-height: 0;
+        padding: var(--mci-space-1, 4px) 0 0;
+    }
 
-        .el-tabs__item {
-            min-height: var(--mci-ui-tab-height, 34px);
-            padding-inline: var(--mci-space-3, 12px);
+    :deep(.diy-form-table-fields > .field_CollapseGroup .diy-collapse-group) {
+        --group-bg: var(--mci-form-table-label);
+        border-radius: min(5px, var(--mci-shape-button, 5px));
+        box-shadow: none;
+
+        &.is-expanded { border-end-start-radius: 0; border-end-end-radius: 0; }
+        .diy-collapse-group__accent { display: none; }
+
+        .diy-collapse-group__header {
+            min-height: var(--mci-ui-tab-height, 34px) !important;
+            padding: var(--mci-space-1, 4px) var(--mci-space-2, 8px);
+            gap: var(--mci-space-2, 8px);
+        }
+
+        .diy-collapse-group__icon-shell {
+            width: calc(22px * var(--mci-ui-scale, 1));
+            height: calc(22px * var(--mci-ui-scale, 1));
+            flex-basis: calc(22px * var(--mci-ui-scale, 1));
             border-radius: min(4px, var(--mci-shape-button, 4px));
-            font-weight: 500;
         }
-        .el-tabs__item:hover:not(.is-active, .is-disabled) { background: var(--el-fill-color-light); }
-        .el-tabs__item.is-active {
-            color: var(--mci-form-table-accent) !important;
-            background: var(--mci-form-table-tab-selection);
-            box-shadow: inset 0 0 0 1px var(--mci-form-table-tab-border);
-            font-weight: 650;
-        }
-        .el-tabs__item:focus-visible {
-            outline: 2px solid var(--mci-form-table-accent);
-            outline-offset: -2px;
+
+        .diy-collapse-group__count { margin-inline-start: auto; }
+        .diy-collapse-group__desc { white-space: normal; overflow-wrap: anywhere; }
+
+        @media (max-width: 768px), (pointer: coarse) {
+            .diy-collapse-group__header { min-height: var(--mci-touch-target, 44px) !important; }
         }
     }
 

@@ -45,10 +45,14 @@ const components = new Map(files.map((name, index) => {
 
 const forms = read(path.join(formRoot, "diy-form.vue"));
 const navigation = forms.match(/<aside v-if="ShowPresentationSectionNavigation"[\s\S]*?<\/aside>/)?.[0];
-const heading = forms.match(/<header\s+v-if="IsControlCenterPresentation"[\s\S]*?<\/header>/)?.[0];
+const heading = forms.match(/<header\s+v-if="ShowPresentationSectionHeader"[\s\S]*?<\/header>/)?.[0];
 assert.ok(navigation && heading);
 const css = [
     read(path.join(client, "node_modules/element-plus/dist/index.css")),
+    ...["styles/itdos.diy.scss", "styles/mci-design.scss", "styles/ui-density.scss"].map((name) => {
+        const file = path.join(client, "src", name);
+        return sass(read(file), file);
+    }),
     ...[...components.values()].map((component) => component.style),
     ...["styles/diy-form.scss", "styles/diy-form-full.global.scss"].map((name) => {
         const file = path.join(formRoot, name);
@@ -82,6 +86,7 @@ const bundle = await build({
             components:{ DiyFieldDescriptionHint:Hint, CollapseGroup, FieldTabs },
             data: () => ({ group, tabs, FieldActiveTab:active, EffectivePresentationConfig:config,
                 PresentationSections:sections, ShowPresentationSectionNavigation:true, IsControlCenterPresentation:true,
+                ShowPresentationSectionHeader:true, UseTabularFormStyle:false,
                 PresentationNavigationTitle:"表单分组", PresentationNavigationCountText:"2 项", PresentationNavigationFooter:{} }),
             computed:{
                 ActivePresentationSection(){ return sections.find(section => section.Key === this.FieldActiveTab); },
@@ -89,6 +94,7 @@ const bundle = await build({
             },
             methods:{
                 ShowPresentationNavigationHint(section){ return !config.Navigation.HideCount && section.DescriptionMode === "tooltip" && !!section.NavigationDescriptionHtml; },
+                showSectionTitleTooltip(){},
                 ResolveTabIcon(){ return "folder"; },
                 ActivatePresentationSection(section){ this.FieldActiveTab = section.Key; },
                 toggleGroup(field, collapsed){ field._collapseCollapsed = collapsed; }
@@ -113,6 +119,9 @@ const bundle = await build({
         window.setFixtureMode = (value) => { group.Config.CollapseGroup.DescriptionMode=value; tabs.Config.FieldTabs.DescriptionMode=value; };
         window.hideFixtureIcons = (value) => { config.HideDescriptionIconByDefault = value; };
         window.setFixtureDescription = (value) => { group.Config.CollapseGroup.Description=value; tabs.Config.FieldTabs.Description=value; };
+        window.setFixtureTabDescription = (value) => { tabs.Config.FieldTabs.Description=value; };
+        window.setFixtureTabPosition = (value) => { tabs.Config.FieldTabs.Position=value; };
+        window.setFixtureTabType = (value) => { tabs.Config.FieldTabs.Type=value; };
         window.openFixtureConfig = (ref) => instance.$refs[ref].openConfig();
         window.readFixtureModes = () => [group.Config.CollapseGroup.DescriptionMode, tabs.Config.FieldTabs.DescriptionMode];
     ` },
@@ -216,11 +225,24 @@ test("layout help reclaims subtitle height and keeps each control usable across 
 test("layout help retains touch targets and opens the note on tap without collapsing", async () => {
     const page = await mount({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true });
     try {
-        await page.evaluate(() => { window.setFixtureDensity(90); window.setFixtureMode("inline"); window.hideFixtureIcons(true); });
+        await page.evaluate(() => {
+            window.setFixtureDensity(90);
+            window.setFixtureMode("inline");
+            window.hideFixtureIcons(true);
+        });
         const tabs = page.locator(".diy-field-tabs");
+        const description = tabs.locator(".diy-field-tabs__desc");
+        await tabs.getByRole("tab", { name: /工单/ }).tap();
+        assert.equal(await tabs.getByRole("tab", { name: /工单/ }).getAttribute("aria-selected"), "true");
+        await page.evaluate(() => window.setFixtureTabDescription("切换查看任务和工单，表单内的副标题会随可用宽度换行。".repeat(4)));
         const inlineHeight = (await tabs.boundingBox()).height;
+        const descriptionBox = await description.boundingBox();
+        const lineHeight = await description.evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
+        assert.ok(descriptionBox.height >= 2 * lineHeight);
         await page.evaluate(() => window.setFixtureMode("tooltip"));
         assert.ok((await tabs.boundingBox()).height < inlineHeight);
+        const selectedTab = await tabs.getByRole("tab", { name: /工单/ }).boundingBox();
+        assert.ok(selectedTab.height >= 44);
         const hint = page.getByRole("button", { name: "折叠分组说明" });
         const box = await hint.boundingBox();
         assert.ok(box.width >= 44 && box.height >= 44);
@@ -228,6 +250,57 @@ test("layout help retains touch targets and opens the note on tap without collap
         await hint.tap();
         await page.getByRole("tooltip").filter({ hasText: "维护生产关联" }).waitFor({ state: "visible" });
         assert.equal(await page.getByRole("button", { name: "生产关联", exact: true }).getAttribute("aria-expanded"), "true");
+    } finally { await page.close(); }
+});
+
+test("field tab selection has an independent surface and descriptions take up space only when rendered inline", async (context) => {
+    const page = await mount({ viewport: { width: 1280, height: 800 } });
+    try {
+        const tabs = page.locator(".diy-field-tabs");
+        const nav = tabs.locator(".el-tabs__nav");
+        const rail = tabs.locator(".el-tabs__nav-wrap");
+        const header = tabs.locator(".el-tabs__header");
+        const selected = tabs.locator(".el-tabs__item.is-active");
+        const unselected = tabs.locator(".el-tabs__item:not(.is-active)");
+        const description = tabs.locator(".diy-field-tabs__desc");
+        const activeBar = tabs.locator(".el-tabs__active-bar");
+        const heights = [];
+        const layouts = ["top", "bottom", "left", "right"].flatMap(position =>
+            ["", "card", "border-card"].map(type => ({ position, type }))
+        );
+        for (const layout of layouts) {
+            const { position, type } = layout;
+            await page.evaluate(({ position, type }) => {
+                window.setFixtureDensity(90);
+                window.setFixtureTabPosition(position);
+                window.setFixtureTabType(type);
+                window.setFixtureMode("inline");
+                window.setFixtureTabDescription("<p>查看当前任务</p><p>切换到右侧工单</p><p>说明可以换行</p>");
+            }, layout);
+            const layoutName = `${position} ${type || "default"}`;
+            assert.ok(await description.isVisible());
+            const inline = (await tabs.boundingBox()).height;
+            await page.evaluate(() => window.setFixtureMode("tooltip"));
+            assert.ok(!await description.isVisible());
+            const tooltip = (await tabs.boundingBox()).height;
+            await page.evaluate(() => window.setFixtureTabDescription(""));
+            const empty = (await tabs.boundingBox()).height;
+            assert.ok(inline > tooltip && tooltip >= empty, `${layoutName}: ${inline} > ${tooltip} >= ${empty}`);
+            const background = locator => locator.evaluate(el => getComputedStyle(el).backgroundColor);
+            assert.equal(await background(nav), "rgba(0, 0, 0, 0)", layoutName);
+            assert.equal(await background(unselected), "rgba(0, 0, 0, 0)", layoutName);
+            assert.notEqual(await background(selected), "rgba(0, 0, 0, 0)", layoutName);
+            assert.ok(!await activeBar.isVisible(), layoutName);
+            assert.equal(await header.evaluate(el => getComputedStyle(el).borderTopWidth), "0px", layoutName);
+            const railBox = await rail.boundingBox();
+            const tabBox = await selected.boundingBox();
+            assert.ok(tabBox.y >= railBox.y - 0.5 && tabBox.y + tabBox.height <= railBox.y + railBox.height + 0.5, layoutName);
+            if (position === "top" || position === "bottom") {
+                assert.ok(Math.abs(tooltip - empty) <= 0.5, `${layoutName}: ${tooltip} vs ${empty}`);
+            }
+            heights.push(`${layoutName}: ${inline.toFixed(1)} / ${tooltip.toFixed(1)} / ${empty.toFixed(1)}`);
+        }
+        context.diagnostic(`FieldTabs inline / tooltip / empty (CSS px) ${heights.join(", ")}`);
     } finally { await page.close(); }
 });
 

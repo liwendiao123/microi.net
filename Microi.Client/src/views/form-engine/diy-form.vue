@@ -43,8 +43,13 @@
                             :aria-label="section.Title"
                             :aria-current="section.Key === FieldActiveTab ? 'page' : undefined"
                             @click="ActivatePresentationSection(section)"
+                            @mouseenter="showSectionTitleTooltip"
+                            @focus="showSectionTitleTooltip"
+                            @mouseleave="$refs.fieldLabelTooltip?.hide()"
+                            @blur="$refs.fieldLabelTooltip?.hide()"
+                            @keydown.esc="$refs.fieldLabelTooltip?.hide()"
                         ></button>
-                        <span v-if="!UseTabularFormStyle || (section.Icon && section.Icon !== 'far fa-folder-open')" class="diy-form-section-nav__icon" aria-hidden="true">
+                        <span class="diy-form-section-nav__icon" aria-hidden="true">
                             <fa-icon :icon="section.Icon || 'far fa-folder-open'" />
                         </span>
                         <span class="diy-form-section-nav__copy">
@@ -119,7 +124,8 @@
                 <el-tab-pane :key="'tab_name_' + tab.Name" :name="tab.Id || tab.Name" v-if="tab.Display !== false">
                     <template #label>
                         <span class="diy-form-tab-label">
-                            <fa-icon v-if="!UseTabularFormStyle || (tab.Icon && tab.Icon !== 'far fa-folder-open')" class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />{{ tab.Name }}
+                            <fa-icon class="mci-tab-icon" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />
+                            <span class="diy-form-tab-label__text" :title="tab.Name">{{ tab.Name }}</span>
                             <small v-if="IsControlCenterPresentation && !UseTabularFormStyle" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
                         </span>
                     </template>
@@ -369,7 +375,7 @@
                                                     </span>
                                                     <span
                                                         class="diy-field-label__text"
-                                                        @mouseenter="$refs.fieldLabelTooltip?.show($event)"
+                                                        @mouseenter="$refs.fieldLabelTooltip?.show($event.currentTarget)"
                                                         @mouseleave="$refs.fieldLabelTooltip?.hide()"
                                                     >{{ GetFormItemLabel(field) }}</span>
                                                     <DiyFieldDescriptionHint
@@ -474,7 +480,7 @@
         </el-tabs>
             </section>
         </div>
-        <DiyFieldLabelTooltip v-if="UseTabularFormStyle" :key="FieldActiveTab" ref="fieldLabelTooltip" />
+        <DiyFieldLabelTooltip v-if="UseTabularFormStyle || ShowPresentationSectionNavigation" :key="FieldActiveTab" ref="fieldLabelTooltip" />
         <DiyCustomDialog
             v-if="!ListFormPreview"
             :DataAppend="GetDiyCustomDialogDataAppend()"
@@ -1003,6 +1009,10 @@ export default {
         },
         ResolveTabIcon(icon, index) {
             return resolveTabIcon(icon, index);
+        },
+        showSectionTitleTooltip(event) {
+            const label = event.currentTarget.parentElement.querySelector(".diy-form-section-nav__title-row > b");
+            this.$refs.fieldLabelTooltip?.show(label);
         },
                 /**
          * 安全获取组件 ref 实例（兼容 Vue 2/3）

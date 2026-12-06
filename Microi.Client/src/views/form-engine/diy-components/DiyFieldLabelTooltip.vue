@@ -17,10 +17,9 @@ import { onDeactivated, shallowRef } from "vue";
 
 const anchor = shallowRef(null);
 
-// 整个表单共用一个浮层，只在悬停时测量当前标签。
-function show(event) {
-    const label = event.currentTarget;
-    anchor.value = label.scrollWidth > label.clientWidth ? label : null;
+// 字段与分组共用浮层，进入当前标签时才检查实际溢出。
+function show(label) {
+    anchor.value = label && label.scrollWidth > label.clientWidth ? label : null;
 }
 
 function hide() {

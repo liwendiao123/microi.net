@@ -46,7 +46,6 @@
                         <span
                             v-if="showFieldCount"
                             class="diy-field-tabs__count"
-                            :style="getPaneCountStyle(pane)"
                         >
                             {{ getPaneCount(pane) }}
                         </span>
@@ -376,10 +375,6 @@ const getPaneCount = (pane) => {
     return pane && pane.FieldCount ? pane.FieldCount : 0;
 };
 
-const getPaneCountStyle = (pane) => {
-    return "";
-};
-
 const handleTabChange = (key) => {
     var nextKey = String(key || "");
     if (!nextKey) return;
@@ -522,42 +517,30 @@ defineExpose({
 
 <style lang="scss" scoped>
 .diy-field-tabs {
-    --field-tabs-color: var(--el-color-primary);
-    --mci-tabs-accent: var(--field-tabs-color);
-    --field-tabs-bg: color-mix(in srgb, var(--field-tabs-color) 5%, var(--el-bg-color) 95%);
-    --field-tabs-border: var(--el-border-color-light);
+    --field-tabs-color: var(--mci-color-primary-on-surface, var(--el-color-primary));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: var(--mci-space-1, 4px);
     width: 100%;
-    --field-tabs-item-height: 40px;
-    --field-tabs-rail-height: 44px;
-    min-height: var(--field-tabs-rail-height);
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: 0;
-    overflow: visible;
 
-    &.is-field-tabs-header {
-        border-radius: 0 !important;
-    }
-
+    // 说明直接显示才单独占一行，图标提示与页签共用一行，空说明没有预留槽位。
     &__desc {
-        padding: 8px 12px 0;
-        font-size: 12px;
-        line-height: 18px;
+        padding-inline: var(--mci-space-2, 8px);
+        font-size: var(--mci-text-sm, 12px);
+        line-height: 1.4;
         color: var(--el-text-color-secondary);
-        word-break: break-word;
+        overflow-wrap: anywhere;
 
+        :deep(p) { margin-block: 0; }
         &.is-print-description { display: none; }
     }
 
     &__nav {
-        --el-color-primary: var(--field-tabs-color);
         min-width: 0;
-    }
 
-    &.has-description-hint {
-        --field-tabs-item-height: var(--mci-ui-tab-height, 34px);
-        --field-tabs-rail-height: var(--field-tabs-item-height);
+        :deep(.el-tabs__header) { margin: 0; }
+        :deep(.el-tabs__content) { display: none; }
     }
 
     &__heading {
@@ -581,23 +564,11 @@ defineExpose({
     &__label {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        height: 100%;
+        gap: var(--mci-space-1, 4px);
         line-height: 1;
         min-width: 0;
         max-width: 180px;
-
-        &.is-active {
-            .diy-field-tabs__icon {
-                color: var(--field-tabs-color) !important;
-            }
-
-            .diy-field-tabs__count {
-                color: var(--field-tabs-color) !important;
-                background-color: color-mix(in srgb, var(--field-tabs-color) 10%, var(--el-bg-color) 90%) !important;
-                border-color: color-mix(in srgb, var(--field-tabs-color) 22%, transparent) !important;
-            }
-        }
+        margin: 0;
     }
 
     &__title {
@@ -607,133 +578,28 @@ defineExpose({
     }
 
     &__icon {
-        flex: 0 0 auto;
-        color: var(--field-tabs-color);
+        width: 16px;
+        flex: 0 0 16px;
+        color: inherit;
         line-height: 1;
     }
 
     &__count {
         flex: 0 0 auto;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-width: 18px;
-        height: 18px;
+        color: inherit;
+        font-size: .86em;
+        font-weight: 500;
         line-height: 1;
-        padding: 0 6px;
-        border: 1px solid color-mix(in srgb, var(--field-tabs-color) 24%, transparent);
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--field-tabs-color) 10%, var(--el-bg-color) 90%);
-        color: var(--field-tabs-color);
-        font-size: 12px;
-        font-weight: 600;
-        box-sizing: border-box;
+        font-variant-numeric: tabular-nums;
     }
 
-    :deep(.el-tabs__header) {
-        display: block !important;
-        margin: 0 !important;
-        background: transparent !important;
-        border: 0 !important;
-        border-radius: 12px !important;
-        box-shadow: none !important;
-        padding: 0 !important;
-    }
-
-    :deep(.el-tabs__nav-wrap) {
-        display: flex !important;
-        align-items: center !important;
-        min-height: var(--field-tabs-rail-height) !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        overflow: hidden !important;
-        border: 0;
-        border-radius: 0;
-        background: transparent;
-    }
-
-    :deep(.el-tabs__nav) {
-        border: 0 !important;
-        display: flex;
-        align-items: center;
-        gap: 0;
-        height: var(--field-tabs-item-height) !important;
-        padding: 0;
-        box-sizing: border-box;
-        background: transparent !important;
-        border-radius: 0 !important;
-        box-shadow: none !important;
-    }
-
-    :deep(.el-tabs__item) {
-        height: var(--field-tabs-item-height);
-        min-height: var(--field-tabs-item-height);
-        line-height: 1 !important;
-        margin: 0 !important;
-        padding: 0 14px;
-        box-sizing: border-box;
-        border: 0 !important;
-        border-radius: 0 !important;
-        background: transparent !important;
-        color: var(--el-text-color-regular);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
-    }
-
-    :deep(.el-tabs__item:hover) {
-        color: var(--field-tabs-color);
-        background: transparent !important;
-    }
-
-    :deep(.el-tabs__item.is-active) {
-        z-index: 1;
-        margin-bottom: 0 !important;
-        color: var(--field-tabs-color) !important;
-        background: transparent !important;
-        border-color: transparent !important;
-        box-shadow: none;
-    }
-
-    :deep(.el-tabs__item.is-active .diy-field-tabs__icon) {
-        color: var(--field-tabs-color) !important;
-    }
-
-    :deep(.el-tabs__item.is-active .diy-field-tabs__count) {
-        color: var(--field-tabs-color) !important;
-        background-color: color-mix(in srgb, var(--field-tabs-color) 10%, var(--el-bg-color) 90%) !important;
-        border-color: color-mix(in srgb, var(--field-tabs-color) 22%, transparent) !important;
-    }
-
-    :deep(.el-tabs__content) {
-        display: none;
-    }
-
-    :deep(.el-tabs__nav-wrap::after) {
-        display: block;
-        height: 1px;
-        background-color: var(--el-border-color-light);
-    }
-
-    :deep(.el-tabs__active-bar) {
-        display: block;
-        height: 2px;
-        border-radius: 999px;
-        background-color: var(--field-tabs-color);
-        transition: width .3s cubic-bezier(.645, .045, .355, 1),
-            transform .3s cubic-bezier(.645, .045, .355, 1);
-    }
-
-    &--success { --field-tabs-color: var(--el-color-success); }
-    &--warning { --field-tabs-color: var(--el-color-warning); }
-    &--danger { --field-tabs-color: var(--el-color-danger); }
+    &--success { --field-tabs-color: var(--mci-presentation-success-text, var(--el-color-success)); }
+    &--warning { --field-tabs-color: var(--mci-presentation-warning-text, var(--el-color-warning)); }
+    &--danger { --field-tabs-color: var(--mci-presentation-danger-text, var(--el-color-danger)); }
 }
 
 .diy-field-tabs.has-horizontal-tab-rail {
-    display: grid;
     grid-template-columns: fit-content(min(35%, 220px)) minmax(0, 1fr);
-    align-items: center;
 }
 
 :global(.field-tabs-header) .diy-field-tabs {
@@ -788,18 +654,7 @@ defineExpose({
 }
 
 @media (max-width: 768px) {
-    .diy-field-tabs {
-        padding: 6px 8px 0;
-
-        &.has-description-hint {
-            --field-tabs-item-height: var(--mci-touch-target, 44px);
-            padding-block-start: 0;
-        }
-
-        &__label {
-            max-width: 128px;
-        }
-    }
+    .diy-field-tabs__label { max-width: 128px; }
 }
 
 @media print {

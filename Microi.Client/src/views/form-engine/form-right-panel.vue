@@ -1,7 +1,7 @@
 <template>
     <div class="form-right-panel" :class="{ 'is-mobile-drawer': isMobileDrawer }"
         :aria-busy="recordPending ? 'true' : undefined" :inert="recordPending">
-        <el-tabs v-model="innerActiveTab" class="form-right-tabs mci-tabs mci-tabs--right-panel" @update:model-value="OnTabChange">
+        <el-tabs v-model="innerActiveTab" class="form-right-tabs mci-tabs mci-tabs--right-panel" stretch @update:model-value="OnTabChange">
             <el-tab-pane v-if="openDiyFormWorkFlow" name="WorkFlow">
                 <template #label>
                     <span class="tab-label">
@@ -621,28 +621,31 @@ export default {
         overflow-wrap: anywhere;
     }
 
-    :deep(.form-right-tabs) {
-        .el-tabs__header {
-            margin: 0 0 10px 0;
-        }
+    :deep(.form-right-tabs > .el-tabs__header) {
+        margin: 0 0 var(--mci-space-2, 8px);
+
         .el-tabs__item {
-            padding: 0 2px;
-            font-size: 13px;
-            font-weight: 500;
+            padding-inline: var(--mci-space-1, 4px);
 
             .tab-label {
                 display: inline-flex;
                 align-items: center;
-                gap: 2px;
+                gap: 3px;
                 .el-icon {
-                    font-size: 14px;
+                    font-size: 1em;
                 }
                 .mci-tab-badge {
-                    min-width: 16px;
-                    height: 16px;
-                    margin-left: 1px;
-                    padding: 0 3px;
-                    font-size: 10px;
+                    min-width: 0;
+                    height: auto;
+                    margin: 0;
+                    padding: 0;
+                    border: 0;
+                    background: transparent;
+                    color: inherit;
+                    font-size: .86em;
+                    font-weight: 500;
+                    line-height: inherit;
+                    font-variant-numeric: tabular-nums;
                 }
             }
         }
