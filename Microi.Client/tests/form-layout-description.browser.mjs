@@ -14,7 +14,8 @@ const files = [
     "diy-components/DiyFieldDescriptionHint.vue",
     "diy-field-component/diy-collapse-group.vue",
     "diy-field-component/diy-tabs.vue",
-    "diy-field-component/diy-input.vue"
+    "diy-field-component/diy-input.vue",
+    "diy-components/DiyFormValidationMessage.vue"
 ];
 const read = (file) => readFileSync(file, "utf8");
 const sass = (source, file) => compileString(source, {
@@ -49,7 +50,8 @@ const navigation = forms.match(/<aside v-if="ShowPresentationSectionNavigation"[
 const heading = forms.match(/<header\s+v-if="ShowPresentationSectionHeader"[\s\S]*?<\/header>/)?.[0];
 const fieldBlock = forms.match(/<component\s+v-for="block in GetRenderedFormBlocks[^]*?\r?\n\s*>/)?.[0];
 const fieldFragment = forms.match(/function FormFieldFragment\([^]*?\r?\n}/)?.[0];
-assert.ok(navigation && heading && fieldBlock && fieldFragment);
+const validationSlot = forms.match(/<template #error="\{ error \}">[^]*?<\/template>/)?.[0];
+assert.ok(navigation && heading && fieldBlock && fieldFragment && validationSlot);
 const tableFormCss = ["styles/diy-form.scss", "styles/diy-form-table.scss"].map(name => {
     const filename = path.join(formRoot, name);
     const result = compileStyle({ source: sass(read(filename), filename), id: "data-v-table-fixture", scoped: true });
@@ -77,8 +79,10 @@ const bundle = await build({
         import CollapseGroup from "./src/views/form-engine/${files[1]}";
         import FieldTabs from "./src/views/form-engine/${files[2]}";
         import DiyInput from "./src/views/form-engine/${files[3]}";
+        import DiyFormValidationMessage from "./src/views/form-engine/${files[4]}";
         import { SafeHtmlDirective } from "./src/utils/safe-html.js";
         import schema from "./src/views/form-engine/mixins/diy-form-schema.mixin.js";
+        import formData from "./src/views/form-engine/mixins/diy-form-data.mixin.js";
         import { applyUiDensity } from "./src/utils/ui-density.js";
         import { formDescriptionAppearanceKey } from "./src/views/form-engine/utils/layout-description.js";
         import { buildFormPresentationSections, resolveFormPresentationConfig } from "./src/views/form-engine/form-presentation-runtime.js";
@@ -139,39 +143,60 @@ const bundle = await build({
         // 使用实际的分组插槽包裹方式与单行文本控件，夹具仅提供字段元数据和值。
         ${fieldFragment}
         window.mountFieldFixture = () => {
-            const product = { Id: "product", Name: "Product", Label: "商品名称", Component: "Text", Config: {}, _span: 24, _isShow: true };
+            const product = { Id: "product", Name: "Product", Label: "商品名称", Component: "Text", NotEmpty: true, Config: {}, _span: 24, _isShow: true };
+            const editableFields = [
+                product,
+                { Id: "picker", Name: "Buyer", Label: "采购负责人", Component: "Select", NotEmpty: true },
+                { Id: "date", Name: "Date", Label: "登记日期", Component: "DateTime", NotEmpty: true },
+                { Id: "notes", Name: "Notes", Label: "说明", Component: "Textarea", NotEmpty: true },
+                { Id: "checks", Name: "Checks", Label: "选项", Component: "Checkbox", NotEmpty: true }
+            ].map(field => ({ ...field, _span: 24, _isShow: true, _collapseGroupIndex: 0 }));
             const header = reactive({ Id: "group", Component: "CollapseGroup", Label: "商品资料", _isShow: true,
-                _collapseChildCount: 1, Config: { CollapseGroup: { Description: "商品基础信息" } } });
-            const value = reactive({ Product: "" });
+                _collapseChildCount: editableFields.length, Config: { CollapseGroup: { Description: "商品基础信息" } } });
+            const value = reactive({ Product: "", Buyer: "", Date: "", Notes: "", Checks: [] });
             const tabular = ref(true);
-            const rules = { Product: [{ required: true, message: "请输入[商品名称]", trigger: "blur" }] };
             const fixture = createApp({
-                components: { DiyInput, CollapseGroup },
+                components: { DiyInput, CollapseGroup, DiyFormValidationMessage },
+                data: () => ({ DiyFieldList: editableFields, FormDiyTableModel: value, FormValidationErrors: {} }),
                 setup() {
                     return {
-                        tab: { Name: "basic" }, product, header, value, rules, FormFieldFragment,
+                        tab: { Name: "basic" }, product, header, value, FormFieldFragment,
                         UseTabularFormStyle: tabular,
                         MatchesPresentationFieldSearch: () => true,
                         setStyle: () => { tabular.value = !tabular.value; },
-                        GetRenderedTabFields: () => [header, { ...product, _isShow: !header._collapseCollapsed, _collapseGroupIndex: 0 }],
-                        validate: () => fixtureInstance.$refs.form.validate().catch(() => {})
+                        GetRenderedTabFields: () => [header, ...editableFields.map(field => ({ ...field, _isShow: !header._collapseCollapsed }))]
                     };
                 },
-                methods: { GetRenderedFormBlocks: schema.methods.GetRenderedFormBlocks },
+                methods: {
+                    ...formData.methods,
+                    GetRenderedFormBlocks: schema.methods.GetRenderedFormBlocks,
+                    IsRequiredFormField: field => field.NotEmpty === true,
+                    GetPleaseInputText: field => ["Select", "Checkbox", "DateTime"].includes(field.Component) ? "请选择" : "请输入",
+                    validate() { this.GetFormDataAndCheck(() => {}); }
+                },
                 template: ${JSON.stringify(`<div data-v-table-fixture class="itdos-diy-form diy-form--modern" :class="{ 'diy-form--table-style': UseTabularFormStyle }">
                     <button @click="setStyle">切换样式</button>
-                    <el-form ref="form" :model="value" :rules="rules" status-icon>
+                    <el-form ref="form" :model="value" :validate-on-rule-change="false" status-icon>
                         <el-row :class="{ 'diy-form-table-blocks': UseTabularFormStyle }">
                             ${fieldBlock}
-                                <el-col v-for="field in block.fields" v-show="field._isShow" :key="field.Id" :span="24"
+                                <el-col v-for="field in block.fields" v-show="field._isShow" :key="field.Id" :span="24" :data-field-id="field.Id"
                                     :class="field === header ? 'field_CollapseGroup collapse-group-header' : 'collapse-group-item collapse-group-row-first collapse-group-row-last collapse-group-row-start diy-modern-field-card'">
                                     <div class="container-form-item">
                                         <el-form-item v-if="field === header" class="hide-label is-field-container">
                                             <CollapseGroup :field="field" :tabular="UseTabularFormStyle"
                                                 @callback-group-collapse-change="(_, collapsed) => header._collapseCollapsed = collapsed" />
                                         </el-form-item>
-                                        <el-form-item v-else prop="Product" label-position="top" label="商品名称">
-                                            <DiyInput :field="field" :FormDiyTableModel="value" v-model="value.Product" />
+                                        <el-form-item v-else :prop="field.Name" :error="GetFormFieldError(field, tab)" label-position="top" :label="field.Label">
+                                            <DiyInput v-if="field.Component === 'Text'" :field="field" :FormDiyTableModel="value" :model-value="value.Product" @update:model-value="SetFormFieldValue(field, $event)" />
+                                            <el-select v-else-if="field.Component === 'Select'" :model-value="value.Buyer" @update:model-value="SetFormFieldValue(field, $event)" clearable>
+                                                <el-option label="采购员" value="buyer" />
+                                            </el-select>
+                                            <div v-else-if="field.Component === 'DateTime'" class="diy-datetime-control">
+                                                <el-date-picker v-model="value.Date" type="date" value-format="YYYY-MM-DD" />
+                                            </div>
+                                            <el-input v-else-if="field.Component === 'Textarea'" v-model="value.Notes" type="textarea" />
+                                            <el-checkbox-group v-else v-model="value.Checks"><el-checkbox value="sample">样例</el-checkbox></el-checkbox-group>
+                                            ${validationSlot}
                                         </el-form-item>
                                     </div>
                                 </el-col>
@@ -188,7 +213,7 @@ const bundle = await build({
             const root = document.createElement("div");
             root.style.width = "min(320px, 100%)";
             document.body.appendChild(root);
-            const fixtureInstance = fixture.use(ElementPlus).mount(root);
+            fixture.use(ElementPlus).mount(root);
         };
     ` },
     bundle: true, write: false, format: "iife", logLevel: "silent",
@@ -429,20 +454,21 @@ test("a narrow table form keeps validation, stacked labels and the group frame i
         const block = page.locator(".diy-form-table-group");
         const group = block.locator(".diy-collapse-group__header");
         const toggle = group.getByRole("button", { name: "商品资料", exact: true });
-        const field = block.locator(".collapse-group-item");
+        const field = block.locator('[data-field-id="product"]');
         const input = field.getByRole("textbox", { name: "商品名称" });
         const alert = field.getByRole("alert");
         await input.waitFor();
 
         const center = box => box.y + box.height / 2;
-        const count = await group.getByText("1 项", { exact: true }).boundingBox();
+        const count = await group.getByText("5 项", { exact: true }).boundingBox();
         const arrow = await group.locator(".diy-collapse-group__arrow").boundingBox();
         assert.ok(Math.abs(center(count) - center(arrow)) < 1);
         const fieldBox = await field.boundingBox();
         const headerBox = await group.boundingBox();
         const blockBox = await block.boundingBox();
         const headerGap = fieldBox.y - (headerBox.y + headerBox.height);
-        const footerGap = blockBox.y + blockBox.height - (fieldBox.y + fieldBox.height);
+        const lastField = await block.locator('[data-field-id="checks"]').boundingBox();
+        const footerGap = blockBox.y + blockBox.height - (lastField.y + lastField.height);
         assert.ok(Math.abs(headerGap) <= 1, `header gap ${headerGap}px`);
         assert.ok(Math.abs(footerGap) <= 1, `footer gap ${footerGap}px`);
         const label = await field.locator(".el-form-item__label").boundingBox();
@@ -450,6 +476,16 @@ test("a narrow table form keeps validation, stacked labels and the group frame i
         assert.ok(label.y + label.height <= content.y + 1);
         assert.ok(Math.abs(label.width - content.width) < 1);
 
+        const pickerField = block.locator('[data-field-id="picker"]');
+        const picker = pickerField.getByRole("combobox");
+        await pickerField.locator(".el-select__wrapper").click();
+        await page.getByRole("option", { name: "采购员" }).click();
+        await pickerField.locator(".el-select__wrapper").hover();
+        await pickerField.locator(".el-select__clear").click();
+        await input.focus();
+        await input.press("Tab");
+        assert.equal(await block.getByRole("alert").count(), 0);
+        assert.equal(await block.locator(".el-form-item.is-error").count(), 0);
         await page.getByRole("button", { name: "验证", exact: true }).click();
         await alert.waitFor();
         assert.equal(await alert.textContent(), "请输入[商品名称]");
@@ -462,6 +498,29 @@ test("a narrow table form keeps validation, stacked labels and the group frame i
         assert.ok(suffix.width < control.width / 2);
         assert.equal(await field.locator(".el-form-item__error:visible").count(), 0);
         assert.equal((await field.boundingBox()).height, fieldBox.height);
+        const pickerAlert = pickerField.getByRole("alert");
+        assert.equal(await pickerAlert.textContent(), "请选择[采购负责人]");
+        const pickerBounds = await pickerField.locator(".el-select__wrapper").boundingBox();
+        const pickerIcons = await pickerField.locator(".el-select__suffix").boundingBox();
+        const pickerMessage = await pickerAlert.boundingBox();
+        assert.ok(Math.abs(center(pickerMessage) - center(pickerBounds)) < 1);
+        assert.ok(pickerMessage.x + pickerMessage.width <= pickerIcons.x);
+        assert.ok(pickerMessage.x >= pickerBounds.x && pickerMessage.y >= pickerBounds.y);
+        assert.equal(await picker.getAttribute("aria-describedby"), await pickerAlert.getAttribute("id"));
+        await pickerField.locator(".el-select__wrapper").click();
+        await page.getByRole("option", { name: "采购员" }).click();
+        await pickerAlert.waitFor({ state: "hidden" });
+        await pickerField.locator(".el-select__wrapper").hover();
+        await pickerField.locator(".el-select__clear").click();
+        assert.equal(await pickerAlert.count(), 0);
+        for (const id of ["date", "notes", "checks"]) {
+            const otherField = block.locator(`[data-field-id="${id}"]`);
+            await otherField.getByRole("alert").waitFor();
+            assert.equal(await otherField.getByRole("alert").count(), 1);
+        }
+        const notes = block.locator('[data-field-id="notes"]');
+        const textArea = await notes.locator("textarea").boundingBox();
+        assert.ok((await notes.getByRole("alert").boundingBox()).y >= textArea.y + textArea.height);
         await input.fill("样例商品");
         assert.equal(await input.inputValue(), "样例商品");
         await input.press("Tab");
@@ -474,7 +533,7 @@ test("a narrow table form keeps validation, stacked labels and the group frame i
         await field.waitFor();
         await page.getByRole("button", { name: "切换样式" }).click();
         await page.locator(".itdos-diy-form.diy-form--modern .el-row > .el-col").first().waitFor();
-        assert.equal(await page.locator(".itdos-diy-form.diy-form--modern .el-row > .el-col").count(), 2);
+        assert.equal(await page.locator(".itdos-diy-form.diy-form--modern .el-row > .el-col").count(), 6);
         assert.equal(await page.getByRole("textbox", { name: "商品名称" }).inputValue(), "样例商品");
         assert.deepEqual(errors, []);
     } finally { await page.close(); }

@@ -15,6 +15,9 @@ import {
 
 export default {
     watch: {
+        FormMode() {
+            this.FormValidationErrors = Object.create(null);
+        },
         FieldActiveTab(tabKey) {
             this.ScheduleRefreshDiyFieldRuntimeState();
             // 初始化和代码切换 Tab 时也要续跑已中断的重型字段批次，不能只依赖鼠标 tab-click。
@@ -1366,7 +1369,7 @@ export default {
             LoadDiyFieldList: false,
             CurrentDiyFieldModel: {},
             // CurrentDiyTableRowModel:{},//2020-07-09：这个存在的意义是什么？暂时注释
-            FormRules: {},
+            FormValidationErrors: Object.create(null),
             ModifiedFields: [],
             // 用于存储需要清理的定时器
             _pendingTimers: [],

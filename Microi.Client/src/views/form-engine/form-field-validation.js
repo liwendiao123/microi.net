@@ -1,34 +1,38 @@
-/**
- * 字段变化的即时校验会以 invalidFields 拒绝 Promise，这是必填提示的正常路径。
- * 只消费当前字段的标准错误映射；Error、未知形状及同步异常交给宿主错误处理器。
- * 不改校验规则、红色提示、表单提交校验或服务端事件。
- */
-export function isExpectedFieldValidationFailure(reason, fieldName) {
-    if (!reason || typeof reason !== 'object' || Array.isArray(reason) || reason instanceof Error) return false;
-    const prototype = Object.getPrototypeOf(reason);
-    if (prototype !== Object.prototype && prototype !== null) return false;
-    const keys = Object.keys(reason);
-    if (keys.length !== 1 || keys[0] !== fieldName) return false;
-    const failures = reason[fieldName];
-    return Array.isArray(failures) && failures.length > 0 && failures.every(failure =>
-        failure && typeof failure === 'object' && failure.field === fieldName
-        && typeof failure.message === 'string' && failure.message.length > 0);
+const layoutFields = new Set([
+    'Alert', 'AutoNumber', 'Button', 'CollapseGroup', 'DevComponent', 'Divider',
+    'Empty', 'Html', 'HTML', 'StaticText', 'TableChild', 'Tabs'
+]);
+
+export function isRequiredFormField(form, field, tab) {
+    if (form.FormMode === 'View' || ![true, 1, '1', 'true'].includes(field.NotEmpty)
+        || layoutFields.has(field.Component)) {
+        return false;
+    }
+    // 页签切换和折叠只是展示状态，权限和 V8 隐藏才决定字段能否要求填写。
+    return ![false, 0, '0'].includes(tab?.Display)
+        && form.FieldIsVisible(field)
+        && (!(form.ShowFieldsEnabled || form.ShowFields.length) || form.ShowFields.includes(field.Name))
+        && !form.HideFields.includes(field.Name)
+        && form.GetBaseFieldIsShow(field)
+        && !form.GetFieldReadOnly(field);
 }
 
-export function validateChangedField(formRef, fieldName, reportUnexpected) {
-    const refs = Array.isArray(formRef) ? formRef : [formRef];
-    const report = typeof reportUnexpected === 'function' ? reportUnexpected : error => console.error('[Microi] 字段校验异常', error);
-    const onFailure = reason => {
-        if (!isExpectedFieldValidationFailure(reason, fieldName)) report(reason);
-        return false;
-    };
-    return Promise.all(refs.map(ref => {
-        if (!ref || typeof ref.validateField !== 'function') return Promise.resolve(false);
-        try {
-            // 同步取得 Promise 并立即登记拒绝处理，保留字段更新与即时校验顺序。
-            return Promise.resolve(ref.validateField(fieldName)).catch(onFailure);
-        } catch (error) {
-            return Promise.resolve(onFailure(error));
+export function isEmptyFormFieldValue(field, value) {
+    if (value == null) return true;
+    if (typeof value === 'string') {
+        const text = value.trim();
+        if (['', 'null', 'undefined'].includes(text)) return true;
+        if (field.Component === 'RichText') {
+            // 空编辑器会返回段落和换行占位。图片、附件或其他正文节点仍可单独构成内容。
+            return !text.replace(/<\/?(?:p|div|br|span)\b[^>]*>|&nbsp;|&#160;|[\u00a0\u200b]/gi, '').trim();
         }
-    }));
+        if (text[0] === '[' || text[0] === '{') {
+            return (field.Component !== 'Text' && field.Component !== 'Textarea' && field.Component !== 'CodeEditor')
+                && /^(?:\[\s*\]|\{\s*\})$/.test(text);
+        }
+        return false;
+    }
+    if (Array.isArray(value)) return value.length === 0;
+    return typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))
+        && Object.keys(value).length === 0;
 }

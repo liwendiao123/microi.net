@@ -158,7 +158,7 @@
                         <!-- 宿主可在指定分组内补充设置，未提供插槽的业务表单保持原布局。 -->
                         <slot name="tab-header" :tab="tab" :fields="DiyFieldListGrouped[tab.Id || tab.Name] || []" />
                         <el-form
-                            :rules="FormRules"
+                            :validate-on-rule-change="false"
                             :class="DiyTableModel.Name"
                             ref="FormDiyTableModel"
                             status-icon
@@ -251,12 +251,16 @@
                                             v-show="GetFieldIsShow(field)"
                                             :label-position="GetLabelPosition(field)"
                                             :prop="field.Name"
+                                            :error="GetFormFieldError(field, tab)"
                                             :class="'form-item' + (field.NotEmpty && FormMode != 'View' ? ' is-required ' : '')
                                                     + (shouldShowLabel(field) ? '' : ' hide-label ')
                                                     + (field.Component === 'Button' ? ' is-button-field ' : '')
                                                     + (['TableChild', 'JoinForm', 'CollapseGroup', 'Tabs', 'DevComponent'].includes(field.Component) ? ' is-field-container ' : '')
                                                     + (GetFieldReadOnly(field) ? ' is-field-readonly ' : '')"
                                         >
+                                            <template #error="{ error }">
+                                                <DiyFormValidationMessage :message="error" />
+                                            </template>
                                             <template #label>
                                                 <span class="diy-field-label" :title="GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
                                                     <span class="diy-field-label__text">{{ GetFormItemLabel(field) }}</span>
@@ -285,7 +289,8 @@
                                             <component
                                                 :is="GetFieldComponent(field)"
                                                 :ref="'ref_' + field.Name"
-                                                v-model="FormDiyTableModel[field.Name]"
+                                                :model-value="FormDiyTableModel[field.Name]"
+                                                @update:model-value="SetFormFieldValue(field, $event)"
                                                 :TableInEdit="false"
                                                 :field="field"
                                                 :FormDiyTableModel="FormDiyTableModel"
@@ -368,6 +373,7 @@
                                             v-show="GetFieldIsShow(field)"
                                             :label-position="GetLabelPosition(field)"
                                             :prop="field.Name"
+                                            :error="GetFormFieldError(field, tab)"
                                             :class="'form-item'
                                                     + (field.NotEmpty && FormMode != 'View' ? ' is-required ' : '')
                                                     + (shouldShowLabel(field) ? '' : ' hide-label ')
@@ -375,6 +381,9 @@
                                                     + (['TableChild', 'JoinForm', 'CollapseGroup', 'Tabs', 'DevComponent'].includes(field.Component) ? ' is-field-container ' : '')
                                                     + (GetFieldReadOnly(field) ? ' is-field-readonly ' : '')"
                                         >
+                                            <template #error="{ error }">
+                                                <DiyFormValidationMessage :message="error" />
+                                            </template>
                                             <!-- v-if="shouldShowLabel(field)" -->
                                             <template #label>
                                                 <span class="diy-field-label" :title="UseTabularFormStyle ? undefined : GetFormItemLabel(field)" :style="getFieldLabelStyle(field)">
@@ -418,7 +427,8 @@
                                                 v-else
                                                 :is="GetFieldComponent(field)"
                                                 :ref="'ref_' + field.Name"
-                                                v-model="FormDiyTableModel[field.Name]"
+                                                :model-value="FormDiyTableModel[field.Name]"
+                                                @update:model-value="SetFormFieldValue(field, $event)"
                                                 :TableInEdit="false"
                                                 :field="field"
                                                 :FormDiyTableModel="FormDiyTableModel"
@@ -513,7 +523,7 @@
 import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from './form-child-save-batch.js';
 import { createFormBoundSetter } from './form-v8-context.js';
-import { validateChangedField } from './form-field-validation.js';
+import DiyFormValidationMessage from "./diy-components/DiyFormValidationMessage.vue";
 import { projectCredentialFormPayload } from './credential-form-payload.mjs';
 import draggable from "vuedraggable";
 import { computed, defineAsyncComponent } from "vue";
@@ -576,6 +586,7 @@ export default {
         DiyFieldLabelTooltip,
         DiyReadonlyValue,
         DiyFieldDescriptionHint,
+        DiyFormValidationMessage,
         StandardFormBanner,
         MicroiMqttExecutionLogs: defineAsyncComponent(() => import('@/views/mqtt-engine/ExecutionLogs.vue'))
     },
@@ -1048,7 +1059,7 @@ export default {
             self.IsFirstLoadForm = true;
             self.DiyImgUploadRealPath = [];
             self.DiyFileUploadRealPath = [];
-            self.FormRules = {};
+            self.FormValidationErrors = Object.create(null);
             // 2026-01-26 Anderson：取消这个判断， vue3不像vue2那样弱，vue2当初是必须要在这里清除一下
             if (self.FormMode == 'Add' || self.FormMode == 'Insert')
             {
@@ -2786,14 +2797,6 @@ export default {
                 self.ModifiedFields.push(field.Name);
             }
             self.$emit("CallbackFormValueChange", field, thisValue);
-            // 必填失败保留 Element Plus 的字段提示，只消费当前字段的标准校验拒绝。
-            if (field && field.Name && self.FormRules && self.FormRules[field.Name]) {
-                validateChangedField(self.$refs.FormDiyTableModel, field.Name, function (error) {
-                    var handler = self.$ && self.$.appContext && self.$.appContext.config.errorHandler;
-                    if (typeof handler === 'function') handler(error, self, 'diy-form field validation');
-                    else console.error('[Microi] 字段校验异常', error);
-                });
-            }
         },
         GetBusinessTranslateFields() {
             var self = this;
