@@ -21,8 +21,8 @@ namespace Microi.net
     {
         private readonly SemaphoreSlim legacyCatalogLock = new SemaphoreSlim(1, 1);
         private readonly TimedPersistenceBatch<int, CompletedCron> completionBatches;
-        private readonly MicroiCdnScheduleProbe cdnProbe = new();
-        private readonly AsyncLocal<IReadOnlyCollection<string>> idleCdnGroups = new();
+        private readonly MicroiOfficialScheduleProbe officialProbe = new();
+        private readonly AsyncLocal<IReadOnlyCollection<JobKey>> idleOfficialJobs = new();
         private Dictionary<string, string> legacyOwners = new Dictionary<string, string>();
         private DateTimeOffset legacyCatalogAt = DateTimeOffset.MinValue;
         private int previousPollClaimedWork;
@@ -140,7 +140,7 @@ namespace Microi.net
                 }
                 finally { legacyCatalogLock.Release(); }
             }
-            return new MicroiTaskSchedulingSelection(tenants, legacyAllowed, idleCdnGroups.Value);
+            return new MicroiTaskSchedulingSelection(tenants, legacyAllowed, idleOfficialJobs.Value);
         }
 
         private async Task<Dictionary<string, string>> ReadLegacyOwners(
@@ -178,11 +178,11 @@ namespace Microi.net
                 return await base.AcquireNextTriggers(noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken)
                     .ConfigureAwait(false);
 
-            var previous = idleCdnGroups.Value;
+            var previous = idleOfficialJobs.Value;
             try
             {
-                idleCdnGroups.Value = await cdnProbe.GetIdleGroupsAsync(
-                    token => ReadCdnJobKeysAsync(mySql, token), ReadCdnJobAsync, cancellationToken).ConfigureAwait(false);
+                idleOfficialJobs.Value = await officialProbe.GetIdleJobsAsync(
+                    token => ReadOfficialJobKeysAsync(mySql, token), ReadOfficialJobAsync, cancellationToken).ConfigureAwait(false);
                 // 空库轮询仍用原时间窗口。只读预查和 Quartz 正式领取共用同一空闲排除条件。
                 if (Volatile.Read(ref previousPollClaimedWork) == 0
                     && await ConfirmNoDueMySqlTrigger(mySql, noLaterThan + timeWindow, cancellationToken).ConfigureAwait(false))
@@ -193,10 +193,10 @@ namespace Microi.net
                 Volatile.Write(ref previousPollClaimedWork, claimed.Count == 0 ? 0 : 1);
                 return claimed;
             }
-            finally { idleCdnGroups.Value = previous; }
+            finally { idleOfficialJobs.Value = previous; }
         }
 
-        private async Task<IReadOnlyList<JobKey>> ReadCdnJobKeysAsync(MicroiTenantMySqlDelegate driver,
+        private async Task<IReadOnlyList<JobKey>> ReadOfficialJobKeysAsync(MicroiTenantMySqlDelegate driver,
             CancellationToken cancellationToken)
         {
             if (string.IsNullOrEmpty(TablePrefix) || !Regex.IsMatch(TablePrefix, @"\A[A-Za-z0-9_]+\z"))
@@ -204,19 +204,24 @@ namespace Microi.net
             using var connection = ConnectionManager.GetConnection(DataSource);
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
             using var command = connection.CreateCommand();
-            command.CommandText = $"SELECT JOB_GROUP FROM {TablePrefix}JOB_DETAILS WHERE SCHED_NAME=@scheduler "
-                + "AND JOB_NAME=@job AND JOB_GROUP<>'default_group' ORDER BY JOB_GROUP LIMIT 256";
+            // 每类保留独立上限，避免较多 CDN 任务占满提醒目录的探测预算。
+            command.CommandText = $"(SELECT JOB_NAME, JOB_GROUP FROM {TablePrefix}JOB_DETAILS WHERE SCHED_NAME=@scheduler "
+                + "AND JOB_NAME=@cdn AND JOB_GROUP<>'default_group' ORDER BY JOB_GROUP LIMIT 256) UNION ALL "
+                + $"(SELECT JOB_NAME, JOB_GROUP FROM {TablePrefix}JOB_DETAILS WHERE SCHED_NAME=@scheduler "
+                + "AND JOB_NAME=@reminder AND JOB_GROUP<>'default_group' ORDER BY JOB_GROUP LIMIT 256)"
+                + " ORDER BY JOB_GROUP, JOB_NAME";
             command.CommandTimeout = 1;
             driver.AddCommandParameter(command, "scheduler", InstanceName);
-            driver.AddCommandParameter(command, "job", MicroiCdnScheduleProbe.JobName);
+            driver.AddCommandParameter(command, "cdn", MicroiOfficialScheduleProbe.CdnJobName);
+            driver.AddCommandParameter(command, "reminder", MicroiOfficialScheduleProbe.ReminderJobName);
             using var rows = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
             var keys = new List<JobKey>();
             while (await rows.ReadAsync(cancellationToken).ConfigureAwait(false))
-                keys.Add(new JobKey(MicroiCdnScheduleProbe.JobName, rows.GetString(0)));
+                keys.Add(new JobKey(rows.GetString(0), rows.GetString(1)));
             return keys;
         }
 
-        private async Task<IJobDetail> ReadCdnJobAsync(JobKey key, CancellationToken cancellationToken)
+        private async Task<IJobDetail> ReadOfficialJobAsync(JobKey key, CancellationToken cancellationToken)
         {
             var connection = ConnectionManager.GetConnection(DataSource);
             using var readOnly = new ConnectionAndTransactionHolder(connection, null);
@@ -234,8 +239,8 @@ namespace Microi.net
                 using var connection = ConnectionManager.GetConnection(DataSource);
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
                 using var command = connection.CreateCommand();
-                var eligible = MicroiCdnScheduleProbe.AddIdlePredicate(
-                    "TRIGGER_STATE='WAITING' AND NEXT_FIRE_TIME<=@until", "", idleCdnGroups.Value);
+                var eligible = MicroiOfficialScheduleProbe.AddIdlePredicate(
+                    "TRIGGER_STATE='WAITING' AND NEXT_FIRE_TIME<=@until", "", idleOfficialJobs.Value);
                 command.CommandText = $"SELECT 1 FROM {TablePrefix}TRIGGERS WHERE SCHED_NAME=@scheduler AND {eligible} LIMIT 1";
                 command.CommandTimeout = 1;
                 driver.AddCommandParameter(command, "scheduler", InstanceName);
@@ -274,15 +279,15 @@ namespace Microi.net
             ConnectionAndTransactionHolder conn, bool recovering, CancellationToken cancellationToken = default)
         {
             // Misfire 同样会推进共享执行时间，必须使用同一门禁。
-            var previous = idleCdnGroups.Value;
+            var previous = idleOfficialJobs.Value;
             try
             {
                 if (Delegate is MicroiTenantMySqlDelegate)
-                    idleCdnGroups.Value = cdnProbe.KnownIdleGroups;
+                    idleOfficialJobs.Value = officialProbe.KnownIdleJobs;
                 using (MicroiTaskSchedulingPolicy.Enter(await ReadSelection(conn, cancellationToken).ConfigureAwait(false)))
                     return await base.RecoverMisfiredJobs(conn, recovering, cancellationToken).ConfigureAwait(false);
             }
-            finally { idleCdnGroups.Value = previous; }
+            finally { idleOfficialJobs.Value = previous; }
         }
 
         protected override async Task ClusterRecover(ConnectionAndTransactionHolder conn,

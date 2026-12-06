@@ -182,15 +182,15 @@ public class MicroiTaskSchedulingTests
             if (parameters != null) job.UsingJobData(MicroiJobConst.JobParam, parameters);
             return job.Build();
         }
-        Assert.True(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", null), "ready"));
-        Assert.True(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", "{}"), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", """{"RuleId":"rule"}"""), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "tenant-worker", null), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", "default_group", "mci-cdn-worker", null), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", custom, "mci-cdn-worker", null), "ready"));
+        Assert.True(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", null), "ready"));
+        Assert.True(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", "{}"), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", """{"RuleId":"rule"}"""), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "tenant-worker", null), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", "default_group", "mci-cdn-worker", null), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", custom, "mci-cdn-worker", null), "ready"));
 
         var selection = new MicroiTaskSchedulingSelection(new() { ["ready"] = false, ["custom"] = false },
-            new[] { "legacy-custom" }, new[] { group });
+            new[] { "legacy-custom" }, new[] { new JobKey("mci-cdn-security-tick", group) });
         using (MicroiTaskSchedulingPolicy.Enter(selection))
         {
             foreach (var sql in new MySqlProbe().Queries())
@@ -203,6 +203,38 @@ public class MicroiTaskSchedulingTests
                 // 手动触发与崩溃恢复的触发器名不同，继续由 Quartz 处理。
                 Assert.Contains("TRIGGER_NAME='mci-cdn-security-tick'", sql);
             }
+        }
+    }
+
+    [Fact]
+    public void OfficialReminderAndCdnEligibilityUseIndependentTenantAndTriggerKeys()
+    {
+        const string reminderName = MicroiOfficialScheduleProbe.ReminderJobName;
+        const string cdnName = MicroiOfficialScheduleProbe.CdnJobName;
+        var reminderGroup = MicroiQuartzScheduledTask.GetTenantGroup("reminders");
+        var cdnGroup = MicroiQuartzScheduledTask.GetTenantGroup("cdn");
+
+        IJobDetail BuildReminder(string name, string group, string key, string parameters) =>
+            JobBuilder.Create<MicroiApiEngineJob>().WithIdentity(name, group)
+                .UsingJobData(MicroiJobConst.OsClient, "reminders")
+                .UsingJobData(MicroiJobConst.ApiEngineKey, key)
+                .UsingJobData(MicroiJobConst.JobParam, parameters).Build();
+
+        Assert.True(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, reminderGroup, reminderName, "{}"), "reminders"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, cdnGroup, reminderName, "{}"), "reminders"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, reminderGroup, cdnName, "{}"), "reminders"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, reminderGroup, reminderName, """{"UserId":"u"}"""), "reminders"));
+
+        var selection = new MicroiTaskSchedulingSelection(new() { ["reminders"] = false, ["cdn"] = false }, [],
+            [new JobKey(reminderName, reminderGroup), new JobKey(cdnName, cdnGroup)]);
+        using (MicroiTaskSchedulingPolicy.Enter(selection))
+        {
+            Assert.All(new MySqlProbe().Queries(), sql =>
+            {
+                Assert.Matches($"JOB_NAME='{reminderName}' AND .*TRIGGER_NAME='{reminderName}' AND .*JOB_GROUP IN \\('{reminderGroup}'\\)", sql);
+                Assert.Matches($"JOB_NAME='{cdnName}' AND .*TRIGGER_NAME='{cdnName}' AND .*JOB_GROUP IN \\('{cdnGroup}'\\)", sql);
+                Assert.DoesNotContain($"JOB_GROUP IN ('{cdnGroup}','{reminderGroup}')", sql);
+            });
         }
     }
 
