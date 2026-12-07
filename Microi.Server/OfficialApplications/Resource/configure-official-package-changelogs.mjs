@@ -7,11 +7,10 @@ const webosIconReleaseTime = '2026-09-02 12:05:00';
 const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
-const moduleFormCountReleaseTime = '2026-12-06 13:15:30';
-const moduleFormCountTitle = '支持隐藏表单数据总数统计';
-const moduleFormCountContent = '模块设计新增隐藏表单数据总数统计。开启后隐藏表单工具栏的记录总数，记录搜索、切换和列表分页照常使用。';
 const releaseSourceSyncTime = '2026-12-06 03:16:22';
 const releaseSourceSyncContent = '同步已发布平台服务的运行产物与本版 CDN 后台任务源码清单。';
+
+const mobileRowButtonsReleaseTime = '2026-12-07 16:39:00';
 
 // 历史 CPU/卷包投影仅能生成自身具备的资源；升级日志由当前完整包单独负责。
 export const localMediaReleaseDefinitions = Object.freeze({
@@ -45,12 +44,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-05 22:36:11"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.14",
+  "version": "v8.4.15",
   "serverMinVersion": "9.0.5",
-  "title": moduleFormCountTitle,
+  "title": "手机列表编辑与删除按钮位置",
   "changeType": "Feature",
-  "content": moduleFormCountContent,
-  "releaseTime": moduleFormCountReleaseTime
+  "content": "模块设计的按钮页签新增移动列表编辑、删除位置。可分别选择外部或更多，存量菜单默认更多。配合新版后台前端使用。",
+  "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
   "version": "v9.3.9",
@@ -62,13 +61,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.70",
+  "version": "v8.8.71",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "钉钉与飞书授权登录",
-  "changeType": "Feature",
-  "content": "增加应用标识、登录开关和入口显隐设置。配套新版前后端后，由用户先绑定本人账号，再通过钉钉或飞书登录。",
-  "releaseTime": "2026-12-07 14:02:10"
+  "title": "同步手机列表按钮配置结构",
+  "changeType": "Update",
+  "content": "同步 sys_menu 的移动列表编辑与删除按钮位置字段，支持新建租户与模块引擎的共享结构兼容。",
+  "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

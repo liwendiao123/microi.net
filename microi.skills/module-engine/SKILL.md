@@ -21,6 +21,14 @@ PC 框架读取 `SearchFieldIds` 时，缺失、空白的 `DisplayType` 和旧�
 代码字段是否显示按钮由各字段 `Config.CodeEditor.DisplayMode` 决定，禁止按 `sys_menu` 表名强制覆盖；
 未配置时默认 `Inline`，需要紧凑按钮的字段显式保存 `Dialog`。
 
+标准后台手机列表的【模块设计 → 按钮】分别配置 `MobileRowEditPosition`、`MobileRowDeletePosition`。
+选项 `Outside` 在卡片直接展示，`More` 或空值使用【更多】。`MoreBtns[].ShowRow` 同样控制自定义行按钮的位置。
+更新模块引擎应用和后台前端后，通过 `microi_update_module` 保存并用 `microi_get_module` 回读。
+验收覆盖角色权限、行级显隐、只读子表、编辑打开和删除确认，位置配置不能替代权限或状态校验。
+
+管理员点击表头【保存列宽】时，按渲染优先级写回复合列 `ViewSchema` 宽度、旧查询列快照宽度或 `diy_field.TableWidth`。
+模块列只改当前视图或当前查询列，采用原版本和原配置条件写入，并独立回读。表头多级分组或有关联别名时用实际点击的叶列宽度。
+
 模块详情要由微服务接管时，配置真实入口模块的 `sys_menu.DetailPageV8`；隐藏子表模块也使用自己的该字段，不能只修改同表另一个可见菜单。`InFormV8` 在原生表单已打开后初始化字段，不能承担无闪窗的详情替换。迁移只移动 View 接管段，保留 Add/Edit 初始化、原按钮、事件、`ParentV8` 和数据权限；具体取消/异步边界见 `../v8-frontend-events/references/progressive-01-列表事件.md`。
 列表与 full 入口均为“配置即替换”，`undefined/Code=1` 不继续原生；显式原生用既有 `V8.OpenForm(V8.Form, 'View')` 防递归，无 Hook 时保持原生。微服务接管后显式 `return false` 兼容旧 PC，不新增继续原生 flag。
 
