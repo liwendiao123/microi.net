@@ -1,6 +1,6 @@
 # 统一登录配置与 AI 操作
 
-用于用户说“帮我开启企业微信/微信/GitHub 登录”“配置生物登录或 Authenticator”
+用于用户说“帮我开启企业微信、钉钉、飞书或 GitHub 登录”“配置生物登录或 Authenticator”
 或要求 AI 使用当前租户 MCP 完成身份配置。它不授权切换其它租户、修改第三方账号，
 也不把系统配置等同于本人登记或真实登录。
 
@@ -10,8 +10,8 @@
    读取当前 `microi_get_login_configuration`，必要时传 `method` 与用户给出的
    `expectedCallbackUrl`；它只读，不接受 Secret。
 2. 用 `microi_get_db_schema` / `microi_get_field_list` 核对当前字段。
-   缺少责任应用或 WeCom 运行目录时先诊断版本并通过商城更新；
-   不能只在旧后端建同名字段后声称已经支持协议。
+   后端尚未支持供应商时先升级吾码 API。缺少字段或受管绑定接口时更新责任应用，
+   然后回读运行能力和 Schema。
 3. 用户已经给出参数并要求配置，视为本租户该项配置的写入授权，不重复请求同一确认。
    不猜测缺少的企业标识、Secret、SSO 方向、账号映射或高权限默认角色。
 4. 公开字段通过 `microi_admin_table_data` 对唯一启用且未删除的 `sys_config` 做最小补丁，
@@ -28,9 +28,10 @@
 7. 参数保存并核对后再启用该方式、显示入口，重新读取能力。超时/断线先回读，
    不换 SQL、原生 HTTP、临时维护接口或新幂等键重写未知结果。
 
-工具尚未分发到当前已加载 MCP 时，通过 `tools/list` 确认真实目录，复用上面的已有
-Schema、管理员数据、专用 Secret 与 `microi_run_engine` 工具按同一流程完成。
-需要更新开发工具时后台升级，不终止当前 MCP；不能假装旧进程已有新工具。
+已加载 MCP 缺少工具或 `method` 的新枚举值时，先通过 `tools/list` 核对。可从旧工具的
+`All` 结果回读已覆盖项，并通过 `platform-identity-verification` 的 `GetCapabilities`、
+Schema 与管理员数据工具读出缺项。新版 MCP 与 Skill 由开发工具包同步，已运行的宿主
+在下一次正常加载时接管。旧工具无法核实供应商、责任应用或回调时，应先完成相应升级。
 
 ## 各种方式的实际配置
 
@@ -45,6 +46,8 @@ Schema、管理员数据、专用 Secret 与 `microi_run_engine` 工具按同一
 | 微信 WeChat | `WeChatLoginEnabled/DisableLoginWeChat`；兼容 `Login.WeChat.ClientId/Scope` | `Login.WeChat.ClientSecret`；已审核网站应用、`snsapi_login`，本人先绑定 |
 | 企业微信 WeCom | `WeComLoginEnabled/DisableLoginWeCom/WeComCorpId/WeComAgentId` | `Login.WeCom.ClientSecret`；企业自建网页应用；读 `wecom-oauth.md`，不创建 `Login.WeCom.ClientId/Scope` |
 | GitHub | `GitHubLoginEnabled/DisableLoginGitHub`；兼容 `Login.GitHub.ClientId/Scope` | `Login.GitHub.ClientSecret`；Scope 默认 `read:user user:email`；本人先绑定 |
+| 钉钉 DingTalk | `DingTalkLoginEnabled/DisableLoginDingTalk/DingTalkAppKey` | `Login.DingTalk.ClientSecret`；企业应用，`Contact.User.Read`，本人先绑定 |
+| 飞书 Feishu | `FeishuLoginEnabled/DisableLoginFeishu/FeishuAppId` | `Login.Feishu.ClientSecret`；飞书自建应用，`contact:user.base:readonly`，本人先绑定 |
 | 企业 SSO | `diy_sso` 的方向、OIDC/SAML2/CAS、连接与主体映射 | 读 `microi-sso`；Secret/私钥只保存到受控 Key，BoundOnly 默认，JIT 须显式非管理员角色 |
 | 严格人脸/活体 | `FaceVerificationEnabled`；兼容 `Login.Face.Provider/ApiBase` | `Login.Face.ApiKey`；独立可信网关，本人真实登记/活体；与设备 Passkey 分开 |
 | 浏览器访问密钥 | 本人有限期、最小 Scope、允许路由 | 复用 `microi_list_my_access_keys`、`microi_create_my_access_key`、`microi_revoke_my_access_key`；不是共享账号密码或管理员 Token |
@@ -87,3 +90,29 @@ Schema、管理员数据、专用 Secret 与 `microi_run_engine` 工具按同一
 最终仍签发本租户 DiyToken；不按昵称/邮箱自动认领账号，不将 SSO、配置成功、
 HTTP 200 或模拟供应商响应当成用户已登录。AI 能获得明确配置知识与工具，
 不代表任意模型都能无条件替代人的身份验证或第三方后台授权。
+
+## 钉钉与飞书登录
+
+- 用当前租户的真实管理员 DiyToken 调用 `microi_get_login_configuration`，`method` 选
+  `DingTalk` 或 `Feishu`。访问密钥会话无法管理这项配置。
+  `CanProceedWithConfiguration=true` 表示 API 公布了协议、公开字段齐备、绑定接口
+  至少为 `v1.2.1` 且安全状态正确、回调校验通过。否则按 `ConfigurationBlockers` 处理。
+- `RuntimeAdvertised=true` 且 `ExternalLoginEnabled=false` 表示 API 已支持供应商，
+  当前租户关闭了总开关。缺字段先更新「系统设置」，缺绑定接口先更新「SaaS 引擎」。
+  启用前确认 PC 前端包含对应卡片。只在用户已授权的当前租户内安装或配置。
+- 回调沿用有效 `sys_config.ApiBase` 下的 `/api/ExternalLogin/Callback?OsClient=<租户>&Provider=<供应商>`。
+  在钉钉或飞书开放平台登记完整回调、开通所需权限并配置应用可见范围。
+- 用 `microi_admin_table_data` 保存 `DingTalkAppKey` 或 `FeishuAppId` 并回读。用
+  `microi_manage_server_private_secret` 保存对应 `Login.DingTalk.ClientSecret` 或
+  `Login.Feishu.ClientSecret`，回读 `HasSecret=true`。优先用宿主的受保护输入。
+  已明确授权后，开启 `ExternalLoginEnabled` 和对应供应商能力，将其 `DisableLogin*` 置 `0`。
+  公共总开关从关闭改为开启时，先盘点其它已经配好的供应商并说明一同生效的入口。
+- 可信后端消费钉钉 `authCode`，用固定 `users/me` 的 `openId` 确认身份。飞书消费 `code`，
+  使用 PKCE S256 和 OAuth v3，再取 `open_id`。绑定主体为应用标识与 Open ID 的稳定摘要。
+  回调和票据消费都校验应用标识，换应用后由本人重新绑定。第三方凭证留在可信后端。
+- 从个人中心完成本人绑定，再验证退出后授权、租户和角色、解绑后拒绝、旧应用票据及重复消费。
+  新应用包以禁用空模板交付。真实授权要求目标企业发布可用应用并由本人完成。
+
+自然语言示例
+
+> 帮我在当前吾码租户配置飞书登录。先核对能否配置并告诉我需要登记的完整回调。凭据就绪后只开启飞书，由我本人绑定。

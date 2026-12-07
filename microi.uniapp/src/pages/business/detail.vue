@@ -411,6 +411,7 @@
 
 <script>
 import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { leadDetailActions } from '@/tenants/xjy/lead-detail-actions.mjs'
 import { navigateToVisitCheckin } from '@/tenants/xjy/checkin-location.js'
 import { composeDetailPhoneRows } from '@/platform/detail-contact-phone.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
@@ -1448,7 +1449,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return upload && upload.Path ? publicAssetUrl(upload.Path) : this.preset.icon
 			},
 			statusText() {
-				return this.detail[this.preset.statusField] || ''
+				return this.key === 'leads' ? this.leadActions.status : this.detail[this.preset.statusField] || ''
 			},
 			statusLabel() {
 				return this.key === 'tasks' ? taskStateLabel(this.statusText) : this.statusText
@@ -1513,7 +1514,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					const key = metric.key || metric.field || metric.apiEngineKey
 					const metricSource = String(metric.source || '').toLowerCase()
 					const calculated = metricSource === 'apiengine' || metricSource === 'runtime'
-					const raw = calculated ? this.metricValues[key] : this.detail[metric.field]
+					const raw = calculated ? this.metricValues[key] : this.detailFieldValue(metric.field)
 					const value = raw === null || raw === undefined || raw === '' || raw === '-' ?
 						'-' :
 						`${metric.format === 'compactMoney' ? formatCompactMoney(raw) : formatFieldValue(raw, metric.format)}${metric.suffix || ''}`
@@ -2040,11 +2041,13 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return hasVisibleNativeField(this.definition, 'ShengchengZQRW')
 			},
 			canClaimLead() {
-				return this.key === 'leads' && this.roleProfile.isInternal && Number(this.detail.ZhuangtaiZ || 0) === 1
+				return this.key === 'leads' && this.leadActions.canClaim
 			},
 			canConvertLead() {
-				if (this.key !== 'leads' || Number(this.detail.ZhuangtaiZ || 0) !== 2) return false
-				return this.roleProfile.isAdmin || String(this.detail.FuzeRID || '') === String(this.currentUser.Id || '')
+				return this.key === 'leads' && this.leadActions.canConvert
+			},
+			leadActions() {
+				return leadDetailActions(this.detail, this.currentUser.Id, this.roleProfile.isInternal)
 			}
 		},
 		onLoad(options) {
@@ -2346,8 +2349,11 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					this.deviceActiveTask = {}
 				}
 			},
+			detailFieldValue(name) {
+				return this.key === 'leads' && name === 'Zhuangtai' ? this.leadActions.status : this.detail[name]
+			},
 			displayField(field) {
-				return formatFieldValue(this.detail[field.name], field.format, {
+				return formatFieldValue(this.detailFieldValue(field.name), field.format, {
 					empty: '-'
 				})
 			},
@@ -2937,18 +2943,20 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				if (done) this.openRelated('orderCommissions', 'DingdanID', this.detail.Id || this.id)
 			},
 			async claimLead() {
+				if (!this.canClaimLead) return
 				const confirmed = await this.confirm('确定领取该线索吗？')
-				if (!confirmed) return
+				if (!confirmed || !this.canClaimLead) return
 				await this.runTaskEngine('linqu_xiansuo', {
 					Id: this.detail.Id || this.id
 				}, '线索领取成功')
 			},
 			async convertLead() {
-				const confirmed = await this.confirm('确定将该线索转为正式客户吗？')
-				if (!confirmed) return
+				if (!this.canConvertLead) return
+				const confirmed = await this.confirm('确定将该线索转为目标客户吗？')
+				if (!confirmed || !this.canConvertLead) return
 				const done = await this.runTaskEngine('xiansuo2kehu', {
 					Id: this.detail.Id || this.id
-				}, '已转为正式客户', false)
+				}, '已转为目标客户', false)
 				if (done) setTimeout(() => this.goBack(), 500)
 			},
 			async claimTask() {
