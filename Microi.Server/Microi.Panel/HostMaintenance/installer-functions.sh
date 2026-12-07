@@ -1,4 +1,38 @@
 # 此模板由 tools/sync-disk-guard-installer.mjs 展开为自包含安装器；不要手工编辑生成段。
+microi_download_disk_guard_runtime() {
+  local archive="$1" url
+  local sha=17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26
+  local size=30574046 source_index=0 attempt status
+  local urls=(
+    "https://file.microi.net/itdos/install/runtime/${sha}/python-3.11.18-20261026-linux-x86_64.tar.gz"
+    'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz'
+  )
+  for url in "${urls[@]}"; do
+    source_index=$((source_index + 1))
+    : > "$archive" || return 1
+    printf 'Microi：下载宿主磁盘维护 Python 运行时（源 %s/%s，支持断点续传）。\n' "$source_index" "${#urls[@]}"
+    for attempt in 1 2 3; do
+      status=0
+      curl --fail --location --max-redirs 5 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+        --connect-timeout 15 --max-time 900 --speed-time 45 --speed-limit 512 \
+        --max-filesize "$size" --continue-at - --output "$archive" "$url" || status=$?
+      if [ "$(wc -c < "$archive")" -eq "$size" ]; then
+        if printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -; then return 0; fi
+        printf 'Microi：Python 运行时校验失败，切换备用源。\n' >&2
+        break
+      fi
+      case "$status" in
+        18|28|52|55|56) ;;
+        33) : > "$archive" || return 1 ;;
+        *) break ;;
+      esac
+      if [ "$attempt" -lt 3 ]; then sleep "$attempt"; fi
+    done
+  done
+  printf 'Microi：无法下载并校验宿主维护 Python 运行时。请核对 CDN 连通性，或指定已安装的 Python 3.9+。\n' >&2
+  return 1
+}
+
 microi_install_disk_guard() (
   set -e
   [ "$(id -u)" = 0 ] || { printf 'Microi：宿主维护安装需要 root。\n' >&2; exit 1; }
@@ -19,12 +53,11 @@ microi_install_disk_guard() (
   done
   if [ -z "$selected" ]; then
     # 精确固定官方独立运行时及哈希；只补本服务依赖，不替换系统或宝塔 Python。
+    [ -z "${MICROI_OFFLINE_ROOT:-}" ] || { printf 'Microi：离线安装缺少可用的 Python 3.9+，请校验离线包。\n' >&2; exit 1; }
     [ "$(uname -m)" = x86_64 ] || { printf 'Microi：请为此架构配置 root 控制的 Python 3.9+。\n' >&2; exit 1; }
     runtime_tmp="$stage/runtime"
     archive="$stage/python-runtime.tar.gz"
-    curl --fail --location --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 600 \
-      'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz' -o "$archive"
-    printf '%s  %s\n' 17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26 "$archive" | sha256sum -c -
+    microi_download_disk_guard_runtime "$archive" || exit 1
     install -d -m 700 "$runtime_tmp"
     tar -tzf "$archive" > "$stage/runtime-files.txt"
     if grep -E '(^/|(^|/)\.\.(/|$))' "$stage/runtime-files.txt"; then printf 'Microi：运行时归档路径异常。\n' >&2; exit 1; fi
