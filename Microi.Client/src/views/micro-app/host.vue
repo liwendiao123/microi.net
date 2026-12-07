@@ -79,6 +79,7 @@ import {
 } from "@/utils/microAppEntryUrl.js";
 import { resolveMicroAppHostViewport } from "@/utils/microAppViewport.js";
 import { isFormMaskBlurEnabled } from "@/utils/form-mask-blur.js";
+import { normalizePowerBy } from "@/utils/deployment-brand.js";
 import MicroAppLoadingSkeleton from "./loading-skeleton.vue";
 import MicroAppRuntimeError from "./runtime-error.vue";
 import { hasRenderableMicroAppContent, shouldAutoRecoverMicroApp } from "./render-health.js";
@@ -262,6 +263,7 @@ export default {
             return {
                 webBase: window.location.origin,
                 apiBase: DiyCommon.GetApiBase(),
+                powerBy: normalizePowerBy(globalThis.PowerBy),
                 osClient: DiyCommon.GetOsClient(),
                 token: DiyCommon.getToken(),
                 menuId: permissionContext.sysMenuId,

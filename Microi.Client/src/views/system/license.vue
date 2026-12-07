@@ -9,7 +9,7 @@
                     </svg>
                 </div>
                 <div class="header-text">
-                    <h1>授权管理</h1>
+                    <h1>{{ licenseTitle }}</h1>
                     <p>LICENSE CENTER <span>授权与服务，一目了然</span></p>
                 </div>
             </div>
@@ -21,33 +21,49 @@
                 <el-skeleton :rows="8" animated />
             </div>
 
+            <el-alert v-else-if="licenseStateError" type="error" :title="licenseStateError" :closable="false" show-icon>
+                <el-button link type="primary" @click="init">重新读取</el-button>
+            </el-alert>
+
             <template v-else>
                 <el-alert
-                    v-if="!isMainTenant"
+                    v-if="!canManageLicense"
                     type="info"
                     :closable="false"
                     show-icon
                     class="readonly-alert"
                 >
-                    <template #title>当前为子租户，授权管理处于只读模式</template>
-                    当前租户 {{ currentOsClient }} 可查看本服务器的授权状态和完整授权信息；提交授权申请、重新验证、下载或自动部署 License 仅允许主租户 {{ mainOsClient }} 执行。
+                    <template #title>{{ isMainTenant ? '授权管理处于只读模式' : '当前为子租户，授权管理处于只读模式' }}</template>
+                    当前租户 {{ currentOsClient }} 可查看本服务器的授权状态。申请、重新验证和部署授权由主租户管理员操作。
                 </el-alert>
 
                 <!-- ========== 已授权状态 ========== -->
-                <LicenseSummary v-if="isLicensed" :info="licenseInfo" :current-os-client="currentOsClient" :main-os-client="mainOsClient" :is-main-tenant="isMainTenant" :verifying="verifying" @refresh="refreshLicense" @apply="showApply = true; activeTab = 'apply'; loadCaptcha()" />
+                <LicenseSummary
+                    v-if="isLicensed"
+                    :info="licenseInfo"
+                    :current-os-client="currentOsClient"
+                    :main-os-client="mainOsClient"
+                    :can-manage-license="canManageLicense"
+                    :issuer-host="issuerHost"
+                    :is-cs-work="isCsWork"
+                    :verifying="verifying"
+                    @refresh="refreshLicense"
+                    @apply="showApply = true; activeTab = 'apply'; loadCaptcha()"
+                />
 
-                <el-card v-if="isMainTenant" class="info-card license-upload-card" shadow="hover">
+                <el-card v-if="canManageLicense" class="info-card license-upload-card" shadow="hover">
                     <template #header>
                         <div class="card-title"><el-icon><Upload /></el-icon> 上传 License 文件授权</div>
                     </template>
-                    <p>从吾码官网个人中心生成并下载 microi.net.lic，上传后部署到当前服务器。服务器会验证官方签名、授权期限和硬件指纹 HID。</p>
+                    <p>在{{ licenseWebsiteLabel }}个人中心生成 License 文件。上传后，服务器会验证签名、授权期限和本机硬件指纹 HID。</p>
                     <p v-if="hid" class="upload-hid">当前服务器 HID：<code>{{ hid }}</code></p>
                     <div class="license-upload-actions">
                         <input ref="licenseFileInput" type="file" accept=".lic,.json" :disabled="deploying" aria-label="选择 License 授权文件" @change="uploadLicenseFile" />
                         <el-button :loading="deploying" :disabled="deploying" @click="$refs.licenseFileInput.click()">
                             <el-icon><Upload /></el-icon> 选择文件并部署
                         </el-button>
-                        <el-link href="https://microi.net/profile.html#/license-files" target="_blank" rel="noopener noreferrer">前往官网生成 License</el-link>
+                        <el-link :href="licenseWebsiteUrl" target="_blank" rel="noopener noreferrer">前往{{ licenseWebsiteLabel }}生成 License</el-link>
+                        <el-button v-if="isCsWork" @click="showApply = true; activeTab = 'apply'; loadCaptcha()">使用 CSWork 账号在线申请</el-button>
                     </div>
                 </el-card>
 
@@ -64,7 +80,7 @@
                         </div>
                         <p class="status-hint">
                             当前服务器未检测到有效的License授权，AI相关高级功能受限。
-                            {{ isMainTenant ? '请提交授权申请或部署已签发的License文件。' : '当前子租户仅可查看状态，请联系主租户管理员处理授权。' }}
+                            {{ canManageLicense ? '请提交授权申请或部署已签发的 License 文件。' : '请联系主租户管理员处理授权。' }}
                         </p>
                     </el-card>
 
@@ -87,18 +103,18 @@
                             <el-descriptions-item label="产品版本">{{ formatProductType(existingApp.ProductType) }}</el-descriptions-item>
                         </el-descriptions>
                         <el-alert v-if="existingApp.Status === 'Rejected' && existingApp.RejectReason" type="error" :closable="false" style="margin-top: 12px">
-                            <template #title>驳回原因：{{ existingApp.RejectReason }}</template>
+                            <template #title>驳回原因：{{ formatLicenseMessage(existingApp.RejectReason) }}</template>
                         </el-alert>
                         <p v-if="existingApp.Status === 'Pending'" style="margin: 12px 0 0; color: #909399; font-size: 13px;">
-                            您的申请正在等待管理员审核。{{ isMainTenant ? '您也可以修改信息后重新提交。' : '' }}
+                            您的申请正在等待管理员审核。{{ canManageLicense ? '您也可以修改信息后重新提交。' : '' }}
                         </p>
                         <p v-if="existingApp.Status === 'Issued' && !existingApp.Revoked" style="margin: 12px 0 0; color: #67c23a; font-size: 13px;">
-                            {{ isMainTenant ? 'License已签发，请切换到「检查并部署License」选项卡进行部署。' : 'License已签发，请联系主租户管理员完成部署。' }}
+                            {{ canManageLicense ? 'License已签发，请切换到「检查并部署License」选项卡进行部署。' : 'License已签发，请联系主租户管理员完成部署。' }}
                         </p>
                     </el-card>
 
                     <!-- 服务器信息 -->
-                    <el-card class="info-card" shadow="hover">
+                    <el-card v-if="canManageLicense" class="info-card" shadow="hover">
                         <template #header>
                             <div class="card-title"><el-icon><Monitor /></el-icon> 当前服务器信息</div>
                         </template>
@@ -115,7 +131,7 @@
                     </el-card>
 
                     <!-- 主操作区：Tabs -->
-                    <el-card v-if="isMainTenant" class="main-card" shadow="hover">
+                    <el-card v-if="canManageLicense" class="main-card" shadow="hover">
                         <el-tabs v-model="activeTab" type="border-card" @tab-change="onTabChange">
                             <!-- TAB 1: 提交申请 -->
                             <el-tab-pane name="apply">
@@ -133,12 +149,12 @@
                                     <el-row :gutter="20">
                                         <el-col :span="12" :xs="24">
                                             <el-form-item label="授权账号" required>
-                                                <el-input v-model="applyForm.Account" placeholder="平台账号" clearable />
+                                            <el-input v-model="applyForm.Account" :placeholder="isCsWork ? 'CSWork 账号' : '平台账号'" clearable />
                                             </el-form-item>
                                         </el-col>
                                         <el-col :span="12" :xs="24">
                                             <el-form-item label="授权密码" required>
-                                                <el-input v-model="applyForm.Password" type="password" placeholder="平台密码" show-password clearable />
+                                            <el-input v-model="applyForm.Password" type="password" :placeholder="isCsWork ? 'CSWork 密码' : '平台密码'" show-password clearable />
                                             </el-form-item>
                                         </el-col>
                                     </el-row>
@@ -204,13 +220,13 @@
                                         <!-- 已作废 -->
                                         <el-alert v-if="checkResult.Revoked" type="error" :closable="false" show-icon class="result-alert">
                                             <template #title><strong>该License已被作废</strong></template>
-                                            此HID的授权已被管理员作废，如有疑问请联系 Microi 官方。
+                                            此 HID 的授权已被管理员作废，如有疑问请联系{{ issuerLabel }}。
                                         </el-alert>
                                         <!-- 已驳回 -->
                                         <el-alert v-else-if="checkResult.Status === 'Rejected'" type="error" :closable="false" show-icon class="result-alert">
                                             <template #title><strong>授权申请已被驳回</strong></template>
                                             <div>
-                                                <p style="margin:4px 0">驳回原因：<strong>{{ checkResult.RejectReason || '未填写' }}</strong></p>
+                                                <p style="margin:4px 0">驳回原因：<strong>{{ formatLicenseMessage(checkResult.RejectReason) || '未填写' }}</strong></p>
                                                 <p style="margin:4px 0;color:#999">您可以重新提交授权申请。</p>
                                             </div>
                                         </el-alert>
@@ -239,7 +255,7 @@
                                                     <el-icon><Upload /></el-icon> 自动部署到服务器
                                                 </el-button>
                                                 <el-button size="default" @click="downloadLicense">
-                                                    <el-icon><Download /></el-icon> 下载 microi.net.lic 文件
+                                                    <el-icon><Download /></el-icon> 下载 {{ licenseFileName }} 文件
                                                 </el-button>
                                             </div>
                                         </template>
@@ -250,14 +266,17 @@
                     </el-card>
                 </template>
 
-                <el-card class="info-card license-server-card" shadow="hover">
+                <el-card v-if="canReadServerNodes || isLicensed" class="info-card license-server-card" shadow="hover">
                     <template #header>
                         <div class="card-title server-title">
-                            <span><el-icon><Connection /></el-icon> 已部署服务器节点</span>
-                            <el-button v-if="isMainTenant" link type="primary" :loading="licenseServersLoading" @click="loadLicenseServers">刷新</el-button>
+                            <span><el-icon><Connection /></el-icon> {{ canReadServerNodes ? '已部署服务器节点' : '本服务器授权' }}</span>
+                            <el-button v-if="canReadServerNodes" link type="primary" :loading="licenseServersLoading" @click="loadLicenseServers">刷新</el-button>
                         </div>
                     </template>
+                    <p v-if="!canReadServerNodes" class="status-hint">授权已在本服务器生效。节点清单由主租户管理员查看。</p>
+                    <el-alert v-else-if="licenseServersError" type="error" :title="licenseServersError" :closable="false" show-icon />
                     <el-table
+                        v-else
                         v-mci-loading:table="licenseServersLoading"
                         :data="licenseServers"
                         size="small"
@@ -292,18 +311,29 @@
 import { Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import LicenseSummary from "./components/license-summary.vue";
+import { normalizePowerBy } from "@/utils/deployment-brand.js";
 import { formatLicenseExpiration, hasPaidLicense, licenseEditionLabel, permanentLicenseExpiration } from "@/utils/license-edition";
 import { readLicenseFile } from "@/utils/license-file";
 
-const LICENSE_POWER_BY = globalThis.PowerBy === "cswork" ? "cswork" : "";
+const LICENSE_POWER_BY = normalizePowerBy(globalThis.PowerBy);
 const LICENSE_API_BASE = LICENSE_POWER_BY ? "https://api.chongstech.com" : "https://api.microi.net";
+const LICENSE_WEBSITE_URL = LICENSE_POWER_BY ? "https://www.chongstech.com" : "https://microi.net";
 
 export default {
     name: "system_license",
     components: { LicenseSummary, Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection },
     data() {
         return {
+            isCsWork: LICENSE_POWER_BY === "cswork",
+            licenseTitle: LICENSE_POWER_BY ? "CSWork 授权管理" : "授权管理",
+            licenseFileName: LICENSE_POWER_BY ? "cswork.lic" : "microi.net.lic",
+            issuerLabel: LICENSE_POWER_BY ? "CSWork 官方" : "吾码官方",
+            licenseWebsiteLabel: LICENSE_POWER_BY ? "CSWork官网" : "吾码官网",
+            licenseWebsiteUrl: `${LICENSE_WEBSITE_URL}/profile.html#/license-files`,
+            issuerHost: new URL(LICENSE_API_BASE).hostname,
+            wasDeactivated: false,
             pageLoading: true,
+            licenseStateError: "",
             verifying: false,
             applying: false,
             checking: false,
@@ -314,6 +344,8 @@ export default {
             showApply: false,
             licenseInfo: {},
             isMainTenant: false,
+            canManageLicense: false,
+            canReadServerNodes: false,
             currentOsClient: "",
             mainOsClient: "",
             // 申请表单
@@ -342,10 +374,15 @@ export default {
             checkResult: null,
             licenseServers: [],
             licenseServersLoading: false,
+            licenseServersError: "",
         };
     },
     mounted() {
         this.init();
+    },
+    deactivated() { this.wasDeactivated = true; },
+    activated() {
+        if (this.wasDeactivated) { this.wasDeactivated = false; this.init(); }
     },
     computed: {
         existingAppBorderColor() {
@@ -366,18 +403,25 @@ export default {
     },
     methods: {
         formatLicenseExpiration,
+        formatLicenseMessage(message) {
+            if (!this.isCsWork || typeof message !== "string") return message;
+            if (message.startsWith("未找到License文件。请将microi.net.lic文件放置到程序运行目录。")) {
+                return "未找到已部署的 License，请在本页上传 CSWork 官网签发的授权文件。";
+            }
+            return message.replace(/(?:Microi[ \t]*吾码|Microi|吾码)[ \t]*官网/gi, "CSWork官网")
+                .replace(/(?:Microi[ \t]*吾码|Microi|吾码)[ \t]*官方/gi, "CSWork 官方")
+                .replace(/Microi[ \t]*吾码/gi, "CSWork");
+        },
         async init() {
             this.pageLoading = true;
             const self = this;
             this.loadVerify(() => {
                 self.pageLoading = false;
-                self.loadLicenseServers();
+                if (self.canReadServerNodes) self.loadLicenseServers();
                 // 如果未授权，向License服务器查询是否已提交过申请
-                if (!self.isLicensed && self.hid) {
+                if (self.canManageLicense && !self.isLicensed && self.hid) {
                     self.queryExistingApplication();
-                    if (self.isMainTenant) {
-                        self.loadCaptcha();
-                    }
+                    self.loadCaptcha();
                 }
             });
         },
@@ -386,16 +430,32 @@ export default {
         loadVerify(done) {
             const self = this;
             self.verifying = true;
-            self.DiyCommon.Get("/api/License/GetManagementState", {}, function (result) {
+            const failure = (message = "授权状态读取失败，请重试。") => {
+                self.verifying = false;
+                self.licenseStateError = message;
+                self.canManageLicense = false;
+                self.canReadServerNodes = false;
+                self.isLicensed = false;
+                self.licenseInfo = {};
+                self.licenseServers = [];
+                self.hid = "";
+                if (done) done();
+            };
+            self.DiyCommon.Get("/api/License/GetManagementState", { checkIssuer: true }, function (result) {
                 self.verifying = false;
                 if (result && result.Code === 1 && result.Data) {
                     const d = result.Data;
+                    self.licenseStateError = "";
+                    if (d.IssuerConfirmed === false) ElMessage.warning("暂未取得签发站的最新授权状态。");
                     self.isLicensed = hasPaidLicense(d);
                     self.isMainTenant = d.IsMainTenant === true;
+                    self.canManageLicense = self.isMainTenant && d.CanManageLicense === true;
+                    self.canReadServerNodes = self.canManageLicense && (d.CanReadServerNodes ?? true) === true;
+                    self.hid = self.canManageLicense ? d.HID || "" : "";
                     self.currentOsClient = d.CurrentOsClient || "";
                     self.mainOsClient = d.MainOsClient || "";
                     self.licenseInfo = {
-                        HID: d.HID || self.hid,
+                        HID: self.hid,
                         ProductType: d.ProductType || "",
                         Company: d.Company || "",
                         Name: d.Name || "",
@@ -405,22 +465,17 @@ export default {
                         ExpirationDate: d.ExpirationDate || "",
                         UpdateExpirationDate: d.UpdateExpirationDate || "",
                         IssuedDate: d.IssuedDate || "",
-                        LicenseVersion: d.LicenseVersion || 1,
+                        LicenseVersion: d.LicenseVersion || null,
                         OnlineAiLicensed: d.OnlineAiLicensed === true,
                         AiProductType: d.AiProductType || "OpenSource",
                         LicenseProviderAssemblyVersion: d.LicenseProviderAssemblyVersion || "",
                     };
-                    self.hid = d.HID || self.hid;
                 } else {
-                    self.isLicensed = false;
-                    ElMessage.error((result && result.Msg) || "授权状态读取失败");
+                    failure(self.formatLicenseMessage(result?.Msg) || undefined);
+                    return;
                 }
                 if (done) done();
-            }, function () {
-                self.verifying = false;
-                self.isLicensed = false;
-                if (done) done();
-            });
+            }, () => failure());
         },
 
         // 主租户重新加载并验证本机 License 文件
@@ -431,10 +486,10 @@ export default {
             self.DiyCommon.Post("/api/License/RefreshCurrentServer", {}, function (result) {
                 self.verifying = false;
                 if (result && result.Code === 1) {
-                    ElMessage.success(result.Msg || "License已重新验证");
+                    ElMessage.success(self.formatLicenseMessage(result.Msg) || "License已重新验证");
                     self.loadVerify();
                 } else {
-                    ElMessage.error((result && result.Msg) || "License重新验证失败");
+                    ElMessage.error(self.formatLicenseMessage(result?.Msg) || "License重新验证失败");
                 }
             }, function () {
                 self.verifying = false;
@@ -460,7 +515,7 @@ export default {
                         if (result.Data.Phone) self.applyForm.Phone = result.Data.Phone;
                         if (result.Data.Remark) self.applyForm.Remark = result.Data.Remark;
                         // 如果已签发且未作废，自动切换到部署tab并获取LicenseContent
-                        if (self.isMainTenant && result.Data.Status === 'Issued' && !result.Data.Revoked) {
+                        if (self.canManageLicense && result.Data.Status === 'Issued' && !result.Data.Revoked) {
                             self.activeTab = "deploy";
                             self.checkLicense();
                         }
@@ -472,21 +527,32 @@ export default {
         // 读取当前主租户中已经部署过License的服务器节点
         async loadLicenseServers() {
             const self = this;
+            if (!self.canReadServerNodes) return;
             self.licenseServersLoading = true;
+            self.licenseServersError = "";
+            const failure = () => {
+                self.licenseServers = [];
+                self.licenseServersError = "服务器节点读取失败，请重试。";
+            };
             try {
                 await new Promise((resolve) => {
                     self.DiyCommon.Get("/api/License/GetServerNodes", {}, function (result) {
-                        self.licenseServers = result && result.Code === 1 && Array.isArray(result.Data)
-                            ? result.Data
-                            : [];
+                        if (result?.DataAppend?.CanReadServerNodes === false) {
+                            self.canReadServerNodes = false;
+                            self.licenseServers = [];
+                        } else if (self.canReadServerNodes && result?.Code === 1 && Array.isArray(result.Data)) {
+                            self.licenseServers = result.Data;
+                        } else if (self.canReadServerNodes) {
+                            failure();
+                        }
                         resolve();
                     }, function () {
-                        self.licenseServers = [];
+                        failure();
                         resolve();
                     });
                 });
-            } catch (error) {
-                self.licenseServers = [];
+            } catch {
+                failure();
             } finally {
                 self.licenseServersLoading = false;
             }
@@ -494,7 +560,7 @@ export default {
 
         // Tab切换事件
         onTabChange(name) {
-            if (!this.isMainTenant) return;
+            if (!this.canManageLicense) return;
             if (name === "deploy" && this.hid && this.checkResult === null) {
                 this.checkLicense();
             }
@@ -534,7 +600,7 @@ export default {
                         self.captchaPolicyResolved = true;
                         self.captchaId = "";
                         self.captchaSrc = "";
-                        ElMessage.warning((result && result.Msg) || "获取验证码失败，请重试");
+                        ElMessage.warning(self.formatLicenseMessage(result?.Msg) || "获取验证码失败，请重试");
                     }
                 })
                 .catch(() => {
@@ -617,11 +683,11 @@ export default {
                 self.applying = false;
                 if (result && result.Code === 1) {
                     if (result.Data && result.Data.LicenseContent) {
-                        ElMessage.success(result.Msg || "License已自动签发！");
+                        ElMessage.success(self.formatLicenseMessage(result.Msg) || "License已自动签发！");
                         self.checkResult = result.Data;
                         self.activeTab = "deploy";
                     } else {
-                        ElMessage.success(result.Msg || "授权申请已提交，等待管理员审核");
+                        ElMessage.success(self.formatLicenseMessage(result.Msg) || "授权申请已提交，等待管理员审核");
                         self.queryExistingApplication();
                         self.activeTab = "deploy";
                     }
@@ -629,7 +695,7 @@ export default {
                     self.applyForm.CaptchaValue = "";
                     self.loadCaptcha();
                 } else {
-                    ElMessage.error((result && result.Msg) || "申请提交失败");
+                    ElMessage.error(self.formatLicenseMessage(result?.Msg) || "申请提交失败");
                     // 验证码可能已失效，刷新验证码
                     self.loadCaptcha();
                     self.applyForm.CaptchaValue = "";
@@ -665,7 +731,7 @@ export default {
                     if (result && result.Code === 1 && result.Data) {
                         self.checkResult = result.Data;
                     } else {
-                        ElMessage.warning((result && result.Msg) || "未找到License记录");
+                        ElMessage.warning(self.formatLicenseMessage(result?.Msg) || "未找到License记录");
                     }
                 })
                 .catch(() => {
@@ -691,8 +757,9 @@ export default {
             const file = input.files && input.files[0];
             if (!file || this.deploying || !this.ensureMainTenant()) return;
             try {
-                const content = await readLicenseFile(file);
-                await this.writeLicenseContent(content, file.name);
+                const content = await readLicenseFile(file, this.licenseFileName);
+                const fileName = this.isCsWork && /^microi\.net\.lic(?:ense)?$/i.test(file.name) ? this.licenseFileName : file.name;
+                await this.writeLicenseContent(content, fileName);
             } catch (error) {
                 ElMessage.error(error.message || "读取 License 文件失败");
             } finally {
@@ -716,10 +783,10 @@ export default {
                         resolve, () => reject(new Error("部署请求结果未知，请先刷新授权状态后再决定是否重试")));
                 });
                 if (result && result.Code === 1) {
-                    ElMessage.success(result.Msg || "License已成功部署！");
+                    ElMessage.success(self.formatLicenseMessage(result.Msg) || "License已成功部署！");
                     self.checkResult = null;
                 } else {
-                    ElMessage.error((result && result.Msg) || "部署失败");
+                    ElMessage.error(self.formatLicenseMessage(result?.Msg) || "部署失败");
                 }
                 self.loadVerify(() => self.loadLicenseServers());
             } catch (error) {
@@ -743,7 +810,7 @@ export default {
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = "microi.net.lic";
+            a.download = this.licenseFileName;
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
@@ -752,9 +819,9 @@ export default {
         },
 
         ensureMainTenant(showMessage = true) {
-            if (this.isMainTenant) return true;
+            if (this.canManageLicense) return true;
             if (showMessage) {
-                ElMessage.warning("当前为子租户，仅主租户可以执行授权管理操作");
+                ElMessage.warning("授权管理操作仅对主租户管理员开放");
             }
             return false;
         },

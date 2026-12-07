@@ -12,7 +12,7 @@
 
         <div class="mci-ai-developing__content">
             <header class="mci-ai-developing__header">
-                <span class="mci-ai-developing__brand"><span aria-hidden="true">✦</span> Microi 吾码</span>
+                <span class="mci-ai-developing__brand"><span aria-hidden="true">✦</span> {{ brandName }}</span>
                 <span class="mci-ai-developing__label">AI 工作空间</span>
             </header>
 
@@ -58,12 +58,13 @@
 </template>
 
 <script>
+import { deploymentBrandName } from "@/utils/deployment-brand.js";
 import { resolveDevelopingMenu } from "./developing-runtime.js";
 
 export default {
     name: "MciAiDevelopingPage",
     data() {
-        return { motionPaused: false, pageVisible: true, pageActive: true };
+        return { brandName: deploymentBrandName(globalThis.PowerBy), motionPaused: false, pageVisible: true, pageActive: true };
     },
     computed: {
         // 路由是菜单身份的唯一来源；共享组件或 keep-alive 切换时不缓存上一菜单标题。

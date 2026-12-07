@@ -2,9 +2,37 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { parse, compileScript, compileTemplate, compileStyle } from "@vue/compiler-sfc";
+import { compile, createSSRApp } from "vue";
+import { renderToString } from "@vue/server-renderer";
 
 const pageUrl = new URL("../src/views/ai-engine/developing.vue", import.meta.url);
 const helperUrl = new URL("../src/views/ai-engine/developing-runtime.js", import.meta.url);
+
+async function loadDevelopingComponent(script, globals, document) {
+    const imports = new Map();
+    const directory = new URL("../src/", import.meta.url);
+    for (const match of script.matchAll(/^import\s+\{\s*([\w\s,]+)\s*\}\s+from\s+"([^"]+)";$/gm)) {
+        const url = match[2].startsWith("@/") ? new URL(match[2].slice(2), directory) : new URL(match[2], pageUrl);
+        const module = await import(url);
+        for (const name of match[1].split(",").map(value => value.trim())) imports.set(name, module[name]);
+    }
+    const body = script.replace(/^import .+;$/gm, "").replace("export default", "return");
+    return new Function("globalThis", "document", ...imports.keys(), body)(globals, document, ...imports.values());
+}
+
+test("开发中页面的品牌只在部署配置为精确的 cswork 时切换", async () => {
+    const { descriptor } = parse(fs.readFileSync(pageUrl, "utf8"));
+    const render = compile(descriptor.template.content);
+    for (const PowerBy of ["cswork", undefined, "", "CSWork", "cswork ", "unknown"]) {
+        const component = await loadDevelopingComponent(descriptor.script.content, { PowerBy });
+        const app = createSSRApp({ ...component, render });
+        app.config.globalProperties.$route = { meta: { Id: "contracts", title: "合同登记" } };
+        const html = await renderToString(app);
+        const brand = html.match(/class="mci-ai-developing__brand"[^>]*>[\s\S]*?<\/span>\s*([^<]+)/)?.[1].trim();
+        assert.equal(brand, PowerBy === "cswork" ? "CSWork" : "Microi 吾码");
+        assert.match(html, /合同登记/);
+    }
+});
 
 test("新菜单能够通过框架真实动态导入规则访问同一开发中组件", () => {
     assert.ok(fs.existsSync(pageUrl), "框架缺少可由菜单使用的 AI 开发中页面");
@@ -67,13 +95,12 @@ test("动效随隐藏与卸载停止，移动布局保持自适应", () => {
     assert.match(source, /:focus-visible/);
 });
 
-test("真实组件生命周期在缓存失活后保持停播，页面可见事件不能复活隐藏菜单", () => {
+test("真实组件生命周期在缓存失活后保持停播，页面可见事件不能复活隐藏菜单", async () => {
     const { descriptor } = parse(fs.readFileSync(pageUrl, "utf8"));
     const listeners = new Set();
     const document = { hidden: false, addEventListener: (_name, callback) => listeners.add(callback), removeEventListener: (_name, callback) => listeners.delete(callback) };
     // 执行 SFC 的实际 Options API 生命周期，不复制停播判断；fixture 只提供浏览器可见性事件。
-    const component = new Function("document", "resolveDevelopingMenu",
-        descriptor.script.content.replace(/import[^;]+;/, "").replace("export default", "return"))(document, () => ({}));
+    const component = await loadDevelopingComponent(descriptor.script.content, {}, document);
     const vm = component.data();
     for (const [key, value] of Object.entries(component.methods)) vm[key] = value.bind(vm);
     component.mounted.call(vm);
