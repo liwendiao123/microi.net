@@ -30,5 +30,13 @@ function execute(mode){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'microi-em
 test('healthy NAS returns verified bytes without a CDN body request',()=>{const r=execute('healthy');assert.equal(r.status,0,r.stdout+r.stderr);assert.match(r.stdout,/SOURCE:NAS/);assert.equal(r.calls.length,2);assert(!r.calls.some(x=>x.startsWith('https://file.')));assert.equal(r.bytes,payload);});
 for(const mode of ['nas_down','nas_corrupt','metadata_down','malicious_url','wrong_file'])test(mode+' falls back to the fixed CDN object',()=>{const r=execute(mode);assert.equal(r.status,0,r.stdout+r.stderr);assert.match(r.stdout,/SOURCE:CDN/);assert.equal(r.calls.at(-1),'https://file.microi.net/install/microi_empty_mysql80.sql.zip');assert.equal(r.bytes,payload);assert(!r.calls.some(x=>x.startsWith('https://example.')));});
 for(const mode of ['both_down','cdn_stale'])test(mode+' stops before import',()=>{const r=execute(mode);assert.notEqual(r.status,0,r.stdout+r.stderr);assert.doesNotMatch(r.stdout,/SOURCE:/);});
-test('script version is consistent and custom archives keep their original download bypass',()=>{assert.equal(source.match(/^# 版本：(.*)$/m)[1],source.match(/^SCRIPT_VERSION="([^"]+)"/m)[1]);assert.match(source,/if \[ "\$\{SQL_SOURCE_MODE\}" = 'custom' \]; then[\s\S]*?SQL_ZIP_FILE="\$\{SQL_CUSTOM_ZIP_PATH\}"[\s\S]*?else[\s\S]*?download_official_database_package/);});
+test('script version is consistent and only the official package path downloads a file', () => {
+    const version = source.match(/^SCRIPT_VERSION="([^"]+)"/m)[1];
+    assert.equal(source.match(/^# 版本：(.*)$/m)[1], version);
+    assert.match(version, /^v\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+    const customStage = source.slice(source.indexOf('# 在开始拉取镜像'), source.indexOf('[步骤2/11] Docker 环境就绪'));
+    assert.ok(customStage.includes('stage_database_sql "$SQL_CUSTOM_ZIP_PATH"'));
+    assert.ok(!customStage.includes('download_official_database_package'));
+    assert.match(source, /if \[ "\$\{SQL_SOURCE_MODE\}" = official \]; then\n[^]*?download_official_database_package "\$\{SQL_ZIP_FILE\}"/u);
+});
 for(const choice of [1,2,3,4,5,6,7])test('database option '+choice+' binds the right fixed NAS selector',()=>{const r=spawnSync(bash,['-s'],{input:[fn('configure_database_profile'),`configure_database_profile ${choice}`,'printf "%s|%s" "$SQL_ZIP_FILE_NAME" "$SQL_ZIP_NAS_RESOLVER_URL"'].join('\n'),encoding:'utf8',windowsHide:true,env:{...process.env}});assert.equal(r.status,0);const names=['mysql57','mysql80','sqlserver2022','oracle19c','dm8','postgresql17','kingbasees'],n=names[choice-1];assert.equal(r.stdout,'microi_empty_'+n+'.sql.zip|https://api.microi.net/apiengine/mci-file-resource-empty-database-download--OsClient--iTdos--?Database='+n);});
