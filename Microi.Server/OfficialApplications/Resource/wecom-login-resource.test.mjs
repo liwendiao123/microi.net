@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { configureWeComLoginPackages, wecomFieldNames } from './configure-wecom-login-resource.mjs';
+import { externalBindingVersion } from './configure-microi-login-resource.mjs';
 
 const read = name => JSON.parse(fs.readFileSync(new URL(`./app.microi.${name}.json`, import.meta.url), 'utf8'));
 const source = fs.readFileSync(new URL('./platform-external-login-binding.js', import.meta.url), 'utf8');
@@ -86,7 +87,7 @@ test('系统设置与 SaaS 包交付公开配置和禁用的空 Secret，不分�
   assert.equal(template.IsPublic, 0);
   const binding = pkg.SysApiEngines.find(item => item.ApiEngineKey === 'platform-external-login-binding');
   assert.equal(binding.ApiV8Code.trim(), source.trim());
-  assert.equal(binding.Version, 'v1.2.0');
+  assert.equal(binding.Version, externalBindingVersion(source));
   assert.equal(binding.StopHttp, 1);
   assert.equal(pkg.ResourcePolicies.ApiEngines[binding.ApiEngineKey].UpgradePolicy, 'Managed');
 });
