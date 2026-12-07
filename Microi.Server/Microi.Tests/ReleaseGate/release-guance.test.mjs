@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { guanceReleasePlan, verifyGuanceWebSmoke } from '../../tools/release-guance.mjs';
+import { guanceReleasePlan, guanceWebEntry, verifyGuanceWebSmoke } from '../../tools/release-guance.mjs';
 import { verifyArtifact } from '../../tools/release-artifact.mjs';
 
 const root = await realpath(fileURLToPath(new URL('../../../', import.meta.url)));
@@ -18,9 +18,13 @@ test('观测云发布从合并源码读取统一版本，镜像计划只包含�
 });
 
 test('观测云 Web 冒烟必须命中实际产物，且回执不能作为普通平台门禁证据', () => {
-    const files = { 'dist/index.html': 'a'.repeat(64), 'dist/assets/app.js': 'b'.repeat(64) };
+    const entry = guanceWebEntry('<script type="module" crossorigin src="/static/js/index-DO-7jAX3.js"></script>');
+    assert.equal(entry, '/static/js/index-DO-7jAX3.js');
+    assert.equal(guanceWebEntry('<script src="./assets/index-123.js" type="module"></script>'), '/assets/index-123.js');
+    assert.equal(guanceWebEntry('<script type="module" src="//other.example/static/js/index.js"></script>'), '');
+    const files = { 'dist/index.html': 'a'.repeat(64), [`dist${entry}`]: 'b'.repeat(64) };
     const smoke = { schema: 1, passed: true, indexSha256: files['dist/index.html'],
-        entry: '/assets/app.js', entrySha256: files['dist/assets/app.js'] };
+        entry, entrySha256: files[`dist${entry}`] };
     const candidate = { scope: 'Guance', files: {} };
     const receipt = { schema: 1, gate: 'Guance', candidate, testsExecuted: false, files, smoke };
     assert.doesNotThrow(() => verifyArtifact(receipt, candidate, files, 'client', 'Guance'));

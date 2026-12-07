@@ -9,6 +9,7 @@ const repository = 'https://gitee.com/ITdos/microi.net.git';
 const apiRepository = 'microi-api-guance';
 const webRepository = 'microi-web-guance';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+const webEntryPattern = /^\/(?:static\/js|assets)\/[A-Za-z0-9._-]+\.js$/;
 
 export async function guanceReleasePlan(root) {
     const properties = await fs.readFile(path.join(root, 'Microi.Server/Directory.Build.props'), 'utf8');
@@ -41,12 +42,23 @@ export function verifyGuanceUpstream(root) {
 
 export function verifyGuanceWebSmoke(smoke, files) {
     if (smoke?.schema !== 1 || smoke.passed !== true || smoke.indexSha256 !== files['dist/index.html']
-        || !/^\/assets\/[^/]+\.js$/.test(smoke.entry || '')
+        || !webEntryPattern.test(smoke.entry || '')
         || smoke.entrySha256 !== files[`dist${smoke.entry}`]
         || !/^[a-f0-9]{64}$/.test(smoke.entrySha256 || '')
         || !/^[a-f0-9]{64}$/.test(smoke.indexSha256 || '')) {
         throw new Error('观测云 Web 首页或入口脚本缺少与构建产物一致的 HTTP 冒烟证据。');
     }
+}
+
+export function guanceWebEntry(html) {
+    for (const [scriptTag] of html.matchAll(/<script\b[^>]*>/gi)) {
+        if (!/\s+type\s*=\s*["']module["']/i.test(scriptTag)) continue;
+        const source = scriptTag.match(/\s+src\s*=\s*["']([^"']+)["']/i)?.[1];
+        if (!source) continue;
+        const entry = source.startsWith('/') ? source : `/${source.replace(/^\.\//, '')}`;
+        if (webEntryPattern.test(entry)) return entry;
+    }
+    return '';
 }
 
 async function smokeWeb(root, output) {
@@ -64,21 +76,21 @@ async function smokeWeb(root, output) {
         const index = await fetch(base, { signal: AbortSignal.timeout(10000) });
         const htmlBytes = Buffer.from(await index.arrayBuffer());
         const html = htmlBytes.toString('utf8');
-        const entry = html.match(/<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["'](?:\.\/|\/)?(assets\/[^/"']+\.js)["']/)?.[1];
+        const entry = guanceWebEntry(html);
         if (index.status !== 200 || !index.headers.get('content-type')?.includes('text/html') || !entry) {
             throw new Error('观测云 Web 首页 HTTP 冒烟失败。');
         }
-        const script = await fetch(`${base}/${entry}`, { signal: AbortSignal.timeout(10000) });
+        const script = await fetch(`${base}${entry}`, { signal: AbortSignal.timeout(10000) });
         if (script.status !== 200 || !script.headers.get('content-type')?.includes('javascript')) {
             throw new Error('观测云 Web 入口脚本 HTTP 冒烟失败。');
         }
         smoke = {
-            schema: 1, passed: true, checkedAt: new Date().toISOString(), entry: `/${entry}`,
+            schema: 1, passed: true, checkedAt: new Date().toISOString(), entry,
             indexSha256: hash(htmlBytes), entrySha256: hash(Buffer.from(await script.arrayBuffer())),
         };
         verifyGuanceWebSmoke(smoke, {
             'dist/index.html': hash(await fs.readFile(path.join(dist, 'index.html'))),
-            [`dist/${entry}`]: hash(await fs.readFile(path.join(dist, entry))),
+            [`dist${entry}`]: hash(await fs.readFile(path.join(dist, entry.slice(1)))),
         });
     } finally {
         await previewServer.close();

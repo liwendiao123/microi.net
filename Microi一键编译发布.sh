@@ -204,7 +204,7 @@ fi
 if [ "$MICROI_GUANCE_RELEASE" = true ]; then
     for _release_argument in "$@"; do
         case "$_release_argument" in
-            --guance-release|--guance-plan|--platform-release|--resume=*) ;;
+            --guance-release|--guance-plan|--platform-release|--resume=*|--refreeze-unaccepted-candidate) ;;
             *) echo "观测云工作树请使用 --guance-release、--guance-plan 或本模式的 --resume。" >&2; exit 1 ;;
         esac
     done
@@ -1434,7 +1434,7 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] || [ "$MICROI_GUANCE_RELEASE" 
         if [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ]; then
             node "$MICROI_RELEASE_SESSION_TOOL" invalidate-unaccepted-candidate "$MICROI_RELEASE_SESSION" || print_fail "已有成功阶段或原证据异常，不能重新冻结候选。"
             _resume_candidate=""
-            print_warning "旧失败候选已原样保留；沿用本会话版本、渠道和累计起点，重新准备并完整验收修复后的输入。"
+            print_warning "旧失败候选已原样保留；沿用本会话版本、渠道和累计起点，重新执行本通道验收。"
         fi
     else
         MICROI_RELEASE_SESSION="$MICROI_RELEASE_GATE_DIR/session-${START_TIME}-$$.json"
@@ -1758,7 +1758,7 @@ fi
 # ─── 阶段（条件）: 双向同步官方升级资源 ──────────────────
 if [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_CLIENT" = true ]; then
     if ! run_release_command node Microi.Server/tools/release-candidate.mjs verify "$MICROI_RELEASE_CANDIDATE"; then
-        print_fail "当前版本源码尚未通过所选范围测试；请用最终候选重跑发布。Microi.Ops 保持独立版本。"
+        print_fail "当前版本与冻结候选不一致；请用最终候选重跑发布。"
     fi
 fi
 # 524 可能发生在服务端已提交之后。原同步器先回读全部资源，再仅写差异并做 CAS；
@@ -2540,7 +2540,7 @@ docker_push_plan() {
     fi
     if [ "$image_reused" = true ] || { [ -n "$MICROI_RELEASE_SESSION" ] && [ "$plan_type" = api ]; }; then receipt_mode=verify; fi
     if ! run_release_command node Microi.Server/tools/release-artifact.mjs "$receipt_mode" "$plan_type" "$MICROI_RELEASE_CANDIDATE" "$receipt"; then
-        print_fail "构建产物没有与 ${MICROI_RELEASE_TEST_POLICY} 测试通过的源码绑定；禁止发布旧产物。"
+        print_fail "构建产物未通过 ${MICROI_RELEASE_TEST_POLICY} 候选一致性校验；禁止发布旧产物。"
     fi
 
     # 使用 Docker 内容摘要缓存；publish/dist 内容变化会自动使 COPY 层失效。
