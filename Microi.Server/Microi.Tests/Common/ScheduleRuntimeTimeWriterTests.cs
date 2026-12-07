@@ -11,6 +11,8 @@ public class ScheduleRuntimeTimeWriterTests
     [InlineData(null, null, "", "", false)]
     [InlineData("", "", null, null, false)]
     [InlineData("2026-09-13 12:00:00", "2026-09-13 12:01:00", "2026-09-13 12:00:00", "2026-09-13 12:01:00", false)]
+    [InlineData("2026-09-13 12:00:00", "2026-09-13 12:01:00", "2026-09-13 11:59:00", null, false)]
+    [InlineData("2026-09-13 12:00:00", "2026-09-13 12:01:00", "2026-09-13 12:00:00", null, false)]
     [InlineData(null, "", "2026-09-13 12:00:00", "2026-09-13 12:01:00", true)]
     [InlineData("2026-09-13 12:00:00", "2026-09-13 12:01:00", "2026-09-13 12:00:00", "", true)]
     [InlineData("2026-09-13 12:00:00", "2026-09-13 12:01:00", "", "2026-09-14 12:01:00", true)]
@@ -31,6 +33,17 @@ public class ScheduleRuntimeTimeWriterTests
         var row = new JObject { ["LastTime"] = "2026-09-28 22:10:00", ["NextTime"] = "2026-09-29 22:10:00" };
         Assert.Equal("2026-09-28 22:10:00", ScheduleRuntimeTimeWriter.PreserveLastExecution(row, ""));
         Assert.True(ScheduleRuntimeTimeWriter.HasChanged(row, "", "2026-09-30 08:10:00"));
+    }
+
+    [Theory]
+    [InlineData("2026-12-07 15:06:00", "old-cron", "2026-12-07 15:07:00")]
+    [InlineData("2026-12-07 15:06:00", "changed-cron", null)]
+    [InlineData("2026-12-07 16:30:00", "old-cron", null)]
+    public void CompletionAdvancesOnlyTheObservedCron(string storedNext, string cron, string? expected)
+    {
+        var row = new JObject { ["NextTime"] = storedNext, ["CronExpression"] = cron };
+        Assert.Equal(expected, ScheduleRuntimeTimeWriter.ObservedNextTime(
+            row, "2026-12-07 15:06:00", "2026-12-07 15:07:00", "old-cron"));
     }
 
     [Fact]
@@ -88,6 +101,24 @@ public class ScheduleRuntimeTimeWriterIntegrationTests
             Assert.Equal(1, await ScheduleRuntimeTimeWriter.WriteAsync(db, observed, "", "2026-09-14 08:10:00"));
             Assert.Equal("2026-09-13 12:00:00", db.FromSql("SELECT LastTime FROM diy_schedule_job WHERE Id='row'").ToScalar<string>());
             observed["NextTime"] = "2026-09-14 08:10:00";
+            var readback = Assert.Single(await ScheduleRuntimeTimeWriter.ReadActiveAsync(tenant));
+            var completedRow = await ScheduleRuntimeTimeWriter.ReadCompletedJobAsync(tenant, "sameName");
+            Assert.Equal(readback.Value<string>("Id"), completedRow.Value<string>("Id"));
+            Assert.Equal("original-cron", completedRow.Value<string>("CronExpression"));
+            db.FromSql("UPDATE diy_schedule_job SET CronExpression='changed-cron' WHERE Id='row'").ExecuteNonQuery();
+            Assert.Equal(0, await ScheduleRuntimeTimeWriter.WriteAsync(db, completedRow, "2026-09-13 13:00:00", ""));
+            Assert.Equal(0, await ScheduleRuntimeTimeWriter.WriteAsync(db, readback, "2026-09-13 13:00:00", null));
+            var current = Assert.Single(await ScheduleRuntimeTimeWriter.ReadActiveAsync(tenant));
+            Assert.Equal(1, await ScheduleRuntimeTimeWriter.WriteAsync(db, current, "2026-09-13 13:00:00", null));
+            Assert.Equal("2026-09-14 08:10:00", db.FromSql("SELECT NextTime FROM diy_schedule_job WHERE Id='row'").ToScalar<string>());
+            var lastExecutions = await ScheduleRuntimeTimeWriter.ReadLastExecutionsAsync(tenant, ["sameName", "missing"]);
+            Assert.Equal("2026-09-13 13:00:00", Assert.Single(lastExecutions).Value);
+            await ScheduleRuntimeTimeWriter.RecordRegularCompletionAsync(tenant, "sameName", "2026-09-14 08:10:03",
+                "2026-09-14 08:10:00", "2026-09-15 08:10:00", "changed-cron");
+            Assert.Equal("2026-09-14 08:10:03", db.FromSql("SELECT LastTime FROM diy_schedule_job WHERE Id='row'").ToScalar<string>());
+            Assert.Equal("2026-09-15 08:10:00", db.FromSql("SELECT NextTime FROM diy_schedule_job WHERE Id='row'").ToScalar<string>());
+            observed["LastTime"] = "2026-09-14 08:10:03";
+            observed["NextTime"] = "2026-09-15 08:10:00";
             db.FromSql("UPDATE diy_schedule_job SET Status='暂停' WHERE Id='row'").ExecuteNonQuery();
             Assert.Equal(0, await ScheduleRuntimeTimeWriter.WriteAsync(db, observed, "next", "next"));
             db.FromSql("UPDATE diy_schedule_job SET Status='正常',IsDeleted=1 WHERE Id='row'").ExecuteNonQuery();
