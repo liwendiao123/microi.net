@@ -1787,7 +1787,8 @@ publish_resources_with_readback() {
 # 常规流程会同步并写回 iTdos；正式发布可显式延后官方应用写回，先完成平台渠道。
 # 延后模式要求发布前已完成只读三方预合并，渠道成功后再按远端哈希并发保护写回。
 MICROI_RELEASE_RESOURCES_PENDING=false
-if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && [ "$MICROI_GUANCE_RELEASE" != true ] && release_stage_needed resources; then
+if [ "$MICROI_GUANCE_RELEASE" != true ]; then
+if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && release_stage_needed resources; then
     print_phase "同步 iTdos 官网与后端内置升级资源"
     if ! command -v node >/dev/null 2>&1; then
         print_fail "未找到 Node.js，无法执行升级资源三方同步"
@@ -1805,6 +1806,7 @@ if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && 
         release_stage_seal resources "$MICROI_RELEASE_RESOURCES_RECEIPT"
         print_success "官方升级资源与 live 接口投影已在线回读并封存"
     fi
+fi
 fi
 
 # 前端优先于 .NET 全量编译执行，避免后端编译产生的文件缓存和短期内存占用
