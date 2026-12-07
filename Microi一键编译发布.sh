@@ -1167,6 +1167,7 @@ SELECTED_CLIENT_PLANS=()
 
 if [ "$MICROI_GUANCE_RELEASE" = true ]; then
     _guance_plans=$(node Microi.Server/tools/release-guance.mjs plans) || print_fail "观测云版本或镜像方案无效。"
+    GUANCE_IMAGE_VERSION=$(node Microi.Server/tools/release-guance.mjs image-version) || print_fail "观测云镜像标签版本无效。"
     SELECTED_API_PLANS+=("${_guance_plans%%$'\n'*}")
     SELECTED_CLIENT_PLANS+=("${_guance_plans#*$'\n'}")
 elif [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
@@ -1313,6 +1314,7 @@ echo ""
 echo -e "  发布模式: ${BOLD}${_mode_names[$DEPLOY_MODE]}${NC}"
 if [ "$MICROI_GUANCE_RELEASE" = true ]; then
     print_info "观测云验收范围：API/Web 编译、加密后 API 冒烟、Web HTTP 冒烟及镜像摘要回读。"
+    print_info "镜像标签：v${GUANCE_IMAGE_VERSION}、latest；平台源码版本 ${VERSION}。"
 fi
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     print_info "默认验收：基础 Microi.Tests + 吾码前端 Node 测试 + 接口检查 + 最终产物启动运行与冒烟。"
@@ -1390,7 +1392,7 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] || [ "$MICROI_GUANCE_RELEASE" 
     # 仅摘要配置与渠道，不把 ApiKey/DockerPassword 等秘密写入会话或命令行。
     _session_config_hash=$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "$CONFIG_FILE")
     _session_plan="$_session_config_hash|$VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
-    if [ "$MICROI_GUANCE_RELEASE" = true ]; then _session_plan+="|Guance"; fi
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then _session_plan+="|Guance|$GUANCE_IMAGE_VERSION"; fi
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
         if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
             # 已封存内部阶段只可在官方 NuGet 确认碰撞且尚未进入上传时归档顺延。
@@ -2511,7 +2513,7 @@ docker_push_plan() {
     local plan_type=$(echo "$plan" | cut -d'|' -f2)
     local local_image=$(echo "$plan" | cut -d'|' -f3)
     local remote_images=$(echo "$plan" | cut -d'|' -f4)
-    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || print_fail "发布版本为空或格式错误，尚未构建镜像。"
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-guance\.[1-9][0-9]*)?$ ]] || print_fail "发布版本为空或格式错误，尚未构建镜像。"
     local image_key="image:$(printf '%s' "$plan" | node -e 'let x="";process.stdin.on("data",c=>x+=c);process.stdin.on("end",()=>process.stdout.write(require("node:crypto").createHash("sha256").update(x).digest("hex")))')"
     local image_reused=false
     if ! release_stage_needed "$image_key"; then
@@ -2556,6 +2558,9 @@ docker_push_plan() {
         --build-arg "MICROI_NODE_IMAGE=docker.io/library/node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9"
         --build-arg "MICROI_NGINX_IMAGE=${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/nginx:acs-sample-20260909"
     )
+    if [ "${MICROI_GUANCE_RELEASE:-false}" = true ] && [ "$plan_type" = api ]; then
+        _base_images+=(--build-arg "MICROI_RELEASE_VERSION=$version")
+    fi
     while [ "$_docker_build_attempt" -le 2 ]; do
         if [ "$plan_type" = api ]; then validate_publish_artifacts "$PUBLISH_DIR"; fi
         if build_loaded_release_image "$build_dir" "$local_image" --pull "${_base_images[@]}"; then
@@ -2597,10 +2602,12 @@ docker_push_plan() {
     if [ "$HAS_ENCRYPT" = true ]; then _image_encryption_receipt="$MICROI_ENCRYPTION_RECEIPT"; fi
     if [ "$stage" = prepare ]; then
         if [ "$plan_type" = api ]; then
-            run_release_command node Microi.Server/tools/release-guance.mjs inspect-api "$local_image" \
+            run_release_command node Microi.Server/tools/release-guance.mjs inspect-api "$local_image" "$version" \
                 || print_fail "观测云 API 镜像缺少正确的 Tracer 配置。"
             run_release_command node Microi.Server/tools/release-image-verification.mjs "$local_image" "$PUBLISH_DIR" "$MICROI_RELEASE_WORKSPACE/Microi.Server/Microi.net.Api/appsettings.json" "$_image_encryption_receipt" "$MICROI_RELEASE_SESSION" \
                 || print_fail "观测云 API 镜像未通过配置与加密产物校验。"
+            run_release_command node Microi.Server/tools/release-guance.mjs smoke-api-trace "$local_image" "$MICROI_RELEASE_GATE_DIR/guance-trace-smoke.json" \
+                || print_fail "观测云 API 镜像未通过跨容器 Trace 上报冒烟。"
         fi
         return 0
     fi
@@ -2706,14 +2713,14 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
 
     if [ "$MICROI_GUANCE_RELEASE" = true ]; then
         # 先验收 API 和 Web，再让下方发布循环处理这一对已校验的镜像。
-        docker_push_plan "${SELECTED_API_PLANS[0]}" "$VERSION" prepare
-        docker_push_plan "${SELECTED_CLIENT_PLANS[0]}" "$VERSION" prepare
+        docker_push_plan "${SELECTED_API_PLANS[0]}" "$GUANCE_IMAGE_VERSION" prepare
+        docker_push_plan "${SELECTED_CLIENT_PLANS[0]}" "$GUANCE_IMAGE_VERSION" prepare
     fi
 
     # 推送后端 Docker
     for _plan in "${SELECTED_API_PLANS[@]}"; do
         if [ "${MICROI_GUANCE_RELEASE:-false}" = true ]; then
-            docker_push_plan "$_plan" "$VERSION" version
+            docker_push_plan "$_plan" "$GUANCE_IMAGE_VERSION" version
         else
             docker_push_plan "$_plan" "$VERSION"
         fi
@@ -2725,14 +2732,14 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
     fi
     for _plan in "${SELECTED_CLIENT_PLANS[@]}"; do
         if [ "${MICROI_GUANCE_RELEASE:-false}" = true ]; then
-            docker_push_plan "$_plan" "$CLIENT_VERSION" version
+            docker_push_plan "$_plan" "$GUANCE_IMAGE_VERSION" version
         else
             docker_push_plan "$_plan" "$CLIENT_VERSION"
         fi
     done
     if [ "${MICROI_GUANCE_RELEASE:-false}" = true ]; then
-        docker_push_plan "${SELECTED_API_PLANS[0]}" "$VERSION" latest
-        docker_push_plan "${SELECTED_CLIENT_PLANS[0]}" "$CLIENT_VERSION" latest
+        docker_push_plan "${SELECTED_API_PLANS[0]}" "$GUANCE_IMAGE_VERSION" latest
+        docker_push_plan "${SELECTED_CLIENT_PLANS[0]}" "$GUANCE_IMAGE_VERSION" latest
     fi
 fi
 

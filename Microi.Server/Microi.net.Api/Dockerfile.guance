@@ -17,7 +17,6 @@
 #   2) 构建：
 #        docker build -f Microi.Server/Microi.net.Api/Dockerfile.guance \
 #          --build-arg BASE=<现网镜像 digest> \
-#          --build-arg MICROI_AGENT_HOST=<观测云 Agent 地址> \
 #          -t <registry>/microi-api-guance:<版本> .
 #
 # ── 运行期参数（已内置默认值，可用 -e 覆盖）──────────────────────────────
@@ -29,18 +28,12 @@
 #   DOTNET_EnableDiagnostics=1                                 ← .NET 9+ 默认关闭，必须显式打开
 #   DOTNET_EnableDiagnostics_Profiler=1                         ← 同上
 #   DD_TRACE_AGENT_PORT=9529
-#   DD_AGENT_HOST=<观测云 Agent 地址>
+#   DD_AGENT_HOST=datakit   ← 与 API 共享 Docker 网络时使用 DataKit 服务名
+#   DD_TRACE_AGENT_URL=http://<容器可达的 DataKit 地址>:9529   ← 运行时可覆盖主机与端口
 #   DD_ENV / DD_SERVICE                                         ← 链路标签
 #
-# ── 踩坑记录（.NET 9/10/11 上实测）──────────────────────────────────────
-#   1) CORECLR_PROFILER 必须用 {846F5F1C-F9AE-4B07-969E-05C26BC060D8}。
-#      用旧版 {8465F1C-F9AE-4807-969E-05C268C060D8} 时，运行时既不报错也不加载 Tracer，
-#      表现为「静默失效」，排查成本极高。
-#   2) 只设 CORECLR_PROFILER_PATH 不够，必须用 CORECLR_PROFILER_PATH_64 并把 PATH_32 置空。
-#   3) DOTNET_EnableDiagnostics / DOTNET_EnableDiagnostics_Profiler 必须显式为 1。
-#   4) 容器里的 DD_AGENT_HOST 不能写 localhost：观测云 Agent(datakit) 默认只监听宿主机
-#      127.0.0.1，容器回环不通。需要容器能到达的地址（宿主机 LAN IP 或 docker 网关），
-#      或在宿主机上做一层端口转发。
+# ASP.NET Core 11 实测可使用下列 CLSID 和 x64 加载器发送链路。
+# 宿主机部署时，DataKit 必须启用 ddtrace 并监听容器可达的网桥或内网地址。
 #
 # ── 回滚 ────────────────────────────────────────────────────────────────
 #   compose 里把 image 换回原 digest 即可，原镜像不动、不删：
@@ -48,7 +41,7 @@
 #   注意 compose 的项目名默认取「当前目录名」，跨目录执行务必显式 -p，否则会重建出另一个项目。
 
 ARG BASE=registry.cn-hangzhou.aliyuncs.com/microios/microi-api@sha256:bbd4351281266e98a1719b5ecc9209db851896c94c91b3f260cfad7cc0f68c9c
-ARG MICROI_AGENT_HOST=127.0.0.1
+ARG MICROI_AGENT_HOST=datakit
 FROM ${BASE}
 # ARG 必须在 stage 内重新声明，否则 ${MICROI_AGENT_HOST} 在 FROM 之后展开为空
 ARG MICROI_AGENT_HOST

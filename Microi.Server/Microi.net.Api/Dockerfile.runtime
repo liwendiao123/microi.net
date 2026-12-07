@@ -25,16 +25,9 @@ RUN set -eux; \
     rm -f /tmp/microi-dotnet-apm.tar.gz; \
     test -f /opt/datadog/Datadog.Trace.ClrProfiler.Native.so; \
     test -f /opt/datadog/linux-x64/Datadog.Tracer.Native.so
-# Tracer 注入开关与观测云接入参数。这里是默认值，运行时可用 -e 覆盖：
-# DD_AGENT_HOST 指向观测云 Agent（默认同机 9529），DD_SERVICE/DD_ENV 作为链路与服务标签。
-#
-# 这组参数是在 .NET 11 运行时上实测出来的，缺一不可：
-# 1) CORECLR_PROFILER 必须是 Tracer 3.x 新加载器对应的 CLSID {846F5F1C-...}；
-#    用旧版 {8465F1C-...} 时运行时不会报错，但 Tracer 静默不加载。
-# 2) CORECLR_PROFILER_PATH_64 必须给到 linux-x64 下的加载器，且 PATH_32 要显式置空，
-#    否则 64 位运行时仍会去读 32 位路径而失败。
-# 3) DOTNET_EnableDiagnostics / DOTNET_EnableDiagnostics_Profiler 必须显式为 1，
-#    .NET 9+ 默认关闭 Profiler 加载开关。
+# Linux x64 继续使用经 .NET 11 链路冒烟验证的原生加载器。
+# 同网段的 DataKit 使用 datakit 服务名。宿主机或远端部署可用 DD_TRACE_AGENT_URL 覆盖。
+ARG MICROI_RELEASE_VERSION=
 ENV CORECLR_ENABLE_PROFILING=1 \
     CORECLR_PROFILER={846F5F1C-F9AE-4B07-969E-05C26BC060D8} \
     CORECLR_PROFILER_PATH_64=/opt/datadog/linux-x64/Datadog.Trace.ClrProfiler.Native.so \
@@ -43,9 +36,10 @@ ENV CORECLR_ENABLE_PROFILING=1 \
     DOTNET_EnableDiagnostics=1 \
     DOTNET_EnableDiagnostics_Profiler=1 \
     DD_TRACE_AGENT_PORT=9529 \
-    DD_AGENT_HOST=localhost \
+    DD_AGENT_HOST=datakit \
     DD_SERVICE=microi-api \
     DD_ENV=prod \
+    DD_VERSION=${MICROI_RELEASE_VERSION} \
     DD_LOGS_INJECTION=false
 COPY publish/ /app
 WORKDIR /app

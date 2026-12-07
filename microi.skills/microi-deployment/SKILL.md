@@ -89,6 +89,19 @@ Web 首页与入口脚本 HTTP 冒烟，并校验实际镜像。平台全量自�
 `MICROI_RELEASE_CONFIG_FILE` 引用现有私有镜像配置，并通过已授权的
 `MICROI_PLATFORM_RELEASE_PROFILE` 复用冒烟依赖。续发使用原 `--resume` 会话。
 
+观测云接入沿用 DataKit 的 `ddtrace` 采集器和 HTTP 9529。API 与 DataKit 共享 Docker
+网络且服务名为 `datakit` 时使用镜像默认值。DataKit 部署在宿主机或其它节点时，通过
+`DD_TRACE_AGENT_URL=http://<容器可达地址>:9529` 指定接收地址，也可使用既有
+`DD_AGENT_HOST` 加 `DD_TRACE_AGENT_PORT`。DataKit 须监听目标网卡。API 容器的
+`localhost` 只适用于接收端确实在同一网络命名空间的部署。
+
+发版门禁在封闭的 Docker 网络中用最终 API 镜像运行 .NET 11 ASP.NET Core 探测程序，
+确认默认服务名和显式 URL 都能收到实际自动插桩链路，再执行版本标签和 `latest` 推送。
+测试接收端验证协议与 span 内容。现场 DataKit 转发和观测云控制台另行回读。
+同平台版本的观测云镜像修订在观测云分支配置 `guance-image-release.json`，
+使用 `v<吾码统一版本>-guance.<修订号>`，保留已经发布的版本标签和摘要。
+合入新的统一平台版本后，旧版本的修订号自动失效。
+
 ### 同批任务等待与发布防回退（强制）
 
 本节适用于共用吾码发行渠道或构建输入的任务，涵盖平台源码、内置微服务、MCP、Skills、应用和官网。即使各任务在不同 Git 工作树开发，也要从同一主工作区 `.tmp/microi-release-coordination/` 读写共享记录。独立产品和租户任务按实际影响范围参与。
