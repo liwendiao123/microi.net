@@ -13,6 +13,59 @@ function toolText(result: CallToolResult): string {
     .join('\n');
 }
 
+test('page creation and readback return usable renderer paths from the persisted Id', async () => {
+  const pageId = '01J00000000000000000000001';
+  const expectedPath = `/mic/renderer/${pageId}?Id=${pageId}`;
+  const jsonObj = { formConfig: {}, wrapperList: [] };
+  const page = { Id: pageId, Title: '经营看板', Number: 'overview', RoutePath: '/overview', JsonObj: jsonObj };
+  let saveResult: unknown = { PageId: pageId, CurrentHash: 'a'.repeat(64) };
+  const fakeClient = {
+    savePageEngine: async () => ({ Code: 1, Data: saveResult, Msg: '' }),
+    getPageEngineDetail: async () => ({ Code: 1, Data: page, Msg: '' }),
+    getPageEngineList: async () => ({ Code: 1, Data: [page], Msg: '' }),
+  } as unknown as MicroiClient;
+  const server = createMcpServer(fakeClient, {
+    osClient: 'tenant-a',
+    apiBaseUrl: 'https://microi.test',
+    label: '测试租户',
+    codexMode: true,
+  });
+  const client = new Client({ name: 'page-entry-test', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+  async function call(action: string, params: Record<string, unknown> = {}) {
+    return await client.callTool({ name: 'microi_codex', arguments: { action, params } }) as CallToolResult;
+  }
+
+  try {
+    const title = page.Title;
+    const cases: [string, Record<string, unknown>][] = [
+      ['microi_save_page', { title, json: jsonObj }],
+      ['microi_save_page_design', { title, json: jsonObj, confirmExecution: title }],
+      ['microi_build_page_design', { title, prompt: '生成经营看板', save: true, confirmExecution: title }],
+      ['microi_get_page', { pageId }],
+      ['microi_list_pages', {}],
+    ];
+    for (const [tool, params] of cases) {
+      const result = await call(tool, params);
+      assert.notEqual(result.isError, true, toolText(result));
+      assert.ok(toolText(result).includes(expectedPath), tool);
+    }
+
+    saveResult = { CurrentHash: 'a'.repeat(64) };
+    for (const [tool, params] of cases.slice(0, 3)) {
+      const result = await call(tool, params);
+      assert.equal(result.isError, true, tool);
+      assert.match(toolText(result), /PageId/u);
+      assert.doesNotMatch(toolText(result), /\/mic\/renderer\//u);
+    }
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test('page version tools expose history, semantic diff, export and confirmation-gated rollback', async () => {
   const calls: Array<{ method: string; data?: unknown }> = [];
   const audits: Array<{ action: string; target: string; content: string }> = [];
