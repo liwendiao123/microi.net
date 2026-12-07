@@ -155,13 +155,13 @@ namespace Microi.net
     {
         internal readonly Dictionary<string, bool> Tenants;
         internal readonly IReadOnlyCollection<string> LegacyEnabledJobs;
-        private readonly IReadOnlyCollection<string> idleCdnGroups;
+        private readonly IReadOnlyCollection<JobKey> idleOfficialJobs;
         internal MicroiTaskSchedulingSelection(Dictionary<string, bool> tenants, IReadOnlyCollection<string> legacyEnabledJobs,
-            IReadOnlyCollection<string> idleCdnGroups = null)
+            IReadOnlyCollection<JobKey> idleOfficialJobs = null)
         {
             Tenants = tenants;
             LegacyEnabledJobs = legacyEnabledJobs ?? Array.Empty<string>();
-            this.idleCdnGroups = idleCdnGroups;
+            this.idleOfficialJobs = idleOfficialJobs;
         }
         internal bool Allows(string tenant) => !string.IsNullOrWhiteSpace(tenant)
             && Tenants.TryGetValue(tenant, out var disabled) && !disabled;
@@ -174,7 +174,7 @@ namespace Microi.net
             if (LegacyEnabledJobs.Count > 0)
                 predicates.Add("(" + prefix + "JOB_GROUP = 'default_group' AND " + prefix + "JOB_NAME IN (" + string.Join(",", LegacyEnabledJobs.Select(SqlLiteral)) + "))");
             var eligible = predicates.Count == 0 ? "1 = 0" : string.Join(" OR ", predicates);
-            return MicroiCdnScheduleProbe.AddIdlePredicate(eligible, prefix, idleCdnGroups);
+            return MicroiOfficialScheduleProbe.AddIdlePredicate(eligible, prefix, idleOfficialJobs);
         }
         // SQL 模板钩子没有参数集合。只接受真实 Quartz JobKey，转义引号；
         // MySQL/SQL Server 对反斜杠处理不同，所以拒绝它及控制字符。

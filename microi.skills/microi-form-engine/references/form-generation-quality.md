@@ -157,6 +157,7 @@ Manifest 可声明 `valueKind:date/datetime/time/monthDay/month/year`。
 
 ## 生成、修复与验收
 
+- PC 原生表单以字段 `NotEmpty` 标识必填，点击保存时校验当前可编辑的字段，包含其它页签和收起分组中的字段。回归覆盖首次打开、选择后清空、保存失败、补齐、关闭重开以及隐藏和只读字段。业务条件仍由后端表单事件或接口引擎校验。
 - 对全部字段检查上述契约，不能只检查 Select 和 DateTime。构建器通用控件接受
   `sourceType:"Slider", options:{config:{Slider:{Min:0,Max:100,Step:1}}}`；完整 Config
   路径不能省成 `{Min:0}`。错误 JSON、非法格式和明显错误数值在写前拒绝。

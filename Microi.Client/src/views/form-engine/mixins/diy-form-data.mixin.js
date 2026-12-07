@@ -1,3 +1,4 @@
+import { isEmptyFormFieldValue, isRequiredFormField } from "../form-field-validation.js";
 
 export default {
     methods: {
@@ -228,6 +229,7 @@ export default {
 
             // ========== 4. 清理修改字段列表 ==========
             self.ModifiedFields = [];
+            self.FormValidationErrors = Object.create(null);
 
             // ========== 5. 重置加载状态 ==========
             self.FormLoadGeneration += 1;
@@ -253,86 +255,45 @@ export default {
             }
             return self.FormDiyTableModel;
         },
+        IsRequiredFormField(field, tab) {
+            return isRequiredFormField(this, field, tab);
+        },
+        SetFormFieldValue(field, value) {
+            this.FormDiyTableModel[field.Name] = value;
+            // 修正已提示的字段后，下一次清空仍等待用户保存。
+            if (this.FormValidationErrors[field.Name] && !isEmptyFormFieldValue(field, value)) {
+                delete this.FormValidationErrors[field.Name];
+            }
+        },
+        GetFormFieldError(field, tab) {
+            const message = this.FormValidationErrors[field.Name];
+            if (!message || !this.IsRequiredFormField(field, tab)
+                || !isEmptyFormFieldValue(field, this.FormDiyTableModel[field.Name])) return "";
+            return message;
+        },
         GetFormDataAndCheck(callback) {
-            var self = this;
-            self.$refs.FormDiyTableModel[0].validate((valid, fieldsObj) => {
-                if (!valid) {
-                    var msg = "";
-                    try {
-                        if (fieldsObj && typeof fieldsObj == "object") {
-                            for (const key in fieldsObj) {
-                                if (fieldsObj[key] && Array.isArray(fieldsObj[key]) && fieldsObj[key].length > 0) {
-                                    msg += fieldsObj[key][0].message + "！<br>";
-                                }
-                            }
-                        }
-                    } catch (error) {
-                        msg = "";
-                    }
-
-                    if (self.DiyCommon.IsNull(msg)) {
-                        msg = "请检查输入项！";
-                    }
-                    self.DiyCommon.Tips(msg, false);
-                    callback();
-                    // return null;
-                } else {
-                    var checkForm = true;
-                    var checkFailField = {};
-
-                    // 【调试】检查FileUpload和ImgUpload字段的存储格式
-                    self.DiyFieldList.forEach((field) => {
-                        if (field.Component === 'FileUpload' || field.Component === 'ImgUpload') {
-                            const fieldValue = self.FormDiyTableModel[field.Name];
-                            console.log(`【提交前检查】${field.Component} - ${field.Name}:`, fieldValue);
-                            console.log(`【提交前检查】${field.Name} 类型:`, typeof fieldValue);
-                            if (typeof fieldValue === 'string' && fieldValue.startsWith('{')) {
-                                console.log(`✅ ${field.Name} 是JSON字符串，格式正确！`);
-                            } else if (Array.isArray(fieldValue)) {
-                                console.log(`✅ ${field.Name} 是数组（多文件）`);
-                            } else {
-                                console.warn(`⚠️ ${field.Name} 格式不正确！应该是JSON字符串或数组`);
-                            }
-                        }
-                    });
-
-                    self.DiyFieldList.forEach((field) => {
-                        //再手动判断一下必填等验证
-                        if (
-                            !self.DiyCommon.IsNull(field.NotEmpty) &&
-                            field.NotEmpty &&
-                            self.FieldIsVisible(field) &&
-                            (self.DiyCommon.IsNull(self.FormDiyTableModel[field.Name]) ||
-                                (typeof self.FormDiyTableModel[field.Name] == "object" &&
-                                    (JSON.stringify(self.FormDiyTableModel[field.Name]) == "{}" || JSON.stringify(self.FormDiyTableModel[field.Name]) == "[]"))) &&
-                            ((!self.ShowFieldsEnabled && self.ShowFields.length == 0) || self.ShowFields.indexOf(field.Name) > -1) &&
-                            self.HideFields.indexOf(field.Name) == -1 &&
-                            field.Component !== "DevComponent" &&
-                            field.Component !== "TableChild" &&
-                            field.Component !== "Button" &&
-                            field.Component !== "Button" &&
-                            field.Component !== "AutoNumber" &&
-                            !self.GetFieldReadOnly(field)
-                            // && !self.DiyCommon.IsNull(field.FieldType)
-                        ) {
-                            checkFailField = field;
-                            checkForm = false;
-                        }
-                    });
-                    if (!checkForm) {
-                        self.DiyCommon.Tips("请检查必填项：[" + checkFailField.Label + "]！", false);
-                        callback();
-                    } else {
-                        //2023-09-08：这里需返回引用类型，否则执行的FormSubmitAction函数里面的表单提交前V8事件中对self.FormDiyTableModel赋值并不会影响这里返回的formData
-                        // callback({
-                        //     ...self.FormDiyTableModel
-                        // });
-                        callback(self.FormDiyTableModel);
-                    }
-
-                    // return {...self.FormDiyTableModel};
+            const tabsByKey = new Map();
+            for (const tab of this.FormTabs || []) {
+                tabsByKey.set(tab.Id, tab);
+                tabsByKey.set(tab.Name, tab);
+            }
+            const errors = Object.create(null);
+            // 直接校验当前记录，未挂载的页签和收起的分组也能得到保存错误。
+            for (const field of this.DiyFieldList) {
+                const tab = (field.Tab && tabsByKey.get(field.Tab)) || this.FormTabs?.[0];
+                if (this.IsRequiredFormField(field, tab) && isEmptyFormFieldValue(field, this.FormDiyTableModel[field.Name])) {
+                    errors[field.Name] = `${this.GetPleaseInputText(field)}[${field.Label || field.Name}]`;
                 }
-            });
+            }
+            this.FormValidationErrors = errors;
+            const messages = Object.values(errors);
+            if (messages.length) {
+                this.DiyCommon.Tips(messages.join(" · "), false, undefined, { plainText: true });
+                callback();
+                return;
+            }
+            // 提交前 V8 继续写入当前表单的数据引用。
+            callback(this.FormDiyTableModel);
         },
     }
 };

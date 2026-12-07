@@ -40,6 +40,39 @@ public sealed class InstalledApplicationAliasReconciliationTests
         }
     }
 
+    [Fact]
+    public async Task MatchingTargetsUseOneFinalAuthorityReadForTheEntireSet()
+    {
+        var state = new State();
+        Assert.Equal("Reconciled", await state.Run());
+        var authorityReads = 0;
+        state.ReadAuthority = () =>
+        {
+            authorityReads++;
+            return Task.FromResult((JObject)state.Authority.DeepClone());
+        };
+
+        Assert.Equal("Reconciled", await state.Run());
+        Assert.Equal(1, authorityReads);
+        Assert.Equal(6, state.Copies);
+    }
+
+    [Fact]
+    public async Task NoCopyPassStillRejectsAChangedAuthority()
+    {
+        var state = new State();
+        Assert.Equal("Reconciled", await state.Run());
+        state.ReadAuthority = () =>
+        {
+            var replacement = (JObject)state.Authority.DeepClone();
+            replacement["Files"]![0]!["UpdateTime"] = "reinstalled during check";
+            return Task.FromResult(replacement);
+        };
+
+        Assert.Equal("Superseded", await state.Run());
+        Assert.Equal(6, state.Copies);
+    }
+
     [Theory]
     [InlineData("CrossTenant")]
     [InlineData("DuplicateVersion")]

@@ -17,7 +17,7 @@ async function loadOptions(path, extra = {}) {
     const imports = [...script.matchAll(/^import\s+\{([^}]+)\}\s+from\s+["']([^"']+)["'];?/gm)];
     for (const [, names, specifier] of imports) {
         const target = specifier.startsWith('@/') ? sourceUrl(specifier.slice(2)) : new URL(specifier, sourceUrl(path));
-        const imported = /workflow-field-permissions|form-open-mode/.test(specifier) && existsSync(target)
+        const imported = /workflow-field-permissions|form-open-mode|form-field-validation/.test(specifier) && existsSync(target)
             ? await import(target.href) : {};
         for (const entry of names.split(',')) {
             const [name, alias] = entry.trim().split(/\s+as\s+/);
@@ -368,11 +368,11 @@ test('全部隐藏的审批节点不会被不可见必填项阻断，普通表�
         ShowHideField: false, GetCurrentUser: { _IsAdmin: false }, FormMode: 'Edit', LoadMode: 'Edit', DiyTableModel: {},
         DiyFieldList: [{ Name: 'Required', Label: '必填项目', NotEmpty: true, Visible: 1, Component: 'Text', Config: {} }],
         FormDiyTableModel: { Required: '' },
-        $refs: { FormDiyTableModel: [{ validate: callback => callback(true) }] },
         DiyCommon: { DefaultFieldNames: [], IsNull: value => value == null || value === '', Tips: message => messages.push(message) },
-        GetModuleFieldAccess: () => ({ visible: true, editable: true }), FieldIsVisible: () => true
+        GetModuleFieldAccess: () => ({ visible: true, editable: true }), FieldIsVisible: () => true,
+        GetPleaseInputText: () => '请输入'
     });
-    for (const options of [state, schema]) for (const [name, fn] of Object.entries(options.methods)) current[name] = fn.bind(current);
+    for (const options of [state, schema, data]) for (const [name, fn] of Object.entries(options.methods)) current[name] = fn.bind(current);
     data.methods.GetFormDataAndCheck.call(current, value => returned.push(value));
     assert.deepEqual(returned, [{ Required: '' }]);
     assert.deepEqual(messages, []);

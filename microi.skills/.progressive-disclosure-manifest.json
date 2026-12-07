@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-06T13:35:21.131Z",
+  "generatedAt": "2026-12-07T01:18:35.143Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2268,11 +2268,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "9c3644c642382d8fa27621de697c948d76e3873f3f9ee400dd9d4a348ffa23e3",
-      "originalLines": 834,
-      "prefixSha256": "4773f799a21ba71f8c256200b276ee24ceba45af82ec71140663531ecfbe0185",
-      "prefixBytes": 29808,
-      "entryLines": 276,
+      "originalSha256": "e8b1a436a55f22ff4202a034c6657b394ffa43d18ed5417c148df772f64c2a61",
+      "originalLines": 835,
+      "prefixSha256": "8200b3bb2c750153c0561a252f37f0c172653b1934b7cbe443bbb5fcad0f5a72",
+      "prefixBytes": 30190,
+      "entryLines": 277,
       "chunks": [
         {
           "id": "v8-file-upload-000",

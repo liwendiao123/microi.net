@@ -245,25 +245,7 @@ export default {
                 }
             } catch (e) {}
 
-            // 2. 设置表单验证规则
-            if (self.FormMode != "View" && field.NotEmpty 
-                && self.FieldIsVisible(field) 
-                && field.Component !== "AutoNumber" 
-                && !self.GetFieldReadOnly(field)) {
-                if (!self.FormRules[field.Name]) {
-                    self.FormRules[field.Name] = [
-                        {
-                            required: true,
-                            message: self.GetPleaseInputText(field) + "[" + field.Label + "]",
-                            trigger: "change"
-                        }
-                    ];
-                }
-            } else if (self.FormMode == "View") {
-                self.FormRules = {};
-            }
-
-            // 3. 使用配置驱动的处理器系统处理字段值
+            // 使用配置驱动的处理器系统处理字段值
             var ctx = {
                 formMode: self.FormMode,
                 // 加载私有文件的回调（用于 ImgUpload）

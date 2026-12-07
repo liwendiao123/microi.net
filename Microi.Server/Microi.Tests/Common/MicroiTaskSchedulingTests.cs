@@ -182,15 +182,15 @@ public class MicroiTaskSchedulingTests
             if (parameters != null) job.UsingJobData(MicroiJobConst.JobParam, parameters);
             return job.Build();
         }
-        Assert.True(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", null), "ready"));
-        Assert.True(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", "{}"), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", """{"RuleId":"rule"}"""), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "tenant-worker", null), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", "default_group", "mci-cdn-worker", null), "ready"));
-        Assert.False(MicroiCdnScheduleProbe.Matches(Create("mci-cdn-security-tick", custom, "mci-cdn-worker", null), "ready"));
+        Assert.True(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", null), "ready"));
+        Assert.True(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", "{}"), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "mci-cdn-worker", """{"RuleId":"rule"}"""), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", group, "tenant-worker", null), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", "default_group", "mci-cdn-worker", null), "ready"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(Create("mci-cdn-security-tick", custom, "mci-cdn-worker", null), "ready"));
 
         var selection = new MicroiTaskSchedulingSelection(new() { ["ready"] = false, ["custom"] = false },
-            new[] { "legacy-custom" }, new[] { group });
+            new[] { "legacy-custom" }, new[] { new JobKey("mci-cdn-security-tick", group) });
         using (MicroiTaskSchedulingPolicy.Enter(selection))
         {
             foreach (var sql in new MySqlProbe().Queries())
@@ -204,6 +204,65 @@ public class MicroiTaskSchedulingTests
                 Assert.Contains("TRIGGER_NAME='mci-cdn-security-tick'", sql);
             }
         }
+    }
+
+    [Fact]
+    public void OfficialReminderAndCdnEligibilityUseIndependentTenantAndTriggerKeys()
+    {
+        const string reminderName = MicroiOfficialScheduleProbe.ReminderJobName;
+        const string cdnName = MicroiOfficialScheduleProbe.CdnJobName;
+        var reminderGroup = MicroiQuartzScheduledTask.GetTenantGroup("reminders");
+        var cdnGroup = MicroiQuartzScheduledTask.GetTenantGroup("cdn");
+
+        IJobDetail BuildReminder(string name, string group, string key, string parameters) =>
+            JobBuilder.Create<MicroiApiEngineJob>().WithIdentity(name, group)
+                .UsingJobData(MicroiJobConst.OsClient, "reminders")
+                .UsingJobData(MicroiJobConst.ApiEngineKey, key)
+                .UsingJobData(MicroiJobConst.JobParam, parameters).Build();
+
+        Assert.True(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, reminderGroup, reminderName, "{}"), "reminders"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, cdnGroup, reminderName, "{}"), "reminders"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, reminderGroup, cdnName, "{}"), "reminders"));
+        Assert.False(MicroiOfficialScheduleProbe.Matches(BuildReminder(reminderName, reminderGroup, reminderName, """{"UserId":"u"}"""), "reminders"));
+
+        var selection = new MicroiTaskSchedulingSelection(new() { ["reminders"] = false, ["cdn"] = false }, [],
+            [new JobKey(reminderName, reminderGroup), new JobKey(cdnName, cdnGroup)]);
+        using (MicroiTaskSchedulingPolicy.Enter(selection))
+        {
+            Assert.All(new MySqlProbe().Queries(), sql =>
+            {
+                Assert.Matches($"JOB_NAME='{reminderName}' AND .*TRIGGER_NAME='{reminderName}' AND .*JOB_GROUP IN \\('{reminderGroup}'\\)", sql);
+                Assert.Matches($"JOB_NAME='{cdnName}' AND .*TRIGGER_NAME='{cdnName}' AND .*JOB_GROUP IN \\('{cdnGroup}'\\)", sql);
+                Assert.DoesNotContain($"JOB_GROUP IN ('{cdnGroup}','{reminderGroup}')", sql);
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(MicroiOfficialScheduleProbe.CdnJobName, "mci-cdn-worker")]
+    [InlineData(MicroiOfficialScheduleProbe.ReminderJobName, MicroiOfficialScheduleProbe.ReminderJobName)]
+    public async Task OfficialCatalogKeyRecreatedByQuartzCanReachTheTenantProbe(string jobName, string engineKey)
+    {
+        const string tenant = "ready";
+        var group = MicroiQuartzScheduledTask.GetTenantGroup(tenant);
+        var listed = new JobKey(jobName, group);
+        var restored = JobBuilder.Create<MicroiApiEngineJob>().WithIdentity(jobName, group)
+            .UsingJobData(MicroiJobConst.OsClient, tenant)
+            .UsingJobData(MicroiJobConst.ApiEngineKey, engineKey).Build();
+        Assert.NotSame(listed, restored.Key);
+        Assert.Equal(listed, restored.Key);
+
+        var calls = new List<(string JobName, string Tenant)>();
+        var probe = new MicroiOfficialScheduleProbe((_, name, owner, _, _) =>
+        {
+            calls.Add((name, owner));
+            return Task.FromResult(true);
+        });
+        var now = DateTimeOffset.UtcNow;
+        var cancellation = TestContext.Current.CancellationToken;
+        Assert.True(await probe.IsIdleAsync(listed, restored, null!, tenant, now, cancellation));
+        Assert.False(await probe.IsIdleAsync(new JobKey(jobName, "other"), restored, null!, tenant, now, cancellation));
+        Assert.Equal((jobName, tenant), Assert.Single(calls));
     }
 
     [Fact]

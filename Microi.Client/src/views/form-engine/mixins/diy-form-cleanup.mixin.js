@@ -79,7 +79,7 @@ beforeUnmount() {
         // ========== 4. 清理字段列表 ==========
         self.DiyFieldList = [];
         self.FormTabs = [];
-        self.FormRules = {};
+        self.FormValidationErrors = Object.create(null);
         self.ModifiedFields = [];
         self.CollapseGroupState = {};
         self.FieldTabsState = {};

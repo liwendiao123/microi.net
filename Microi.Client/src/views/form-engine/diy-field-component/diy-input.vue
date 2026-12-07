@@ -1,8 +1,6 @@
 <template>
     <el-input
         v-if="field.Component == 'Text' || field.Component == 'Guid' || field.Component == 'Password'"
-        :class="{ 'diy-input--inline-error': inlineValidationMessage }"
-        :aria-describedby="inlineValidationMessage ? validationMessageId : undefined"
         :model-value="DisplayModelValue"
         :type="field.Component == 'Password' || field.Config.TextShowPassword ? 'password' : 'text'"
         :clearable="TableInEdit ? false : true"
@@ -28,16 +26,8 @@
         "
         @keyup="FieldOnKeyup($event, field)"
     >
-        <template #suffix v-if="inlineValidationMessage || showSuffixIcon">
-            <span
-                v-if="inlineValidationMessage"
-                :id="validationMessageId"
-                :title="inlineValidationMessage"
-                class="diy-input__validation-message"
-                role="alert"
-            >{{ inlineValidationMessage }}</span>
-            <fa-icon v-if="showSuffixIcon" :class="field.Config.TextIcon" />
-        </template>
+        <template #suffix v-if="!DiyCommon.IsNull(field.Config.TextIcon) && field.Config.ShowIcon && field.Config.TextIconPosition == 'right'">
+            <fa-icon :class="field.Config.TextIcon" /></template>
         <template #prefix v-if="!DiyCommon.IsNull(field.Config.TextIcon) && field.Config.ShowIcon && field.Config.TextIconPosition == 'left'">
             <fa-icon :class="field.Config.TextIcon" /></template>
 
@@ -198,24 +188,12 @@
 
 <script>
 import _ from "underscore";
-import { computed, useId } from "vue";
-import { useFormItem } from "element-plus";
 import { Edit } from '@element-plus/icons-vue';
 import { localizeCompletedStatus } from "../form-view-blocks/module-presentation-runtime.js";
 export default {
     name: "diy-input",
     inheritAttrs: false,
     emits: ['ModelChange', 'OpenTableEventByInput', 'CallbakOnKeyup', 'CallbackRunV8Code', 'CallbackFormValueChange', 'CallbackSelectField', 'CallbackInTableEditSave', 'update:modelValue'],
-    setup(props) {
-        const { form, formItem } = useFormItem();
-        const validationMessageId = useId();
-        // 使用当前表单项的校验状态，输入修正后由原有校验时机自动撤掉提示。
-        const inlineValidationMessage = computed(() => {
-            if (props.TableInEdit || form?.showMessage === false || !formItem?.showMessage) return "";
-            return formItem.validateState === "error" ? formItem.validateMessage : "";
-        });
-        return { inlineValidationMessage, validationMessageId };
-    },
     data() {
         return {
             ModelValue: "",
@@ -317,10 +295,6 @@ export default {
     },
 
     computed: {
-        showSuffixIcon() {
-            const config = this.field.Config;
-            return config.ShowIcon && config.TextIconPosition === "right" && !this.DiyCommon.IsNull(config.TextIcon);
-        },
         DisplayModelValue() {
             if (this.FormMode !== "View" || this.field.Component !== "Text" || this.field.Config?.TextShowPassword) return this.ModelValue;
             return localizeCompletedStatus(this.field, this.ModelValue, key => this.$t(`Msg.FormPresentation.${key}`));
@@ -593,41 +567,6 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.diy-input--inline-error {
-    :deep(.el-input__suffix) {
-        min-width: 0;
-        max-width: 65%;
-    }
-
-    :deep(.el-input__suffix-inner) {
-        min-width: 0;
-    }
-
-    :deep(.el-input__suffix-inner > .el-input__icon) {
-        flex: none;
-    }
-
-    // 复用输入框的后缀空间和状态图标，只隐藏本字段重复的默认错误提示。
-    & ~ :deep(.el-form-item__error) {
-        display: none;
-    }
-}
-
-.diy-input__validation-message {
-    min-width: 0;
-    max-width: 18em;
-    align-self: center;
-    overflow: hidden;
-    padding: 1px 5px;
-    border-radius: 3px;
-    background: var(--el-color-danger-light-9);
-    color: var(--el-color-danger-dark-2, var(--el-color-danger));
-    font-size: var(--el-font-size-extra-small, 12px);
-    line-height: 1.4;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .form-item-tip {
     font-size: 12px;
     color: #909399;

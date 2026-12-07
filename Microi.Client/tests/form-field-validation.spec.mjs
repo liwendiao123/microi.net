@@ -1,8 +1,64 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateChangedField,isExpectedFieldValidationFailure} from '../src/views/form-engine/form-field-validation.js';
-const invalid={CategoryName:[{message:'请选择商品分类',field:'CategoryName',fieldValue:''}]};
-test('标准当前字段校验失败被消费，仍以false返回',async()=>{const reported=[];assert.deepEqual(await validateChangedField({validateField:name=>{assert.equal(name,'CategoryName');return Promise.reject(invalid);}},'CategoryName',error=>reported.push(error)),[false]);assert.equal(reported.length,0);});
-test('同步/异步程序异常与未知形状逐个报告',async()=>{const reported=[],sync=new TypeError('sync fixture'),asyncError=new Error('async fixture');for(const reason of [asyncError,{}, {Other:invalid.CategoryName},{CategoryName:[]},{CategoryName:[{message:'bad',field:'Other'}]},'bad',null])await validateChangedField({validateField:()=>Promise.reject(reason)},'CategoryName',error=>reported.push(error));await validateChangedField({validateField:()=>{throw sync;}},'CategoryName',error=>reported.push(error));assert.equal(reported.length,8);assert.equal(reported[0],asyncError);assert.equal(reported.at(-1),sync);});
-test('多个表单Ref逐个校验，不存在的Ref兼容，合法值不被改写',async()=>{let count=0;const valid={validateField:()=>{count++;return Promise.resolve(true);}},reported=[];assert.deepEqual(await validateChangedField([null,{},valid,{validateField:()=>Promise.reject(invalid)},valid],'CategoryName',error=>reported.push(error)),[false,false,true,false,true]);assert.equal(count,2);assert.equal(reported.length,0);});
-test('空原型映射兼容，Error/额外字段/非标准原型不误吞',()=>{const clean=Object.assign(Object.create(null),invalid);assert.equal(isExpectedFieldValidationFailure(clean,'CategoryName'),true);for(const reason of [Object.assign(new Error('unknown'),invalid),Object.assign(Object.create({inherited:true}),invalid),{...invalid,Other:invalid.CategoryName},[]])assert.equal(isExpectedFieldValidationFailure(reason,'CategoryName'),false);});
+import { readFileSync } from 'node:fs';
+import formData from '../src/views/form-engine/mixins/diy-form-data.mixin.js';
+import { isEmptyFormFieldValue } from '../src/views/form-engine/form-field-validation.js';
+
+test('空集合、空富文本和全空格是必填空值，文本、日期和业务零值有效', () => {
+    for (const value of [null, undefined, '', '   ', [], {}, 'null']) {
+        assert.equal(isEmptyFormFieldValue({ Component: 'Text' }, value), true);
+    }
+    for (const value of [0, false, '0', '{}', new Date(2025, 0, 1)]) {
+        assert.equal(isEmptyFormFieldValue({ Component: 'Text' }, value), false);
+    }
+    assert.equal(isEmptyFormFieldValue({ Component: 'MultipleSelect' }, '[ ]'), true);
+    assert.equal(isEmptyFormFieldValue({ Component: 'FileUpload' }, '{}'), true);
+    assert.equal(isEmptyFormFieldValue({ Component: 'RichText' }, '<p><br></p>'), true);
+    assert.equal(isEmptyFormFieldValue({ Component: 'RichText' }, '<p><img src="/example.png"></p>'), false);
+});
+
+function submitFixture() {
+    const names = ['First', 'OtherTab', 'Hidden', 'Number', 'Flag', 'Multi'];
+    const values = { First: '', OtherTab: '', Hidden: '', Number: 0, Flag: false, Multi: [] };
+    const messages = [];
+    const form = {
+        DiyFieldList: names.map(Name => ({ Name, Label: Name, NotEmpty: true, Component: 'Text' })),
+        FormDiyTableModel: values,
+        FormValidationErrors: {},
+        FormTabs: [{ Id: 'first' }, { Id: 'other' }],
+        ShowFieldsEnabled: false, ShowFields: [], HideFields: ['Hidden'],
+        FieldIsVisible: () => true, GetFieldReadOnly: () => false, GetBaseFieldIsShow: () => true,
+        DiyCommon: { IsNull: value => value == null || value === '', Tips: message => messages.push(message) },
+        GetPleaseInputText: () => '请输入'
+    };
+    form.DiyFieldList[1].Tab = 'other';
+    for (const [key, method] of Object.entries(formData.methods)) form[key] = method.bind(form);
+    return { form, messages, values };
+}
+
+test('保存检查所有分组的必填项，汇总所有错误，并保留 0 和 false', () => {
+    const { form, messages, values } = submitFixture();
+    const results = [];
+    form.GetFormDataAndCheck(value => results.push(value));
+    assert.deepEqual(results, [undefined]);
+    assert.deepEqual({ ...form.FormValidationErrors }, {
+        First: '请输入[First]', OtherTab: '请输入[OtherTab]', Multi: '请输入[Multi]'
+    });
+    assert.equal(messages.length, 1);
+    const first = form.DiyFieldList[0];
+    form.SetFormFieldValue(first, '有效名称');
+    form.SetFormFieldValue(first, '');
+    assert.equal(form.GetFormFieldError(first), '');
+    form.SetFormFieldValue(first, '有效名称');
+    Object.assign(values, { OtherTab: '完整数据', Multi: ['value'] });
+    form.GetFormDataAndCheck(value => results.push(value));
+    assert.equal(results[1], values);
+    assert.deepEqual({ ...form.FormValidationErrors }, {});
+});
+
+test('保存以外的字段回调不会触发必填校验', () => {
+    const source = readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
+    const method = source.slice(source.indexOf('        CallbackFormValueChange('), source.indexOf('        GetBusinessTranslateFields('));
+    assert.doesNotMatch(method, /validateChangedField|validateField/);
+    assert.match(method, /\$emit\("CallbackFormValueChange"/);
+});
