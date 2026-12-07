@@ -39,10 +39,9 @@ export const businessGroups = [
       { key: 'areas', title: '片区管理', icon: asset('business/area.png') },
       { key: 'afterSalesAdd', title: '我要报修', icon: asset('business/sh.png') },
       { key: 'serviceRecords', title: '售后服务记录', icon: asset('business/fwjllb.png') },
-      { key: 'serviceForms', title: '客户服务记录表', icon: asset('business/fwjllb.png') },
+      { key: 'serviceForms', title: '客户服务档案', icon: asset('business/fwjllb.png') },
       { key: 'taskScan', title: '扫码做任务', icon: appConfig.cdnAssets.scan, visibleForRole: (role) => !role.isCustomer },
       { key: 'deviceMap', title: '设备地图', icon: asset('business/eqpMap.png') },
-      { key: 'orderGoods', title: '订单商品', icon: asset('business/goods.png') },
       // { key: 'installationPositions', title: '安装位置', icon: asset('business/dw.png') },
       { key: 'orderCommissions', title: '订单分佣', icon: asset('business/shouyi.png') },
       // { key: 'consumableArchives', title: '订单耗材', icon: asset('business/lvxin.png') }
@@ -357,7 +356,7 @@ export const businessModules = {
     lines: [{ label: '设备编号', field: 'ShebeiBH' }, { label: '安装位置', field: 'AnzhuangWZ' }, { label: '订单编号', field: 'DingdanBH' }]
   }),
   serviceForms: native({
-    title: '客户服务记录表', table: 'diy_ServiceRecord', menuAliases: ['服务记录表', '客户服务记录'],
+    title: '客户服务记录表', listTitle: '服务档案表', table: 'diy_ServiceRecord', menuAliases: ['服务记录表', '客户服务记录'],
     titleField: 'KehuMC', tagFields: ['FuwuXM'],
     relatedMetrics: [
       { key: 'month', label: '本月服务', monthField: 'KaishiSJ', tone: 'primary' },
