@@ -22,6 +22,7 @@ internal sealed partial class DiskGuard
 
     private readonly string root;
     private readonly string ledgerPath;
+    private readonly DiskGuardAudit audit;
     private readonly IDockerDiskClient docker;
     private readonly Func<double> clock;
     private readonly Func<string, DiskSample?> disk;
@@ -44,12 +45,14 @@ internal sealed partial class DiskGuard
         started = this.clock();
         freshAfter = initialize ? started : 0;
         ledgerPath = Path.Combine(root, "maintenance.sqlite3");
+        audit = new DiskGuardAudit(root);
         LinuxHost.Private(root);
         if (!initialize) return;
 
         using var exclusive = MutationLock();
         LinuxHost.Reserve(root);
         using var database = Open();
+        List<JsonObject> interrupted = [];
         database.Transaction(() =>
         {
             database.Initialize();
@@ -58,13 +61,15 @@ internal sealed partial class DiskGuard
             database.Set("policy", defaults, missingOnly: true);
             foreach (var key in new[] { "registrations", "leases", "prepared" })
                 database.Set(key, new JsonObject(), missingOnly: true);
-            if (recover) Recover(database);
+            if (recover) interrupted = Recover(database);
         });
+        foreach (var recovered in interrupted) audit.Cleanup(recovered);
         recoveryPending = !recover;
     }
 
-    private static void Recover(Ledger database)
+    private static List<JsonObject> Recover(Ledger database)
     {
+        var interrupted = new List<JsonObject>();
         foreach (var (id, body) in database.Entries("SELECT id,body FROM jobs"))
         {
             var previous = Json.Object(body);
@@ -72,15 +77,19 @@ internal sealed partial class DiskGuard
             previous["state"] = "NeedsReview";
             previous["error"] = "宿主维护曾中断，请刷新预览后提交新任务。";
             database.Execute("UPDATE jobs SET body=? WHERE id=?", previous.ToJsonString(), id);
+            interrupted.Add(previous);
         }
+        return interrupted;
     }
 
     private void RecoverPending()
     {
         if (!recoveryPending) return;
         using var database = Open();
-        database.Transaction(() => Recover(database));
+        List<JsonObject> interrupted = [];
+        database.Transaction(() => interrupted = Recover(database));
         recoveryPending = false;
+        foreach (var recovered in interrupted) audit.Cleanup(recovered);
     }
     private Ledger Open() => new(ledgerPath);
     internal IDisposable MutationLock() => LinuxHost.Lock(Path.Combine(root, "mutation.lock"));

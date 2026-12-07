@@ -80,6 +80,7 @@ internal sealed partial class DiskGuard
             throw new GuardException("维护策略已被其它管理员修改，请刷新。");
         updated["revision"] = NewId();
         database.Set("policy", updated);
+        audit.Write("PolicyChanged", true, updated.Text("revision"), Json.Copy(updated));
         return updated;
     }
 
@@ -131,7 +132,11 @@ internal sealed partial class DiskGuard
                 capacity = Capacity(Engine(), required);
             }
         }
-        if (capacity.Boolean("blockUpdates")) throw new GuardException(string.Join('；', Json.ReadStrings(capacity["reasons"])));
+        if (capacity.Boolean("blockUpdates"))
+        {
+            audit.Capacity("UpdateBlocked", capacity, id);
+            throw new GuardException(string.Join('；', Json.ReadStrings(capacity["reasons"])));
+        }
         return new JsonObject { ["ready"] = true, ["operationId"] = id, ["capacity"] = capacity };
     }
 
@@ -234,6 +239,7 @@ internal sealed partial class DiskGuard
             job = admitted;
             if (queued.CurrentCount == 0) queued.Release();
         }
+        audit.Write("CleanupQueued", true, admitted.Text("id"), new JsonObject { ["mode"] = mode });
         return Json.Copy(admitted);
     }
 
@@ -303,6 +309,7 @@ internal sealed partial class DiskGuard
         if (!unchanged) currentJob["error"] = "期间数据卷清单发生外部变化，需独立核对。";
         if (uncertain) currentJob["error"] = "部分镜像操作结果未确认，请核对本次回执后重新预览。";
         SaveJob(currentJob);
+        audit.Cleanup(currentJob);
     }
 
     private void RunCleanup(JsonObject currentJob, int maximum, CancellationToken cancellation)
@@ -315,6 +322,7 @@ internal sealed partial class DiskGuard
             currentJob["error"] = SafeMessage(failure);
             currentJob["finishedAt"] = clock();
             SaveJob(currentJob);
+            audit.Cleanup(currentJob);
             throw;
         }
     }
@@ -335,13 +343,15 @@ internal sealed partial class DiskGuard
         var snapshot = Preview();
         Volatile.Write(ref startupObservation, null);
         var policy = Json.Object(snapshot["policy"]);
+        var capacity = Json.Object(snapshot["capacity"]);
+        audit.Capacity("CapacityChecked", capacity);
         Volatile.Write(ref error, "");
         if (!policy.Boolean("enabled") || job is not null) return;
         using var database = Open();
         var local = DateTimeOffset.FromUnixTimeSeconds((long)clock()).ToOffset(TimeSpan.FromMinutes(policy.Integer("utcOffsetMinutes")));
         var day = local.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var daysMatch = database.Get("lastCleanupDay")?.GetValue<string>() == day;
-        var warning = Json.Array(Json.Object(snapshot["capacity"])["warnings"]).Count != 0;
+        var warning = Json.Array(capacity["warnings"]).Count != 0;
         if (warning || (local.Hour == policy.Integer("cleanupHour") && !daysMatch))
         {
             Enqueue(JobRequest("auto", snapshot), "automatic", activate: true, snapshot);
@@ -382,6 +392,10 @@ internal sealed partial class DiskGuard
             catch (Exception failure) when (!cancellation.IsCancellationRequested)
             {
                 Volatile.Write(ref error, SafeMessage(failure));
+                audit.Write("MaintenanceFailed", false, details: new JsonObject
+                {
+                    ["errorType"] = failure.GetType().Name
+                });
                 nextScan = clock() + 60;
             }
             catch (Exception) when (cancellation.IsCancellationRequested) { return; }
@@ -417,7 +431,10 @@ internal sealed partial class DiskGuard
                 cancellation.ThrowIfCancellationRequested();
                 var capacity = Capacity(Engine());
                 if (capacity.Boolean("blockUpdates"))
+                {
+                    audit.Capacity("UpdateBlocked", capacity, request.Text("operationId"));
                     throw new GuardException("下载或编排期间容量达到保护线，已停止本次客户端：" + string.Join('；', Json.ReadStrings(capacity["reasons"])));
+                }
             }
             cancellation.ThrowIfCancellationRequested();
             if (process.ExitCode == 0)

@@ -7,7 +7,7 @@ RUN mkdir -p /sysroot/usr && cp -a /usr/include /usr/lib /sysroot/usr/ && cp -a 
 FROM --platform=$BUILDPLATFORM ${SDK} AS build
 ARG TARGETARCH
 ARG BUILDARCH
-RUN apk add --no-cache clang build-base zlib-static sqlite-static
+RUN apk add --no-cache clang lld build-base zlib-static sqlite-static
 WORKDIR /src
 COPY --from=target /sysroot /native/target
 COPY . .
@@ -20,7 +20,7 @@ RUN --mount=type=cache,id=microi-disk-guard-nuget,target=/root/.nuget/packages s
     else \
       clang --target="$triple" --sysroot=/native/target -O2 -fPIC -c linux-abi.c -o /native/linux-abi.o; \
       sqlite=/native/target/usr/lib/libsqlite3.a; \
-      set -- -p:SysRoot=/native/target -p:LinkerFlavor=lld; \
+      set -- -p:SysRoot=/native/target -p:LinkerFlavor=lld -p:StripSymbols=false; \
     fi; \
     ar rcs /native/libmicroi_host_disk.a /native/linux-abi.o; \
     dotnet publish HostDiskGuard.csproj -c Release -r "linux-musl-$arch" --self-contained -o /out \
@@ -30,6 +30,7 @@ RUN --mount=type=cache,id=microi-disk-guard-nuget,target=/root/.nuget/packages s
     if grep -q INTERP /native/program-headers; then echo 'Host executable must link statically'; exit 1; fi
 FROM target AS smoke
 COPY --from=build /out/microi-disk-guard /microi-disk-guard
-RUN /microi-disk-guard version && /microi-disk-guard check-idle
+RUN strip --strip-debug --strip-unneeded /microi-disk-guard \
+    && /microi-disk-guard version && /microi-disk-guard check-idle
 FROM scratch AS artifact
 COPY --from=smoke /microi-disk-guard /microi-disk-guard

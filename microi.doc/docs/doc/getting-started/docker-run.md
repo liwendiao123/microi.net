@@ -3049,6 +3049,19 @@ Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `1
 不开放 TCP 端口。已关闭的自动清理策略在升级时保持关闭，监测继续；关闭页面或面板容器不停止宿主任务。
 系统盘、Docker 数据盘及登记容器的可写绑定盘均参与监测。默认余量 5 GiB、闲置 7 天和两版历史保护可在页面调整。
 
+宿主巡检、容量拦截、清理回执和策略变更由 `Microi.net.Api` 写入主租户的 MongoDB 系统日志，可按 `Source=Microi.HostDiskGuard` 查询。MongoDB 或 API 暂不可用时，事件保存在宿主的持久目录里。API 恢复后继续按原事件编号和发生时间补传，MongoDB 确认后才清除本地待传文件。
+
+新版一键安装和应用修复会为本机主 API 配置日志目录。手工编排先安装或升级宿主维护服务，再将以下绑定加入该 API 的 `volumes`。一个宿主只给同一个主租户的 API 配置这个目录，并确认容器运行帐号可读写。
+
+```yaml
+volumes:
+  - type: bind
+    source: /var/lib/microi-disk-guard/logs
+    target: /app/host-disk-guard-logs
+    bind:
+      create_host_path: false
+```
+
 既有自定义容器名需先由管理员明确登记，不能凭名字包含 microi 扩大删除范围。仅 `api/web` 参与
 对应仓库历史镜像回收；`data` 只监测数据盘。失败与待恢复任务的保护不自动过期，核对并完成原任务后才释放。
 发布状态与安装候选验收见[吾码面板说明](#吾码服务器运维面板)。

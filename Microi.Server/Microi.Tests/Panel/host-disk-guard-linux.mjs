@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,6 +14,7 @@ const state = '/var/lib/microi-disk-guard';
 const runtime = '/run/microi-disk-guard';
 const dockerSocket = '/var/run/docker.sock';
 const controlSocket = `${runtime}/control.sock`;
+const auditDirectory = `${state}/logs`;
 let child;
 let daemonOutput = '';
 let expectedExit = false;
@@ -21,6 +22,14 @@ let checks = 0;
 let ready;
 
 function id(number) { return `sha256:${number.toString(16).padStart(64, '0')}`; }
+function auditEvents() {
+    return readdirSync(auditDirectory).filter(name => name.endsWith('.event.json')).map(name => {
+        const entry = JSON.parse(readFileSync(join(auditDirectory, name), 'utf8'));
+        assert.equal(name, `${entry.id}.event.json`);
+        assert.equal(statSync(join(auditDirectory, name)).mode & 0o777, 0o600);
+        return entry;
+    });
+}
 function command(file, args, options = {}) {
     const result = spawnSync(file, args, { encoding: 'utf8', timeout: 15000, ...options });
     assert.equal(result.status, 0, result.stderr);
@@ -215,9 +224,13 @@ esac
     writeFileSync(`${base}/installed.service`, original, { mode: 0o600 });
     writeFileSync(runner, 'active\n');
     const originalPolicy = command('sqlite3', [`${state}/maintenance.sqlite3`, "SELECT body FROM settings WHERE key='policy';"]);
-    const launch = env => spawnSync('bash', [activateScript, '--binary', owned, '--sha256', sha], {
-        encoding: 'utf8', timeout: 15000, env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, ...env },
-    });
+    const launch = env => {
+        const result = spawnSync('bash', [activateScript, '--binary', owned, '--sha256', sha], {
+            encoding: 'utf8', timeout: 60000, env: { ...process.env, PATH: `${shim}:${process.env.PATH}`, ...env },
+        });
+        assert.ifError(result.error);
+        return result;
+    };
     const aborted = launch({});
     equal(aborted.status, 1);
     equal(readFileSync(unit, 'utf8'), original);
@@ -267,13 +280,14 @@ try {
     equal((await request('POST', '/prepared', { operationId: 'kept-task', images: [{ name: 'db', imageId: id(20) }] })).code, 409);
     check((await accepted('GET', '/status')).leases.some(lease => lease.id === 'kept-task'));
 
-    const locker = spawn('flock', ['-x', `${state}/mutation.lock`, 'sh', '-c', 'echo locked; sleep 2'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const locker = spawn('flock', ['-x', `${state}/mutation.lock`, 'sh', '-c', 'echo locked; cat >/dev/null'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const released = once(locker, 'exit');
     try {
         await once(locker.stdout, 'data');
         equal((await request('GET', '/preview')).code, 409);
         equal(spawnSync(binary, ['check-idle']).status, 1);
         await accepted('GET', '/status');
-    } finally { if (locker.exitCode === null) await once(locker, 'exit'); }
+    } finally { locker.stdin.end(); await released; }
 
     const preview = await accepted('GET', '/preview');
     const response = await accepted('POST', '/run', { requestId: 'one-cleanup', fingerprint: preview.fingerprint, confirm: '安全清理' });
@@ -288,6 +302,14 @@ try {
     equal(replay.id, receipt.id);
     equal(deletes.length, 1);
     equal((await request('POST', '/run', { requestId: 'one-cleanup', fingerprint: 'changed', confirm: '安全清理' })).code, 409);
+    const auditReceipt = await until(async () => auditEvents().find(entry =>
+        entry.action === 'CleanupFinished' && entry.target === receipt.id), Boolean);
+    equal(auditReceipt.schema, 1);
+    equal(auditReceipt.success, true);
+    equal(auditReceipt.details.removedImages.map(item => item.id), [id(7)]);
+    equal(auditEvents().filter(entry => entry.action === 'CleanupQueued' && entry.target === receipt.id).length, 1);
+    check(auditEvents().some(entry => entry.action === 'UpdateBlocked' && entry.target === 'huge-operation' && !entry.success));
+    check(auditEvents().some(entry => entry.action === 'CleanupFinished' && entry.target === 'old-job' && !entry.success));
     equal((await request('POST', '/guarded', { command: 'true' })).code, 404);
     equal(await executeChild(['guarded', '--operation', 'local-probe', '--required-bytes', '0', '--', 'sh', '-c', 'exit 19']), 19);
     check((await accepted('GET', '/status')).leases.some(lease => lease.id === 'local-probe'));
@@ -302,6 +324,7 @@ try {
     equal(ready.data.policy.revision, 'old-policy');
     check(ready.data.leases.some(lease => lease.id === 'kept-task'));
     check(ready.data.jobs.some(job => job.id === receipt.id && job.state === 'Succeeded'));
+    equal(auditEvents().filter(entry => entry.target === receipt.id && entry.action === 'CleanupFinished'), [auditReceipt]);
     equal(command('sqlite3', [`${state}/maintenance.sqlite3`, "SELECT body FROM settings WHERE key='lastCleanupDay';"]), '"2026-12-01"');
     equal(command('sqlite3', [`${state}/maintenance.sqlite3`, 'PRAGMA quick_check;']), 'ok');
     check(readFileSync(`${state}/emergency.reserve`).subarray(0, 27).toString().startsWith('MICROI_DISK_GUARD_RESERVE'));

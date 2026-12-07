@@ -70,6 +70,29 @@ microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
 }
 
+microi_disk_audit_mount() {
+  local state=/var/lib/microi-disk-guard directory
+  microi_root_controlled_path /var/lib || return 1
+  for directory in "$state" "$state/logs"; do
+    if [ -e "$directory" ] || [ -L "$directory" ]; then
+      if ! microi_root_controlled_path "$directory" \
+        || [ "$(LC_ALL=C stat -c '%F:%a' -- "$directory")" != directory:700 ]; then
+        printf 'Microi：宿主磁盘维护日志目录的归属或权限异常，保留现场。\n' >&2
+        return 1
+      fi
+    else
+      install -d -m 700 -- "$directory" || return 1
+    fi
+  done
+  cat <<'MICROI_DISK_AUDIT_MOUNT'
+      - type: bind
+        source: /var/lib/microi-disk-guard/logs
+        target: /app/host-disk-guard-logs
+        bind:
+          create_host_path: false
+MICROI_DISK_AUDIT_MOUNT
+}
+
 microi_disk_guard_connect() {
   local binary
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1

@@ -49,6 +49,8 @@ internal static partial class LinuxHost
     internal static partial uint Umask(uint mask);
     [LibraryImport("libc", EntryPoint = "flock")]
     private static partial int Flock(SafeFileHandle descriptor, int operation);
+    [LibraryImport("libc", EntryPoint = "fsync")]
+    private static partial int Fsync(SafeFileHandle descriptor);
     [LibraryImport("libc", EntryPoint = "posix_fallocate")]
     private static partial int Allocate(SafeFileHandle descriptor, long offset, long length);
     [LibraryImport("libc", EntryPoint = "realpath", StringMarshalling = StringMarshalling.Utf8)]
@@ -100,6 +102,15 @@ internal static partial class LinuxHost
             && Flock(handle, 2 | 4) == 0) return handle;
         handle.Dispose();
         throw new GuardException("维护锁归属异常，或其它安装、更新、清理正在维护主机。");
+    }
+
+    internal static void FlushDirectory(string path)
+    {
+        var descriptor = Open(path, 0, out var info);
+        if (descriptor < 0) throw new IOException("无法打开维护日志目录以确认刷盘。");
+        using var handle = new SafeFileHandle(descriptor, true);
+        if (!info.Directory || info.Owner != 0 || Fsync(handle) != 0)
+            throw new IOException("无法确认维护日志目录已刷盘。");
     }
 
     internal static void RequireNoMutation(string path)

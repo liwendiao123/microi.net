@@ -75,8 +75,8 @@ microi_install_disk_guard() (
   if [ -e "$base" ] && [ "$(stat -c %a "$base")" != 700 ]; then printf 'Microi：已有维护目录权限异常，保留现场。\n' >&2; exit 1; fi
   platform=$(microi_disk_guard_platform) || exit 1
   case "$platform" in
-    linux-x64) expected='68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0'; url='https://file.microi.net/itdos/install/host-disk-guard/68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0/202612/microi-disk-guard-linux-x64-01M98KAMMN18GNGSNKS0AFKDAT.bin' ;;
-    linux-arm64) printf 'Microi：该架构的 .NET 宿主磁盘维护制品尚未发布。\n' >&2; exit 1 ;;
+    linux-x64) expected='cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10'; url='https://file.microi.net/itdos/install/host-disk-guard/cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10/202612/microi-disk-guard-linux-x64-01M98P6KX3N8G11NADGBD9NG4E.bin' ;;
+    linux-arm64) expected='da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869'; url='https://file.microi.net/itdos/install/host-disk-guard/da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869/202612/microi-disk-guard-linux-arm64-01M98PEQGZ3QZTBQZFVD2RFP29.bin' ;;
   esac
   candidate="$base/releases/$expected/microi-disk-guard"
   if [ ! -f "$candidate" ] && [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
@@ -138,18 +138,19 @@ systemd_version=$(systemctl --version | awk 'NR==1{print $2}')
 
 base=/opt/microi-disk-guard
 state=/var/lib/microi-disk-guard
+logs="$state/logs"
 runtime=/run/microi-disk-guard
 service=microi-disk-guard.service
 unit="/etc/systemd/system/$service"
-for target in "$base" "$base/releases" "$state" "$runtime" "$unit" "$base/installed.service"; do
+for target in "$base" "$base/releases" "$state" "$logs" "$runtime" "$unit" "$base/installed.service"; do
   guard_install_trusted "$target" || guard_install_fail '宿主维护目标存在符号链接或不受 root 控制。'
 done
-for target in "$base" "$state" "$runtime"; do
+for target in "$base" "$state" "$logs" "$runtime"; do
   if [ -e "$target" ] && [[ "$(LC_ALL=C stat -c '%F:%a' -- "$target")" != directory:700 ]]; then
     guard_install_fail '既有宿主维护目录不是 root 私有目录，保留现场。'
   fi
 done
-install -d -m 700 "$base" "$base/releases" "$state" "$runtime"
+install -d -m 700 "$base" "$base/releases" "$state" "$logs" "$runtime"
 for lock in "$runtime/install.lock" "$runtime/activation.lock"; do
   guard_install_trusted "$lock" || guard_install_fail '宿主维护安装锁归属异常。'
   if [ -e "$lock" ] && [[ "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular file:1' && "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular empty file:1' ]]; then
@@ -360,6 +361,29 @@ MICROI_DISK_GUARD_INSTALL_SOURCE
 
 microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
+}
+
+microi_disk_audit_mount() {
+  local state=/var/lib/microi-disk-guard directory
+  microi_root_controlled_path /var/lib || return 1
+  for directory in "$state" "$state/logs"; do
+    if [ -e "$directory" ] || [ -L "$directory" ]; then
+      if ! microi_root_controlled_path "$directory" \
+        || [ "$(LC_ALL=C stat -c '%F:%a' -- "$directory")" != directory:700 ]; then
+        printf 'Microi：宿主磁盘维护日志目录的归属或权限异常，保留现场。\n' >&2
+        return 1
+      fi
+    else
+      install -d -m 700 -- "$directory" || return 1
+    fi
+  done
+  cat <<'MICROI_DISK_AUDIT_MOUNT'
+      - type: bind
+        source: /var/lib/microi-disk-guard/logs
+        target: /app/host-disk-guard-logs
+        bind:
+          create_host_path: false
+MICROI_DISK_AUDIT_MOUNT
 }
 
 microi_disk_guard_connect() {

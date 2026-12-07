@@ -6,34 +6,34 @@ namespace Microi.HostDiskMaintenance;
 
 internal static class NativeHash
 {
-    internal static string FileSha256(string file) => Sha256(file, null);
+    internal static string RunningBinarySha256()
+    {
+        using var binary = File.OpenRead("/proc/self/exe");
+        return Sha256(binary);
+    }
 
-    private static string Sha256(string file, MemoryStream? payload)
+    private static string Sha256(Stream payload)
     {
         var start = new ProcessStartInfo("/usr/bin/sha256sum")
         {
             UseShellExecute = false,
-            RedirectStandardInput = payload is not null,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
         start.ArgumentList.Add("--");
-        start.ArgumentList.Add(file);
+        start.ArgumentList.Add("-");
         using var process = Process.Start(start) ?? throw new GuardException("无法启动宿主 SHA-256 校验。", 503);
-        if (payload is not null)
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            try
-            {
-                var data = payload.GetBuffer().AsMemory(0, checked((int)payload.Length));
-                process.StandardInput.BaseStream.WriteAsync(data, deadline.Token).AsTask().GetAwaiter().GetResult();
-                process.StandardInput.Close();
-            }
-            catch
-            {
-                if (!process.HasExited) process.Kill();
-                throw;
-            }
+            payload.CopyToAsync(process.StandardInput.BaseStream, deadline.Token).GetAwaiter().GetResult();
+            process.StandardInput.Close();
+        }
+        catch
+        {
+            if (!process.HasExited) process.Kill();
+            throw;
         }
         if (!process.WaitForExit(10000))
         {
@@ -61,6 +61,7 @@ internal static class NativeHash
             writer.WriteEndArray();
             writer.WriteEndArray();
         }
-        return Sha256("-", state);
+        state.Position = 0;
+        return Sha256(state);
     }
 }

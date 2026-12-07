@@ -28,7 +28,7 @@ try
         using var serviceLock = LinuxHost.Lock(Path.Combine(runtime, "daemon.lock"));
         var docker = new DockerDiskClient(DiskGuard.DockerSocket);
         // 复用发行安装器使用的宿主 SHA-256 工具，无需为 Unix 控制通道加载 TLS/OpenSSL。
-        var sourceHash = NativeHash.FileSha256($"/proc/{Environment.ProcessId}/exe");
+        var sourceHash = NativeHash.RunningBinarySha256();
         var installer = Path.Combine(runtime, "activation.lock");
         // 安装器在启动验收期间持有锁。服务可验证磁盘与账本，自动清理必须在安装已提交后启用。
         bool MaintenanceAllowed()

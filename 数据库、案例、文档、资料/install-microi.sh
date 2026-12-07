@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-08 00:02:04
+# 版本：v2026-12-08 00:49:24
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -116,8 +116,8 @@ microi_install_ops() {
 microi_install_online_panel() (
   # 以 root 调用独立安装器前，校验已发布脚本的原始字节，避免滚动分支改变安装行为。
   # MICROI_PANEL_INSTALL_RELEASE_BEGIN
-  local panel_url='https://file.microi.net/itdos/install/panel-native-disk-guard/7b4feec68c4eb86f7ae14201adc2c7814774771319fb2aff982b3b3e8f29445e/202612/install-microi-panel-01M98KRA1EFB90VPNKY5J1D023.sh'
-  local panel_sha='7b4feec68c4eb86f7ae14201adc2c7814774771319fb2aff982b3b3e8f29445e'
+  local panel_url='https://file.microi.net/itdos/install/panel-native-disk-guard/e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9/202612/install-microi-panel-01M98PM20FDTMA2W7EQMX0PRER.sh'
+  local panel_sha='e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9'
   # MICROI_PANEL_INSTALL_RELEASE_END
   local panel_installer
   panel_installer=$(mktemp /tmp/microi-panel-installer.XXXXXXXX) || return 1
@@ -168,8 +168,8 @@ microi_install_disk_guard() (
   if [ -e "$base" ] && [ "$(stat -c %a "$base")" != 700 ]; then printf 'Microi：已有维护目录权限异常，保留现场。\n' >&2; exit 1; fi
   platform=$(microi_disk_guard_platform) || exit 1
   case "$platform" in
-    linux-x64) expected='68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0'; url='https://file.microi.net/itdos/install/host-disk-guard/68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0/202612/microi-disk-guard-linux-x64-01M98KAMMN18GNGSNKS0AFKDAT.bin' ;;
-    linux-arm64) printf 'Microi：该架构的 .NET 宿主磁盘维护制品尚未发布。\n' >&2; exit 1 ;;
+    linux-x64) expected='cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10'; url='https://file.microi.net/itdos/install/host-disk-guard/cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10/202612/microi-disk-guard-linux-x64-01M98P6KX3N8G11NADGBD9NG4E.bin' ;;
+    linux-arm64) expected='da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869'; url='https://file.microi.net/itdos/install/host-disk-guard/da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869/202612/microi-disk-guard-linux-arm64-01M98PEQGZ3QZTBQZFVD2RFP29.bin' ;;
   esac
   candidate="$base/releases/$expected/microi-disk-guard"
   if [ ! -f "$candidate" ] && [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
@@ -231,18 +231,19 @@ systemd_version=$(systemctl --version | awk 'NR==1{print $2}')
 
 base=/opt/microi-disk-guard
 state=/var/lib/microi-disk-guard
+logs="$state/logs"
 runtime=/run/microi-disk-guard
 service=microi-disk-guard.service
 unit="/etc/systemd/system/$service"
-for target in "$base" "$base/releases" "$state" "$runtime" "$unit" "$base/installed.service"; do
+for target in "$base" "$base/releases" "$state" "$logs" "$runtime" "$unit" "$base/installed.service"; do
   guard_install_trusted "$target" || guard_install_fail '宿主维护目标存在符号链接或不受 root 控制。'
 done
-for target in "$base" "$state" "$runtime"; do
+for target in "$base" "$state" "$logs" "$runtime"; do
   if [ -e "$target" ] && [[ "$(LC_ALL=C stat -c '%F:%a' -- "$target")" != directory:700 ]]; then
     guard_install_fail '既有宿主维护目录不是 root 私有目录，保留现场。'
   fi
 done
-install -d -m 700 "$base" "$base/releases" "$state" "$runtime"
+install -d -m 700 "$base" "$base/releases" "$state" "$logs" "$runtime"
 for lock in "$runtime/install.lock" "$runtime/activation.lock"; do
   guard_install_trusted "$lock" || guard_install_fail '宿主维护安装锁归属异常。'
   if [ -e "$lock" ] && [[ "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular file:1' && "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular empty file:1' ]]; then
@@ -455,6 +456,29 @@ microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
 }
 
+microi_disk_audit_mount() {
+  local state=/var/lib/microi-disk-guard directory
+  microi_root_controlled_path /var/lib || return 1
+  for directory in "$state" "$state/logs"; do
+    if [ -e "$directory" ] || [ -L "$directory" ]; then
+      if ! microi_root_controlled_path "$directory" \
+        || [ "$(LC_ALL=C stat -c '%F:%a' -- "$directory")" != directory:700 ]; then
+        printf 'Microi：宿主磁盘维护日志目录的归属或权限异常，保留现场。\n' >&2
+        return 1
+      fi
+    else
+      install -d -m 700 -- "$directory" || return 1
+    fi
+  done
+  cat <<'MICROI_DISK_AUDIT_MOUNT'
+      - type: bind
+        source: /var/lib/microi-disk-guard/logs
+        target: /app/host-disk-guard-logs
+        bind:
+          create_host_path: false
+MICROI_DISK_AUDIT_MOUNT
+}
+
 microi_disk_guard_connect() {
   local binary
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1
@@ -556,7 +580,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-08 00:02:04"
+SCRIPT_VERSION="v2026-12-08 00:49:24"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -1292,6 +1316,7 @@ repair_migrate_app_to_internal_network() {
   local network_driver=""
   local override_file="${REPAIR_TEMP_DIR}/internal-network.override.yml"
   local migrated_file="${REPAIR_TEMP_DIR}/internal-network.compose.yml"
+  local audit_mount=''
 
   if docker network inspect microi > /dev/null 2>&1; then
     network_driver=$(docker network inspect microi --format '{{.Driver}}')
@@ -1420,7 +1445,11 @@ repair_migrate_app_to_internal_network() {
   mongo_conn=$(printf '%s' "${mongo_conn}" | sed -E \
     's#(mongodb://[^@]+@)[^/:]+:[0-9]+/#\1microi-install-mongodb:27017/#')
 
-  cat > "${override_file}" <<'EOF'
+  if ! grep -Eq '^[[:space:]]+target: /app/host-disk-guard-logs[[:space:]]*$' "${api_block}"; then
+    audit_mount=$(microi_disk_audit_mount) || return 1
+  fi
+  {
+  cat <<'EOF'
 services:
   microi-install-api:
     environment:
@@ -1430,6 +1459,11 @@ services:
       OsClientDbMongoConn: ${MICROI_REPAIR_MONGO_CONN}
     networks:
       microi: null
+EOF
+  if [ -n "$audit_mount" ]; then
+    printf '    volumes:\n%s\n' "$audit_mount"
+  fi
+  cat <<'EOF'
   microi-install-client:
     networks:
       microi: null
@@ -1438,6 +1472,7 @@ networks:
     external: true
     name: microi
 EOF
+  } > "${override_file}"
   chmod 600 "${override_file}"
   if ! MICROI_REPAIR_DB_CONN="${db_conn}" MICROI_REPAIR_MONGO_CONN="${mongo_conn}" \
     microi_compose -p "${project_name}" -f "${compose_file}" -f "${override_file}" \
@@ -7382,6 +7417,7 @@ if [ "${APP_API_PULL_POLICY}" = "never" ] || [ "${APP_CLIENT_PULL_POLICY}" = "ne
   echo 'Microi：检测到安装验收镜像覆盖；被覆盖的镜像仅使用本机指定版本，不访问远端仓库。'
 fi
 
+APP_API_DISK_LOG_VOLUME=$(microi_disk_audit_mount) || exit 1
 mkdir -p "${APP_DIR}"
 cat > "${APP_DIR}/docker-compose.yml" <<EOF
 services:
@@ -7420,6 +7456,7 @@ ${APP_API_EXTRA_HOSTS}
     volumes:
       - /etc/localtime:/etc/localtime
       - /usr/share/fonts:/usr/share/fonts
+${APP_API_DISK_LOG_VOLUME}
     logging:
       driver: "json-file"
       options:

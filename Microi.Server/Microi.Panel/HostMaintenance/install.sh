@@ -33,18 +33,19 @@ systemd_version=$(systemctl --version | awk 'NR==1{print $2}')
 
 base=/opt/microi-disk-guard
 state=/var/lib/microi-disk-guard
+logs="$state/logs"
 runtime=/run/microi-disk-guard
 service=microi-disk-guard.service
 unit="/etc/systemd/system/$service"
-for target in "$base" "$base/releases" "$state" "$runtime" "$unit" "$base/installed.service"; do
+for target in "$base" "$base/releases" "$state" "$logs" "$runtime" "$unit" "$base/installed.service"; do
   guard_install_trusted "$target" || guard_install_fail '宿主维护目标存在符号链接或不受 root 控制。'
 done
-for target in "$base" "$state" "$runtime"; do
+for target in "$base" "$state" "$logs" "$runtime"; do
   if [ -e "$target" ] && [[ "$(LC_ALL=C stat -c '%F:%a' -- "$target")" != directory:700 ]]; then
     guard_install_fail '既有宿主维护目录不是 root 私有目录，保留现场。'
   fi
 done
-install -d -m 700 "$base" "$base/releases" "$state" "$runtime"
+install -d -m 700 "$base" "$base/releases" "$state" "$logs" "$runtime"
 for lock in "$runtime/install.lock" "$runtime/activation.lock"; do
   guard_install_trusted "$lock" || guard_install_fail '宿主维护安装锁归属异常。'
   if [ -e "$lock" ] && [[ "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular file:1' && "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular empty file:1' ]]; then

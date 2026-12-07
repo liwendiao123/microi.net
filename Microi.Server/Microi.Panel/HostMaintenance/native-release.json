@@ -1,10 +1,14 @@
 {
   "linux-x64": {
-    "sha256": "68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0",
-    "url": "https://file.microi.net/itdos/install/host-disk-guard/68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0/202612/microi-disk-guard-linux-x64-01M98KAMMN18GNGSNKS0AFKDAT.bin"
+    "sha256": "cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10",
+    "url": "https://file.microi.net/itdos/install/host-disk-guard/cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10/202612/microi-disk-guard-linux-x64-01M98P6KX3N8G11NADGBD9NG4E.bin"
+  },
+  "linux-arm64": {
+    "sha256": "da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869",
+    "url": "https://file.microi.net/itdos/install/host-disk-guard/da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869/202612/microi-disk-guard-linux-arm64-01M98PEQGZ3QZTBQZFVD2RFP29.bin"
   },
   "panel": {
-    "sha256": "7b4feec68c4eb86f7ae14201adc2c7814774771319fb2aff982b3b3e8f29445e",
-    "url": "https://file.microi.net/itdos/install/panel-native-disk-guard/7b4feec68c4eb86f7ae14201adc2c7814774771319fb2aff982b3b3e8f29445e/202612/install-microi-panel-01M98KRA1EFB90VPNKY5J1D023.sh"
+    "sha256": "e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9",
+    "url": "https://file.microi.net/itdos/install/panel-native-disk-guard/e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9/202612/install-microi-panel-01M98PM20FDTMA2W7EQMX0PRER.sh"
   }
 }
