@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-07 11:04:00
+# 版本：v2026-12-07 22:13:59
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -36,8 +36,10 @@ case "${PowerBy:-}" in
   *) DEPLOYMENT_POWER_BY='' ;;
 esac
 
+MICROI_DISK_GUARD_REQUIRED=0
 # 离线入口在完整包校验后提供本地依赖；在线用户不加载第二份业务安装流程。
 if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  MICROI_DISK_GUARD_REQUIRED=1
   source "${MICROI_OFFLINE_ROOT}/offline/offline-functions.sh"
 fi
 
@@ -130,44 +132,23 @@ microi_install_online_panel() (
 
 # MICROI_DISK_GUARD_GENERATED_BEGIN
 # 此模板由 tools/sync-disk-guard-installer.mjs 展开为自包含安装器；不要手工编辑生成段。
-microi_download_disk_guard_runtime() {
-  local archive="$1" url
-  local sha=17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26
-  local size=30574046 source_index=0 attempt status
-  local urls=(
-    "https://file.microi.net/itdos/install/runtime/${sha}/python-3.11.18-20261026-linux-x86_64.tar.gz"
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz'
-  )
-  for url in "${urls[@]}"; do
-    source_index=$((source_index + 1))
-    : > "$archive" || return 1
-    printf 'Microi：下载宿主磁盘维护 Python 运行时（源 %s/%s，支持断点续传）。\n' "$source_index" "${#urls[@]}"
-    for attempt in 1 2 3; do
-      status=0
-      curl --fail --location --max-redirs 5 --proto '=https' --proto-redir '=https' --tlsv1.2 \
-        --connect-timeout 15 --max-time 900 --speed-time 45 --speed-limit 512 \
-        --max-filesize "$size" --continue-at - --output "$archive" "$url" || status=$?
-      if [ "$(wc -c < "$archive")" -eq "$size" ]; then
-        if printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -; then return 0; fi
-        printf 'Microi：Python 运行时校验失败，切换备用源。\n' >&2
-        break
-      fi
-      case "$status" in
-        18|28|52|55|56) ;;
-        33) : > "$archive" || return 1 ;;
-        *) break ;;
-      esac
-      if [ "$attempt" -lt 3 ]; then sleep "$attempt"; fi
-    done
+microi_root_controlled_path() {
+  local item="$1" metadata owner mode
+  [[ "$item" == /* ]] || return 1
+  while :; do
+    [ ! -L "$item" ] || return 1
+    metadata=$(stat -c '%u %a' -- "$item") || return 1
+    read -r owner mode <<< "$metadata"
+    [[ "$owner" == 0 && "$mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 8#022) == 0 )) || return 1
+    [ "$item" != / ] || return 0
+    item=$(dirname -- "$item")
   done
-  printf 'Microi：无法下载并校验宿主维护 Python 运行时。请核对 CDN 连通性，或指定已安装的 Python 3.9+。\n' >&2
-  return 1
 }
 
 microi_install_disk_guard() (
   set -e
   [ "$(id -u)" = 0 ] || { printf 'Microi：宿主维护安装需要 root。\n' >&2; exit 1; }
-  local base=/opt/microi-disk-guard stage selected='' candidate runtime_tmp archive mode
+  local base=/opt/microi-disk-guard stage selected='' candidate resolved mode
   for candidate in / /opt "$base"; do
     [ ! -L "$candidate" ] || { printf 'Microi：维护安装路径不能是软链接。\n' >&2; exit 1; }
     if [ -e "$candidate" ]; then
@@ -176,28 +157,23 @@ microi_install_disk_guard() (
     fi
   done
   if [ -e "$base" ] && [ "$(stat -c %a "$base")" != 700 ]; then printf 'Microi：已有维护目录权限异常，保留现场。\n' >&2; exit 1; fi
-  install -d -m 700 "$base"
-  stage=$(mktemp -d "$base/.source.XXXXXXXX")
-  trap 'case "$stage" in /opt/microi-disk-guard/.source.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac' EXIT
-  for candidate in "${MICROI_INSTALL_DISK_GUARD_PYTHON:-}" "$base/python-3.11.18/python/bin/python3" /opt/microi-panel-runtime-3.11.18-20261026/python/bin/python3 "$(command -v python3 || true)"; do
-    if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -E -s -B -c 'import sys,sqlite3,socket; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then selected=$candidate; break; fi
+  for candidate in "${MICROI_INSTALL_DISK_GUARD_PYTHON:-}" /opt/microi-offline/runtime/usr/bin/python3 /opt/microi-panel-runtime-3.11.18-20261026/python/bin/python3 "$(command -v python3 || true)" "$base/python-3.11.18/python/bin/python3"; do
+    [ -n "$candidate" ] || continue
+    resolved=$(readlink -e -- "$candidate") || continue
+    if [[ "$resolved" =~ ^/[a-zA-Z0-9._+/.-]+$ ]] && [ -f "$resolved" ] && [ -x "$resolved" ] \
+      && microi_root_controlled_path "$resolved" \
+      && "$resolved" -I -B -c 'import sys,sqlite3,socket; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then
+      selected=$resolved
+      break
+    fi
   done
   if [ -z "$selected" ]; then
-    # 精确固定官方独立运行时及哈希；只补本服务依赖，不替换系统或宝塔 Python。
-    [ -z "${MICROI_OFFLINE_ROOT:-}" ] || { printf 'Microi：离线安装缺少可用的 Python 3.9+，请校验离线包。\n' >&2; exit 1; }
-    [ "$(uname -m)" = x86_64 ] || { printf 'Microi：请为此架构配置 root 控制的 Python 3.9+。\n' >&2; exit 1; }
-    runtime_tmp="$stage/runtime"
-    archive="$stage/python-runtime.tar.gz"
-    microi_download_disk_guard_runtime "$archive" || exit 1
-    install -d -m 700 "$runtime_tmp"
-    tar -tzf "$archive" > "$stage/runtime-files.txt"
-    if grep -E '(^/|(^|/)\.\.(/|$))' "$stage/runtime-files.txt"; then printf 'Microi：运行时归档路径异常。\n' >&2; exit 1; fi
-    tar -xzf "$archive" --no-same-owner -C "$runtime_tmp"
-    "$runtime_tmp/python/bin/python3" -E -s -B -c 'import sys,sqlite3; assert sys.version_info >= (3,9)'
-    if [ -e "$base/python-3.11.18" ]; then printf 'Microi：独立运行时目录已存在但未通过选择检查，停止覆盖。\n' >&2; exit 1; fi
-    mv -- "$runtime_tmp" "$base/python-3.11.18"
-    selected="$base/python-3.11.18/python/bin/python3"
+    printf 'Microi：启用独立磁盘维护服务需要已有的、受 root 控制的 Python 3.9+。\n' >&2
+    exit 1
   fi
+  install -d -m 700 "$base" || exit 1
+  stage=$(mktemp -d "$base/.source.XXXXXXXX") || exit 1
+  trap 'case "$stage" in /opt/microi-disk-guard/.source.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac' EXIT
   cat > "$stage/daemon.py" <<'MICROI_DISK_GUARD_DAEMON_SOURCE'
 #!/usr/bin/env python3
 """吾码独立宿主磁盘维护。固定 Unix socket，所有删除都绑定镜像身份并由 Docker 再次核验引用。"""
@@ -1336,52 +1312,104 @@ exit 1
 MICROI_DISK_GUARD_INSTALL_SOURCE
   chmod 600 "$stage/daemon.py" "$stage/install.sh"
   bash "$stage/install.sh" --python "$selected"
-  "$selected" -E -s -B -c 'import os,sys; print(os.path.realpath(sys.executable))' > "$stage/python-path"
-  install -m 600 "$stage/python-path" "$base/python-path"
 )
 
+microi_disk_guard_active() {
+  [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
+}
+
 microi_disk_guard_connect() {
+  local daemon
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1
   [ -f /opt/microi-disk-guard/python-path ] && [ ! -L /opt/microi-disk-guard/python-path ] || return 1
   [ "$(stat -c %u:%a /opt/microi-disk-guard/python-path)" = 0:600 ] || return 1
-  MICROI_DISK_GUARD_PYTHON=$(cat /opt/microi-disk-guard/python-path)
-  [ -x "$MICROI_DISK_GUARD_PYTHON" ] || return 1
-  case "$MICROI_DISK_GUARD_PYTHON" in /*) ;; *) return 1;; esac
-  "$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py status >/dev/null
+  MICROI_DISK_GUARD_PYTHON=$(cat /opt/microi-disk-guard/python-path) || return 1
+  [ -x "$MICROI_DISK_GUARD_PYTHON" ] && microi_root_controlled_path "$MICROI_DISK_GUARD_PYTHON" || return 1
+  daemon=$(readlink -e /opt/microi-disk-guard/current/daemon.py) || return 1
+  [[ "$daemon" =~ ^/opt/microi-disk-guard/releases/[a-f0-9]{64}/daemon\.py$ ]] \
+    && microi_root_controlled_path "$daemon" || return 1
+  MICROI_DISK_GUARD_DAEMON="$daemon"
+  "$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" status >/dev/null
+}
+
+microi_check_disk_space() {
+  local directory="$1" minimum_kib="$2" usage available percent inode_percent mount_options
+  if command -v findmnt >/dev/null 2>&1; then
+    if ! mount_options=$(findmnt -n -o OPTIONS -T "$directory") || [[ ",$mount_options," == *,ro,* ]]; then
+      printf 'Microi：%s 的挂载状态无法确认或处于只读，停止新增写入。\n' "$directory" >&2
+      return 1
+    fi
+  fi
+  if ! usage=$(LC_ALL=C df -Pk -- "$directory") \
+    || ! read -r available percent < <(awk 'NR == 2 {gsub(/%/, "", $5); print $4, $5}' <<< "$usage") \
+    || ! [[ "$available" =~ ^[0-9]+$ && "$percent" =~ ^[0-9]+$ ]]; then
+    printf 'Microi：无法读取 %s 的可用磁盘空间。\n' "$directory" >&2
+    return 1
+  fi
+  if [ "$available" -lt "$minimum_kib" ]; then
+    printf 'Microi：%s 可用空间不足（当前 %s MiB，至少需要 %s MiB）。\n' \
+      "$directory" "$((available / 1024))" "$(((minimum_kib + 1023) / 1024))" >&2
+    return 1
+  fi
+  if ! usage=$(LC_ALL=C df -Pi -- "$directory"); then
+    printf 'Microi：无法读取 %s 的 inode 容量。\n' "$directory" >&2
+    return 1
+  fi
+  inode_percent=$(awk 'NR == 2 {gsub(/%/, "", $5); print $5}' <<< "$usage")
+  if [ "$percent" -ge "${3:-100}" ] || { [[ "$inode_percent" =~ ^[0-9]+$ ]] && [ "$inode_percent" -ge 90 ]; }; then
+    printf 'Microi：%s 的磁盘空间或 inode 使用率已达到保护阈值，暂停新增写入。\n' "$directory" >&2
+    return 1
+  fi
 }
 
 microi_disk_run() {
   # 只拦截拉取/创建路径；只读 config/version 等仍沿用原调用，维护命令不进入业务 API。
-  local mutation=0 argument operation pins
+  local mutation=0 argument operation pins docker_root
+  local required_bytes="${MICROI_INSTALL_DISK_REQUIRED_BYTES:-2147483648}"
   for argument in "$@"; do case "$argument" in pull|up) mutation=1;; esac; done
   if [ "$mutation" != 1 ]; then "$@"; return $?; fi
+  [[ "$required_bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]] || return 1
+  if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then
+    # 核心安装直接检查真实 Docker 数据盘；没有维护服务时只做容量保护，绝不自行删镜像。
+    docker_root=$(docker info --format '{{.DockerRootDir}}') || return 1
+    [[ "$docker_root" == /* && -d "$docker_root" ]] || {
+      printf 'Microi：无法确认本机 Docker 数据目录，停止拉取或创建容器。\n' >&2
+      return 1
+    }
+    microi_check_disk_space "$docker_root" "$((5 * 1024 * 1024 + (required_bytes + 1023) / 1024))" 90 || return 1
+    "$@"
+    return $?
+  fi
   if ! microi_disk_guard_connect; then
-    microi_install_disk_guard && microi_disk_enroll_existing || { printf 'Microi：宿主磁盘维护未就绪，保持原服务并停止新增下载/编排。\n' >&2; return 1; }
+    printf 'Microi：现有宿主磁盘维护未就绪，保持原服务并停止新增下载/编排。\n' >&2
+    return 1
   fi
   operation="install-$$-$(cat /proc/sys/kernel/random/uuid)"
-  pins=$("$MICROI_DISK_GUARD_PYTHON" -E -s -B -c 'import json,sys;print(json.dumps([x for x in sys.argv[1:] if x]))' "${API_IMAGE:-}" "${CLIENT_IMAGE:-}") || return 1
-  "$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py guarded \
-    --operation "$operation" --images "$pins" --required-bytes "${MICROI_INSTALL_DISK_REQUIRED_BYTES:-2147483648}" -- "$@"
+  pins=$("$MICROI_DISK_GUARD_PYTHON" -I -B -c 'import json,sys;print(json.dumps([x for x in sys.argv[1:] if x]))' "${API_IMAGE:-}" "${CLIENT_IMAGE:-}") || return 1
+  "$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" guarded \
+    --operation "$operation" --images "$pins" --required-bytes "$required_bytes" -- "$@"
 }
 
 microi_disk_enroll_existing() {
   local name role expected count=0
+  if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then return 0; fi
   microi_disk_guard_connect || return 1
-  for name in microi-install-api microi-install-client microi-install-database microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
+  for name in microi-install-api microi-install-client microi-install-database microi-install-mysql57 microi-install-mysql80 \
+    microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17 microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
     if ! docker container inspect "$name" >/dev/null 2>&1; then continue; fi
     role=data; expected=''
     case "$name" in
       microi-install-api) role=api; expected="${API_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}";;
       microi-install-client) role=web; expected="${CLIENT_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}";;
     esac
-    "$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
+    "$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
     count=$((count+1))
   done
   printf 'Microi：本次按实际容器登记 %s 个维护对象；data 仅监测数据盘，数据库数据卷不参与清理。\n' "$count"
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-07 11:04:00"
+SCRIPT_VERSION="v2026-12-07 22:13:59"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -1430,7 +1458,7 @@ validate_dual_environment_preflight() {
 if [ "${1:-}" = --disk-guard-install ]; then
   [ "$#" = 1 ] || { printf 'Microi：此维护入口不接受其它安装参数。\n' >&2; exit 2; }
   microi_install_disk_guard
-  microi_disk_enroll_existing
+  MICROI_DISK_GUARD_REQUIRED=1 microi_disk_enroll_existing
   exit 0
 fi
 APP_API_PULL_POLICY="always"
@@ -2898,8 +2926,6 @@ INSTALL_RECOVERY_SUMMARY_ENABLED=0
 INSTALL_SUMMARY_PRINTED=0
 INSTALL_CURRENT_STAGE="初始化"
 SQL_TMP_DIR=""
-SQL_ZIP_IS_TEMP=0
-SQL_ZIP_FILE=""
 MYSQL_CLIENT_CONFIG_FILE=""
 MINIO_MC_CONFIG_DIR=""
 API_LIVENESS_READY=0
@@ -3056,17 +3082,12 @@ disable_memory_blocked_model_config() {
 }
 
 cleanup_database_import_temp() {
-  if [[ "${SQL_TMP_DIR:-}" == /tmp/microi_database_* ]] && [ -d "${SQL_TMP_DIR}" ]; then
-    rm -rf -- "${SQL_TMP_DIR}"
-  fi
-  if [ "${SQL_ZIP_IS_TEMP:-0}" = "1" ] \
-    && [[ "${SQL_ZIP_FILE:-}" == /tmp/* ]] \
-    && [ -f "${SQL_ZIP_FILE}" ]; then
-    rm -f -- "${SQL_ZIP_FILE}"
+  if [[ "${SQL_TMP_DIR:-}" =~ ^(/tmp/microi_database_|/home/\.microi_database_)[a-z0-9_]+\.[a-zA-Z0-9]+$ ]] \
+    && [ -d "$SQL_TMP_DIR" ] && [ ! -L "$SQL_TMP_DIR" ]; then
+    rm -f -- "$SQL_TMP_DIR"/{database.zip,microi-database-init.sql,microi-database-init.sqlserver-normalized,sqlserver-nullable-unique-index.count,view-seed.log}
+    rmdir -- "$SQL_TMP_DIR"
   fi
   SQL_TMP_DIR=""
-  SQL_ZIP_IS_TEMP=0
-  SQL_ZIP_FILE=""
 }
 
 cleanup_external_service_temp() {
@@ -3969,156 +3990,212 @@ validate_database_install_preflight() {
   fi
 }
 
-# 校验数据库 ZIP：只允许一个普通 .sql 文件，拒绝目录穿越、绝对路径和加密/损坏压缩包。
-# 校验结果通过 SQL_ARCHIVE_ENTRY、SQL_UNCOMPRESSED_BYTES 返回。
-validate_sql_zip_archive() {
-  local archive_path="$1"
-  local entry=""
-  local entry_count=0
-  local part=""
-
-  if [ ! -f "${archive_path}" ]; then
-    echo "Microi：错误：数据库压缩包不存在或不是文件：${archive_path}" >&2
-    return 1
-  fi
-  if ! command -v unzip >/dev/null 2>&1; then
-    echo 'Microi：错误：缺少 unzip，无法校验数据库压缩包。' >&2
-    return 1
-  fi
-  if ! unzip -tqq "${archive_path}" >/dev/null 2>&1; then
-    echo 'Microi：错误：数据库压缩包已损坏、被加密或无法完整解压。' >&2
-    return 1
-  fi
-
-  while IFS= read -r entry; do
-    [ -z "${entry}" ] && continue
-    if [[ "${entry}" == */ ]]; then
-      echo "Microi：错误：ZIP 内不能包含目录，只能包含一个 .sql 文件：${entry}" >&2
-      return 1
-    fi
-    entry_count=$((entry_count + 1))
-    SQL_ARCHIVE_ENTRY="${entry}"
-  done < <(unzip -Z1 "${archive_path}")
-
-  if [ "${entry_count}" -ne 1 ]; then
-    echo "Microi：错误：ZIP 内必须且只能有一个 .sql 文件，当前检测到 ${entry_count} 个文件。" >&2
-    return 1
-  fi
-  if [[ ! "${SQL_ARCHIVE_ENTRY,,}" =~ \.sql$ ]]; then
-    echo "Microi：错误：ZIP 内唯一文件不是 .sql：${SQL_ARCHIVE_ENTRY}" >&2
-    return 1
-  fi
-  if [[ "${SQL_ARCHIVE_ENTRY}" == /* || "${SQL_ARCHIVE_ENTRY}" =~ ^[A-Za-z]: || "${SQL_ARCHIVE_ENTRY}" == *\\* ]]; then
-    echo "Microi：错误：ZIP 内 SQL 文件名包含不安全路径：${SQL_ARCHIVE_ENTRY}" >&2
-    return 1
-  fi
-  IFS='/' read -r -a _sql_path_parts <<< "${SQL_ARCHIVE_ENTRY}"
-  for part in "${_sql_path_parts[@]}"; do
-    if [ -z "${part}" ] || [ "${part}" = "." ] || [ "${part}" = ".." ]; then
-      echo "Microi：错误：ZIP 内 SQL 文件名包含目录穿越片段：${SQL_ARCHIVE_ENTRY}" >&2
-      return 1
-    fi
-  done
-
-  SQL_UNCOMPRESSED_BYTES=$(unzip -Z -l "${archive_path}" | awk 'NR > 2 && $1 ~ /^-/ {print $4; exit}')
-  if [[ ! "${SQL_UNCOMPRESSED_BYTES:-}" =~ ^[0-9]+$ ]] || [ "${SQL_UNCOMPRESSED_BYTES}" -le 0 ]; then
-    echo 'Microi：错误：无法读取 SQL 解压后大小，或 SQL 文件为空。' >&2
-    return 1
-  fi
+# MICROI_DATABASE_RESTORE_GENERATED_BEGIN
+# 此文件展开到两个在线安装脚本，部署时无需额外下载。
+sql_zip() {
+  LC_ALL=C UNZIP= UNZIPOPT= ZIPINFO= ZIPINFOOPT= unzip "$@"
 }
 
-# 从成熟库 SQL 的显式切库/建库语句或常见导出头识别原数据库名。
-# 仅接受各数据库共同可安全引用的短标识符；没有任何可靠候选时由调用方回退 OsClient，
-# 多个不同候选则失败关闭，避免把同一包静默导入错误数据库。
-detect_sql_database_name_from_archive() {
-  local archive_path="$1"
-  local archive_entry="$2"
-  local database_type="$3"
-  local candidates=""
-  local candidate=""
-  local candidate_count=0
-  SQL_DETECTED_DATABASE_NAME=""
+validate_sql_zip_archive() {
+  local archive_path="$1" header listing mode entry_count
+  SQL_ARCHIVE_ENTRY=''
+  SQL_UNCOMPRESSED_BYTES=''
+  if [ ! -f "$archive_path" ] || ! command -v unzip >/dev/null 2>&1; then
+    echo 'Microi：错误：数据库 ZIP 不存在，或宿主机缺少 unzip。' >&2
+    return 1
+  fi
 
-  case "${database_type}" in
-    MySql)
-      if ! candidates=$(set -o pipefail; unzip -p "${archive_path}" "${archive_entry}" \
-          | tr -d '\r`"[]' \
-          | sed -nE \
-            -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;.*$/\1/Ip' \
-            -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE([[:space:]]+IF[[:space:]]+NOT[[:space:]]+EXISTS)?[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\2/Ip' \
-            -e 's/^[[:space:]]*(--|#|\/\*)?[[:space:]]*Source[[:space:]]+(Database|Schema)[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\3/Ip' \
-            -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip' \
-            -e 's/^[[:space:]]*--[[:space:]]*Dumping[[:space:]]+database[[:space:]]+structure[[:space:]]+for[[:space:]]+([A-Za-z0-9_$-]+).*$/\1/Ip'); then
-        echo 'Microi：错误：无法读取 ZIP 内 SQL 以识别数据库名。' >&2
-        return 1
-      fi
-      ;;
-    SqlServer|SqlServer9)
-      if ! candidates=$(set -o pipefail; unzip -p "${archive_path}" "${archive_entry}" \
-          | tr -d '\r`"[]' \
-          | sed -nE \
-            -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;?[[:space:]]*$/\1/Ip' \
-            -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip' \
-            -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'); then
-        echo 'Microi：错误：无法读取 ZIP 内 SQL 以识别数据库名。' >&2
-        return 1
-      fi
-      ;;
-    PostgreSql)
-      if ! candidates=$(set -o pipefail; unzip -p "${archive_path}" "${archive_entry}" \
-          | tr -d '\r`"[]' \
-          | sed -nE \
-            -e 's/^[[:space:]]*\\(connect|c)[[:space:]]+(-reuse-previous=on[[:space:]]+)?([A-Za-z0-9_$-]+).*$/\3/Ip' \
-            -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip' \
-            -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'); then
-        echo 'Microi：错误：无法读取 ZIP 内 SQL 以识别数据库名。' >&2
-        return 1
-      fi
-      ;;
-    *)
-      return 0
+  # 从 ZIP64 中央目录读取 64 位大小，在开始解压前检查成员数量和预算。
+  if ! header=$(sql_zip -Z -h "$archive_path") \
+    || ! entry_count=$(awk '/number of entries: [0-9]+$/ {print $NF}' <<< "$header"); then
+    echo 'Microi：错误：无法读取数据库 ZIP 目录，请核查文件完整性及 unzip 的 ZIP64 支持。' >&2
+    return 1
+  fi
+  if [ "$entry_count" != 1 ]; then
+    echo 'Microi：错误：ZIP 内必须且只能有一个 .sql 文件。' >&2
+    return 1
+  fi
+  if ! listing=$(sql_zip -Z -l "$archive_path") \
+    || ! read -r mode SQL_UNCOMPRESSED_BYTES < <(awk 'NR == 3 {print $1, $4}' <<< "$listing") \
+    || ! SQL_ARCHIVE_ENTRY=$(sql_zip -Z1 "$archive_path"); then
+    echo 'Microi：错误：无法读取 ZIP 内的 SQL 文件信息。' >&2
+    return 1
+  fi
+  if ! [[ "$mode" =~ ^[-?][rwxstSTadhl-]{4,10}$ && "$SQL_UNCOMPRESSED_BYTES" =~ ^[1-9][0-9]{0,17}$ ]] \
+    || [[ "$SQL_ARCHIVE_ENTRY" == *$'\n'* || "$SQL_ARCHIVE_ENTRY" != *.[sS][qQ][lL] ]]; then
+    echo 'Microi：错误：ZIP 内必须是一个非空的普通 .sql 文件。' >&2
+    return 1
+  fi
+  case "/$SQL_ARCHIVE_ENTRY" in
+    //*|/[[:alpha:]]:*|*\\*|*/../*|*/./*|*//*)
+      echo 'Microi：错误：ZIP 内 SQL 名称包含不安全路径。' >&2
+      return 1
       ;;
   esac
-
-  candidates=$(printf '%s\n' "${candidates}" | awk -v database_type="${database_type}" '
-    {
-      name=$0
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
-      if (name == "") next
-      normalized=tolower(name)
-      if (database_type == "MySql" \
-        && (normalized == "mysql" || normalized == "information_schema" \
-          || normalized == "performance_schema" || normalized == "sys")) next
-      if ((database_type == "SqlServer" || database_type == "SqlServer9") \
-        && (normalized == "master" || normalized == "tempdb" \
-          || normalized == "model" || normalized == "msdb")) next
-      if (database_type == "PostgreSql" \
-        && (normalized == "postgres" || normalized == "template0" \
-          || normalized == "template1")) next
-      if (!seen[normalized]++) print name
-    }
-  ')
-
-  while IFS= read -r candidate; do
-    [ -n "${candidate}" ] || continue
-    if ! microi_database_name_is_safe "${candidate}"; then
-      echo "Microi：错误：SQL 中识别到不安全的数据库名，无法自动还原。" >&2
-      return 1
-    fi
-    SQL_DETECTED_DATABASE_NAME="${candidate}"
-    candidate_count=$((candidate_count + 1))
-  done <<< "${candidates}"
-
-  if [ "${candidate_count}" -gt 1 ]; then
-    echo "Microi：错误：SQL 中识别到多个不同的业务数据库名，无法安全确定唯一还原目标：" >&2
-    while IFS= read -r candidate; do
-      [ -n "${candidate}" ] && printf '  - %s\n' "${candidate}" >&2
-    done <<< "${candidates}"
-    SQL_DETECTED_DATABASE_NAME=""
-    return 1
-  fi
 }
 
+stage_database_sql() {
+  local archive="$1" staged_file="$2" staging_dir="$3" same_disk_as_database="${4:-0}"
+  local source_fd archive_path staging_kib copy_count=1
+  if ! [ -f "$archive" ] || ! exec {source_fd}< "$archive"; then
+    echo "Microi：错误：无法打开数据库 ZIP：$archive" >&2
+    return 1
+  fi
+  archive_path="/proc/self/fd/$source_fd"
+  if ! validate_sql_zip_archive "$archive_path"; then
+    exec {source_fd}<&-
+    return 1
+  fi
+  case "${DATABASE_TYPE:-}" in SqlServer|SqlServer9) copy_count=2 ;; esac
+
+  staging_kib=$(( (SQL_UNCOMPRESSED_BYTES * copy_count + 1023) / 1024 + 1024 * 1024 ))
+  if [ "$same_disk_as_database" = 1 ]; then
+    staging_kib=$((staging_kib + (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024))
+  fi
+  if ! microi_check_disk_space "$staging_dir" "$staging_kib"; then
+    exec {source_fd}<&-
+    return 1
+  fi
+
+  # 只解压一次，解包器核验 CRC；固定目标文件名，不用源文件名作 glob 或写入路径。
+  echo "Microi：正在校验并解压数据库 SQL（约 $(((SQL_UNCOMPRESSED_BYTES + 1048575) / 1048576)) MiB）..."
+  if ! (set -o pipefail; sql_zip -P '' -p "$archive_path" | head -c "$((SQL_UNCOMPRESSED_BYTES + 1))" > "$staged_file") \
+    || [ "$(stat -c %s -- "$staged_file")" != "$SQL_UNCOMPRESSED_BYTES" ]; then
+    exec {source_fd}<&-
+    echo 'Microi：错误：数据库 ZIP 损坏、加密、无法解出声明大小或目标磁盘写入失败。未导入此 SQL。' >&2
+    return 1
+  fi
+  exec {source_fd}<&-
+}
+
+detect_sql_database_name_from_file() {
+  local sql_file="$1" database_type="$2" candidates status
+  local -a patterns
+  SQL_DETECTED_DATABASE_NAME=''
+
+  case "$database_type" in
+    MySql)
+      patterns=(
+        -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;.*$/\1/Ip'
+        -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE([[:space:]]+IF[[:space:]]+NOT[[:space:]]+EXISTS)?[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\2/Ip'
+        -e 's/^[[:space:]]*(--|#|\/\*)?[[:space:]]*Source[[:space:]]+(Database|Schema)[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\3/Ip'
+        -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'
+        -e 's/^[[:space:]]*--[[:space:]]*Dumping[[:space:]]+database[[:space:]]+structure[[:space:]]+for[[:space:]]+([A-Za-z0-9_$-]+).*$/\1/Ip'
+      )
+      ;;
+    SqlServer|SqlServer9)
+      patterns=(
+        -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;?[[:space:]]*$/\1/Ip'
+        -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip'
+        -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'
+      )
+      ;;
+    PostgreSql)
+      patterns=(
+        -e 's/^[[:space:]]*\\(connect|c)[[:space:]]+(-reuse-previous=on[[:space:]]+)?([A-Za-z0-9_$-]+).*$/\3/Ip'
+        -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip'
+        -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'
+      )
+      ;;
+    *) return 0 ;;
+  esac
+
+  # 大包可能包含数百万条 INSERT，只送相关行进入库名匹配。保留前两个不同候选即可判断冲突。
+  if ! candidates=$(
+    set -o pipefail
+    {
+      status=0
+      LC_ALL=C grep -aiE '^[[:space:]]*(USE[[:space:]]|CREATE[[:space:]]+DATABASE[[:space:]]|--|#|/\*|Source[[:space:]]|\\(connect|c)[[:space:]])' -- "$sql_file" || status=$?
+      [ "$status" -le 1 ]
+    } | LC_ALL=C tr -d '\r`"[]' | LC_ALL=C sed -nE "${patterns[@]}" | LC_ALL=C awk -v database_type="$database_type" '
+      {
+        name=$0
+        key=tolower(name)
+        if (database_type=="MySql" && key ~ /^(mysql|information_schema|performance_schema|sys)$/) next
+        if (database_type ~ /^SqlServer/ && key ~ /^(master|tempdb|model|msdb)$/) next
+        if (database_type=="PostgreSql" && key ~ /^(postgres|template0|template1)$/) next
+        if (count<2 && (!count || key!=first)) { if (!count) first=key; print name; count++ }
+      }'
+  ); then
+    echo 'Microi：错误：读取 SQL 以识别数据库名失败。' >&2
+    return 1
+  fi
+  if [[ "$candidates" == *$'\n'* ]]; then
+    printf 'Microi：错误：SQL 中有多个不同的业务数据库名，无法安全确定唯一还原目标：\n%s\n' "$candidates" >&2
+    return 1
+  fi
+  if [ -n "$candidates" ] && ! microi_database_name_is_safe "$candidates"; then
+    echo 'Microi：错误：SQL 中识别到不安全的数据库名，无法自动还原。' >&2
+    return 1
+  fi
+  SQL_DETECTED_DATABASE_NAME="$candidates"
+}
+
+verify_mysql_restore_target_empty() {
+  local summary
+  if ! summary=$(run_mysql_client 0 --batch --skip-column-names -e "
+SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='${DATABASE_NAME}'),
+       (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${DATABASE_NAME}')
+     + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='${DATABASE_NAME}')
+     + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='${DATABASE_NAME}');"); then
+    echo 'Microi：错误：无法检查 MySQL 目标数据库，尚未开始恢复。' >&2
+    return 1
+  fi
+  summary=${summary//$'\r'/}
+  case "$summary" in
+    $'0\t0'|$'1\t0') MYSQL_TARGET_DATABASE_EXISTS="${summary:0:1}" ;;
+    *)
+      echo "Microi：错误：MySQL 目标数据库 ${DATABASE_NAME} 含已有对象或无法验证为空，已停止恢复。" >&2
+      return 1
+      ;;
+  esac
+}
+
+emit_mysql_import_preamble() {
+  # SQL 兼容和传输等待仅作用于恢复会话；托管库可省掉大批恢复产生的 binlog。
+  printf "SET SESSION innodb_strict_mode=OFF; SET SESSION sql_mode='NO_ENGINE_SUBSTITUTION';\n"
+  if [ "$DATABASE_SERVICE_MODE" = managed ]; then
+    printf 'SET SESSION sql_log_bin=0;\n'
+  fi
+  printf 'SET SESSION net_read_timeout=600; SET SESSION net_write_timeout=600; SET autocommit=0;\n'
+}
+
+restore_mysql_dump() (
+  set -o pipefail
+  local sql_file="$1" view_marker view_offset='' grep_status=0
+  local -a mysql_options=(--binary-mode=1 --quick --max-allowed-packet=512M)
+  view_marker=$(LC_ALL=C grep -a -b -m 1 '^-- View structure' -- "$sql_file") || grep_status=$?
+  if [ "$grep_status" -gt 1 ]; then
+    echo 'Microi：错误：无法读取待导入的 SQL 文件。' >&2
+    return 1
+  fi
+  if [ "$grep_status" = 0 ]; then view_offset=${view_marker%%:*}; fi
+
+  # 源文件读取失败时不发送 COMMIT。Navicat 视图依赖仍先播种、再严格复验。
+  if ! {
+    emit_mysql_import_preamble &&
+      { if [ -n "$view_offset" ]; then head -c "$view_offset" -- "$sql_file"; else cat -- "$sql_file"; fi; } \
+        | LC_ALL=C sed '/^[[:space:]]*SET[[:space:]]\+AUTOCOMMIT[[:space:]]*=/Id' &&
+      printf '\nCOMMIT;\n'
+  } | run_mysql_client 1 "${mysql_options[@]}"; then
+    echo 'Microi：错误：MySQL 表或数据导入失败，已停止后续安装。' >&2
+    return 1
+  fi
+  if [ -z "$view_offset" ]; then return 0; fi
+
+  local -a view_options=("${mysql_options[@]}" --force)
+  if ! {
+    emit_mysql_import_preamble && tail -c "+$((view_offset + 1))" -- "$sql_file" && printf '\nCOMMIT;\n'
+  } | run_mysql_client 1 "${view_options[@]}" > "$SQL_TMP_DIR/view-seed.log" 2>&1 \
+    || ! {
+      emit_mysql_import_preamble && tail -c "+$((view_offset + 1))" -- "$sql_file" && printf '\nCOMMIT;\n'
+    } | run_mysql_client 1 "${mysql_options[@]}"; then
+    echo 'Microi：错误：MySQL 视图导入或严格复验失败，已停止后续安装。' >&2
+    if [ -s "$SQL_TMP_DIR/view-seed.log" ]; then tail -n 30 "$SQL_TMP_DIR/view-seed.log" >&2; fi
+    return 1
+  fi
+)
+# MICROI_DATABASE_RESTORE_GENERATED_END
 detect_physical_cpu_cores() {
   local cores="${MICROI_HOST_PHYSICAL_CORES_OVERRIDE:-}"
   if [[ "${cores}" =~ ^[1-9][0-9]*$ ]]; then
@@ -4921,12 +4998,14 @@ fi
 
 # 自动化验收入口：不读取交互、不访问网络、不修改 Docker。
 if [ "${MICROI_INSTALL_VALIDATE_SQL_ZIP_ONLY:-0}" = "1" ]; then
-  validate_sql_zip_archive "${MICROI_SQL_ZIP_PATH:?MICROI_SQL_ZIP_PATH is required}"
+  DATABASE_TYPE="${MICROI_SQL_DATABASE_TYPE:-}"
+  SQL_TMP_DIR=$(mktemp -d /tmp/microi_database_check.XXXXXXXX)
+  SQL_FILE="$SQL_TMP_DIR/microi-database-init.sql"
+  stage_database_sql "${MICROI_SQL_ZIP_PATH:?MICROI_SQL_ZIP_PATH is required}" "$SQL_FILE" "$SQL_TMP_DIR"
   echo "SQL_ARCHIVE_ENTRY=${SQL_ARCHIVE_ENTRY}"
   echo "SQL_UNCOMPRESSED_BYTES=${SQL_UNCOMPRESSED_BYTES}"
   if [ -n "${MICROI_SQL_DATABASE_TYPE:-}" ]; then
-    detect_sql_database_name_from_archive \
-      "${MICROI_SQL_ZIP_PATH}" "${SQL_ARCHIVE_ENTRY}" "${MICROI_SQL_DATABASE_TYPE}"
+    detect_sql_database_name_from_file "$SQL_FILE" "$DATABASE_TYPE"
     echo "SQL_DETECTED_DATABASE_NAME=${SQL_DETECTED_DATABASE_NAME}"
   fi
   exit 0
@@ -5603,8 +5682,12 @@ else
   echo "Microi：Docker Compose 安装成功: $(docker compose version --short 2>/dev/null || docker compose version) ✓"
 fi
 
-# 磁盘保护必须先于应用镜像拉取/编排；既有策略、数据卷和服务保持原样。
-microi_install_disk_guard
+# 在线核心安装复用已运行的维护服务；离线包已有工具时仍保持原来的后台维护能力。
+if [ "$MICROI_DISK_GUARD_REQUIRED" = 1 ]; then
+  microi_install_disk_guard
+elif ! microi_disk_guard_active; then
+  echo 'Microi：核心安装使用宿主磁盘容量预检。定时镜像回收由独立运维服务提供。'
+fi
 microi_disk_enroll_existing
 
 # === 创建或校验 Microi 共享内网；固定网段仅为可选项 ===
@@ -5756,8 +5839,9 @@ install_deps() {
 }
 install_deps
 
-# 在开始拉取镜像和创建数据库前完成自定义包的完整安全校验。
-SQL_REQUIRED_FREE_MB=2048
+# 在开始拉取镜像和创建数据库前校验并解压一次；数据库名和恢复都使用这一份私有 SQL。
+SQL_DATABASE_REQUIRED_KIB=$((2 * 1024 * 1024))
+microi_check_disk_space /home "$SQL_DATABASE_REQUIRED_KIB"
 DATABASE_NAME="${OS_CLIENT}"
 DATABASE_NAME_SOURCE='OsClient 回退'
 if [ "${DATABASE_TYPE}" = 'DaMeng' ]; then
@@ -5765,16 +5849,20 @@ if [ "${DATABASE_TYPE}" = 'DaMeng' ]; then
   DATABASE_NAME_SOURCE='达梦固定 Schema'
 fi
 if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
-  validate_sql_zip_archive "${SQL_CUSTOM_ZIP_PATH}"
-  detect_sql_database_name_from_archive \
-    "${SQL_CUSTOM_ZIP_PATH}" "${SQL_ARCHIVE_ENTRY}" "${DATABASE_TYPE}"
+  INSTALL_CURRENT_STAGE="步骤2/11 校验并暂存自定义数据库包"
+  SQL_TMP_DIR=$(mktemp -d "/home/.microi_database_${DATABASE_ENGINE_KEY}.XXXXXXXX")
+  SQL_FILE="$SQL_TMP_DIR/microi-database-init.sql"
+  SQL_STAGING_SHARES_DATA_DISK=0
+  if [ "${DATABASE_SERVICE_MODE}" = managed ]; then SQL_STAGING_SHARES_DATA_DISK=1; fi
+  stage_database_sql "$SQL_CUSTOM_ZIP_PATH" "$SQL_FILE" "$SQL_TMP_DIR" "$SQL_STAGING_SHARES_DATA_DISK"
+  detect_sql_database_name_from_file "$SQL_FILE" "$DATABASE_TYPE"
   if [ -n "${SQL_DETECTED_DATABASE_NAME}" ]; then
     DATABASE_NAME="${SQL_DETECTED_DATABASE_NAME}"
     DATABASE_NAME_SOURCE='SQL 显式建库/切库信息'
   fi
-  SQL_REQUIRED_FREE_MB=$(((SQL_UNCOMPRESSED_BYTES * 3 + 1048575) / 1048576 + 1024))
-  [ "${SQL_REQUIRED_FREE_MB}" -lt 2048 ] && SQL_REQUIRED_FREE_MB=2048
-  echo "Microi：数据库包校验通过：${SQL_ARCHIVE_ENTRY}，解压后约 $(((SQL_UNCOMPRESSED_BYTES + 1048575) / 1048576))MB ✓"
+  SQL_DATABASE_REQUIRED_KIB=$(( (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024 + 1024 * 1024 ))
+  if [ "$SQL_DATABASE_REQUIRED_KIB" -lt 2097152 ]; then SQL_DATABASE_REQUIRED_KIB=2097152; fi
+  echo "Microi：数据库包已通过校验：${SQL_ARCHIVE_ENTRY}，SQL ${SQL_UNCOMPRESSED_BYTES} 字节 ✓"
 fi
 if ! microi_database_name_is_safe "${DATABASE_NAME}"; then
   echo "Microi：错误：最终数据库名不安全：${DATABASE_NAME}"
@@ -5784,24 +5872,6 @@ echo "Microi：本次还原目标数据库：${DATABASE_NAME}（来源：${DATAB
 
 echo ''
 echo '[步骤2/11] Docker 环境就绪 ✓'
-
-# === 磁盘空间预检 ===
-echo ''
-echo 'Microi：检查磁盘可用空间...'
-ROOT_AVAIL_KB=$(df -P /home 2>/dev/null | tail -1 | awk '{print $4}' || echo "0")
-if [ -z "${ROOT_AVAIL_KB}" ]; then
-  ROOT_AVAIL_KB=0
-fi
-ROOT_AVAIL_MB=$((ROOT_AVAIL_KB / 1024))
-echo "Microi：/home 分区可用空间: ${ROOT_AVAIL_MB}MB"
-if [ ${ROOT_AVAIL_MB} -lt 2048 ]; then
-  echo "Microi：错误：磁盘可用空间不足（当前 ${ROOT_AVAIL_MB}MB，至少需要 2048MB）。"
-  exit 1
-elif [ ${ROOT_AVAIL_MB} -lt ${SQL_REQUIRED_FREE_MB} ]; then
-  echo "Microi：错误：自定义数据库包较大，当前可用 ${ROOT_AVAIL_MB}MB，至少需要 ${SQL_REQUIRED_FREE_MB}MB。"
-  echo 'Microi：所需空间按 SQL 解压大小、导入膨胀和 1GB 安全余量计算。'
-  exit 1
-fi
 
 # ============================================================
 # 步骤3：端口分配与占用检测
@@ -5836,7 +5906,7 @@ generate_uuid() {
 generate_random_data_dir() {
   local container_name="$1"
   local dir="/home/data-${container_name}-$(openssl rand -hex 4)"
-  if ! mkdir -p "${dir}"; then
+  if ! mkdir -- "${dir}"; then
     echo "Microi：错误：无法创建数据目录 ${dir}，请核对宿主机文件系统是否只读或空间是否充足。" >&2
     return 1
   fi
@@ -6468,7 +6538,6 @@ SHOW GRANTS FOR CURRENT_USER();"
   echo 'Microi：MySQL root 密码、Docker 网络连接、跨库建表/建库、创建帐号及授权权限检查通过 ✓'
 }
 
-MYSQL_EXTERNAL_TARGET_DATABASE_EXISTS=0
 MYSQL_DETECTED_SERVER_VERSION=""
 if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
   DATABASE_DIR=""
@@ -6508,7 +6577,6 @@ if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
   fi
   MYSQL_SCHEMA_EXISTS=$(printf '%s' "${MYSQL_SCHEMA_EXISTS}" | tr -d '[:space:]')
   if [ "${MYSQL_SCHEMA_EXISTS}" = '1' ]; then
-    MYSQL_EXTERNAL_TARGET_DATABASE_EXISTS=1
     if ! MYSQL_TARGET_OBJECT_COUNT=$(run_mysql_client 0 --batch --skip-column-names -e \
       "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${DATABASE_NAME}') + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='${DATABASE_NAME}') + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='${DATABASE_NAME}');" 2>&1); then
       echo 'Microi：错误：无法检查已有 MySQL 目标数据库中的对象数量。'
@@ -6536,21 +6604,8 @@ if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
 else
 DATABASE_DIR="${COMPOSE_BASE_DIR}/microi-install-database"
 
-# 检查数据库数据盘空间；大 SQL 包按解压大小动态提高门槛。
-DATABASE_DATA_MOUNT=$(df -P "${DATABASE_DATA_DIR%/*}" 2>/dev/null | tail -1 | awk '{print $4}')
-if [ -n "${DATABASE_DATA_MOUNT}" ]; then
-  DISK_AVAIL_MB=$((DATABASE_DATA_MOUNT / 1024))
-  echo "Microi：数据库数据目录所在磁盘可用空间: ${DISK_AVAIL_MB}MB"
-  if [ ${DISK_AVAIL_MB} -lt ${SQL_REQUIRED_FREE_MB} ]; then
-    echo "Microi：错误：数据库数据盘可用空间不足（当前 ${DISK_AVAIL_MB}MB，至少需要 ${SQL_REQUIRED_FREE_MB}MB）。"
-    exit 1
-  fi
-else
-  echo 'Microi：警告：无法检测磁盘可用空间，继续安装...'
-fi
-
-rm -rf "${DATABASE_DATA_DIR}"
-mkdir -p "${DATABASE_DATA_DIR}"
+# 数据目录由本次安装独占创建。暂存已完成，此处只预算数据库自身的落盘空间。
+microi_check_disk_space "$DATABASE_DATA_DIR" "$SQL_DATABASE_REQUIRED_KIB"
 sudo chown -R "${DATABASE_DATA_OWNER}" "${DATABASE_DATA_DIR}"
 sudo chmod 770 "${DATABASE_DATA_DIR}"
 mkdir -p "${DATABASE_DIR}"
@@ -7199,117 +7254,28 @@ if { [ "${DATABASE_CHOICE}" = "1" ] || [ "${DATABASE_CHOICE}" = "2" ]; } \
   verify_mysql_admin_permissions || exit 1
 fi
 
-# 获取、复核并安全展开数据库包。自定义原文件只读使用，清理时绝不删除。
+# 标准包在此下载；自定义包在创建数据库之前已校验、暂存并识别目标库。
 INSTALL_CURRENT_STAGE="步骤6/11 获取并校验 ${DATABASE_DISPLAY_NAME} 初始化包"
-SQL_ZIP_IS_TEMP=0
-SQL_TMP_DIR=$(mktemp -d "/tmp/microi_database_${DATABASE_ENGINE_KEY}.XXXXXX")
-SQL_FILE="${SQL_TMP_DIR}/microi-database-init.sql"
-
-if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
-  SQL_ZIP_FILE="${SQL_CUSTOM_ZIP_PATH}"
-  echo "Microi：读取自定义数据库包：${SQL_ZIP_FILE}"
-else
-  SQL_ZIP_FILE=$(mktemp "/tmp/${SQL_ZIP_FILE_NAME}.XXXXXX")
-  SQL_ZIP_IS_TEMP=1
+if [ "${SQL_SOURCE_MODE}" = official ]; then
+  SQL_TMP_DIR=$(mktemp -d "/tmp/microi_database_${DATABASE_ENGINE_KEY}.XXXXXXXX")
+  SQL_FILE="$SQL_TMP_DIR/microi-database-init.sql"
+  SQL_ZIP_FILE="$SQL_TMP_DIR/database.zip"
   download_official_database_package "${SQL_ZIP_FILE}"
-fi
-
-# 二次校验可防止预检后文件被替换；unzip -p 输出到固定文件名，不信任 ZIP 内路径。
-validate_sql_zip_archive "${SQL_ZIP_FILE}"
-if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
-  detect_sql_database_name_from_archive \
-    "${SQL_ZIP_FILE}" "${SQL_ARCHIVE_ENTRY}" "${DATABASE_TYPE}"
-  SQL_RECHECK_DATABASE_NAME="${SQL_DETECTED_DATABASE_NAME:-${OS_CLIENT}}"
-  if [ "${DATABASE_TYPE}" = 'DaMeng' ]; then
-    SQL_RECHECK_DATABASE_NAME='SYSDBA'
-  fi
-  if [ "${SQL_RECHECK_DATABASE_NAME}" != "${DATABASE_NAME}" ]; then
-    echo 'Microi：错误：数据库包在预检后发生变化，二次识别的数据库名不一致。'
-    exit 1
-  fi
-fi
-if ! unzip -p "${SQL_ZIP_FILE}" "${SQL_ARCHIVE_ENTRY}" > "${SQL_FILE}"; then
-  echo 'Microi：错误：数据库 SQL 解压失败。'
-  exit 1
-fi
-SQL_EXTRACTED_BYTES=$(wc -c < "${SQL_FILE}" | tr -d ' ')
-if [ "${SQL_EXTRACTED_BYTES}" != "${SQL_UNCOMPRESSED_BYTES}" ]; then
-  echo "Microi：错误：SQL 解压后大小不一致（期望 ${SQL_UNCOMPRESSED_BYTES}，实际 ${SQL_EXTRACTED_BYTES}）。"
-  exit 1
+  stage_database_sql "$SQL_ZIP_FILE" "$SQL_FILE" "$SQL_TMP_DIR"
 fi
 
 normalize_sqlserver_nullable_unique_indexes
 
-echo "Microi：还原 ${DATABASE_DISPLAY_NAME} 数据库（${SQL_ARCHIVE_ENTRY}，可能需要几分钟）..."
+echo "Microi：还原 ${DATABASE_DISPLAY_NAME} 数据库（${SQL_ARCHIVE_ENTRY}）。大型数据库需等待导入完成..."
 INSTALL_CURRENT_STAGE="步骤6/11 还原 ${DATABASE_DISPLAY_NAME} 数据库"
 restore_database_sql() {
 case "${DATABASE_CHOICE}" in
   1|2)
-    if [ "${DATABASE_SERVICE_MODE}" = 'managed' ] \
-      || [ "${MYSQL_EXTERNAL_TARGET_DATABASE_EXISTS}" != '1' ]; then
-      run_mysql_client 0 -e "CREATE DATABASE IF NOT EXISTS \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    verify_mysql_restore_target_empty || return 1
+    if [ "$MYSQL_TARGET_DATABASE_EXISTS" = 0 ]; then
+      run_mysql_client 0 -e "CREATE DATABASE \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1
     fi
-    # 仅本次恢复会话关闭 InnoDB 严格建表校验，兼容来源库中已存在的超宽 Dynamic 表；
-    # 同时关闭本会话 binlog 并按事务批量提交，避免几十万条单行 INSERT 每条 fsync。
-    # 不修改 global 配置，平台恢复完成后的所有新连接仍保持 MySQL 默认严格和安全落盘行为。
-    emit_mysql_import_preamble() {
-      if [ "${DATABASE_SERVICE_MODE}" = 'managed' ]; then
-        printf "SET SESSION innodb_strict_mode=OFF; SET SESSION sql_mode='NO_ENGINE_SUBSTITUTION'; SET SESSION sql_log_bin=0; SET autocommit=0;\n"
-      else
-        printf "SET SESSION innodb_strict_mode=OFF; SET SESSION sql_mode='NO_ENGINE_SUBSTITUTION'; SET autocommit=0;\n"
-      fi
-    }
-    run_mysql_import_stream() {
-      run_mysql_client 1 --binary-mode=1
-    }
-    set +e
-    if grep -q '^-- View structure' "${SQL_FILE}"; then
-      # Navicat 可能把依赖视图排在被依赖视图之前。先严格导入表和数据，再用一次
-      # --force 播种全部视图，最后严格重放视图段确认不存在真实 SQL 错误。
-      {
-        emit_mysql_import_preamble
-        sed -e '/^-- View structure/,$d' -e '/^[[:space:]]*SET[[:space:]]\+AUTOCOMMIT[[:space:]]*=/Id' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_import_stream
-      MYSQL_MAIN_PIPE_STATUSES=("${PIPESTATUS[@]}")
-
-      {
-        emit_mysql_import_preamble
-        sed -n '/^-- View structure/,$p' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_client 1 --force --binary-mode=1 > "${SQL_TMP_DIR}/view-seed.log" 2>&1
-      MYSQL_VIEW_SEED_PIPE_STATUSES=("${PIPESTATUS[@]}")
-
-      {
-        emit_mysql_import_preamble
-        sed -n '/^-- View structure/,$p' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_import_stream
-      MYSQL_VIEW_VERIFY_PIPE_STATUSES=("${PIPESTATUS[@]}")
-      MYSQL_IMPORT_FAILED=0
-      if [ "${MYSQL_MAIN_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_MAIN_PIPE_STATUSES[1]:-1}" -ne 0 ] \
-        || [ "${MYSQL_VIEW_SEED_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_VIEW_SEED_PIPE_STATUSES[1]:-1}" -ne 0 ] \
-        || [ "${MYSQL_VIEW_VERIFY_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_VIEW_VERIFY_PIPE_STATUSES[1]:-1}" -ne 0 ]; then
-        MYSQL_IMPORT_FAILED=1
-      fi
-    else
-      {
-        emit_mysql_import_preamble
-        sed '/^[[:space:]]*SET[[:space:]]\+AUTOCOMMIT[[:space:]]*=/Id' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_import_stream
-      MYSQL_IMPORT_PIPE_STATUSES=("${PIPESTATUS[@]}")
-      MYSQL_IMPORT_FAILED=0
-      if [ "${MYSQL_IMPORT_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_IMPORT_PIPE_STATUSES[1]:-1}" -ne 0 ]; then
-        MYSQL_IMPORT_FAILED=1
-      fi
-    fi
-    set -e
-    if [ "${MYSQL_IMPORT_FAILED:-1}" -ne 0 ]; then
-      echo 'Microi：错误：MySQL 数据库导入失败，已停止后续安装。'
-      if [ -s "${SQL_TMP_DIR}/view-seed.log" ]; then tail -n 30 "${SQL_TMP_DIR}/view-seed.log"; fi
-      exit 1
-    fi
+    restore_mysql_dump "$SQL_FILE"
     ;;
   3)
     docker exec -i "${DATABASE_CONTAINER_NAME}" "${SQLCMD_PATH}" -S localhost -U sa -P "${DATABASE_PASSWORD}" -C -b -Q "DECLARE @major int = TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')); IF @major < 13 THROW 50000, 'Microi requires SQL Server 2016 or later', 1; DECLARE @compat int = CASE WHEN @major >= 16 THEN 160 WHEN @major = 15 THEN 150 WHEN @major = 14 THEN 140 ELSE 130 END; IF DB_ID(N'${DATABASE_NAME}') IS NULL EXEC(N'CREATE DATABASE [${DATABASE_NAME}] COLLATE Chinese_PRC_CI_AS'); DECLARE @compatSql nvarchar(4000) = N'ALTER DATABASE [${DATABASE_NAME}] SET COMPATIBILITY_LEVEL = ' + CONVERT(nvarchar(3), @compat); EXEC sys.sp_executesql @compatSql; SELECT @major AS ProductMajorVersion, @compat AS CompatibilityLevel;"

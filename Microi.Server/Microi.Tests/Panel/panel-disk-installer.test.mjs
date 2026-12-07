@@ -28,8 +28,8 @@ for(const name of ['install-microi.sh','install-microi-panel.sh'])test(`${name} 
 });
 test('guarded installer passes exact command and conservative budget to one host coordinator',()=>{
  let fn=read(path.join(source,'installer-functions.sh')).match(/^microi_disk_run\(\) \{[\s\S]*?^\}/m)?.[0];assert(fn);
- fn=fn.replaceAll('"$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py guarded','record_guarded');
- const prefix=`set -e\ncat(){ [ "$1" = /proc/sys/kernel/random/uuid ] && printf fixture-uuid || command cat "$@"; }\nmicroi_disk_guard_connect(){ MICROI_DISK_GUARD_PYTHON=python; }\npython(){ if [ "$1" = -E ]; then printf '["api:v1","web:v1"]'; else return 91; fi; }\nrecord_guarded(){ printf '%s\\n' "$@"; }\nAPI_IMAGE=api:v1\nCLIENT_IMAGE=web:v1\n`;
+ fn=fn.replace('"$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" guarded','record_guarded');
+ const prefix=`set -e\ncat(){ [ "$1" = /proc/sys/kernel/random/uuid ] && printf fixture-uuid || command cat "$@"; }\nmicroi_disk_guard_active(){ return 0; }\nmicroi_disk_guard_connect(){ MICROI_DISK_GUARD_PYTHON=python; }\npython(){ if [ "$1" = -I ]; then printf '["api:v1","web:v1"]'; else return 91; fi; }\nrecord_guarded(){ printf '%s\\n' "$@"; }\nAPI_IMAGE=api:v1\nCLIENT_IMAGE=web:v1\n`;
  const r=spawnSync(bash,['-s'],{input:prefix+fn+'\nmicroi_disk_run docker compose -f /owned/compose.yml up -d\n',encoding:'utf8',windowsHide:true});
  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/--images\n\["api:v1","web:v1"\]/);assert.match(r.stdout,/--required-bytes\n2147483648\n--\ndocker\ncompose\n-f\n\/owned\/compose.yml\nup\n-d/);
 });
