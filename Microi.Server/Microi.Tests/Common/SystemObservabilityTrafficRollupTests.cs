@@ -47,6 +47,34 @@ public sealed class SystemObservabilityTrafficRollupTests
         Assert.True(FormatUtc(utc).Length <= 25);
     }
 
+    [Fact]
+    public void AggregateReplacementKeepsCurrentDimensionsAndLimitsTombstonesToItsNodeAndBucket()
+    {
+        var method = typeof(SystemObservabilityTrafficRollupService)
+            .GetMethod("BuildExpiredDimensionSql", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var sql = Assert.IsType<string>(method.Invoke(null, [3]));
+
+        Assert.Contains("`BucketStartUtc`=@replaceBucketStartUtc", sql);
+        Assert.Contains("`BucketMinutes`=@replaceBucketMinutes", sql);
+        Assert.Contains("`NodeId`=@replaceNodeId", sql);
+        Assert.Contains("`Id` NOT IN (@retained0,@retained1,@retained2)", sql);
+    }
+
+    [Fact]
+    public void UpsertPreservesTimestampForAnUnchangedRowAndReactivatesReturningDimensions()
+    {
+        var sql = Assert.IsType<string>(typeof(SystemObservabilityTrafficRollupService)
+            .GetField("UpsertSql", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue());
+        var update = sql.Split("ON DUPLICATE KEY UPDATE", StringSplitOptions.None)[1];
+        var comparison = update[..update.IndexOf(", `UpdateTime`, @UpdateTime)", StringComparison.Ordinal)];
+        var assigned = Regex.Matches(update, @"`(\w+)`=@\1").Select(match => match.Groups[1].Value);
+
+        Assert.StartsWith("`UpdateTime`=IF(`IsDeleted` <=> 0", update.TrimStart());
+        Assert.Contains("`IsDeleted`=0", update);
+        Assert.DoesNotContain("`CreateTime`=", update);
+        Assert.All(assigned, column => Assert.Contains($"`{column}` <=> @{column}", comparison));
+    }
+
     private static string FormatUtc(DateTime value)
     {
         var format = typeof(SystemObservabilityTrafficRollupService).GetMethod("DbUtc", BindingFlags.Static | BindingFlags.NonPublic)!;
