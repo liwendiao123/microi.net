@@ -156,7 +156,7 @@ test("表格式的分组页签和子表标题使用平台密度与主题", () =>
     const nav = `${scope} > .diy-form-presentation-layout > .diy-form-section-nav`;
     const tab = `${nav} .diy-form-section-nav__item`;
     const nativeHeader = `${scope} > .diy-form-presentation-layout > .diy-form-presentation-main > .mci-tabs--form:is(.el-tabs--top, .el-tabs--bottom) > .el-tabs__header`;
-    const leftLayout = `${scope} > .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-left`;
+    const leftLayout = ".diy-form--controlcenter .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-left";
     const sideIcon = `${nav} .diy-form-section-nav__icon`;
     const foldHeader = `${scope} .diy-form-table-group > .field_CollapseGroup .diy-collapse-group .diy-collapse-group__header`;
     const frame = `${scope} .diy-form-table-fields::after`;
@@ -167,7 +167,8 @@ test("表格式的分组页签和子表标题使用平台密度与主题", () =>
     assert.deepEqual(declaration(path, `${tab}.active::before`, "display"), ["none"]);
     assert.deepEqual(declaration(path, `${tab}.active`, "background"), ["var(--mci-form-table-tab-selection)"]);
     assert.deepEqual(declaration(path, scope, "--mci-form-table-nav-width"), ["calc(156px * var(--mci-ui-scale, 1))"]);
-    assert.deepEqual(declaration(path, leftLayout, "grid-template-columns"), ["var(--mci-form-table-nav-width) minmax(0, 1fr)"]);
+    assert.deepEqual(declaration(path, scope, "--form-center-nav-width"), ["var(--mci-form-table-nav-width)"]);
+    assert.deepEqual(declaration("views/form-engine/styles/diy-form.scss", leftLayout, "grid-template-columns"), ["var(--form-center-nav-width) minmax(0, 1fr)"]);
     assert.deepEqual(declaration(path, sideIcon, "flex"), ["0 0 16px"]);
     assert.deepEqual(declaration(path, nativeHeader, "margin-block"), ["var(--mci-space-1, 4px)"]);
     assert.deepEqual(declaration(path, foldHeader, "min-height", { important: true }), ["calc(44px * var(--mci-ui-scale, 1))", "var(--mci-touch-target, 44px)"]);

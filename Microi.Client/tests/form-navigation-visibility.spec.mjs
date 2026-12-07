@@ -7,6 +7,7 @@ import { renderToString } from '@vue/server-renderer';
 import { buildFormPresentationSections, resolveFormPresentationConfig } from '../src/views/form-engine/form-presentation-runtime.js';
 import { isWorkbenchPropertyTab, setFormDescriptionIconVisibility, setFormNavigationVisibility, setFormSectionDescriptionMode } from '../src/views/form-engine/form-navigation-settings.js';
 import { formMetadataCache, formSessionKey } from '../src/views/form-engine/form-metadata-cache.js';
+import schema from '../src/views/form-engine/mixins/diy-form-schema.mixin.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const navigationTemplate = source.slice(source.indexOf('<aside '), source.indexOf('</aside>') + '</aside>'.length);
@@ -25,7 +26,8 @@ async function renderNavigation(table) {
         render,
         data: () => ({ ShowPresentationSectionNavigation: true, PresentationNavigationTitle: '表单分组',
             PresentationNavigationCountText: '2 项', PresentationSections: sections, FieldActiveTab: 'base',
-            PresentationNavigationFooter: { Visible: false }, EffectivePresentationConfig: config }),
+            PresentationNavigationFooter: { Visible: false }, EffectivePresentationConfig: config,
+            UseTabularFormStyle: table.FormStyle === 'Table' }),
         methods: { ActivatePresentationSection() {}, ShowPresentationNavigationHint: formState.methods.ShowPresentationNavigationHint }
     });
     app.component('fa-icon', { render: () => Vue.h('i') });
@@ -34,13 +36,37 @@ async function renderNavigation(table) {
 }
 
 test('navigation switches independently hide subtitle and badge in the real form template', async () => {
-    for (const hideCount of [false, true]) for (const hideBadge of [false, true]) {
-        const html = await renderNavigation({ FormPresentation: JSON.stringify({ Navigation: { HideCount: hideCount, HideBadge: hideBadge } }) });
-        assert.equal(/<small>1 项<\/small>/.test(html), !hideCount);
-        assert.equal(html.includes('diy-form-section-nav__count'), !hideBadge);
-        assert.ok(html.includes('联系人'));
-        assert.ok(html.includes('2 项'), '分组总数不受这两个开关影响');
+    for (const FormStyle of ['Card', 'Table']) {
+        for (const hideCount of [false, true]) for (const hideBadge of [false, true]) {
+            const html = await renderNavigation({ FormStyle, FormPresentation: { Navigation: { HideCount: hideCount, HideBadge: hideBadge } } });
+            const context = `${FormStyle} HideCount=${hideCount}, HideBadge=${hideBadge}`;
+            assert.equal(/<small>1 项<\/small>/.test(html), !hideCount, context);
+            assert.equal(html.includes('diy-form-section-nav__count'), !hideBadge, context);
+            assert.ok(html.includes('联系人'));
+            if (FormStyle === 'Card') assert.ok(html.includes('2 项'), '分组总数不受这两个开关影响');
+        }
     }
+});
+
+test('V8 can hide, show and select the same runtime tabs, including FixedTabs', () => {
+    const metadata = [{ Id: 'base', Name: '基本信息' }, { Id: 'files', Name: '附件' }];
+    const rendered = [];
+    const form = {
+        ...schema.methods,
+        DiyTableModel: { Tabs: metadata },
+        FormTabs: structuredClone(metadata),
+        FieldActiveTab: 'base',
+        QueueTabRender(tabKey) { rendered.push(tabKey); }
+    };
+    form.HideFormTab('基本信息');
+    assert.equal(form.FieldActiveTab, 'files');
+    form.ClickFormTab('base');
+    assert.equal(form.FieldActiveTab, 'files');
+    form.ShowFormTab('base');
+    assert.equal(form.FormTabs[0].Display, true);
+    form.ClickFormTab('base');
+    assert.equal(form.FieldActiveTab, 'base');
+    assert.deepEqual(rendered, ['files', 'base']);
 });
 
 test('missing, null and disabled flags preserve legacy navigation; switch strings are normalized', () => {

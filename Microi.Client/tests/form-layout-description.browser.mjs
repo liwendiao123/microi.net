@@ -47,12 +47,13 @@ const components = new Map(files.map((name, index) => {
 
 const forms = read(path.join(formRoot, "diy-form.vue"));
 const navigation = forms.match(/<aside v-if="ShowPresentationSectionNavigation"[\s\S]*?<\/aside>/)?.[0];
+const tabHeaders = forms.match(/<el-tabs\s+id="field-form-tabs"[\s\S]*?<\/template>(?=\s*<!-- 性能优化)/)?.[0];
 const heading = forms.match(/<header\s+v-if="ShowPresentationSectionHeader"[\s\S]*?<\/header>/)?.[0];
 const fieldBlock = forms.match(/<component\s+v-for="block in GetRenderedFormBlocks[^]*?\r?\n\s*>/)?.[0];
 const fieldFragment = forms.match(/function FormFieldFragment\([^]*?\r?\n}/)?.[0];
 const validationSlot = forms.match(/<template #error="\{ error \}">[^]*?<\/template>/)?.[0];
-assert.ok(navigation && heading && fieldBlock && fieldFragment && validationSlot);
-const tableFormCss = ["styles/diy-form.scss", "styles/diy-form-table.scss"].map(name => {
+assert.ok(navigation && tabHeaders && heading && fieldBlock && fieldFragment && validationSlot);
+const tableFormCss = ["styles/diy-form.scss", "styles/diy-mobile-form.scss", "styles/diy-form-table.scss"].map(name => {
     const filename = path.join(formRoot, name);
     const result = compileStyle({ source: sass(read(filename), filename), id: "data-v-table-fixture", scoped: true });
     assert.deepEqual(result.errors, []);
@@ -82,6 +83,8 @@ const bundle = await build({
         import DiyFormValidationMessage from "./src/views/form-engine/${files[4]}";
         import { SafeHtmlDirective } from "./src/utils/safe-html.js";
         import schema from "./src/views/form-engine/mixins/diy-form-schema.mixin.js";
+        import formState from "./src/views/form-engine/mixins/diy-form-state.mixin.js";
+        import formUtils from "./src/views/form-engine/mixins/form-utils.mixin.js";
         import formData from "./src/views/form-engine/mixins/diy-form-data.mixin.js";
         import { applyUiDensity } from "./src/utils/ui-density.js";
         import { formDescriptionAppearanceKey } from "./src/views/form-engine/utils/layout-description.js";
@@ -140,9 +143,51 @@ const bundle = await build({
         window.openFixtureConfig = (ref) => instance.$refs[ref].openConfig();
         window.readFixtureModes = () => [group.Config.CollapseGroup.DescriptionMode, tabs.Config.FieldTabs.DescriptionMode];
 
+        // 使用原生表单的分组导航、Tab 标题、配置解析和切换方法。夹具仅提供元数据及轻量正文。
+        window.mountNavigationFixture = () => {
+            const model = { Id: "sample", FormStyle: "Table", TabsPosition: "",
+                Tabs: [{ Id:"base", Name:"基本信息", Description:"请维护基础资料" },
+                    { Id:"extra", Name:"其他信息", BadgeApiEngineKey:"fixture_stats" }] };
+            const fixture = createApp({
+                __scopeId: "data-v-table-fixture",
+                components: { DiyFieldDescriptionHint: Hint },
+                data: () => ({
+                    DiyTableModel: model, FormTabs: model.Tabs,
+                    PresentationConfig: { SectionNavigationPosition: "Left" },
+                    PresentationSectionStatValues: { extra: 0 }, FieldActiveTab: "base",
+                    diyStore: { IsPhoneView: false }, FormMode: "View",
+                    DiyFieldList: [], GetCurrentUser: {}
+                }),
+                computed: formState.computed,
+                methods: {
+                    ...formUtils.methods, ...formState.methods, ...schema.methods,
+                    GetLabelPosition() { return "top"; },
+                    QueueTabRender() {},
+                    ResolveTabIcon(icon) { return icon || "fallback"; },
+                    showSectionTitleTooltip() {}
+                },
+                template: ${JSON.stringify(`<div :class="rootClass"><div :class="presentationLayoutClass">
+                    ${navigation}<section class="diy-form-presentation-main">
+                        ${tabHeaders}<div class="fixture-content">{{ tab.Name }}正文</div></el-tab-pane></template></el-tabs>
+                    </section></div></div>`)}
+            });
+            fixture.config.globalProperties.DiyCommon = { IsNull: value => value == null || value === "" };
+            fixture.config.globalProperties.$t = (key, values) => key.endsWith("itemCount") ? values.count + " 项" : key;
+            fixture.component("fa-icon", { props: ["icon"], template: "<span :data-icon='icon' aria-hidden='true'>▪</span>" });
+            fixture.directive("safe-html", SafeHtmlDirective);
+            const root = document.createElement("div");
+            root.id = "navigation-fixture";
+            document.body.appendChild(root);
+            const instance = fixture.use(ElementPlus).mount(root);
+            window.configureNavigation = (values, phone = false) => {
+                Object.assign(instance.DiyTableModel, values);
+                instance.diyStore.IsPhoneView = phone;
+            };
+        };
+
         // 使用实际的分组插槽包裹方式与单行文本控件，夹具仅提供字段元数据和值。
         ${fieldFragment}
-        window.mountFieldFixture = () => {
+        window.mountFieldFixture = (width = "min(320px, 100%)") => {
             const product = { Id: "product", Name: "Product", Label: "商品名称", Component: "Text", NotEmpty: true, Config: {}, _span: 24, _isShow: true };
             const editableFields = [
                 product,
@@ -155,12 +200,14 @@ const bundle = await build({
                 _collapseChildCount: editableFields.length, Config: { CollapseGroup: { Description: "商品基础信息" } } });
             const value = reactive({ Product: "", Buyer: "", Date: "", Notes: "", Checks: [] });
             const tabular = ref(true);
+            const positions = reactive({});
             const fixture = createApp({
                 components: { DiyInput, CollapseGroup, DiyFormValidationMessage },
-                data: () => ({ DiyFieldList: editableFields, FormDiyTableModel: value, FormValidationErrors: {} }),
+                data: () => ({ DiyFieldList: editableFields, FormDiyTableModel: value, FormValidationErrors: {}, LabelWidth: "" }),
+                computed: { tabularFormLayoutStyle: formState.computed.tabularFormLayoutStyle },
                 setup() {
                     return {
-                        tab: { Name: "basic" }, product, header, value, FormFieldFragment,
+                        tab: { Name: "basic" }, product, header, value, positions, FormFieldFragment,
                         UseTabularFormStyle: tabular,
                         MatchesPresentationFieldSearch: () => true,
                         setStyle: () => { tabular.value = !tabular.value; },
@@ -169,14 +216,16 @@ const bundle = await build({
                 },
                 methods: {
                     ...formData.methods,
+                    GetFormLabelWidth: formState.methods.GetFormLabelWidth,
                     GetRenderedFormBlocks: schema.methods.GetRenderedFormBlocks,
                     IsRequiredFormField: field => field.NotEmpty === true,
                     GetPleaseInputText: field => ["Select", "Checkbox", "DateTime"].includes(field.Component) ? "请选择" : "请输入",
                     validate() { this.GetFormDataAndCheck(() => {}); }
                 },
-                template: ${JSON.stringify(`<div data-v-table-fixture class="itdos-diy-form diy-form--modern" :class="{ 'diy-form--table-style': UseTabularFormStyle }">
+                template: ${JSON.stringify(`<div data-v-table-fixture class="itdos-diy-form diy-form--modern diy-form--label-top" :style="tabularFormLayoutStyle"
+                    :class="{ 'diy-form--table-style': UseTabularFormStyle }">
                     <button @click="setStyle">切换样式</button>
-                    <el-form ref="form" :model="value" :validate-on-rule-change="false" status-icon>
+                    <el-form ref="form" :model="value" label-position="top" :label-width="GetFormLabelWidth()" :validate-on-rule-change="false" status-icon>
                         <el-row :class="{ 'diy-form-table-blocks': UseTabularFormStyle }">
                             ${fieldBlock}
                                 <el-col v-for="field in block.fields" v-show="field._isShow" :key="field.Id" :span="24" :data-field-id="field.Id"
@@ -186,7 +235,8 @@ const bundle = await build({
                                             <CollapseGroup :field="field" :tabular="UseTabularFormStyle"
                                                 @callback-group-collapse-change="(_, collapsed) => header._collapseCollapsed = collapsed" />
                                         </el-form-item>
-                                        <el-form-item v-else :prop="field.Name" :error="GetFormFieldError(field, tab)" label-position="top" :label="field.Label">
+                                        <el-form-item v-else :prop="field.Name" :error="GetFormFieldError(field, tab)"
+                                            :label-position="positions[field.Name] || 'top'" :label="field.Label">
                                             <DiyInput v-if="field.Component === 'Text'" :field="field" :FormDiyTableModel="value" :model-value="value.Product" @update:model-value="SetFormFieldValue(field, $event)" />
                                             <el-select v-else-if="field.Component === 'Select'" :model-value="value.Buyer" @update:model-value="SetFormFieldValue(field, $event)" clearable>
                                                 <el-option label="采购员" value="buyer" />
@@ -211,9 +261,13 @@ const bundle = await build({
             fixture.component("fa-icon", { template:"<span aria-hidden='true'>▪</span>" });
             fixture.directive("safe-html", SafeHtmlDirective);
             const root = document.createElement("div");
-            root.style.width = "min(320px, 100%)";
+            root.style.width = width;
             document.body.appendChild(root);
-            fixture.use(ElementPlus).mount(root);
+            const instance = fixture.use(ElementPlus).mount(root);
+            window.setFixtureLabelLayout = (labelWidth) => {
+                instance.LabelWidth = labelWidth;
+                Object.assign(positions, { Buyer: "right", Date: "left" });
+            };
         };
     ` },
     bundle: true, write: false, format: "iife", logLevel: "silent",
@@ -536,5 +590,92 @@ test("a narrow table form keeps validation, stacked labels and the group frame i
         assert.equal(await page.locator(".itdos-diy-form.diy-form--modern .el-row > .el-col").count(), 6);
         assert.equal(await page.getByRole("textbox", { name: "商品名称" }).inputValue(), "样例商品");
         assert.deepEqual(errors, []);
+    } finally { await page.close(); }
+});
+
+test("both form styles place the custom and native tab bars according to saved direction", async () => {
+    const page = await mount({ viewport: { width: 1440, height: 900 } });
+    try {
+        await page.evaluate(() => window.mountNavigationFixture());
+        const layout = page.locator("#navigation-fixture .diy-form-presentation-layout");
+        const boxes = {
+            top: (nav, content) => nav.y + nav.height <= content.y + 1,
+            bottom: (nav, content) => nav.y >= content.y + content.height - 1,
+            left: (nav, content) => nav.x + nav.width <= content.x + 1,
+            right: (nav, content) => nav.x >= content.x + content.width - 1
+        };
+        for (const FormStyle of ["Table", "Card"]) {
+            for (const FormSectionNavigation of ["Auto", "Tabs"]) {
+                const selector = FormSectionNavigation === "Auto" ? ".diy-form-section-nav" : ".field-form-tabs > .el-tabs__header";
+                for (const TabsPosition of ["", "top", "left", "right", "bottom"]) {
+                    await page.evaluate(values => window.configureNavigation(values), { FormStyle, FormSectionNavigation, TabsPosition });
+                    const direction = TabsPosition || "top";
+                    const nav = await layout.locator(selector).boundingBox();
+                    const content = await layout.locator(".fixture-content:visible").boundingBox();
+                    assert.ok(nav && content && boxes[direction](nav, content), `${FormStyle}/${FormSectionNavigation}/${direction}`);
+                }
+            }
+        }
+        await page.setViewportSize({ width: 390, height: 820 });
+        await page.evaluate(() => window.configureNavigation({ FormStyle: "Table", FormSectionNavigation: "Auto", TabsPosition: "right" }, true));
+        const nav = layout.locator(".diy-form-section-nav");
+        assert.ok(boxes.top(await nav.boundingBox(), await layout.locator(".fixture-content:visible").boundingBox()));
+        assert.ok((await nav.locator(".diy-form-section-nav__activate").first().boundingBox()).height >= 44);
+    } finally { await page.close(); }
+});
+
+test("custom and native tab bars retain independent subtitle and dynamic badge controls", async () => {
+    const page = await mount({ viewport: { width: 1440, height: 900 } });
+    try {
+        await page.evaluate(() => window.mountNavigationFixture());
+        const fixture = page.locator("#navigation-fixture");
+        for (const FormSectionNavigation of ["Auto", "Tabs"]) {
+            const custom = FormSectionNavigation === "Auto";
+            const subtitle = fixture.locator(`${custom ? ".diy-form-section-nav__copy" : ".diy-form-tab-label__copy"} small`).first();
+            const badge = fixture.locator(custom ? ".diy-form-section-nav__count" : ".diy-form-tab-count").last();
+            for (const HideCount of [false, true]) for (const HideBadge of [false, true]) {
+                await page.evaluate(values => window.configureNavigation(values), {
+                    FormSectionNavigation, FormPresentation: { Navigation: { HideCount, HideBadge } }
+                });
+                assert.equal(await subtitle.isVisible(), !HideCount);
+                assert.equal(await badge.isVisible(), !HideBadge);
+                if (!HideBadge) assert.equal(await badge.textContent(), "0");
+            }
+            const tab = custom ? fixture.getByRole("button", { name: "其他信息", exact: true }) : fixture.getByRole("tab", { name: "其他信息", exact: true });
+            const first = custom ? fixture.getByRole("button", { name: "基本信息", exact: true }) : fixture.getByRole("tab", { name: "基本信息", exact: true });
+            await first.click();
+            await tab.click();
+            assert.equal(await fixture.locator(".fixture-content:visible").textContent(), "其他信息正文");
+        }
+    } finally { await page.close(); }
+});
+
+test("per-field label position and explicit label width are honored with a top-positioned form", async () => {
+    const page = await mount({ viewport: { width: 1440, height: 900 } });
+    try {
+        await page.evaluate(() => {
+            window.mountFieldFixture("740px");
+            window.setFixtureLabelLayout(156);
+        });
+        for (const style of ["Table", "Card"]) {
+            const measurements = await page.locator('[data-field-id]:is([data-field-id="product"], [data-field-id="picker"], [data-field-id="date"])')
+                .evaluateAll(fields => fields.map(field => {
+                    const label = field.querySelector(".el-form-item__label");
+                    const content = field.querySelector(".el-form-item__content").getBoundingClientRect();
+                    const box = label.getBoundingClientRect();
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    const caption = range.getBoundingClientRect();
+                    return { width: box.width, above: box.bottom <= content.top + 1, before: box.right <= content.left + 1,
+                        startGap: caption.left - box.left, endGap: box.right - caption.right };
+                }));
+            assert.equal(measurements.length, 3);
+            const [top, right, left] = measurements;
+            assert.ok(top.above, `${style} top`);
+            assert.ok(right.before && right.endGap < right.startGap, `${style} right: ${JSON.stringify(right)}`);
+            assert.ok(left.before && left.startGap < left.endGap, `${style} left: ${JSON.stringify(left)}`);
+            assert.ok(Math.abs(right.width - 156) < 1 && Math.abs(left.width - 156) < 1, `${style} label width`);
+            if (style === "Table") await page.getByRole("button", { name: "切换样式" }).click();
+        }
     } finally { await page.close(); }
 });

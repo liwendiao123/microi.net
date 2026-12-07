@@ -1,6 +1,7 @@
 import { normalizeLayoutDescriptionMode } from "./utils/layout-description.js";
 
 const FORBIDDEN_PATH_SEGMENTS = new Set(["__proto__", "prototype", "constructor"]);
+const FORM_TAB_POSITIONS = new Set(["top", "bottom", "left", "right"]);
 
 // 旧租户没有该列，旧表也可能尚未配置。两种情况使用同一个默认样式。
 export function resolveFormStyle(value) {
@@ -83,9 +84,14 @@ function mergeSectionLists(base, override) {
     return result;
 }
 
+function normalizeTabPosition(value) {
+    const position = String(value ?? "").trim().toLowerCase();
+    return FORM_TAB_POSITIONS.has(position) ? position : undefined;
+}
+
 function normalizeNavigation(config) {
     const source = isRecord(config) ? config : {};
-    return mergeRecords({
+    const navigation = mergeRecords({
         Title: source.NavigationTitle,
         CountText: source.NavigationCountText,
         Mode: source.SectionNavigation,
@@ -93,6 +99,8 @@ function normalizeNavigation(config) {
         FooterTitle: source.NavigationFooterTitle,
         FooterHtml: source.NavigationFooterHtml
     }, source.Navigation);
+    navigation.Position = normalizeTabPosition(navigation.Position) || normalizeTabPosition(source.SectionNavigationPosition);
+    return navigation;
 }
 
 function parseStringList(value) {
@@ -174,7 +182,15 @@ function normalizeTablePresentation(table) {
 
     // FormPresentation 是 v7.5.0 的兼容迁移源；语义清晰的 diy_table
     // 物理字段是新事实源；没有专用列的导航显隐保留在现有 JSON 中。
-    return mergeRecords(configured, flattened);
+    const presentation = mergeRecords(configured, flattened);
+    presentation.Navigation = mergeRecords(normalizeNavigation(configured), {
+        Title: source.FormNavigationTitle ?? undefined,
+        CountText: source.FormNavigationCountText ?? undefined,
+        Mode: source.FormSectionNavigation ?? undefined,
+        FooterTitle: source.FormNavigationFooterTitle ?? undefined,
+        FooterHtml: source.FormNavigationFooterHtml ?? undefined
+    });
+    return presentation;
 }
 
 function findSectionMeta(sections, tab, key) {
@@ -309,7 +325,13 @@ export function resolveFormPresentationConfig(table, legacyConfig, presentationM
     const tableConfig = normalizeTablePresentation(table);
     const merged = mergeRecords(legacy, tableConfig);
     merged.Sections = mergeSectionLists(legacy.Sections, tableConfig.Sections);
-    merged.Navigation = mergeRecords(normalizeNavigation(legacy), normalizeNavigation(tableConfig));
+    const tableNavigation = normalizeNavigation(tableConfig);
+    merged.Navigation = mergeRecords(normalizeNavigation(legacy), tableNavigation);
+    // 旧模块曾把默认 Left 写进 ViewSchema。已返回表级属性时，空值表示使用 top；
+    // 更早的表模型未返回该属性时，仍可读取同一张表自身的历史配置。
+    merged.Navigation.Position = normalizeTabPosition(table?.TabsPosition)
+        || (table?.TabsPosition === undefined ? tableNavigation.Position : undefined)
+        || "top";
     merged.Navigation.HideCount = normalizeBoolean(merged.Navigation.HideCount);
     merged.Navigation.HideBadge = normalizeBoolean(merged.Navigation.HideBadge);
     merged.SectionDescriptionMode = normalizeLayoutDescriptionMode(merged.SectionDescriptionMode);

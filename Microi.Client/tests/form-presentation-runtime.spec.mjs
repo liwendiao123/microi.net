@@ -11,6 +11,7 @@ import {
     resolveFormSectionBadgeValue,
     resolveFormStyle
 } from "../src/views/form-engine/form-presentation-runtime.js";
+import { selectModuleView } from "../src/views/form-engine/form-view-blocks/view-schema-runtime.js";
 
 test("form style defaults to Table for old or unknown metadata and accepts explicit Card", () => {
     for (const stored of [undefined, null, "", "Table", "unknown", 1, { style: "Card" }]) {
@@ -37,6 +38,51 @@ test("forms default to the modern workbench while classic remains an explicit es
 test("legacy SettingsCenter is canonicalized to the shared ControlCenter contract", () => {
     const resolved = resolveFormPresentationConfig({}, { Presentation: "SettingsCenter" }, "");
     assert.equal(resolved.Presentation, "ControlCenter");
+});
+
+test("table tab position wins over compatibility config and missing positions default to top", () => {
+    for (const position of ["top", "left", "bottom", "right"]) {
+        const table = { TabsPosition: ` ${position.toUpperCase()} `, FormPresentation: { Navigation: { Position: "left" } } };
+        assert.equal(resolveFormPresentationConfig(table, { SectionNavigationPosition: "right" }).Navigation.Position, position);
+    }
+    for (const TabsPosition of [undefined, null, "", "  ", "unknown"]) {
+        assert.equal(resolveFormPresentationConfig({ TabsPosition }, { SectionNavigationPosition: "Left" }).Navigation.Position, "top");
+    }
+    assert.equal(resolveFormPresentationConfig({ FormPresentationConfig: '{"Navigation":{"Position":"Bottom"}}' }).Navigation.Position, "bottom");
+    assert.equal(resolveFormPresentationConfig({ TabsPosition: "", FormPresentationConfig: '{"Navigation":{"Position":"Bottom"}}' }).Navigation.Position, "top");
+    assert.equal(resolveFormPresentationConfig({ FormPresentation: '{"Navigation":{"Position":""}}' }, { SectionNavigationPosition: "Right" }).Navigation.Position, "top");
+});
+
+test("the saved legacy List ViewSchema defaults cannot move native form tabs", () => {
+    const module = { EnableViewSchema: 1, ViewSchema: { Views: [
+        { Scene: "List", Device: "PC", Enabled: true, Layout: {
+            Form: { Presentation: "ControlCenter", SectionNavigation: "Auto", SectionNavigationPosition: "Left" }
+        } }
+    ] } };
+    const legacy = selectModuleView(module, { scene: "List", device: "PC" }).Layout.Form;
+    assert.equal(legacy.SectionNavigationPosition, "Left", "the historical layout really persisted Left");
+    assert.equal(resolveFormPresentationConfig({ TabsPosition: "" }, legacy).Navigation.Position, "top");
+    assert.equal(resolveFormPresentationConfig({ TabsPosition: "left" }, legacy).Navigation.Position, "left");
+});
+
+test("physical navigation settings take precedence over nested historical settings", () => {
+    const historical = { Navigation: { Mode: "Sidebar", Title: "旧名称", CountText: "旧单位", FooterTitle: "旧标题", FooterHtml: "旧正文", HideBadge: true } };
+    const table = {
+        FormPresentation: historical,
+        FormSectionNavigation: "Tabs",
+        FormNavigationTitle: "当前名称",
+        FormNavigationCountText: "{count} 组",
+        FormNavigationFooterTitle: "当前标题",
+        FormNavigationFooterHtml: ""
+    };
+    const { Navigation } = resolveFormPresentationConfig(table, {});
+    assert.equal(Navigation.Mode, "Tabs");
+    assert.equal(Navigation.Title, "当前名称");
+    assert.equal(Navigation.CountText, "{count} 组");
+    assert.equal(Navigation.FooterTitle, "当前标题");
+    assert.equal(Navigation.FooterHtml, "");
+    assert.equal(Navigation.HideBadge, true);
+    assert.equal(resolveFormPresentationConfig({ FormPresentation: historical, FormSectionNavigation: null }).Navigation.Mode, "Sidebar");
 });
 
 test("diy_table presentation and Tabs metadata override the legacy module configuration", () => {
