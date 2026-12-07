@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-07T01:18:35.143Z",
+  "generatedAt": "2026-12-07T08:42:46.318Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2650,18 +2650,18 @@
       ]
     },
     "v8-menu-buttons": {
-      "originalSha256": "3aff3aaf20dadd48c472fb27346ddd54e24daa380db4caae32c24596c17f9754",
-      "originalLines": 692,
+      "originalSha256": "7dcdda4511d34db146beb6f783fb0fdcfce4fb5051f47a99a08970eec11f447b",
+      "originalLines": 694,
       "prefixSha256": "bb03c273058fd9cbcadf0d80094d49f0fca92967f99562a2bc62e572bde9d0fe",
       "prefixBytes": 1989,
-      "entryLines": 191,
+      "entryLines": 193,
       "chunks": [
         {
           "id": "v8-menu-buttons-000",
           "ordinal": 0,
           "destination": "v8-menu-buttons/SKILL.md",
-          "sha256": "214780926bd680262baefde04f76edc19cc7bf8de19b0ed4a2587cc6c7f65f2d",
-          "lines": 14,
+          "sha256": "0e37e9810eaf9508d3a6e01025745c036caccbf945e6a54a64877ff36ae4ff59",
+          "lines": 16,
           "heading": "1. 字段总览"
         },
         {

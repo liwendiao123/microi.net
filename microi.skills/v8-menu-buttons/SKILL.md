@@ -18,7 +18,7 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 ---
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=v8-menu-buttons-000 sha256=214780926bd680262baefde04f76edc19cc7bf8de19b0ed4a2587cc6c7f65f2d -->
+<!-- microi-progressive:chunk id=v8-menu-buttons-000 sha256=0e37e9810eaf9508d3a6e01025745c036caccbf945e6a54a64877ff36ae4ff59 -->
 ## 1. 字段总览
 
 | 字段 | 渲染位置 | 必填项 |
@@ -29,6 +29,8 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 | `PageTabs` | 列表页模块 Hero 下方的页签切换 | `Id, Name`，当前模块筛选用 `V8Code`；跨模块切换用 `TargetSysMenuId` |
 | `ExportMoreBtns` | 列表"导出"下拉的扩展 | `Id, Name, V8Code` |
 | `PageBtns` | 页面级顶部按钮 | `Id, Name, V8Code` |
+
+标准后台手机卡片遵循 `MoreBtns[].ShowRow`。外部和【更多】使用同一按钮权限、`V8CodeShow` 和执行入口。内置编辑、删除在模块【按钮】分组独立配置位置，详见 `../module-engine/SKILL.md`。UniApp 小程序仍使用 `ActionSchema` 和 `VisibleWhen` 协议。
 
 ---
 

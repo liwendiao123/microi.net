@@ -111,6 +111,38 @@ function normalizeColumn(column, index) {
     };
 }
 
+export function findListColumnForField(columns, field) {
+    if (!field) return null;
+    return (field.AsName && columns.find(column => column.Field === field.AsName))
+        || columns.find(column => column.Field === field.Name || column.Field === field.Id)
+        || null;
+}
+
+export function patchModuleListColumnWidth(menu, options, field, width) {
+    const view = selectModuleView(menu, { ...options, scene: "List" });
+    const target = findListColumnForField(view?.Layout.List.Columns || [], field);
+    if (!(target?.MinWidth > 0)) return null;
+
+    // 选择视图时使用规范化模型，写回时保留原 JSON 的大小写、扩展字段和其他视图。
+    const schema = typeof menu.ViewSchema === "string" ? JSON.parse(menu.ViewSchema) : JSON.parse(JSON.stringify(menu.ViewSchema));
+    const views = schema.Views || schema.views;
+    const source = views[view._index];
+    const layout = parseObject(source.Layout || source.layout || source.LayoutJson || source.layoutJson);
+    const list = layout.List || layout.list;
+    const column = (list.Columns || list.columns).find(
+        (item, index) => normalizeColumn(item, index)?.Field === target.Field
+    );
+    const widthKey = Object.hasOwn(column, "minWidth") && !Object.hasOwn(column, "MinWidth") ? "minWidth" : "MinWidth";
+    const savedWidth = Math.min(1200, width);
+    column[widthKey] = savedWidth;
+    for (const key of ["Layout", "layout", "LayoutJson", "layoutJson"]) {
+        if (!source[key]) continue;
+        source[key] = typeof source[key] === "string" ? JSON.stringify(layout) : layout;
+        break;
+    }
+    return { ViewSchema: JSON.stringify(schema), width: savedWidth };
+}
+
 function normalizeCard(value) {
     const source = parseObject(value);
     const normalizeFields = (...names) => {

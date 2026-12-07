@@ -13,6 +13,12 @@ const { default: diyCommonMixin } = await import("data:text/javascript;base64," 
 import diyTableStateMixin from "../src/views/form-engine/mixins/diy-table-state.mixin.js";
 import diyTableUiMixin from "../src/views/form-engine/mixins/diy-table-ui.mixin.js";
 import tableUtilsMixin from "../src/views/form-engine/mixins/table-utils.mixin.js";
+import { isOutsideRowButton } from "../src/views/form-engine/form-view-blocks/module-presentation-runtime.js";
+
+test("row button positioning accepts historical switch values and defaults to More", () => {
+    for (const value of [true, 1, "1", "true"]) assert.equal(isOutsideRowButton({ ShowRow: value }), true);
+    for (const value of [false, 0, "0", "false", "", null, undefined]) assert.equal(isOutsideRowButton({ ShowRow: value }), false);
+});
 
 function createContext(overrides = {}) {
     const context = {
@@ -115,22 +121,43 @@ test("card grid defaults to four readable columns and preserves an explicit five
     assert.equal(isFiveColumns(), true);
 });
 
-test("mobile card more menu remains available for outside, inside, edit, workflow, restore and delete actions", function () {
+test("mobile cards keep outside actions on the card and offer More only for actions in the menu", function () {
     const context = {
         diyStore: { IsPhoneView: true },
         IsTrashMode: false,
         IsWorkFlowMenu() { return false; },
         TableChildField: { Readonly: false },
         TableChildFormMode: "Edit",
+        SysMenuModel: {},
         _LimitEdit: true,
         _LimitDel: true
     };
+    Object.assign(context, diyTableUiMixin.methods);
     const shouldShow = diyTableUiMixin.methods.ShouldShowMobileCardMoreAction.bind(context);
 
-    assert.equal(shouldShow({ _RowMoreBtnsOut: [{ IsVisible: true }] }), true);
+    const outside = { Id: "approve", IsVisible: true };
+    const hidden = { Id: "hidden", IsVisible: false };
+    assert.equal(shouldShow({ _RowMoreBtnsOut: [outside] }), false);
+    assert.deepEqual(context.GetMobileCardOutsideButtons({ _RowMoreBtnsOut: [outside, hidden] }), [outside]);
     assert.equal(shouldShow({ _RowMoreBtnsIn: [{ IsVisible: true }] }), true);
     assert.equal(shouldShow({ IsVisibleEdit: true }), true);
     assert.equal(shouldShow({ IsVisibleDel: true }), true);
+
+    context.SysMenuModel.MobileRowEditPosition = "Outside";
+    assert.equal(context.GetMobileCardStandardActionPosition({ IsVisibleEdit: true }, "edit"), "Outside");
+    assert.equal(shouldShow({ IsVisibleEdit: true }), false);
+    assert.equal(shouldShow({ IsVisibleDel: true }), true);
+    context.SysMenuModel.MobileRowDeletePosition = "Outside";
+    assert.equal(context.GetMobileCardStandardActionPosition({ IsVisibleDel: true }, "delete"), "Outside");
+    assert.equal(shouldShow({ IsVisibleEdit: true, IsVisibleDel: true }), false);
+    assert.equal(context.GetMobileCardStandardActionPosition({ IsVisibleEdit: false }, "edit"), "");
+    assert.equal(context.GetMobileCardStandardActionPosition({ IsVisibleEdit: true, _IsInTableAdd: true }, "edit"), "");
+    context._LimitDel = false;
+    assert.equal(context.GetMobileCardStandardActionPosition({ IsVisibleDel: true }, "delete"), "");
+    context.TableChildField.Readonly = true;
+    assert.deepEqual(context.GetMobileCardOutsideButtons({ _RowMoreBtnsOut: [outside] }), []);
+    assert.equal(context.GetMobileCardStandardActionPosition({ IsVisibleEdit: true }, "edit"), "");
+    assert.equal(shouldShow({ _RowMoreBtnsIn: [outside] }), false);
 
     context.IsWorkFlowMenu = () => true;
     assert.equal(shouldShow({ _IsInTableAdd: false }), true);
@@ -175,7 +202,10 @@ test("card template and styles keep visible surfaces and no longer index rows by
     assert.match(component, /class="mobile-list-summary"[\s\S]*?MobileSummaryItems/);
     assert.match(component, /GetMobileCardTagLabel\(tagField\)/);
     assert.match(component, /PropsTableType !== 'OpenTable' && ShouldShowRowDetailAction\(item\)/);
-    assert.match(component, /_moreMenuRow\._RowMoreBtnsOut[\s\S]*?handleMoreMenuAction\('custom', btn\)/);
+    assert.doesNotMatch(component, /_moreMenuRow\._RowMoreBtnsOut/);
+    assert.match(component, /GetMobileCardOutsideButtons\(item\)[\s\S]*?@click\.stop="RunMoreBtn\(btn, item\)"/);
+    assert.match(component, /GetMobileCardStandardActionPosition\(item, 'edit'\) === 'Outside'[\s\S]*?@click\.stop="OpenDetail\(item, 'Edit'\)"/);
+    assert.match(component, /GetMobileCardStandardActionPosition\(item, 'delete'\) === 'Outside'[\s\S]*?@click\.stop="DelDiyTableRow\(item\)"/);
     assert.match(component, /_moreMenuRow\._RowMoreBtnsIn[\s\S]*?handleMoreMenuAction\('custom', btn\)/);
     assert.match(component, /handleMoreMenuAction\('workflow'\)/);
     assert.match(component, /handleMoreMenuAction\('restore'\)/);

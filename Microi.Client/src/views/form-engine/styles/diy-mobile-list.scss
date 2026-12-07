@@ -227,6 +227,36 @@
             .card-mobile-more > .el-icon { display: none; }
             .card-mobile-detail { width: 44px; min-height: 44px; padding: 0; color: var(--mci-text-link, var(--el-color-primary)); }
             .card-mobile-detail > span { display: none; }
+            .card-mobile-inline-actions {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: flex-end;
+                gap: 0 4px;
+            }
+            .card-mobile-inline-action {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 4px;
+                min-width: 44px;
+                min-height: 44px;
+                max-width: 100%;
+                padding: 4px 8px;
+                border: 0;
+                border-radius: var(--mci-shape-button, 6px);
+                background: transparent;
+                color: var(--mci-text-link, var(--el-color-primary));
+                font: inherit;
+                font-size: var(--mci-mobile-caption-font, 12px);
+                font-weight: 600;
+                overflow-wrap: anywhere;
+                cursor: pointer;
+
+                &:hover, &:active { background: var(--el-fill-color-light); }
+                &:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+                &:disabled { color: var(--el-text-color-disabled); cursor: wait; }
+                &.is-danger { color: var(--mci-color-danger-text, var(--el-color-danger)); }
+            }
             .card-mobile-footer-meta { border: 0; padding-top: 0; margin-top: 2px; }
 
             .card-body:not(:has(.card-field-row, .card-meta-row, .card-right-fields, .card-subtitle-row, .card-inline-edit-item)):has(.mobile-card-select-toggle) .card-bottom-row { padding-inline-start: 44px; }

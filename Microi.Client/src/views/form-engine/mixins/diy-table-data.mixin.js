@@ -2,6 +2,7 @@ import _u from "underscore";
 import { markRaw } from "vue";
 import { debounce } from "lodash";
 import { appendPresentationSelectFields } from "../utils/table-presentation-query.js";
+import { isOutsideRowButton } from "../form-view-blocks/module-presentation-runtime.js";
 import { formMetadataCache, standardFormMetadataContext, workflowStartMetadataContext } from "../form-metadata-cache.js";
 import { getBoundWorkflowDesignId } from "@/utils/workflow-menu-binding.js";
 import {
@@ -1189,9 +1190,9 @@ export default {
                             self.IsVisibleAdd = true;
                             self.IsVisibleImport = true;
                             self.IsVisibleExport = true;
-                            var moreBtns = self.SysMenuModel.MoreBtns || [];
-                            var moreBtnsOutTemplate = moreBtns.filter(item => item.ShowRow === true || item.ShowRow === 1) || [];
-                            var moreBtnsInTemplate = moreBtns.filter(item => item.ShowRow === false || item.ShowRow === 0) || [];
+                            var moreBtns = (self.SysMenuModel.MoreBtns || []).filter(Boolean);
+                            var moreBtnsOutTemplate = moreBtns.filter(isOutsideRowButton);
+                            var moreBtnsInTemplate = moreBtns.filter(item => !isOutsideRowButton(item));
                             self.MaxRowActionContentWidth = 0;
 
                             console.time(`Microi：【性能监控】[${self.SysMenuModel.Name}]按钮V8条件执行总耗时`);
@@ -1461,8 +1462,9 @@ export default {
 
             // 内存优化：缓存按钮模板，避免每行都重新查询
             // 注意：每次分页都重新获取，确保模板是最新的
-            var moreBtnsOutTemplate = (self.SysMenuModel.MoreBtns || []).filter(item => item.ShowRow === true || item.ShowRow === 1) || [];
-            var moreBtnsInTemplate = (self.SysMenuModel.MoreBtns || []).filter(item => item.ShowRow === false || item.ShowRow === 0) || [];
+            var moreBtns = (self.SysMenuModel.MoreBtns || []).filter(Boolean);
+            var moreBtnsOutTemplate = moreBtns.filter(isOutsideRowButton);
+            var moreBtnsInTemplate = moreBtns.filter(item => !isOutsideRowButton(item));
 
             //注意：这个result.Data可能是树形，  --2022-07-02
             for (let index = 0; index < firsrtData.length; index++) {

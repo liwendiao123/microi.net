@@ -1,5 +1,6 @@
 import {
     filterStandaloneListFields,
+    findListColumnForField,
     getModuleViewFieldNames,
     selectModuleView
 } from "../form-view-blocks/view-schema-runtime";
@@ -418,8 +419,7 @@ export default {
                 .filter(Boolean));
         },
         GetListColumnConfig(field) {
-            if (!field) return null;
-            return this.PresentationListColumns.find((column) => column.Field === field.Name || column.Field === field.AsName) || null;
+            return findListColumnForField(this.PresentationListColumns, field);
         },
         GetListColumnLines(field) {
             const config = this.GetListColumnConfig(field);

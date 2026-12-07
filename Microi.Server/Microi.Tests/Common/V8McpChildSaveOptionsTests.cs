@@ -57,4 +57,21 @@ public class V8McpChildSaveOptionsTests
         patch[name] = 2;
         Assert.Contains(name, V8McpLogic.NormalizeModuleFormToolbarFlags(patch));
     }
+
+    [Theory]
+    [InlineData("MobileRowEditPosition")]
+    [InlineData("MobileRowDeletePosition")]
+    public void MobileRowPositionsNormalizeAndPreserveOmittedSettings(string name)
+    {
+        var patch = new JObject { [name] = " outside ", ["MoreBtns"] = "[]" };
+        Assert.Empty(V8McpLogic.NormalizeMobileRowPositions(patch));
+        Assert.Equal("Outside", patch.Value<string>(name));
+        Assert.Equal("[]", patch.Value<string>("MoreBtns"));
+        Assert.Equal(2, patch.Count);
+        patch[name] = JValue.CreateNull();
+        Assert.Empty(V8McpLogic.NormalizeMobileRowPositions(patch));
+        Assert.Equal("More", patch.Value<string>(name));
+        patch[name] = true;
+        Assert.Contains(name, V8McpLogic.NormalizeMobileRowPositions(patch));
+    }
 }
