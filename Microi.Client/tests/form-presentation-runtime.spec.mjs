@@ -49,7 +49,7 @@ test("table tab position wins over compatibility config and missing positions de
         assert.equal(resolveFormPresentationConfig({ TabsPosition }, { SectionNavigationPosition: "Left" }).Navigation.Position, "top");
     }
     assert.equal(resolveFormPresentationConfig({ FormPresentationConfig: '{"Navigation":{"Position":"Bottom"}}' }).Navigation.Position, "bottom");
-    assert.equal(resolveFormPresentationConfig({ TabsPosition: "", FormPresentationConfig: '{"Navigation":{"Position":"Bottom"}}' }).Navigation.Position, "top");
+    assert.equal(resolveFormPresentationConfig({ TabsPosition: "", FormPresentationConfig: '{"Navigation":{"Position":"Bottom"}}' }).Navigation.Position, "bottom");
     assert.equal(resolveFormPresentationConfig({ FormPresentation: '{"Navigation":{"Position":""}}' }, { SectionNavigationPosition: "Right" }).Navigation.Position, "top");
 });
 

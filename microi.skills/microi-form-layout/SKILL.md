@@ -215,8 +215,8 @@ V8 事件中可用 `V8.HideFormTab('tabId')` / `V8.ShowFormTab('tabId')` / `V8.C
 ## 表级分组位置与样式回归
 
 表单属性的「分组标签位置」保存到 `diy_table.TabsPosition`。表格式、卡片式及 `FormSectionNavigation=Tabs`
-共享 `top`、`bottom`、`left`、`right` 四种方向，留空使用 `top`。表单自身的位置优先于历史模块
-`ViewSchema`。旧模型未返回 `TabsPosition` 时可沿用本表兼容 JSON 的有效位置。
+共享 `top`、`bottom`、`left`、`right` 四种方向。有效的物理字段优先，其次用本表兼容 JSON
+明确保存的方向。表单未配置位置时使用 `top`。历史模块 `ViewSchema` 曾保存的默认位置由表单属性接管。
 
 用 `microi_admin_table_data` 精确更新并回读 `diy_table.TabsPosition`，随后刷新表缓存并重新打开。
 浏览器验收比较导航与正文的实际位置、切换后的字段、四种说明与角标开关组合，以及手机横排。

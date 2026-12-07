@@ -160,7 +160,7 @@ test("表格式的分组页签和子表标题使用平台密度与主题", () =>
     const sideIcon = `${nav} .diy-form-section-nav__icon`;
     const foldHeader = `${scope} .diy-form-table-group > .field_CollapseGroup .diy-collapse-group .diy-collapse-group__header`;
     const frame = `${scope} .diy-form-table-fields::after`;
-    const childLabel = `${scope} .diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container:not(.hide-label) > .el-form-item__label`;
+    const childLabel = `${scope} .diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.el-form-item--label-top.is-field-container:not(.hide-label) > .el-form-item__label`;
     assert.deepEqual(declaration(path, nav, "border-radius"), ["0"]);
     assert.deepEqual(declaration(path, tab, "border"), ["0"]);
     assert.deepEqual(declaration(path, tab, "min-height"), ["var(--mci-ui-tab-height, 34px)", "var(--mci-touch-target, 44px)"]);

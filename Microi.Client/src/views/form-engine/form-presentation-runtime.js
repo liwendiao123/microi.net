@@ -327,11 +327,9 @@ export function resolveFormPresentationConfig(table, legacyConfig, presentationM
     merged.Sections = mergeSectionLists(legacy.Sections, tableConfig.Sections);
     const tableNavigation = normalizeNavigation(tableConfig);
     merged.Navigation = mergeRecords(normalizeNavigation(legacy), tableNavigation);
-    // 旧模块曾把默认 Left 写进 ViewSchema。已返回表级属性时，空值表示使用 top；
-    // 更早的表模型未返回该属性时，仍可读取同一张表自身的历史配置。
-    merged.Navigation.Position = normalizeTabPosition(table?.TabsPosition)
-        || (table?.TabsPosition === undefined ? tableNavigation.Position : undefined)
-        || "top";
+    // 旧模块曾把默认 Left 写进 ViewSchema。方向只读取本表；
+    // 旧表在表级 JSON 中明确选择的位置仍然有效。
+    merged.Navigation.Position = normalizeTabPosition(table?.TabsPosition) || tableNavigation.Position || "top";
     merged.Navigation.HideCount = normalizeBoolean(merged.Navigation.HideCount);
     merged.Navigation.HideBadge = normalizeBoolean(merged.Navigation.HideBadge);
     merged.SectionDescriptionMode = normalizeLayoutDescriptionMode(merged.SectionDescriptionMode);
