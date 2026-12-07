@@ -6,7 +6,9 @@ import { test } from 'node:test';
 const bash = process.platform === 'win32'
     ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(existsSync)
     : 'bash';
-const template = readFileSync(new URL('../../Microi.Panel/HostMaintenance/installer-functions.sh', import.meta.url), 'utf8');
+const installer = readFileSync(new URL('../../../数据库、案例、文档、资料/install-microi.sh', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const template = installer.match(/^# MICROI_DISK_GUARD_GENERATED_BEGIN\n([\s\S]*?)^# MICROI_DISK_GUARD_GENERATED_END/m)?.[1];
+assert.ok(template);
 assert.ok(bash);
 
 const fixture = `
@@ -29,6 +31,7 @@ docker() {
   printf 'executed %s\\n' "$*"
 }
 microi_disk_guard_active() { [[ "$SITUATION" == broken-service ]]; }
+microi_disk_guard_migrate_active() { return 0; }
 microi_disk_guard_connect() { return 1; }
 microi_install_disk_guard() { echo 'unexpected installation'; return 99; }
 curl() { echo 'unexpected download'; return 99; }

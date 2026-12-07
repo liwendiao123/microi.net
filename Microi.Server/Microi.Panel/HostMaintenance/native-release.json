@@ -1,0 +1,10 @@
+{
+  "linux-x64": {
+    "sha256": "68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0",
+    "url": "https://file.microi.net/itdos/install/host-disk-guard/68277d81cf3fa5e42b924d550c687f494d6b99e92f5a5b00eeee01b0b4215af0/202612/microi-disk-guard-linux-x64-01M98KAMMN18GNGSNKS0AFKDAT.bin"
+  },
+  "panel": {
+    "sha256": "7b4feec68c4eb86f7ae14201adc2c7814774771319fb2aff982b3b3e8f29445e",
+    "url": "https://file.microi.net/itdos/install/panel-native-disk-guard/7b4feec68c4eb86f7ae14201adc2c7814774771319fb2aff982b3b3e8f29445e/202612/install-microi-panel-01M98KRA1EFB90VPNKY5J1D023.sh"
+  }
+}

@@ -145,7 +145,7 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 
 #### 标准空库下载与租户标识
 
-Linux 核心安装和更新使用宿主自带工具检查 Docker 数据盘的可用空间和 inode，无需预装 Python 或 .NET。已运行的宿主磁盘维护服务会继续负责检查及镜像保护。独立运维面板和定时镜像回收使用各自的安装入口，启用现有维护服务需要可用的 Python 3.9+。
+Linux 核心安装和更新使用宿主自带工具检查 Docker 数据盘的可用空间和 inode。吾码独立宿主磁盘维护使用自包含的 .NET 可执行文件，目标机无需预装 Python 或 .NET。运维面板的独立认证防护有单独的运行要求。
 
 标准空数据库正文默认优先从 `hub.microi.net` 的当前已验证 NAS 副本下载，安装器先通过官方只读入口解析最新地址，并读取其 302 响应 JSON 正文中的 SHA-256 和大小进行校验；NAS 网络或完整性失败时使用官方 CDN 兜底。自定义 ZIP 仍直接使用客户指定文件。制作工具发布七种数据库包，不表示所有类型的一键安装均已开放；具体类型以当前安装器菜单为准。
 
@@ -3039,6 +3039,7 @@ Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `1
 
 新版安装器内置同一份宿主维护源码，不依赖业务 API 的定时任务。现有平台只安装磁盘维护时，
 在已核对的新版脚本目录执行 `sudo bash install-microi.sh --disk-guard-install`，不会进入数据库初始化。
+该命令也用于升级旧版宿主磁盘维护服务。新版直接沿用原 SQLite 账本、维护策略、历史镜像登记、操作保护和任务回执。验收失败时恢复原服务定义，保留原账本。宿主机先有 Docker 和 systemd，使用 `sudo /opt/microi-disk-guard/current/microi-disk-guard status` 核验服务版本及监测状态。
 常规安装、更新和镜像拉取复用 `microi-disk-guard.service` 的主机锁与容量预检；达到保护线先尝试
 原规则内的小批量回收，仍不足则停止本次客户端，不关闭数据库。外部 Watchtower 或手工 Docker 命令
 不会自动受该入口拦截，应迁移到面板更新流程并处理其它增长来源。
