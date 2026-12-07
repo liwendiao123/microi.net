@@ -1,0 +1,5 @@
+FROM node:24-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 util-linux \
+    && rm -rf /var/lib/apt/lists/*
+COPY host-disk-guard-linux.mjs /check.mjs
+ENTRYPOINT ["node", "/check.mjs", "/candidate/microi-disk-guard"]

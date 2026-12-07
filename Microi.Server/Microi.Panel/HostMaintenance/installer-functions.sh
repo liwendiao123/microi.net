@@ -12,10 +12,18 @@ microi_root_controlled_path() {
   done
 }
 
+microi_disk_guard_platform() {
+  case "$(uname -m)" in
+    x86_64|amd64) printf 'linux-x64\n' ;;
+    aarch64|arm64) printf 'linux-arm64\n' ;;
+    *) printf 'Microi：此 Linux 架构暂无宿主磁盘维护制品。\n' >&2; return 1 ;;
+  esac
+}
+
 microi_install_disk_guard() (
   set -e
   [ "$(id -u)" = 0 ] || { printf 'Microi：宿主维护安装需要 root。\n' >&2; exit 1; }
-  local base=/opt/microi-disk-guard stage selected='' candidate resolved mode
+  local base=/opt/microi-disk-guard stage candidate mode platform expected url artifact
   for candidate in / /opt "$base"; do
     [ ! -L "$candidate" ] || { printf 'Microi：维护安装路径不能是软链接。\n' >&2; exit 1; }
     if [ -e "$candidate" ]; then
@@ -24,49 +32,82 @@ microi_install_disk_guard() (
     fi
   done
   if [ -e "$base" ] && [ "$(stat -c %a "$base")" != 700 ]; then printf 'Microi：已有维护目录权限异常，保留现场。\n' >&2; exit 1; fi
-  for candidate in "${MICROI_INSTALL_DISK_GUARD_PYTHON:-}" /opt/microi-offline/runtime/usr/bin/python3 /opt/microi-panel-runtime-3.11.18-20261026/python/bin/python3 "$(command -v python3 || true)" "$base/python-3.11.18/python/bin/python3"; do
-    [ -n "$candidate" ] || continue
-    resolved=$(readlink -e -- "$candidate") || continue
-    if [[ "$resolved" =~ ^/[a-zA-Z0-9._+/.-]+$ ]] && [ -f "$resolved" ] && [ -x "$resolved" ] \
-      && microi_root_controlled_path "$resolved" \
-      && "$resolved" -I -B -c 'import sys,sqlite3,socket; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then
-      selected=$resolved
-      break
-    fi
-  done
-  if [ -z "$selected" ]; then
-    printf 'Microi：启用独立磁盘维护服务需要已有的、受 root 控制的 Python 3.9+。\n' >&2
-    exit 1
+  platform=$(microi_disk_guard_platform) || exit 1
+  case "$platform" in
+@@GUARD_RELEASE_CASES@@
+  esac
+  candidate="$base/releases/$expected/microi-disk-guard"
+  if [ ! -f "$candidate" ] && [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+    candidate="$MICROI_OFFLINE_ROOT/runtime/microi-disk-guard-$platform"
+    [ -f "$candidate" ] && [ ! -L "$candidate" ] \
+      || { printf 'Microi：经过校验的离线包缺少宿主磁盘维护制品，请使用新版离线包。\n' >&2; exit 1; }
   fi
   install -d -m 700 "$base" || exit 1
   stage=$(mktemp -d "$base/.source.XXXXXXXX") || exit 1
   trap 'case "$stage" in /opt/microi-disk-guard/.source.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac' EXIT
-  cat > "$stage/daemon.py" <<'MICROI_DISK_GUARD_DAEMON_SOURCE'
-@@DAEMON_SOURCE@@
-MICROI_DISK_GUARD_DAEMON_SOURCE
-  cat > "$stage/install.sh" <<'MICROI_DISK_GUARD_INSTALL_SOURCE'
+  artifact="$stage/microi-disk-guard"
+  if [ -f "$candidate" ]; then
+    if [ -z "${MICROI_OFFLINE_ROOT:-}" ] || [[ "$candidate" == "$base/"* ]]; then
+      microi_root_controlled_path "$candidate" || exit 1
+    fi
+    install -m 600 "$candidate" "$artifact" || exit 1
+  else
+    printf 'Microi：正在下载已固定摘要的 .NET 宿主磁盘维护制品（%s）。\n' "$platform"
+    curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --connect-timeout 12 --max-time 120 --retry 1 --max-filesize 33554432 "$url" -o "$artifact" \
+      || { printf 'Microi：无法下载宿主维护制品，原服务未切换。\n' >&2; exit 1; }
+  fi
+  [ "$(stat -c %s -- "$artifact")" -le 33554432 ] \
+    && printf '%s  %s\n' "$expected" "$artifact" | sha256sum -c --status \
+    || { printf 'Microi：宿主维护制品大小或摘要复核失败。\n' >&2; exit 1; }
+  cat > "$stage/install.sh" <<'MICROI_DISK_GUARD_INSTALL_SOURCE' || exit 1
 @@INSTALL_SOURCE@@
 MICROI_DISK_GUARD_INSTALL_SOURCE
-  chmod 600 "$stage/daemon.py" "$stage/install.sh"
-  bash "$stage/install.sh" --python "$selected"
+  bash "$stage/install.sh" --binary "$artifact" --sha256 "$expected"
 )
 
 microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
 }
 
+microi_disk_audit_mount() {
+  local state=/var/lib/microi-disk-guard directory
+  microi_root_controlled_path /var/lib || return 1
+  for directory in "$state" "$state/logs"; do
+    if [ -e "$directory" ] || [ -L "$directory" ]; then
+      if ! microi_root_controlled_path "$directory" \
+        || [ "$(LC_ALL=C stat -c '%F:%a' -- "$directory")" != directory:700 ]; then
+        printf 'Microi：宿主磁盘维护日志目录的归属或权限异常，保留现场。\n' >&2
+        return 1
+      fi
+    else
+      install -d -m 700 -- "$directory" || return 1
+    fi
+  done
+  cat <<'MICROI_DISK_AUDIT_MOUNT'
+      - type: bind
+        source: /var/lib/microi-disk-guard/logs
+        target: /app/host-disk-guard-logs
+        bind:
+          create_host_path: false
+MICROI_DISK_AUDIT_MOUNT
+}
+
 microi_disk_guard_connect() {
-  local daemon
+  local binary
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1
-  [ -f /opt/microi-disk-guard/python-path ] && [ ! -L /opt/microi-disk-guard/python-path ] || return 1
-  [ "$(stat -c %u:%a /opt/microi-disk-guard/python-path)" = 0:600 ] || return 1
-  MICROI_DISK_GUARD_PYTHON=$(cat /opt/microi-disk-guard/python-path) || return 1
-  [ -x "$MICROI_DISK_GUARD_PYTHON" ] && microi_root_controlled_path "$MICROI_DISK_GUARD_PYTHON" || return 1
-  daemon=$(readlink -e /opt/microi-disk-guard/current/daemon.py) || return 1
-  [[ "$daemon" =~ ^/opt/microi-disk-guard/releases/[a-f0-9]{64}/daemon\.py$ ]] \
-    && microi_root_controlled_path "$daemon" || return 1
-  MICROI_DISK_GUARD_DAEMON="$daemon"
-  "$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" status >/dev/null
+  binary=$(readlink -e /opt/microi-disk-guard/current/microi-disk-guard) || return 1
+  [[ "$binary" =~ ^/opt/microi-disk-guard/releases/([a-f0-9]{64})/microi-disk-guard$ ]] \
+    && [ -f "$binary" ] && [ -x "$binary" ] && microi_root_controlled_path "$binary" || return 1
+  "$binary" ready --expect-sha256 "${BASH_REMATCH[1]}" >/dev/null || return 1
+  MICROI_DISK_GUARD_BINARY="$binary"
+}
+
+microi_disk_guard_migrate_active() {
+  if microi_disk_guard_active && [ ! -e /opt/microi-disk-guard/current/microi-disk-guard ]; then
+    # 安装程序核对旧单元和发行归属，确认可回退后才会替换运行中的旧服务。
+    microi_install_disk_guard || return 1
+  fi
 }
 
 microi_check_disk_space() {
@@ -117,20 +158,27 @@ microi_disk_run() {
     "$@"
     return $?
   fi
-  if ! microi_disk_guard_connect; then
+  if ! microi_disk_guard_migrate_active || ! microi_disk_guard_connect; then
     printf 'Microi：现有宿主磁盘维护未就绪，保持原服务并停止新增下载/编排。\n' >&2
     return 1
   fi
   operation="install-$$-$(cat /proc/sys/kernel/random/uuid)"
-  pins=$("$MICROI_DISK_GUARD_PYTHON" -I -B -c 'import json,sys;print(json.dumps([x for x in sys.argv[1:] if x]))' "${API_IMAGE:-}" "${CLIENT_IMAGE:-}") || return 1
-  "$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" guarded \
+  pins='['
+  for argument in "${API_IMAGE:-}" "${CLIENT_IMAGE:-}"; do
+    [ -n "$argument" ] || continue
+    [[ "${#argument}" -le 500 && "$argument" =~ ^[a-zA-Z0-9./_:@-]+$ ]] || return 1
+    [ "$pins" = '[' ] || pins="$pins,"
+    pins="$pins\"$argument\""
+  done
+  pins="$pins]"
+  "$MICROI_DISK_GUARD_BINARY" guarded \
     --operation "$operation" --images "$pins" --required-bytes "$required_bytes" -- "$@"
 }
 
 microi_disk_enroll_existing() {
   local name role expected count=0
   if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then return 0; fi
-  microi_disk_guard_connect || return 1
+  microi_disk_guard_migrate_active && microi_disk_guard_connect || return 1
   for name in microi-install-api microi-install-client microi-install-database microi-install-mysql57 microi-install-mysql80 \
     microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17 microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
     if ! docker container inspect "$name" >/dev/null 2>&1; then continue; fi
@@ -139,7 +187,7 @@ microi_disk_enroll_existing() {
       microi-install-api) role=api; expected="${API_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}";;
       microi-install-client) role=web; expected="${CLIENT_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}";;
     esac
-    "$MICROI_DISK_GUARD_PYTHON" -I -B "$MICROI_DISK_GUARD_DAEMON" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
+    "$MICROI_DISK_GUARD_BINARY" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
     count=$((count+1))
   done
   printf 'Microi：本次按实际容器登记 %s 个维护对象；data 仅监测数据盘，数据库数据卷不参与清理。\n' "$count"

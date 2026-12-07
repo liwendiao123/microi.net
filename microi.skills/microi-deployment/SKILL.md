@@ -241,7 +241,8 @@ Windows 使用 Docker Desktop 的发布机，在整套测试前检查 `docker de
 - `docker image prune -a -f` 只处理未被任何容器引用的镜像，重复执行不会变成卷或构建缓存清理；带标签回滚镜像也可能被清除。不要将其直接写入客户定时任务。数据卷未引用不等于可删除，默认不自动执行 volume/system prune。
 - 安装器部署、宿主独立执行、面板管理同一策略；业务 API 不新增 Docker socket 或另一份主机清理调度。源码安装候选默认开启安全回收，仅限已登记的吾码 API/Web 历史镜像，保护停止容器引用、当前版本、至少两个不同历史版本及最近验证通过的回滚版本、预拉取目标、活动更新及恢复计划，默认连续未使用 7 天。删除前核对精确镜像 ID、引用、策略版本及共享维护锁，状态变化跳过，不强制删。
 - 容量不足先暂停新增拉取/更新并告警，不关闭数据库；拉取预检预算包含展开峰值、回滚、备份与安全余量，监测还须覆盖 inode。日志通过原编排轮转，不能直接删除 Docker 内部日志或数据库文件。默认不自动清理卷、停止容器、备份与其它项目资源；构建机缓存另行配置。
-- 实现事实源为 `Microi.Server/Microi.Panel/HostMaintenance`；`tools/sync-disk-guard-installer.mjs --check` 检查平台/独立面板安装器嵌入字节与原件一致。平台旧安装独立补装入口是 `install-microi.sh --disk-guard-install`，不进入数据库初始化。root 服务为 `microi-disk-guard.service`，账本在 `/var/lib/microi-disk-guard`；固定 root Unix socket 只向独立面板开放类型化维护动作，业务 API 不读取它。
+- 实现事实源为 `Microi.Server/Microi.Panel/HostMaintenance`；`tools/sync-disk-guard-installer.mjs --check` 核对平台和独立面板安装器嵌入的安装逻辑与固定制品。`install-microi.sh --disk-guard-install` 可独立启用或原位升级 .NET Native AOT 服务，保留 `/var/lib/microi-disk-guard/maintenance.sqlite3` 账本和已有启停状态。安装后回读 `microi-disk-guard ready --expect-sha256 <摘要>` 核对实际运行文件与最新监测。固定 root Unix socket 继续向独立面板提供类型化维护动作。
+- 主 API 通过 `/var/lib/microi-disk-guard/logs:/app/host-disk-guard-logs` 读写挂载接收宿主维护日志，写入主租户 MongoDB 系统日志的 `Microi.HostDiskGuard` 来源。未确认事件在挂载目录中保留，恢复后按原事件编号和时间补传。验收须分别回读实际挂载权限、MongoDB 故障留档和恢复去重。
 - 独立维护服务首次启用时，默认每 15 分钟监测、UTC+08:00 每天 03:00 清理、空间/inode 85% 预警与 90% 暂停下载、另留 5 GiB、闲置满 7 天。原策略与停止状态升级时保留。预检先尝试原规则内最多 8 个候选，再独立回读容量；仍不足保持原容器并阻止本次新增下载。外部 Watchtower/手工 Docker 不受本入口仲裁，不宣称能拦截所有宿主写入。
 - `data` 登记只监测实际可写绑定盘，不授予数据库镜像或卷删除权；API/Web 登记核对部署清单仓库和实际容器身份。首次历史候选只标为未验证，不冒充业务回滚验收。预拉取每服务只固定最新目标，失败/恢复中的操作保护不超时删除；处理原任务后使用固定 complete 入口释放。
 - systemd 的只读沙箱不能作为宿主只读盘证据：容量读取 statvfs，真实挂载标志从 PID 1 的 mountinfo 核对，不关闭隔离或进入宿主命名空间。控制 socket、FIFO 和设备节点不作为数据盘检查；普通绑定文件和目录继续监测，避免小型 /run tmpfs 触发数据盘 5 GiB 余量误报。真实 Linux 验收同时覆盖服务重启、面板停止后的自动任务、跨进程 flock、数据卷校验和非强制删除回读。
@@ -342,7 +343,7 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 - 未显式配置的 MySQL 业务池默认最大 100、最小 0，显式连接串优先；多个节点/租户、独立读写池、Quartz 与其它客户端须合计并保留管理员/备份/滚动发布余量。200 是否不足要看拒绝增量与总预算，大量 Sleep 不能证明泄漏，不默认杀连接、重启数据库或自动无限放大。
 - 固定格式为 `vYYYY-MM-DD HH:mm:ss`，使用 `Asia/Shanghai` 时间并精确到秒；禁止只写日期或沿用上一次修改时间。
 - 验收同时断言两处版本一致、格式正确，并以脚本实际启动输出为准；官网静态地址尚未发布新文件时，不能把本地版本误报为客户已经可下载。
-- 在线核心安装用宿主工具预检 Docker 数据盘的空间、inode 和可用挂载状态。有活跃独立维护服务时沿用原策略与镜像保护，服务连接异常时停止新增编排。核心安装无需宿主 Python 或 .NET，独立面板或显式启用定时维护时复用受 root 控制的已有 Python 3.9+，完整离线包使用自带工具。
+- 在线核心安装用宿主工具预检 Docker 数据盘的空间、inode 和挂载状态。磁盘定时维护使用固定摘要的自包含 .NET 制品，完整离线包将相同制品纳入校验清单。已有活跃服务沿用原策略与镜像保护，服务连接异常时停止新增编排。面板认证防护使用独立运行时。
 - 自定义大库恢复必须先读取 ZIP64 的 64 位尺寸，在 `/home` 核对实际暂存预算后校验 CRC 并只解压一次。导入使用同一份私有 SQL，保留原压缩包。MySQL 导入失败必须传递生产者和客户端错误，不得以 COMMIT 或最后一条命令的状态掩盖失败。大库验收核对真实 MySQL 的数据行、摘要及视图，不以小型空库代替。
 - 恢复旧数据库时，OCR、翻译等附加字段先出现不代表完整升级链已经成功。安装器必须先回读 `sys_config.ServerVersion` 达到本脚本最低版本并通过 API liveness/readiness，才能部署和配置附加能力；核心中间迁移失败或超时应失败关闭，禁止用部分字段就绪冒充整个平台升级成功，也禁止在升级事务仍执行时主动重启 API。
 - Compose v2 生成文件不再写顶层 `version`；所有模板直接以 `services:` 开始，避免 `the attribute version is obsolete` 告警。
