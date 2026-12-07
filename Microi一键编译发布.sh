@@ -128,6 +128,8 @@ fi
 # 不同步官方数据库资源；与正式发布相同，必须通过平台回归和最终混淆产物冒烟。
 MICROI_FULL_ONLY=false
 MICROI_COMPLETE_PLATFORM_RELEASE=false
+MICROI_GUANCE_RELEASE=false
+MICROI_GUANCE_PLAN_ONLY=false
 # 完整渠道不等于深度浏览器验收；普通发布只执行平台基础 C#/Node 与最终产物冒烟。
 # 显式参数决定扩展范围，避免继承其它测试进程的开关而意外拖长发布。
 MICROI_PLATFORM_FRONTEND_TESTS=false
@@ -152,6 +154,8 @@ if [ "${1:-}" = "--docker-only-hotfix" ]; then
 fi
 for _release_argument in "$@"; do
     case "$_release_argument" in
+        --guance-release) MICROI_GUANCE_RELEASE=true ;;
+        --guance-plan) MICROI_GUANCE_RELEASE=true; MICROI_GUANCE_PLAN_ONLY=true ;;
         --resume=*)
             [ -z "$MICROI_RELEASE_RESUME" ] || { echo "--resume 只能指定一次。" >&2; exit 1; }
             MICROI_RELEASE_RESUME="${_release_argument#--resume=}"
@@ -193,6 +197,26 @@ for _release_argument in "$@"; do
         exit 1
     fi
 done
+# 由分支自带的 Docker 配方识别观测云工作树，防止默认菜单误发到吾码主镜像。
+if [ -f "$(dirname "$0")/Microi.Server/Microi.net.Api/Dockerfile.guance" ]; then
+    MICROI_GUANCE_RELEASE=true
+fi
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+    for _release_argument in "$@"; do
+        case "$_release_argument" in
+            --guance-release|--guance-plan|--platform-release|--resume=*) ;;
+            *) echo "观测云工作树请使用 --guance-release、--guance-plan 或本模式的 --resume。" >&2; exit 1 ;;
+        esac
+    done
+    [ -f "$(dirname "$0")/Microi.Server/Microi.net.Api/Dockerfile.guance" ] \
+        || { echo "当前源码没有观测云 Docker 配方。" >&2; exit 1; }
+    MICROI_COMPLETE_PLATFORM_RELEASE=false
+    if [ "$MICROI_GUANCE_PLAN_ONLY" = true ]; then
+        cd "$(dirname "$0")"
+        node Microi.Server/tools/release-guance.mjs plan
+        exit $?
+    fi
+fi
 if [ "$MICROI_RELEASE_REPAIR_UNPUBLISHED" = true ] \
     && { [ -z "$MICROI_RELEASE_RESUME" ] || [ "$MICROI_RELEASE_REFREEZE_UNACCEPTED" = true ] || [ -n "$MICROI_RELEASE_RETARGET_VERSION" ] || [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ] || [ -n "$MICROI_RELEASE_CONTROL_PROOF" ] || [ "$MICROI_RELEASE_CREDENTIAL_DRY_RUN" = true ] || [ -n "$MICROI_RELEASE_REPAIR_NUGET_RESUME" ]; }; then
     echo "未上传候选修复必须沿原 --resume 执行，不能叠加重冻、改版或复用控制证明。" >&2; exit 1
@@ -233,6 +257,9 @@ export MICROI_RELEASE_TEST_POLICY=PlatformRelease
 if [ "$MICROI_FULL_ONLY" = true ]; then
     export MICROI_RELEASE_TEST_POLICY=Full
 fi
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+    export MICROI_RELEASE_TEST_POLICY=Guance
+fi
 
 # 从交互选项完成开始计时，所有重任务共用同一个 30 分钟目标；超过目标仍继续发布。
 # 保留 DEADLINE 变量名兼容时序回执，但它仅用于衡量耗时，不能中止命令或改写真实退出码。
@@ -248,6 +275,10 @@ check_release_budget() {
     return 0
 }
 verify_release_coordination() {
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        node Microi.Server/tools/release-guance.mjs upstream
+        return $?
+    fi
     [ -z "${RELEASE_COORDINATION_CHANNELS[0]:-}" ] && return 0
     local _coordination_args=("$@")
     if [ -n "$MICROI_RELEASE_SESSION" ]; then
@@ -274,6 +305,7 @@ run_release_command() {
 
 # Windows (Git Bash) 下：显式自动入口不等待回车；菜单发布仍保留退出暂停。此注释也是原生函数回归夹具的稳定截取边界。
 MICROI_SKIP_EXIT_PAUSE=$MICROI_COMPLETE_PLATFORM_RELEASE
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then MICROI_SKIP_EXIT_PAUSE=true; fi
 MICROI_ACTIVE_BUILD_PID=""
 MICROI_ACTIVE_GUARD_PID_FILE=""
 MICROI_RELEASE_LOCK_HELD=false
@@ -868,10 +900,13 @@ print_success "解决方案: $(basename "$SLN_FILE")"
 
 # NuGet 配置
 CONFIG_FILE="Microi一键编译发布配置.json"
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then CONFIG_FILE="${MICROI_RELEASE_CONFIG_FILE:-$CONFIG_FILE}"; fi
 HAS_NUGET=false
 if [ -f "$CONFIG_FILE" ]; then
     # 私有密钥仅在受信任的 Node 上传进程中读取；shell 不持有、也不作为子进程参数。
-    if node Microi.Server/tools/secure-nuget-push.mjs probe "$CONFIG_FILE" >/dev/null; then
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        print_info "观测云发布使用 Docker 仓库配置"
+    elif node Microi.Server/tools/secure-nuget-push.mjs probe "$CONFIG_FILE" >/dev/null; then
         HAS_NUGET=true
         print_success "NuGet 配置: 已校验（私有密钥由安全推送进程读取）"
     else
@@ -961,14 +996,17 @@ else
     NEXT_VERSION="$DEFAULT_INCREMENTED_VERSION"
 fi
 echo -e "  当前版本: ${BOLD}${CURRENT_VERSION}${NC}"
-if [ "$REUSE_CURRENT_VERSION" = true ]; then
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+    NEXT_VERSION="$CURRENT_VERSION"
+    echo -e "  观测云标签版本: ${BOLD}${GREEN}v${NEXT_VERSION}${NC}"
+elif [ "$REUSE_CURRENT_VERSION" = true ]; then
     echo -e "  局部入口默认版本: ${BOLD}${GREEN}${NEXT_VERSION}${NC}（HEAD=${HEAD_VERSION}；完整发布默认使用 ${DEFAULT_INCREMENTED_VERSION}）"
 else
     echo -e "  默认版本: ${BOLD}${GREEN}${NEXT_VERSION}${NC}（自动递增）"
 fi
 
 echo ""
-if [ "$MICROI_FULL_ONLY" = true ]; then
+if [ "$MICROI_FULL_ONLY" = true ] || [ "$MICROI_GUANCE_RELEASE" = true ]; then
     _version_input="$CURRENT_VERSION"
 elif [ -n "$MICROI_REQUESTED_RELEASE_VERSION" ]; then
     _version_input="$MICROI_REQUESTED_RELEASE_VERSION"
@@ -1012,7 +1050,9 @@ fi
     echo "    5) 仅推送Docker镜像（跳过编译，直接使用已有产物推送）"
     echo "    6) 只编译和推送【官方网站文档】"
     echo ""
-    if [ "$MICROI_FULL_ONLY" = true ]; then
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        DEPLOY_MODE=9
+    elif [ "$MICROI_FULL_ONLY" = true ]; then
         DEPLOY_MODE=7
     elif [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
         DEPLOY_MODE=8
@@ -1024,6 +1064,7 @@ fi
         1|2|3|4|5|6) ;;
         7) [ "$MICROI_FULL_ONLY" = true ] || print_fail "Full 专用入口必须显式使用 --full-only" ;;
         8) MICROI_COMPLETE_PLATFORM_RELEASE=true ;;
+        9) [ "$MICROI_GUANCE_RELEASE" = true ] || print_fail "请显式使用 --guance-release" ;;
         *) print_fail "无效选项: $DEPLOY_MODE（仅支持 1/2/3/4/5/6/8）" ;;
     esac
 
@@ -1082,6 +1123,12 @@ case "$DEPLOY_MODE" in
         ;;
     6)  # 只编译和推送官方网站文档（由后续专属块处理）
         ;;
+    9)
+        [ "$HAS_CLIENT" = true ] && [ "$HAS_DOCKER" = true ] || print_fail "观测云发布需要 Web 源码和 Docker 仓库配置。"
+        [ -z "$MICROI_REQUESTED_RELEASE_VERSION" ] || [ "$MICROI_REQUESTED_RELEASE_VERSION" = "$CURRENT_VERSION" ] \
+            || print_fail "原观测云会话的版本与当前合并源码不一致。"
+        BUILD_BACKEND=true; PUBLISH_BACKEND=true; BUILD_CLIENT=true; PUSH_DOCKER=true
+        ;;
 esac
 
 # 确定最终版本号
@@ -1118,7 +1165,11 @@ fi
 SELECTED_API_PLANS=()
 SELECTED_CLIENT_PLANS=()
 
-if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+    _guance_plans=$(node Microi.Server/tools/release-guance.mjs plans) || print_fail "观测云版本或镜像方案无效。"
+    SELECTED_API_PLANS+=("${_guance_plans%%$'\n'*}")
+    SELECTED_CLIENT_PLANS+=("${_guance_plans#*$'\n'}")
+elif [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     # 正式版本标签是渠道身份，不能把仅测试方案当作 API/PC 正式发布；沿用同一方案的全部别名。
     for plan in "${DOCKER_PLANS[@]}"; do
         _type=$(echo "$plan" | cut -d'|' -f2)
@@ -1189,7 +1240,7 @@ fi
 PUBLISH_DOC=false
 if [ "$DEPLOY_MODE" = "6" ] || [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     PUBLISH_DOC=true
-elif [ "$MICROI_FULL_ONLY" != true ] && [ -d "microi.doc" ]; then
+elif [ "$MICROI_FULL_ONLY" != true ] && [ "$MICROI_GUANCE_RELEASE" != true ] && [ -d "microi.doc" ]; then
     echo ""
     echo -e "  ${BOLD}【官方网站文档】${NC}"
     echo "    是否同时发布官方网站文档（构建 VitePress 并推送 Docker 镜像）？"
@@ -1219,7 +1270,7 @@ if [ "$BUILD_CLIENT" = true ]; then
             echo "    默认仅生成现代版；只有明确仍需 Chrome 49 的客户环境才启用 legacy。"
             echo "    0) 仅现代版（默认，推荐）"
             echo "    1) 现代版 + Chrome 49 legacy（显著延长构建）"
-            if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+            if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] || [ "$MICROI_GUANCE_RELEASE" = true ]; then
                 _legacy_choice=0
             else
                 read -r -p "  请输入选项 [0/1，直接回车=0]: " _legacy_choice || _legacy_choice=""
@@ -1253,13 +1304,16 @@ if [ "$MICROI_DOCKER_ONLY_HOTFIX" = true ]; then
     SKIP_NUGET_REQUESTED=true
     print_info "同版本 Docker 热修复：版本保持 ${VERSION}，只发布 Docker，不写官方应用源。"
 fi
-_mode_names=(" " "只编译前端和后端" "只发布后端" "只发布前端" "发布前端和后端" "仅推送Docker镜像" "只编译和推送官方网站文档" "只执行完整 Full（不构建发行物、不上传）" "完整正式发布：NuGet + API/PC Docker + 官网")
+_mode_names=(" " "只编译前端和后端" "只发布后端" "只发布前端" "发布前端和后端" "仅推送Docker镜像" "只编译和推送官方网站文档" "只执行完整 Full（不构建发行物、不上传）" "完整正式发布：NuGet + API/PC Docker + 官网" "观测云 API/Web 镜像发布")
 echo ""
 echo -e "  ${BOLD}════════════════════════════════════════════════════════${NC}"
 echo -e "  ${BOLD}✅ 选择完毕，即将开始全自动执行${NC}"
 echo -e "  ${BOLD}════════════════════════════════════════════════════════${NC}"
 echo ""
 echo -e "  发布模式: ${BOLD}${_mode_names[$DEPLOY_MODE]}${NC}"
+if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+    print_info "观测云验收范围：API/Web 编译、加密后 API 冒烟、Web HTTP 冒烟及镜像摘要回读。"
+fi
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
     print_info "默认验收：基础 Microi.Tests + 吾码前端 Node 测试 + 接口检查 + 最终产物启动运行与冒烟。"
     if [ "$MICROI_PLATFORM_FRONTEND_TESTS" = true ]; then
@@ -1332,10 +1386,11 @@ if [ "$MICROI_FULL_ONLY" != true ]; then
     print_info "普通发布耗时目标 30 分钟；超过后告警并继续，阶段耗时记录: $MICROI_RELEASE_TIMING_FILE"
 fi
 
-if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] || [ "$MICROI_GUANCE_RELEASE" = true ]; then
     # 仅摘要配置与渠道，不把 ApiKey/DockerPassword 等秘密写入会话或命令行。
     _session_config_hash=$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"))' "$CONFIG_FILE")
     _session_plan="$_session_config_hash|$VERSION|${SELECTED_API_PLANS[*]}|${SELECTED_CLIENT_PLANS[*]}|$PUBLISH_DOC|$MICROI_PLATFORM_FRONTEND_TESTS|$CLIENT_BUILD_OUTPUT_LABEL"
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then _session_plan+="|Guance"; fi
     if [ -n "$MICROI_RELEASE_RESUME" ]; then
         if [ -n "$MICROI_RELEASE_RETARGET_VERSION" ]; then
             # 已封存内部阶段只可在官方 NuGet 确认碰撞且尚未进入上传时归档顺延。
@@ -1389,7 +1444,8 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
 fi
 
 # 隔离工作树复用显式指定的私有测试配置，先核验路径与归属，再占用 API、PC 和官网发行锁。
-if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ]; then
+if { [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] || [ "$MICROI_GUANCE_RELEASE" = true ]; } \
+    && [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ]; then
     node Microi.Server/tools/platform-release-runtime.mjs profile-preflight "$PWD" "${MICROI_PLATFORM_RELEASE_PROFILE:-}" \
         || print_fail "本机发行配置预检失败。隔离工作树请将 MICROI_PLATFORM_RELEASE_PROFILE 指向主工作区已授权的私有 profile.json。"
 fi
@@ -1428,6 +1484,7 @@ fi
 # 合并发布先验证官网已有门禁，避免平台渠道已上传才发现官网源码尚未成为可发布候选。
 if [ -z "${MICROI_PLATFORM_RUNTIME_CONTROL:-}" ] \
     && { [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] \
+        || [ "$MICROI_GUANCE_RELEASE" = true ] \
         || { [ "$BUILD_BACKEND" = true ] && [ -n "${MICROI_PLATFORM_RELEASE_PROFILE:-}" ]; }; }; then
     print_phase "加载已授权的本机发布环境"
     if ! MICROI_PLATFORM_RUNTIME_OWNED_CONTROL=$(run_release_command node Microi.Server/tools/platform-release-runtime.mjs start \
@@ -1544,7 +1601,7 @@ fi
 
 # 先把官网三方合并和包版本推进完成，再冻结并测试最终正文；否则测试后自动
 # 升版会使已验收候选失效。此阶段只准备本地文件，不写官网或共同基线。
-if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && [ "$MICROI_FULL_ONLY" != true ] && [ -z "${_resume_candidate:-}" ]; then
+if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && [ "$MICROI_GUANCE_RELEASE" != true ] && [ "$MICROI_FULL_ONLY" != true ] && [ -z "${_resume_candidate:-}" ]; then
     print_phase "准备官方应用资源发布候选（仅本地合并）"
     if ! run_release_command node Microi.Server/OfficialApplications/Resource/refresh-resources.mjs --prepare-candidate --allow-verified-offline; then
         print_fail "官方应用资源候选准备失败；尚未开始整套测试或写入官网，请先解决资源合并问题。"
@@ -1599,7 +1656,11 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_
     if ! run_release_command node Microi.Server/OfficialApplications/Resource/prepare-platform-service-dist.mjs; then
         print_fail "内置平台服务产物与当前源码不一致；请完成其构建及内嵌更新后重新发布。"
     fi
-    print_phase "发布前 ${MICROI_RELEASE_TEST_POLICY} 自动化测试（失败即停止）"
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        print_phase "冻结观测云编译与冒烟候选"
+    else
+        print_phase "发布前 ${MICROI_RELEASE_TEST_POLICY} 自动化测试（失败即停止）"
+    fi
     MICROI_RELEASE_CANDIDATE="$MICROI_RELEASE_GATE_DIR/candidate-$(date +%Y%m%d-%H%M%S)-$$.json"
     if is_windows_shell; then MICROI_RELEASE_CANDIDATE=$(cygpath -m "$MICROI_RELEASE_CANDIDATE"); fi
     export MICROI_RELEASE_CANDIDATE
@@ -1610,6 +1671,7 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_
         node "$MICROI_RELEASE_SESSION_TOOL" bind "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_CANDIDATE" "$CLIENT_VERSION" || print_fail "无法绑定冻结候选。"
     fi
     fi
+    if [ "$MICROI_GUANCE_RELEASE" != true ]; then
     if release_stage_needed tests; then
     if command -v pwsh >/dev/null 2>&1; then
         _test_powershell="pwsh"
@@ -1665,6 +1727,7 @@ if [ "$MICROI_FULL_ONLY" = true ] || [ "$PUBLISH_BACKEND" = true ] || [ "$BUILD_
         MICROI_RELEASE_TEST_RECEIPT=$(node "$MICROI_RELEASE_SESSION_TOOL" get "$MICROI_RELEASE_SESSION" tests) || print_fail "缺少原始测试回执。"
         if is_windows_shell; then MICROI_RELEASE_TEST_RECEIPT=$(cygpath -m "$MICROI_RELEASE_TEST_RECEIPT"); fi
         export MICROI_RELEASE_TEST_RECEIPT
+    fi
     fi
 fi
 
@@ -1724,7 +1787,7 @@ publish_resources_with_readback() {
 # 常规流程会同步并写回 iTdos；正式发布可显式延后官方应用写回，先完成平台渠道。
 # 延后模式要求发布前已完成只读三方预合并，渠道成功后再按远端哈希并发保护写回。
 MICROI_RELEASE_RESOURCES_PENDING=false
-if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && release_stage_needed resources; then
+if [ "$PUBLISH_BACKEND" = true ] && [ "$MICROI_DOCKER_ONLY_HOTFIX" != true ] && [ "$MICROI_GUANCE_RELEASE" != true ] && release_stage_needed resources; then
     print_phase "同步 iTdos 官网与后端内置升级资源"
     if ! command -v node >/dev/null 2>&1; then
         print_fail "未找到 Node.js，无法执行升级资源三方同步"
@@ -1763,6 +1826,10 @@ if [ "$BUILD_CLIENT" = true ] && release_stage_needed client; then
     cd ..
     echo ""
     print_success "前端编译成功"
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        run_release_command node Microi.Server/tools/release-guance.mjs smoke-web "$MICROI_RELEASE_GATE_DIR/web-smoke.json" \
+            || print_fail "观测云 Web 冒烟失败。"
+    fi
     if [ -n "$MICROI_RELEASE_SESSION" ]; then
         node "$MICROI_RELEASE_SESSION_TOOL" seal-tree "$MICROI_RELEASE_SESSION" client "$PWD/Microi.Client/bin/Release/dist" || print_fail "无法保存前端构建证据。"
     fi
@@ -1781,13 +1848,15 @@ if release_stage_needed backend; then
 # ─── 阶段（条件）: 编译后端解决方案 ──────────────────────
 if [ "$BUILD_BACKEND" = true ]; then
     print_phase "编译后端解决方案"
+    BACKEND_BUILD_INPUT="$SLN_FILE"
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then BACKEND_BUILD_INPUT="Microi.Server/Microi.net.Api/Microi.net.Api.csproj"; fi
 
     # Microi.net 是可独立发布的私有源码子仓，当它不在主解决方案项目清单中时，
     # 只通过 ProjectReference 参与解决方案编译可能仅刷新 Debug 输出。发布和打包会读取
     # bin/Release，所以必须先显式生成同版本 Release DLL，避免 API 引用新版本而发布物
     # 夹带旧 DLL。这里不改变类库 TFM，仅固定发布配置。
     _MICROI_NET_PROJECT="Microi.Server/Microi.net/Microi.net.csproj"
-    if [ -f "$_MICROI_NET_PROJECT" ]; then
+    if [ -f "$_MICROI_NET_PROJECT" ] && [ "$MICROI_GUANCE_RELEASE" != true ]; then
         print_step "显式编译 Microi.net Release 产物（防止子仓误用 Debug/旧版本 DLL）..."
         echo ""
         if ! run_release_command dotnet build "$_MICROI_NET_PROJECT" -c Release --no-incremental $_BUILD_EXTRA_ARGS -p:GeneratePackageOnBuild=false; then
@@ -1797,11 +1866,11 @@ if [ "$BUILD_BACKEND" = true ]; then
         echo ""
     fi
 
-    print_step "dotnet build $(basename "$SLN_FILE") -c Release --no-incremental $_BUILD_EXTRA_ARGS -p:GeneratePackageOnBuild=false -p:ShouldUnsetParentConfigurationAndPlatform=false"
+    print_step "dotnet build $(basename "$BACKEND_BUILD_INPUT") -c Release --no-incremental $_BUILD_EXTRA_ARGS -p:GeneratePackageOnBuild=false -p:ShouldUnsetParentConfigurationAndPlatform=false"
     echo ""
     _BUILD_LOG="$(mktemp "$MICROI_RELEASE_SCRATCH/build.XXXXXX.log")"
     # 方案外的 NPOI 等引用同样必须产出 Release，不能被 SDK 回退成 Debug。
-    if ! run_release_command dotnet build "$SLN_FILE" -c Release --no-incremental $_BUILD_EXTRA_ARGS -p:GeneratePackageOnBuild=false -p:ShouldUnsetParentConfigurationAndPlatform=false 2>&1 | tee "$_BUILD_LOG"; then
+    if ! run_release_command dotnet build "$BACKEND_BUILD_INPUT" -c Release --no-incremental $_BUILD_EXTRA_ARGS -p:GeneratePackageOnBuild=false -p:ShouldUnsetParentConfigurationAndPlatform=false 2>&1 | tee "$_BUILD_LOG"; then
         echo ""
         echo -e "  ${RED}───── 编译错误摘要（最后30行）─────${NC}"
         grep -E "error |Error |FAILED" "$_BUILD_LOG" 2>/dev/null | tail -20 || tail -30 "$_BUILD_LOG"
@@ -2178,9 +2247,13 @@ fi
 
 if [ -n "$MICROI_RELEASE_SESSION" ] && [ "$PUBLISH_BACKEND" = true ]; then
     run_release_command node Microi.Server/tools/release-artifact.mjs capture api "$MICROI_RELEASE_CANDIDATE" "$MICROI_RELEASE_GATE_DIR/api-artifact.json" || print_fail "最终后端制品未通过绑定核验。"
-    _backend_packages="$MICROI_RELEASE_GATE_DIR/backend-packages.nul"
-    find Microi.Server -path "*/bin/Release/*.$VERSION.nupkg" -not -name "*.symbols.nupkg" -print0 > "$_backend_packages"
-    node "$MICROI_RELEASE_SESSION_TOOL" seal-backend "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_GATE_DIR/api-artifact.json" "$_backend_packages" || print_fail "后端制品断点保存失败。"
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        release_stage_seal backend "$MICROI_RELEASE_GATE_DIR/api-artifact.json"
+    else
+        _backend_packages="$MICROI_RELEASE_GATE_DIR/backend-packages.nul"
+        find Microi.Server -path "*/bin/Release/*.$VERSION.nupkg" -not -name "*.symbols.nupkg" -print0 > "$_backend_packages"
+        node "$MICROI_RELEASE_SESSION_TOOL" seal-backend "$MICROI_RELEASE_SESSION" "$MICROI_RELEASE_GATE_DIR/api-artifact.json" "$_backend_packages" || print_fail "后端制品断点保存失败。"
+    fi
 fi
 else
     run_release_command node Microi.Server/tools/release-artifact.mjs verify api "$MICROI_RELEASE_CANDIDATE" "$MICROI_RELEASE_GATE_DIR/api-artifact.json" || print_fail "已完成后端制品发生变化。"
@@ -2431,6 +2504,7 @@ build_loaded_release_image() {
 docker_push_plan() {
     local plan="$1"
     local version="$2"
+    local stage="${3:-all}"
     local plan_name=$(echo "$plan" | cut -d'|' -f1)
     local plan_type=$(echo "$plan" | cut -d'|' -f2)
     local local_image=$(echo "$plan" | cut -d'|' -f3)
@@ -2503,7 +2577,7 @@ docker_push_plan() {
     fi
     local_image="$RELEASE_IMAGE_BUILT_ID"
     fi
-    if [ "$plan_type" = "client" ]; then
+    if [ "$plan_type" = "client" ] && { [ "$stage" = all ] || [ "$stage" = prepare ]; }; then
         # docker-container 驱动默认可成功退出但只产出缓存。先解析真实本地 ID，
         # 再逐文件核对镜像，避免给残留的同名镜像写断点或打远端标签。
         [[ "$local_image" =~ ^sha256:[a-f0-9]{64}$ ]] || print_fail "PC 镜像 ID 格式错误。"
@@ -2517,17 +2591,28 @@ docker_push_plan() {
     # 固定版本标签在任何 latest 推送之前先全量核对；不能覆盖另一候选。
     local collision_receipt="$MICROI_RELEASE_GATE_DIR/${plan_type}-remote-${version}-${RANDOM}-${RANDOM}.json"
     run_release_command node Microi.Server/tools/release-remote-collision.mjs docker-baseline "$local_image" "${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}" "$remote_images" "$version" "$collision_receipt" || print_fail "Docker 固定版本标签已被不同候选占用或远端状态未知；禁止推送。"
+    local _image_encryption_receipt=""
+    if [ "$HAS_ENCRYPT" = true ]; then _image_encryption_receipt="$MICROI_ENCRYPTION_RECEIPT"; fi
+    if [ "$stage" = prepare ]; then
+        if [ "$plan_type" = api ]; then
+            run_release_command node Microi.Server/tools/release-guance.mjs inspect-api "$local_image" \
+                || print_fail "观测云 API 镜像缺少正确的 Tracer 配置。"
+            run_release_command node Microi.Server/tools/release-image-verification.mjs "$local_image" "$PUBLISH_DIR" "$MICROI_RELEASE_WORKSPACE/Microi.Server/Microi.net.Api/appsettings.json" "$_image_encryption_receipt" "$MICROI_RELEASE_SESSION" \
+                || print_fail "观测云 API 镜像未通过配置与加密产物校验。"
+        fi
+        return 0
+    fi
 
     # 推送每个远程镜像
     IFS=',' read -ra _images <<< "$remote_images"
     local _published_index=0 _published_receipt
     for _img_tag in "${_images[@]}"; do
+        if [ "$stage" = version ] && [[ "$_img_tag" != *':{version}' ]]; then continue; fi
+        if [ "$stage" = latest ] && [[ "$_img_tag" != *':{latest}' ]]; then continue; fi
         if ! run_release_command node Microi.Server/tools/release-artifact.mjs verify "$plan_type" "$MICROI_RELEASE_CANDIDATE" "$receipt"; then
             print_fail "镜像推送前源码或产物发生漂移；已停止推送。"
         fi
         if [ "$plan_type" = "api" ]; then
-            local _image_encryption_receipt=""
-            if [ "$HAS_ENCRYPT" = true ]; then _image_encryption_receipt="$MICROI_ENCRYPTION_RECEIPT"; fi
             # 同一会话按真实 ImageID/configId/模板与加密证据复用静态校验；每个远端标签仍独立回读。
             run_release_command node Microi.Server/tools/release-image-verification.mjs "$local_image" "$PUBLISH_DIR" "$MICROI_RELEASE_WORKSPACE/Microi.Server/Microi.net.Api/appsettings.json" "$_image_encryption_receipt" "$MICROI_RELEASE_SESSION" || print_fail "实际 API 镜像配置或闭源 DLL 与本次静态验证证据不符；禁止上传。"
         fi
@@ -2617,9 +2702,19 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
         print_fail "检测到 Microi.net/Microi.AI/Microi.MCP/Microi.WorkFlow/Microi.Vision 源码但 DLL 未加密，禁止推送未加密的 Docker 镜像！"
     fi
 
+    if [ "$MICROI_GUANCE_RELEASE" = true ]; then
+        # 先验收 API 和 Web，再让下方发布循环处理这一对已校验的镜像。
+        docker_push_plan "${SELECTED_API_PLANS[0]}" "$VERSION" prepare
+        docker_push_plan "${SELECTED_CLIENT_PLANS[0]}" "$VERSION" prepare
+    fi
+
     # 推送后端 Docker
     for _plan in "${SELECTED_API_PLANS[@]}"; do
-        docker_push_plan "$_plan" "$VERSION"
+        if [ "${MICROI_GUANCE_RELEASE:-false}" = true ]; then
+            docker_push_plan "$_plan" "$VERSION" version
+        else
+            docker_push_plan "$_plan" "$VERSION"
+        fi
     done
 
     # 推送前端 Docker
@@ -2627,8 +2722,16 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
         print_divider
     fi
     for _plan in "${SELECTED_CLIENT_PLANS[@]}"; do
-        docker_push_plan "$_plan" "$CLIENT_VERSION"
+        if [ "${MICROI_GUANCE_RELEASE:-false}" = true ]; then
+            docker_push_plan "$_plan" "$CLIENT_VERSION" version
+        else
+            docker_push_plan "$_plan" "$CLIENT_VERSION"
+        fi
     done
+    if [ "${MICROI_GUANCE_RELEASE:-false}" = true ]; then
+        docker_push_plan "${SELECTED_API_PLANS[0]}" "$VERSION" latest
+        docker_push_plan "${SELECTED_CLIENT_PLANS[0]}" "$CLIENT_VERSION" latest
+    fi
 fi
 
 # ─── 阶段（条件）: 发布官方网站文档 ──────────────────────
@@ -2774,13 +2877,12 @@ ELAPSED=$((END_TIME - START_TIME))
 MINUTES=$((ELAPSED / 60))
 SECONDS_REMAIN=$((ELAPSED % 60))
 
-_mode_names_final=(" " "只编译前端和后端" "只发布后端" "只发布前端" "发布前端和后端" "仅推送Docker镜像" "只编译和推送官方网站文档")
 echo ""
 echo -e "${BOLD}${GREEN}╔══════════════════════════════════════════════════════════════╗${NC}"
 printf "${BOLD}${GREEN}║${NC}  ${BOLD}${GREEN}🎉 全部完成！%-46s${NC}${BOLD}${GREEN}║${NC}\n" ""
 echo -e "${BOLD}${GREEN}╚══════════════════════════════════════════════════════════════╝${NC}"
 echo ""
-echo -e "  发布模式: ${BOLD}${_mode_names_final[$DEPLOY_MODE]}${NC}"
+echo -e "  发布模式: ${BOLD}${_mode_names[$DEPLOY_MODE]}${NC}"
 if [ "$BUMP_VERSION" = true ]; then
     if [ "$CURRENT_VERSION" = "$VERSION" ]; then
         echo -e "  版本号:   ${BOLD}${GREEN}${VERSION}${NC}（继续当前未提交版本）"

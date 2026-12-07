@@ -76,6 +76,19 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ## 发布测试范围
 
+### 观测云分支镜像发布
+
+将 Gitee `master` 合并到 `feature/master-guance-tracer`，保留该分支的 Tracer 配方和既有提交。
+在已推送的观测云候选中执行 `bash Microi一键编译发布.sh --guance-release`。也可以先用
+`--guance-plan` 查看标签。API 和 Web 版本以合并源码中一致的 `MicroiNetVersion` 和
+`Microi.Client/package.json` 为准。本通道执行 API/Web 编译、最终 DLL 加密和 API 冒烟、
+Web 首页与入口脚本 HTTP 冒烟，并校验实际镜像。平台全量自动化测试属于普通平台渠道。
+
+目标限定为 `microi-api-guance` 和 `microi-web-guance`。两份镜像均校验通过后先推送
+`v<吾码统一版本>` 并回读摘要，再更新和回读各自的 `latest`。隔离目录可通过
+`MICROI_RELEASE_CONFIG_FILE` 引用现有私有镜像配置，并通过已授权的
+`MICROI_PLATFORM_RELEASE_PROFILE` 复用冒烟依赖。续发使用原 `--resume` 会话。
+
 ### 同批任务等待与发布防回退（强制）
 
 本节适用于共用吾码发行渠道或构建输入的任务，涵盖平台源码、内置微服务、MCP、Skills、应用和官网。即使各任务在不同 Git 工作树开发，也要从同一主工作区 `.tmp/microi-release-coordination/` 读写共享记录。独立产品和租户任务按实际影响范围参与。

@@ -82,17 +82,26 @@ export async function snapshotCandidate(root=workspace,repos=repositories,option
  const policy=options.testPolicy??'Full';
  // 只读取当前发行工作区的范围；隔离测试仓库不得继承宿主的发布选择。
  const includeDocumentation=options.includeDocumentation??(path.resolve(root)===workspace&&process.env.MICROI_RELEASE_INCLUDE_DOCUMENTATION==='true');
- if(!['Full','PlatformRelease'].includes(policy))throw Error('Unknown candidate test policy');
+ if(!['Full','PlatformRelease','Guance'].includes(policy))throw Error('Unknown candidate test policy');
+ if(policy==='Guance'&&includeDocumentation)throw Error('The Guance release only builds API and Web images');
  const independentProduct=name=>/^(?:Microi\.Agent|Microi\.Code)(?:\/|$)/i.test(name.replaceAll('\\','/'));
  const files={};
+ const sourceRepositories={};
  for(const repository of repos){
   // Agent/Code 有独立发行入口；平台发行不要求这些仓库存在，也不冻结它们的变更。
-  if(policy==='PlatformRelease'&&independentProduct(repository))continue;
+  if(policy!=='Full'&&independentProduct(repository))continue;
   const cwd=path.resolve(root,repository);
-  const names=execFileSync('git',['ls-files','--cached','--others','--exclude-standard','-z'],{cwd,encoding:'utf8',maxBuffer:32*1024*1024}).split('\0').filter(Boolean);
+  const git=args=>execFileSync('git',args,{cwd,encoding:'utf8',maxBuffer:32*1024*1024,windowsHide:true}).trimEnd();
+  if(policy==='Guance'&&repository!=='.'&&path.resolve(git(['rev-parse','--show-toplevel']))!==cwd)
+   throw Error(`Missing dedicated Guance build repository: ${repository}`);
+  if(policy==='Guance'&&repository!=='.'){
+   if(git(['status','--porcelain','--untracked-files=normal']))throw Error(`Uncommitted Guance build input: ${repository}`);
+   sourceRepositories[repository]=git(['rev-parse','HEAD']);
+  }
+  const names=git(['ls-files','--cached','--others','--exclude-standard','-z']).split('\0').filter(Boolean);
   for(const name of [...new Set(names)].sort()){
    const key=path.posix.join(repository.replaceAll('\\','/'),name.replaceAll('\\','/'));
-   if(policy==='PlatformRelease'&&independentProduct(key))continue;
+   if(policy!=='Full'&&independentProduct(key))continue;
    const buildRecipe=/\/bin\/Release\/(?:Dockerfile|default\.conf)$/.test(key);
    if((generated.test(key)&&!buildRecipe)||independentMobileSource(key)||independentDesktopSource(key)||documentationOnly(key,includeDocumentation))continue;
    try{
@@ -106,8 +115,8 @@ export async function snapshotCandidate(root=workspace,repos=repositories,option
   }
  }
  // 绑定所选范围的完整测试输入；常规平台不引入未执行的 XJY 客户专项，Full 保留原要求。
- Object.assign(files,await snapshotStandardInputs(root,{testPolicy:policy}));
- Object.assign(files,await snapshotMobileTestInputs(root));
+ Object.assign(files,await snapshotStandardInputs(root,{testPolicy:policy==='Guance'?'PlatformRelease':policy,includeTestInputs:policy!=='Guance'}));
+ if(policy!=='Guance')Object.assign(files,await snapshotMobileTestInputs(root));
  if(policy==='Full')Object.assign(files,await snapshotDesktopInputs(root));
  Object.assign(files,await snapshotLocalSmokeInputs(root));
  // Implicit composition belongs only to this actual workspace; explicit foreign contracts still fail.
@@ -119,13 +128,20 @@ export async function snapshotCandidate(root=workspace,repos=repositories,option
    files[key]=value;
   }
  }
- return {scope:policy==='PlatformRelease'?'PlatformRelease':'pc-api-docker-with-mobile-sdk-contracts',...(includeDocumentation?{documentationIncluded:true}:{}),...(policy==='PlatformRelease'?{sourceHead:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim()}:{}),files,...(privateInputs?{composition:privateInputs.composition}:{})};
+ return {
+  scope:policy==='Full'?'pc-api-docker-with-mobile-sdk-contracts':policy,
+  ...(includeDocumentation?{documentationIncluded:true}:{}),
+  ...(policy!=='Full'?{sourceHead:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',windowsHide:true}).trim()}:{}),
+  ...(policy==='Guance'?{sourceRepositories}:{}),
+  files,...(privateInputs?{composition:privateInputs.composition}:{})
+ };
 }
 
 export function changedCandidate(before,after){
  const changed=[...new Set([...Object.keys(before.files),...Object.keys(after.files)])].filter(name=>before.files[name]!==after.files[name]);
  if(before.scope!==after.scope)changed.push('<candidate-scope>');
  if(before.sourceHead!==after.sourceHead)changed.push('<candidate-head>');
+ if(JSON.stringify(before.sourceRepositories??null)!==JSON.stringify(after.sourceRepositories??null))changed.push('<source-repositories>');
  if(Boolean(before.documentationIncluded)!==Boolean(after.documentationIncluded))changed.push('<documentation-scope>');
  if(JSON.stringify(before.composition??null)!==JSON.stringify(after.composition??null))changed.push('<private-build-composition>');
  return changed.sort();
@@ -153,6 +169,6 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
   const previous=JSON.parse(await readFile(manifest,'utf8'));
   const changed=changedReleaseCandidate(previous,current);
   if(changed.length)throw new Error(`Full 验收后候选源码发生变化，必须重新加载并验收；尚未允许继续发布：\n${changed.slice(0,40).join('\n')}`);
-  console.log('Final candidate source is identical to the Full acceptance candidate.');
+  console.log('Final source matches the frozen release candidate.');
  }
 }

@@ -317,7 +317,8 @@ export class ReleaseSession {
   }
   bind(candidateFile, clientVersion) {
     const state = this.load(), candidate = readJson(candidateFile);
-    if (candidate.scope !== 'PlatformRelease' || clientVersion !== state.version) throw Error('Frozen release version or scope mismatch');
+    const scope = process.env.MICROI_RELEASE_TEST_POLICY === 'Guance' ? 'Guance' : 'PlatformRelease';
+    if (candidate.scope !== scope || clientVersion !== state.version) throw Error('Frozen release version or scope mismatch');
     if (state.candidate && (state.candidate.sha256 !== fingerprint(candidateFile).sha256 || state.clientVersion !== clientVersion)) throw Error('Cannot replace a frozen release candidate');
     state.candidate = fingerprint(candidateFile); state.clientVersion = clientVersion; this.save(state);
   }

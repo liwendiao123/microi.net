@@ -6,6 +6,7 @@ import {snapshotCandidate,changedCandidate,changedReleaseCandidate} from './rele
 import {assertCompositionArtifacts} from './release-composition.mjs';
 import {verifyPlatformReleaseEvidence} from '../Microi.Tests/ReleaseGate/release-test-matrix.mjs';
 import {verifyPublishedConfig} from './release-smoke-config.mjs';
+import {verifyGuanceWebSmoke} from './release-guance.mjs';
 
 export async function artifactFiles(directory,type){
  const files={};
@@ -21,12 +22,17 @@ export async function artifactFiles(directory,type){
  return files;
 }
 export function verifyArtifact(receipt,candidate,files,type='api',policy='Full'){
- if(!['Full','PlatformRelease'].includes(policy)||receipt.schema!==1||receipt.gate!==policy||!receipt.candidate?.files)throw Error('Release Full/PlatformRelease acceptance policy/provenance mismatch: rebuild with the release script');
+ if(!['Full','PlatformRelease','Guance'].includes(policy)||receipt.schema!==1||receipt.gate!==policy||!receipt.candidate?.files)throw Error('Release Full/PlatformRelease/Guance acceptance policy/provenance mismatch: rebuild with the release script');
  if(policy==='PlatformRelease'&&(receipt.testEvidence?.scope!==policy||!path.isAbsolute(receipt.testEvidence?.file||'')||!/^[a-f0-9]{64}$/.test(receipt.testEvidence?.sha256||'')))throw Error('PlatformRelease original test evidence is missing');
  const changed=changedCandidate(receipt.candidate,candidate);
  if(changed.length)throw Error(`Prebuilt artifact is from different source: ${changed.slice(0,10).join(', ')}`);
  if(JSON.stringify(receipt.files)!==JSON.stringify(files))throw Error('Prebuilt artifact changed after acceptance: rebuild, do not re-sign stale files');
  if(type==='api')assertCompositionArtifacts(candidate,files);
+ if(policy==='Guance'){
+  if(candidate.scope!==policy||receipt.testsExecuted!==false)throw Error('Guance build and smoke acceptance provenance mismatch');
+  if(type==='api')verifySmokeReceipt(receipt.smoke,files);
+  else verifyGuanceWebSmoke(receipt.smoke,files);
+ }
 }
 export function verifySmokeReceipt(smoke, files){
  if(smoke?.passed!==true||smoke?.schema!==1||!smoke.files
@@ -38,7 +44,7 @@ export function verifySmokeReceipt(smoke, files){
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const [mode,type,manifest,receiptFile]=process.argv.slice(2);
  const policy=process.env.MICROI_RELEASE_TEST_POLICY||'Full';
- if(!['Full','PlatformRelease'].includes(policy))throw Error('Release artifacts require the Full or PlatformRelease test policy');
+ if(!['Full','PlatformRelease','Guance'].includes(policy))throw Error('Release artifacts require the Full, PlatformRelease or Guance policy');
  if(!['capture','verify'].includes(mode)||!['api','client'].includes(type)||!manifest||!receiptFile)throw Error('Usage: release-artifact.mjs capture|verify api|client <tested-source-manifest> <receipt>');
  const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
  const candidate=JSON.parse(await fs.readFile(manifest,'utf8'));
@@ -54,10 +60,12 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
  // PC 镜像没有后端规则 DLL；API 发行才核对后台审批的私有原生制品。
  if(type==='api')assertCompositionArtifacts(candidate,files);
  if(mode==='capture'){
-  const smoke=type==='api'?JSON.parse(await fs.readFile(path.join(path.dirname(receiptFile),'api-smoke.json'),'utf8')):null;
+  const smokeFile=type==='api'?'api-smoke.json':policy==='Guance'?'web-smoke.json':null;
+  const smoke=smokeFile?JSON.parse(await fs.readFile(path.join(path.dirname(receiptFile),smokeFile),'utf8')):null;
   if(type==='api')verifySmokeReceipt(smoke,files);
+  if(type==='client'&&policy==='Guance')verifyGuanceWebSmoke(smoke,files);
   await fs.mkdir(path.dirname(path.resolve(receiptFile)),{recursive:true});
-  await fs.writeFile(receiptFile,JSON.stringify({schema:1,gate:policy,testsExecuted:true,...(testEvidence?{testEvidence}:{}),smoke,capturedAt:new Date().toISOString(),candidate,files}));
+  await fs.writeFile(receiptFile,JSON.stringify({schema:1,gate:policy,testsExecuted:policy!=='Guance',...(testEvidence?{testEvidence}:{}),smoke,capturedAt:new Date().toISOString(),candidate,files}));
  }else {
   const receipt=JSON.parse(await fs.readFile(receiptFile,'utf8'));
   verifyArtifact(receipt,candidate,files,type,policy);
