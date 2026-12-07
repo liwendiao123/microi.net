@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -19,7 +20,8 @@ internal sealed class DiskGuardAudit(string stateDirectory)
         try
         {
             LinuxHost.Private(directory);
-            if (Directory.EnumerateFiles(directory).Take(MaximumFiles).Count() >= MaximumFiles)
+            var entries = new FileSystemEnumerable<bool>(directory, static (ref FileSystemEntry entry) => true);
+            if (entries.Take(MaximumFiles).Count() >= MaximumFiles)
                 throw new IOException("维护日志待传目录达到上限。");
             var entry = new JsonObject
             {

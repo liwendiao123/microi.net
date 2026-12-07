@@ -2282,6 +2282,43 @@ docker compose -f docker-compose.yml -f docker-compose.ops.yml up -d
 
 Ops 自身更新使用宿主机上独立 Compose，不能在正在运行的控制器内自行替换自己。若 Ops 也无法使用，先确认无活动任务并停止该控制器，再执行命令行一键修复；主机或 Docker 守护进程故障仍须通过 SSH/服务器面板处理。Ops 拥有 Docker socket 管理权限，仅向主机运维管理员开放，不向普通平台用户和可编辑 V8 暴露通用 Docker 命令。
 
+#### 容器更新后，同一域名的首页与 API 路由互换 {#web-api-gateway-routing}
+
+共用域名时，更新后从用户实际访问的域名和端口检查三个 GET 请求。首页 `/` 应返回 PC 页面并引用可下载的前端入口 JS。`/api/Diagnostics/health` 应返回 JSON，包含 `Code=1` 和 `Data.Contract=microi-api-host/health-v1`。`/apiengine/platform-sys-config` 应返回业务 JSON。三条路由都可能返回 HTTP 200，需同时检查内容。
+
+如果首页显示 API 欢迎页，而健康接口返回带前端 JS 的 `Loading...` 页面，先在网关容器内按 Compose 服务名直连 Web 和 API。以下命令使用示例服务名和容器内的 HTTP 端口，按现场名称调整。
+
+```sh
+docker exec microi-gateway wget -qO- http://microi-install-client:80/ | sed -n '/<title>/p' | head -1
+docker exec microi-gateway wget -qO- http://microi-install-api:80/api/Diagnostics/health
+```
+
+若直连目标正确，在网关执行 `docker exec microi-gateway nginx -t && docker exec microi-gateway nginx -s reload`，随后从公网复验上述三条路由。若仍互换，用 `docker exec microi-gateway nginx -T` 检查网关实际加载的 `location` 和 `proxy_pass`。
+
+有外层反代时，可以在宿主机保留公网域名、端口和 TLS SNI，单独请求网关映射端口。例如公网 HTTPS 端口为 616、网关宿主机端口为 61600 时，将以下域名换成现场域名。此处若返回正确的健康 JSON，而普通公网请求仍返回前端 HTML，应检查外层入口。
+
+```sh
+domain=app.example.com
+curl -fsS --max-time 10 --noproxy '*' --connect-to "$domain:616:127.0.0.1:61600" "https://$domain:616/api/Diagnostics/health"
+```
+
+Compose 重建服务时可以重新分配容器 IP。容器化的开源 Nginx 1.27.3 及以上可在 `http` 上下文给两个上游分别配置共享区与动态解析。下面假定 Docker 网络的 DNS 为 `127.0.0.11`，可在网关内读取 `/etc/resolv.conf` 确认。
+
+```nginx
+upstream microi_pc {
+    zone microi_pc 64k;
+    resolver 127.0.0.11 valid=10s;
+    server microi-install-client:80 resolve;
+}
+upstream microi_backend {
+    zone microi_backend 64k;
+    resolver 127.0.0.11 valid=10s;
+    server microi-install-api:80 resolve;
+}
+```
+
+在现有首页和前端静态资源代理中使用 `http://microi_pc`，在现有 `/api/`、`/apiengine/` 等后端代理中使用 `http://microi_backend`。沿用原路径、尾部斜线和转发头。HTTPS/SNI 分流、WebSocket、下载及文件存储按原有专用路由处理。旧版 Nginx 可在每次重建上游后校验并平滑重载网关。
+
 #### 大文件上传的 nginx 反向代理配置
 
 SaaS 引擎中的“单文件上限 MB”和“单次总量上限 MB”只在请求进入吾码 API 后生效，不能放大 nginx 的请求体上限。普通上传默认允许 500 MB，可在 SaaS 引擎系统设置中调整为 1024 MB 或 2048 MB；若 nginx 先返回 `413 Content Too Large`，请在 **API 域名对应的 `server` 块**中配置相匹配的请求体上限。下面示例覆盖平台 2 GB 硬顶并为 multipart 封装留出余量。`proxy_*` 指令可以放在 `server` 层由真实代理 `location` 继承；如果 `location` 或宝塔 `include` 中重复配置，以更近层级的值为准，必须确认没有重新开启请求缓冲或缩短超时：
@@ -3050,6 +3087,8 @@ Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `1
 系统盘、Docker 数据盘及登记容器的可写绑定盘均参与监测。默认余量 5 GiB、闲置 7 天和两版历史保护可在页面调整。
 
 宿主巡检、容量拦截、清理回执和策略变更由 `Microi.net.Api` 写入主租户的 MongoDB 系统日志，可按 `Source=Microi.HostDiskGuard` 查询。MongoDB 或 API 暂不可用时，事件保存在宿主的持久目录里。API 恢复后继续按原事件编号和发生时间补传，MongoDB 确认后才清除本地待传文件。
+
+API 收到新文件通知后批量投递，空闲时每 5 分钟补扫。MongoDB 故障期间逐步延长重试间隔，恢复后每批最多处理 64 个文件，批次之间至少间隔 1 秒。
 
 新版一键安装和应用修复会为本机主 API 配置日志目录。手工编排先安装或升级宿主维护服务，再将以下绑定加入该 API 的 `volumes`。一个宿主只给同一个主租户的 API 配置这个目录，并确认容器运行帐号可读写。
 

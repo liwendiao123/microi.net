@@ -352,7 +352,8 @@ internal sealed partial class DiskGuard
         var day = local.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         var daysMatch = database.Get("lastCleanupDay")?.GetValue<string>() == day;
         var warning = Json.Array(capacity["warnings"]).Count != 0;
-        if (warning || (local.Hour == policy.Integer("cleanupHour") && !daysMatch))
+        if ((warning || (local.Hour == policy.Integer("cleanupHour") && !daysMatch))
+            && Objects(snapshot["images"]).Any(item => item.Boolean("eligible")))
         {
             Enqueue(JobRequest("auto", snapshot), "automatic", activate: true, snapshot);
             database.Set("lastCleanupDay", JsonValue.Create(day)!);
@@ -363,8 +364,11 @@ internal sealed partial class DiskGuard
     {
         var nextScan = 0.0;
         var enabledPreviously = false;
+        var lastFailureType = "";
+        var nextFailureAudit = 0.0;
         while (!cancellation.IsCancellationRequested)
         {
+            var waitSeconds = 1.0;
             IDisposable? exclusive = null;
             try { exclusive = MutationLock(); }
             catch (GuardException) { }
@@ -380,26 +384,33 @@ internal sealed partial class DiskGuard
                             Tick(enabled);
                             nextScan = clock() + 900;
                             enabledPreviously = enabled;
+                            lastFailureType = "";
                         }
                         if (enabled && job is not null)
                         {
                             try { RunCleanup(job, 64, cancellation); }
                             finally { job = null; }
                         }
+                        if (enabled) waitSeconds = Math.Clamp(nextScan - clock(), 1, 900);
                     }
                 }
             }
             catch (Exception failure) when (!cancellation.IsCancellationRequested)
             {
                 Volatile.Write(ref error, SafeMessage(failure));
-                audit.Write("MaintenanceFailed", false, details: new JsonObject
+                var now = clock();
+                var failureType = failure.GetType().Name;
+                if (now >= nextFailureAudit || failureType != lastFailureType)
                 {
-                    ["errorType"] = failure.GetType().Name
-                });
-                nextScan = clock() + 60;
+                    audit.Write("MaintenanceFailed", false, details: new JsonObject { ["errorType"] = failureType });
+                    lastFailureType = failureType;
+                    nextFailureAudit = now + 900;
+                }
+                nextScan = now + 60;
+                waitSeconds = 60;
             }
             catch (Exception) when (cancellation.IsCancellationRequested) { return; }
-            try { await queued.WaitAsync(TimeSpan.FromSeconds(1), cancellation); }
+            try { await queued.WaitAsync(TimeSpan.FromSeconds(waitSeconds), cancellation); }
             catch (OperationCanceledException) { return; }
         }
     }

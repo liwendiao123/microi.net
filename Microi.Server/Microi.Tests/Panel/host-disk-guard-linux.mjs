@@ -22,6 +22,14 @@ let checks = 0;
 let ready;
 
 function id(number) { return `sha256:${number.toString(16).padStart(64, '0')}`; }
+function idleCounters() {
+    const io = Object.fromEntries(readFileSync(`/proc/${child.pid}/io`, 'utf8').trim().split('\n')
+        .map(row => row.split(': ')));
+    const usage = readFileSync(`/proc/${child.pid}/stat`, 'utf8').split(') ').at(-1).split(' ');
+    const resident = readFileSync(`/proc/${child.pid}/status`, 'utf8').match(/^VmRSS:\s+(\d+)/m);
+    return { reads: Number(io.syscr), writes: Number(io.syscw), writtenBytes: Number(io.write_bytes),
+        cpuTicks: Number(usage[11]) + Number(usage[12]), residentKiB: Number(resident?.[1]) };
+}
 function auditEvents() {
     return readdirSync(auditDirectory).filter(name => name.endsWith('.event.json')).map(name => {
         const entry = JSON.parse(readFileSync(join(auditDirectory, name), 'utf8'));
@@ -91,6 +99,7 @@ images.set(id(20), { Id: id(20), RepoTags: ['example.test/mysql:8'], RepoDigests
 let engine = 'isolated-host-disk-guard-engine';
 const deletes = [];
 let volumeReads = 0;
+let imageLists = 0;
 const volumes = ['mysql-users', 'redis-users'];
 const containers = [{ ImageID: id(9) }, { ImageID: id(2), State: 'exited' }, { ImageID: id(20) }];
 function inspectContainer(name) {
@@ -110,7 +119,7 @@ const docker = http.createServer((incoming, response) => {
     };
     if (path === '/version') return write({ ApiVersion: '1.45', Os: 'linux' });
     if (path === '/info') return write({ ID: engine, DockerRootDir: home });
-    if (path === '/images/json?all=1') return write([...images.values()]);
+    if (path === '/images/json?all=1') { imageLists++; return write([...images.values()]); }
     if (path === '/containers/json?all=1') return write(containers);
     if (path === '/volumes') { volumeReads++; return write({ Volumes: volumes.map(Name => ({ Name })) }); }
     if (path.startsWith('/containers/') && path.endsWith('/json')) {
@@ -264,6 +273,14 @@ try {
     equal(ready.data.jobs.find(job => job.id === 'old-job').state, 'NeedsReview');
     equal(ready.data.jobs.find(job => job.id === 'old-job').inFlight, id(6));
     equal(ready.data.leases[0].id, 'kept-task');
+    const idleBaseline = imageLists;
+    const idleBefore = idleCounters();
+    await delay(6000);
+    const idleAfter = idleCounters();
+    equal(imageLists, idleBaseline);
+    console.log(JSON.stringify({ idleSeconds: 6, readCalls: idleAfter.reads - idleBefore.reads,
+        writeCalls: idleAfter.writes - idleBefore.writes, writeBytes: idleAfter.writtenBytes - idleBefore.writtenBytes,
+        cpuTicks: idleAfter.cpuTicks - idleBefore.cpuTicks, residentKiB: idleAfter.residentKiB }));
     const initial = await accepted('GET', '/preview');
     equal(initial.images.filter(item => item.eligible).map(item => item.id), [id(7)]);
     check(initial.images.find(item => item.id === id(2)).reason.includes('容器引用'));
@@ -298,6 +315,7 @@ try {
     equal(receipt.volumeDeletionAttempted, false);
     equal(deletes.length, 1);
     check(volumeReads >= 2);
+    await until(async () => spawnSync(binary, ['check-idle']).status === 0, Boolean);
     const replay = await accepted('POST', '/run', { requestId: 'one-cleanup', fingerprint: preview.fingerprint, confirm: '安全清理' });
     equal(replay.id, receipt.id);
     equal(deletes.length, 1);

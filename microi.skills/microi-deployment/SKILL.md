@@ -22,6 +22,8 @@ MongoDB 源码提取任务的 RoslynCodeTaskFactory 已提供 netstandard 引用
 
 API 监听后的租户维护应在资源竞争时让出数据库名额，单租户的暂时故障在其余租户之后重试。排查时同时核对真实业务路由和 `/api/Diagnostics/health`。用同一 `PoolId` 的 `EffectiveAdmissionLimit/AdmittedConnections/WaitingForAdmission` 对照目标实例的 `Uptime/Max_used_connections/Connection_errors_max_connections`。MySQL 1042 需核对 API 到对应租户数据库的连接，Redis EVAL 积压需核对续租和安全截止时间。租约待恢复期间禁止手工推进版本。现场只读命令见官网部署文档“连接达到上限时的处理”。
 
+客户用同一域名分流 PC 与 API 时，升级前后从该公网入口读取首页、首页引用的入口 JS、`/api/Diagnostics/health` 和 `/apiengine/platform-sys-config`。核对前端标记、资源内容以及健康 JSON 的 `Code` 和 `Data.Contract`。若首页返回 API 欢迎页而健康接口返回前端 HTML，按官网「容器更新后，同一域名的首页与 API 路由互换」先对照网关内服务名直连与公网结果，再检查网关实际加载的配置和动态 DNS。区分已证实的路由互换和仍待现场核实的旧 IP。
+
 ## 标准安装的双环境与免费中转
 
 - 在线标准空库安装可选择 `1=单环境（默认）/2=正式+开发`；
@@ -243,6 +245,7 @@ Windows 使用 Docker Desktop 的发布机，在整套测试前检查 `docker de
 - 容量不足先暂停新增拉取/更新并告警，不关闭数据库；拉取预检预算包含展开峰值、回滚、备份与安全余量，监测还须覆盖 inode。日志通过原编排轮转，不能直接删除 Docker 内部日志或数据库文件。默认不自动清理卷、停止容器、备份与其它项目资源；构建机缓存另行配置。
 - 实现事实源为 `Microi.Server/Microi.Panel/HostMaintenance`；`tools/sync-disk-guard-installer.mjs --check` 核对平台和独立面板安装器嵌入的安装逻辑与固定制品。`install-microi.sh --disk-guard-install` 可独立启用或原位升级 .NET Native AOT 服务，保留 `/var/lib/microi-disk-guard/maintenance.sqlite3` 账本和已有启停状态。安装后回读 `microi-disk-guard ready --expect-sha256 <摘要>` 核对实际运行文件与最新监测。固定 root Unix socket 继续向独立面板提供类型化维护动作。
 - 主 API 通过 `/var/lib/microi-disk-guard/logs:/app/host-disk-guard-logs` 读写挂载接收宿主维护日志，写入主租户 MongoDB 系统日志的 `Microi.HostDiskGuard` 来源。未确认事件在挂载目录中保留，恢复后按原事件编号和时间补传。验收须分别回读实际挂载权限、MongoDB 故障留档和恢复去重。
+- 磁盘维护日志由新文件通知触发，空闲每 5 分钟补扫。故障期间复用一批已读事件并按存储重试提示退避，MongoDB 确认后的文件删除失败只重试清理。恢复时单批最多 64 个文件、批间至少 1 秒。宿主自动清理仅在存在合规候选时入队。验收分别计数空闲扫描、断库读取及写入重试、恢复批次和最终唯一事件数。
 - 独立维护服务首次启用时，默认每 15 分钟监测、UTC+08:00 每天 03:00 清理、空间/inode 85% 预警与 90% 暂停下载、另留 5 GiB、闲置满 7 天。原策略与停止状态升级时保留。预检先尝试原规则内最多 8 个候选，再独立回读容量；仍不足保持原容器并阻止本次新增下载。外部 Watchtower/手工 Docker 不受本入口仲裁，不宣称能拦截所有宿主写入。
 - `data` 登记只监测实际可写绑定盘，不授予数据库镜像或卷删除权；API/Web 登记核对部署清单仓库和实际容器身份。首次历史候选只标为未验证，不冒充业务回滚验收。预拉取每服务只固定最新目标，失败/恢复中的操作保护不超时删除；处理原任务后使用固定 complete 入口释放。
 - systemd 的只读沙箱不能作为宿主只读盘证据：容量读取 statvfs，真实挂载标志从 PID 1 的 mountinfo 核对，不关闭隔离或进入宿主命名空间。控制 socket、FIFO 和设备节点不作为数据盘检查；普通绑定文件和目录继续监测，避免小型 /run tmpfs 触发数据盘 5 GiB 余量误报。真实 Linux 验收同时覆盖服务重启、面板停止后的自动任务、跨进程 flock、数据卷校验和非强制删除回读。
