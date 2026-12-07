@@ -2092,6 +2092,8 @@ export default {
 .login-method-bubble.is-wechat { --bubble-accent: #07c160; }
 .login-method-bubble.is-wecom { --bubble-accent: #1677d2; }
 .login-method-bubble.is-github { --bubble-accent: #59636e; }
+.login-method-bubble.is-dingtalk { --bubble-accent: #0869ee; }
+.login-method-bubble.is-feishu { --bubble-accent: #414ed0; }
 
 .login-method-bubble:disabled {
     opacity: 0.58;

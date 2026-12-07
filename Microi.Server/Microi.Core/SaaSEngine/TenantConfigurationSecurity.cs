@@ -214,12 +214,18 @@ namespace Microi.net
                 "WeComCorpId",
                 "WeComAgentId",
                 "GitHubLoginEnabled",
+                "DingTalkLoginEnabled",
+                "DingTalkAppKey",
+                "FeishuLoginEnabled",
+                "FeishuAppId",
                 "MicroiLoginEnabled",
                 "DisableLoginPasskey",
                 "DisableLoginAuthenticator",
                 "DisableLoginGitee",
                 "DisableLoginWeChat",
                 "DisableLoginWeCom",
+                "DisableLoginDingTalk",
+                "DisableLoginFeishu",
                 "DisableLoginGitHub",
                 "DisableLoginMicroi"
             };

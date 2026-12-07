@@ -27,28 +27,57 @@ namespace Microi.net
         public string TokenEndpoint { get; set; }
         public string UserInfoEndpoint { get; set; }
         public int Sort { get; set; }
+        public bool UsesApplicationScopedSubject => Key is "DingTalk" or "Feishu";
+        public bool RequiresPkce => Key is "Microi" or "Feishu";
+
         // Microi 使用每个部署独立登记的公开客户端与 PKCE，不下发全平台共用 Secret。
         public bool Configured => Enabled
                                   && !string.IsNullOrWhiteSpace(ClientId)
                                   && (Key == "Microi" || !string.IsNullOrWhiteSpace(ClientSecret))
-                                  && (Key != "WeCom" || IsWeComApplicationValid(ClientId, AgentId));
+                                  && (Key != "WeCom" || IsWeComApplicationValid(ClientId, AgentId))
+                                  && (!UsesApplicationScopedSubject || IsApplicationIdValid(ClientId));
 
         public static bool IsWeComApplicationValid(string corpId, string agentId) =>
-            Regex.IsMatch(corpId ?? string.Empty, @"^[A-Za-z0-9_-]{1,128}$", RegexOptions.CultureInvariant)
+            IsApplicationIdValid(corpId)
             && long.TryParse(agentId, NumberStyles.None, CultureInfo.InvariantCulture, out var numericAgentId)
             && numericAgentId > 0;
+
+        private static bool IsApplicationIdValid(string value) =>
+            Regex.IsMatch(value ?? string.Empty, @"\A[A-Za-z0-9_-]{1,128}\z", RegexOptions.CultureInvariant);
     }
 
     public static class ExternalLoginProviderCatalog
     {
         public static IReadOnlyList<ExternalLoginProviderOptions> Resolve(string osClient)
+            => Resolve(osClient, out _, includeDisabledByTenant: false);
+
+        /// <summary>
+        /// 能力盘点可在总开关关闭时识别已编译的供应商。登录和绑定仍走默认的启用检查。
+        /// </summary>
+        public static IReadOnlyList<ExternalLoginProviderOptions> Resolve(
+            string osClient, out bool externalLoginEnabled, bool includeDisabledByTenant)
         {
             var model = OsClientExtend.GetClient(osClient)?.OsClientModel ?? new JObject();
             var settings = TenantSystemSettingsSecurity.LoadSnapshot(osClient);
             var sysConfig = TenantSystemSettingsSecurity.LoadTenantSysConfigSnapshot(osClient);
-            if (!TenantSystemSettingsSecurity.GetPublicBehaviorBool(
-                    sysConfig, "ExternalLoginEnabled", settings, "Login.External.Enabled", true))
+            return ResolveConfigured(sysConfig, settings, model, out externalLoginEnabled, includeDisabledByTenant);
+        }
+
+        private static IReadOnlyList<ExternalLoginProviderOptions> ResolveConfigured(
+            JObject sysConfig, IReadOnlyDictionary<string, TenantSystemSettingValue> settings, JObject model,
+            out bool externalLoginEnabled, bool includeDisabledByTenant)
+        {
+            externalLoginEnabled = TenantSystemSettingsSecurity.GetPublicBehaviorBool(
+                sysConfig, "ExternalLoginEnabled", settings, "Login.External.Enabled", true);
+            if (!externalLoginEnabled && !includeDisabledByTenant)
                 return Array.Empty<ExternalLoginProviderOptions>();
+
+            // 诊断可以读取关闭租户的固定供应商目录。此时不解析任何应用 Secret。
+            if (!externalLoginEnabled)
+            {
+                settings = null;
+                model = new JObject();
+            }
 
             return new[]
             {
@@ -66,7 +95,13 @@ namespace Microi.net
                     "https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo", "", null, null),
                 Create(sysConfig, settings, model, "GitHub", "GitHub 登录", "使用已绑定的 GitHub 身份安全登录", "oauth", "github", 50,
                     "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token",
-                    "https://api.github.com/user", "read:user user:email", null, null)
+                    "https://api.github.com/user", "read:user user:email", null, null),
+                Create(sysConfig, settings, model, "DingTalk", "钉钉登录", "使用钉钉授权登录已绑定的本系统账号", "oauth", "dingtalk", 55,
+                    "https://login.dingtalk.com/oauth2/auth", "https://api.dingtalk.com/v1.0/oauth2/userAccessToken",
+                    "https://api.dingtalk.com/v1.0/contact/users/me", "openid", null, null),
+                Create(sysConfig, settings, model, "Feishu", "飞书登录", "使用飞书授权登录已绑定的本系统账号", "oauth", "feishu", 60,
+                    "https://accounts.feishu.cn/open-apis/authen/v1/authorize", "https://accounts.feishu.cn/oauth/v3/token",
+                    "https://open.feishu.cn/open-apis/authen/v1/user_info", "contact:user.base:readonly", null, null)
             };
         }
 
@@ -94,19 +129,30 @@ namespace Microi.net
             string legacyClientSecret)
         {
             var prefix = "Login." + key + ".";
+            // 新供应商的公开应用标识和开关以租户系统设置为准，不能被旧的私密参数覆盖。
+            var applicationIdField = key switch
+            {
+                "WeCom" => "WeComCorpId",
+                "DingTalk" => "DingTalkAppKey",
+                "Feishu" => "FeishuAppId",
+                _ => null
+            };
             var enabled = TenantSystemSettingsSecurity.GetPublicBehaviorBool(
-                sysConfig, key + "LoginEnabled", key == "WeCom" ? null : settings, prefix + "Enabled", false);
-            // 新增企业应用的公开标识只从本租户 sys_config 读取，Secret 仍在服务端私密设置中。
-            var clientId = key == "WeCom"
-                ? sysConfig.GetValue("WeComCorpId", StringComparison.OrdinalIgnoreCase)?.ToString().Trim()
-                : ReadText(settings, prefix + "ClientId", legacyClientId == null ? "" : legacy[legacyClientId]?.ToString());
-            var clientSecret = ReadSecret(settings, prefix + "ClientSecret",
-                legacyClientSecret == null ? "" : legacy[legacyClientSecret]?.ToString());
+                sysConfig, key + "LoginEnabled", applicationIdField == null ? settings : null, prefix + "Enabled", false);
+            var clientId = applicationIdField == null
+                ? ReadText(settings, prefix + "ClientId", legacyClientId == null ? "" : legacy[legacyClientId]?.ToString())
+                : sysConfig.GetValue(applicationIdField, StringComparison.OrdinalIgnoreCase)?.ToString().Trim();
+            var secretKey = prefix + "ClientSecret";
+            var requiresProtectedSecret = key is "DingTalk" or "Feishu";
+            var clientSecret = !requiresProtectedSecret
+                || (settings != null && settings.TryGetValue(secretKey, out var secret) && secret.IsSecret && !secret.IsPublic)
+                ? ReadSecret(settings, secretKey, legacyClientSecret == null ? "" : legacy[legacyClientSecret]?.ToString())
+                : string.Empty;
             return new ExternalLoginProviderOptions
             {
                 Key = key,
-                Name = key == "WeCom" ? defaultName : ReadText(settings, prefix + "Name", defaultName),
-                Description = key == "WeCom" ? defaultDescription : ReadText(settings, prefix + "Description", defaultDescription),
+                Name = applicationIdField == null ? ReadText(settings, prefix + "Name", defaultName) : defaultName,
+                Description = applicationIdField == null ? ReadText(settings, prefix + "Description", defaultDescription) : defaultDescription,
                 Kind = kind,
                 Icon = icon,
                 Enabled = enabled,
@@ -115,7 +161,7 @@ namespace Microi.net
                     ? sysConfig.GetValue("WeComAgentId", StringComparison.OrdinalIgnoreCase)?.ToString().Trim()
                     : null,
                 ClientSecret = clientSecret,
-                Scope = key == "WeCom" ? "" : ReadText(settings, prefix + "Scope", defaultScope),
+                Scope = applicationIdField == null ? ReadText(settings, prefix + "Scope", defaultScope) : defaultScope,
                 AuthorizationEndpoint = authorizationEndpoint,
                 TokenEndpoint = tokenEndpoint,
                 UserInfoEndpoint = userInfoEndpoint,
