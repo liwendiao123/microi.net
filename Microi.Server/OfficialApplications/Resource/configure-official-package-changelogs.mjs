@@ -87,13 +87,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-03 12:38:26"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.22",
+  "version": "v8.6.23",
   "serverMinVersion": "9.1.12",
   "clientMinVersion": "9.1.12",
-  "title": "新增企业微信扫码登录",
+  "title": "钉钉与飞书授权登录",
   "changeType": "Feature",
-  "content": "新增企业微信 WeCom OAuth Provider：企业自建应用扫码、本人外部账号绑定与登录；新增独立能力与入口开关、公开 CorpId/AgentId 和禁用的空 Secret 模板；主体按企业和成员隔离，授权期间变更企业或应用即拒绝。需配套前后端 9.1.12 或更高版本并配置本企业凭据和回调域名，不分发绑定或真实密钥。",
-  "releaseTime": "2026-11-17 14:00:00"
+  "content": "增加应用标识、登录开关和入口显隐设置。配套新版前后端后，由用户先绑定本人账号，再通过钉钉或飞书登录。",
+  "releaseTime": "2026-12-07 14:02:10"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.17",
