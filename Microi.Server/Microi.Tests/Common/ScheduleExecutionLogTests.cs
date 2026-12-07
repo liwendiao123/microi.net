@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Reflection;
 using Microi.net;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Quartz;
 
@@ -10,6 +14,116 @@ namespace Microi.Tests.Common;
 [Collection("TenantContextGlobal")]
 public class ScheduleExecutionLogTests
 {
+    [Fact]
+    public void MongoJobLog_UsesAnExplicitTimePointWithoutChangingStorageOrLegacyFields()
+    {
+        var time = new DateTime(2026, 12, 31, 18, 30, 4, 123, DateTimeKind.Utc);
+        var row = new SysLog { TargetType = ScheduleExecutionLog.TargetType, CreateTime = time.ToLocalTime() };
+        var bson = row.ToBsonDocument();
+        Assert.False(bson.Contains("CreateTimeUtc"));
+        var loaded = BsonSerializer.Deserialize<SysLog>(bson);
+
+        // 使用生产全局 JSON 设置验证可选时间字段不会再次丢掉 UTC 标记或毫秒。
+        using var reader = new JsonTextReader(new StringReader(Dos.Common.JsonHelper.Serialize(loaded)))
+        {
+            DateParseHandling = DateParseHandling.None
+        };
+        var wire = JObject.Load(reader);
+        Assert.Equal("2026-12-31T18:30:04.1230000Z", wire.Value<string>("CreateTimeUtc"));
+        Assert.Equal("2026-12-31 18:30:04", wire.Value<string>("CreateTime"));
+        loaded.TargetType = "MqttEvent";
+        Assert.Null(JObject.Parse(Dos.Common.JsonHelper.Serialize(loaded))["CreateTimeUtc"]);
+    }
+
+    [Theory]
+    [InlineData("2026-12-31 18:30:04.123Z", 123)]
+    [InlineData("2026-12-31T18:30:04.123Z", 123)]
+    [InlineData("2027-01-01T02:30:04.123+08:00", 123)]
+    [InlineData("2026-12-31 18:30:04", 0)]
+    public void MongoLogCursor_RoundTripsThroughTheHttpJsonBinder(string text, int milliseconds)
+    {
+        var request = JObject.Parse($$"""{"BeforeLogTime":"{{text}}","BeforeLogId":"event-2"}""");
+        Assert.True(V8Method.TryReadScheduleLogCursor(request["BeforeLogTime"], request.Value<string>("BeforeLogId"), out var cursor));
+        Assert.Equal(new DateTime(2026, 12, 31, 18, 30, 4, milliseconds, DateTimeKind.Utc),
+            ScheduleExecutionLog.AsMongoUtc(cursor!.Value));
+        Assert.Equal(milliseconds, cursor.Value.Millisecond);
+        Assert.Equal($"2026-12-31 18:30:04.{milliseconds.ToString("000", CultureInfo.InvariantCulture)}Z",
+            ScheduleExecutionLog.FormatMongoCursor(cursor.Value));
+    }
+
+    [Fact]
+    public void LogCursor_PreservesLegacySqlWallTimeAndRejectsIncompleteInput()
+    {
+        var time = new JValue("2026-12-31 18:30:04");
+        Assert.True(V8Method.TryReadScheduleLogCursor(time, "row-id", out var cursor));
+        Assert.Equal(DateTimeKind.Unspecified, cursor!.Value.Kind);
+        Assert.False(V8Method.TryReadScheduleLogCursor(time, "", out _));
+        Assert.False(V8Method.TryReadScheduleLogCursor(null, "orphan", out _));
+        Assert.False(V8Method.TryReadScheduleLogCursor(new JValue("not-a-date"), "row-id", out _));
+        Assert.False(V8Method.TryReadScheduleLogCursor(time, new string('a', 101), out _));
+    }
+
+    [Fact]
+    public void JobLogEndpoint_RoundTripsTheMongoCursorAndRejectsCrossStorePagination()
+    {
+        const string tenant = "job-log-read-test";
+        const string job = "minute";
+        var firstTime = new DateTime(2026, 12, 31, 18, 30, 4, 987, DateTimeKind.Utc);
+        var calls = new List<SysLogParam>();
+        var mongo = DispatchProxy.Create<IMongoDB, MongoProxy>();
+        ((MongoProxy)mongo).GetLogs = request =>
+        {
+            calls.Add(request);
+            if (calls.Count == 3) return new Dos.Common.DosResultList<SysLog>(0, null, "MongoDB unavailable");
+            var row = new SysLog
+            {
+                TargetType = ScheduleExecutionLog.TargetType,
+                EventId = calls.Count == 1 ? "event-2" : "event-1",
+                CreateTime = calls.Count == 1 ? firstTime : firstTime.AddMilliseconds(-1)
+            };
+            return new Dos.Common.DosResultList<SysLog>(1, new List<SysLog> { row })
+            {
+                DataAppend = new { HasMore = calls.Count == 1, BeforeLogTime = row.CreateTime, BeforeLogId = row.EventId }
+            };
+        };
+        using var provider = new ServiceCollection().AddSingleton(mongo).BuildServiceProvider();
+        using var tenantScope = V8TenantContext.Enter(tenant);
+        using var identity = V8TrustedExecutionContext.Enter(new JObject { ["Id"] = "admin", ["Level"] = DiyCommon.MaxRoleLevel });
+        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var previous = locator.GetValue(null);
+        locator.SetValue(null, provider);
+        try
+        {
+            var method = new V8Method();
+            var request = new JObject { ["Action"] = "Logs", ["JobName"] = job, ["SearchMonth"] = "202612", ["PageSize"] = 1 };
+            var first = method.ManageScheduleJob(request);
+            Assert.Equal(1, first.Code);
+            var wire = JObject.Parse(Dos.Common.JsonHelper.Serialize(first));
+            Assert.Equal("MongoDB", wire["DataAppend"]!.Value<string>("Source"));
+            var before = wire["DataAppend"]!.Value<string>("BeforeLogTime");
+            Assert.Equal("2026-12-31 18:30:04.987Z", before);
+            Assert.Equal(firstTime, wire["Data"]![0]!.Value<DateTime>("CreateTimeUtc"));
+
+            request["BeforeLogTime"] = before;
+            request["BeforeLogId"] = wire["DataAppend"]!.Value<string>("BeforeLogId");
+            var next = method.ManageScheduleJob(Dos.Common.JsonHelper.Serialize(request));
+            Assert.Equal(1, next.Code);
+            Assert.Equal("event-1", Assert.Single(Assert.IsType<List<SysLog>>((object)next.Data)).EventId);
+            var received = calls[1];
+            Assert.Equal(tenant, received.OsClient);
+            Assert.Equal(job, received.TargetId);
+            Assert.Equal("202612", received._SearchMonth);
+            Assert.Equal(firstTime, received.BeforeLogTime);
+            Assert.Equal(DateTimeKind.Utc, received.BeforeLogTime!.Value.Kind);
+            Assert.Equal("event-2", received.BeforeLogId);
+
+            var unavailable = method.ManageScheduleJob(request);
+            Assert.Equal(0, unavailable.Code);
+            Assert.Contains("请刷新后重新查询", unavailable.Msg);
+        }
+        finally { locator.SetValue(null, previous); }
+    }
+
     [Fact]
     public async Task SchedulerStorageError_IsObservableAndRedacted_EvenWhenQueueFails()
     {
@@ -71,11 +185,14 @@ public class ScheduleExecutionLogTests
     {
         public bool Fails;
         public string? FailingTenant;
+        public Func<SysLogParam, Dos.Common.DosResultList<SysLog>>? GetLogs;
         public readonly ConcurrentQueue<SysLogParam[]> Batches = new();
         public List<SysLogParam> Records = [];
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name != nameof(IMongoDB.AddSysLogs)) throw new InvalidOperationException(method.Name);
+            if (method!.Name == nameof(IMongoDB.GetSysLog) && GetLogs != null)
+                return Task.FromResult(GetLogs((SysLogParam)args![0]!));
+            if (method.Name != nameof(IMongoDB.AddSysLogs)) throw new InvalidOperationException(method.Name);
             var batch = ((IReadOnlyCollection<SysLogParam>)args![0]!).ToArray();
             Batches.Enqueue(batch);
             lock (Records) Records.AddRange(batch);

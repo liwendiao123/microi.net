@@ -10,7 +10,7 @@
       <el-table-column type="expand">
         <template #default="scope"><pre class="execution-logs__detail">{{ scope.row.Content ?? scope.row.Message }}</pre></template>
       </el-table-column>
-      <el-table-column prop="CreateTime" label="执行时间" min-width="190" />
+      <el-table-column prop="CreateTime" label="执行时间" min-width="190" :formatter="formatExecutionTime" />
       <el-table-column label="结果" width="100">
         <template #default="scope"><el-tag :type="status(scope.row).type">{{ status(scope.row).label }}</el-tag></template>
       </el-table-column>
@@ -31,6 +31,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import dayjs from 'dayjs';
 const props = defineProps({ field: Object, FormDiyTableModel: Object, FormData: Object, LoadMode: String, ParentV8: Object });
 const root = ref();
 const month = ref(new Date().getFullYear() + String(new Date().getMonth() + 1).padStart(2, '0'));
@@ -46,12 +47,26 @@ function status(row) {
   return { label: '历史记录', type: 'info' };
 }
 function duration(row) { const value = row.DurationMs ?? row.Duration; return value == null ? '—' : `${Math.round(value)} ms`; }
+function formatExecutionTime(row) {
+  const raw = row.CreateTime ?? '';
+  // 旧关系库保存的是没有时区的墙上时间。MongoDB BSON 时间是 UTC，旧 API 的回包曾丢掉时区。
+  const legacyMongoTime = source.value === 'MongoDB' && typeof raw === 'string'
+    && /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)
+    ? `${raw.replace(' ', 'T')}Z` : null;
+  const instant = row.CreateTimeUtc || legacyMongoTime
+    || (typeof raw === 'string' && /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : null);
+  if (!instant) return raw;
+  const localTime = dayjs(instant.replace(' ', 'T'));
+  return localTime.isValid() ? localTime.format('YYYY-MM-DD HH:mm:ss') : raw;
+}
 async function load(cursor = null) {
   if (!visible || !jobName.value || props.LoadMode === 'Design') return;
   const requestId = ++generation;
   loading.value = true; error.value = ''; rows.value = []; nextCursor.value = null;
   try {
-    const data = { Action: history.value ? 'historylogs' : 'logs', JobName: jobName.value, SearchMonth: month.value, PageSize: 20, ...cursor };
+    // 当前批翻页沿用首次取得的关系库结果。刷新会清除来源并重新优先读取 MongoDB。
+    const action = history.value || source.value === 'MySQL' ? 'historylogs' : 'logs';
+    const data = { Action: action, JobName: jobName.value, SearchMonth: month.value, PageSize: 20, ...cursor };
     const response = await props.ParentV8.Http.Post({ Url: '/apiengine/platform-schedule-job', PostParam: data, ParamType: 'json', Timeout: 15 });
     let result;
     try { result = typeof response === 'string' ? JSON.parse(response) : response; }

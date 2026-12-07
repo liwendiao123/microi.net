@@ -508,7 +508,11 @@ namespace Dos.ORM
 
         private async Task<List<TEntity>> ToListInternalAsync<TEntity>()
         {
-            using (var reader = await ToDataReaderInternalAsync().ConfigureAwait(false))
+            // 某些驱动在释放命令时关闭读取器，先读取完整结果再释放命令和连接。
+            using (cmd)
+            using (var reader = tran == null
+                ? await dbSession.Db.ExecuteReaderAsync(cmd).ConfigureAwait(false)
+                : await dbSession.Db.ExecuteReaderAsync(cmd, tran).ConfigureAwait(false))
             {
                 return await EntityUtils.ReaderToListAsync<TEntity>(reader).ConfigureAwait(false);
             }

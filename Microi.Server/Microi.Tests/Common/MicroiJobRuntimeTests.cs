@@ -5,7 +5,6 @@ using Quartz;
 using Quartz.Impl;
 using System.Collections.Specialized;
 using System.Reflection;
-using Dos.Common;
 using Newtonsoft.Json.Linq;
 using System.Collections.Concurrent;
 
@@ -125,6 +124,128 @@ public class MicroiJobRuntimeTests
     }
 
     [Fact]
+    public async Task JobCompletion_PersistsActualFireTimeAndKeepsTheCurrentCronAfterManualExecution()
+    {
+        var factory = new StdSchedulerFactory(new NameValueCollection
+        {
+            ["quartz.scheduler.instanceName"] = "JobCompletion-" + Guid.NewGuid().ToString("N"),
+            ["quartz.threadPool.threadCount"] = "1",
+            ["quartz.jobStore.type"] = "Quartz.Simpl.RAMJobStore, Quartz"
+        });
+        var ct = TestContext.Current.CancellationToken;
+        var scheduler = await factory.GetScheduler(ct);
+        try
+        {
+            var job = JobBuilder.Create<MicroiApiEngineJob>()
+                .WithIdentity("tenant-job", MicroiQuartzScheduledTask.GetTenantGroup("tenantA"))
+                .StoreDurably().UsingJobData("OsClient", "tenantA").Build();
+            await scheduler.AddJob(job, false, ct);
+            var schedule = TriggerBuilder.Create().ForJob(job)
+                .WithIdentity(job.Key.Name, job.Key.Group)
+                .WithCronSchedule("0 0 1 1 1 ? 2099", builder => builder.InTimeZone(TimeZoneInfo.Utc))
+                .Build();
+            await scheduler.ScheduleJob(schedule, ct);
+            var manual = TriggerBuilder.Create().ForJob(job)
+                .WithIdentity("MT-test", job.Key.Group)
+                .WithSimpleSchedule(builder => builder.WithRepeatCount(0)).Build();
+            var context = DispatchProxy.Create<IJobExecutionContext, RuntimeExecutionContext>();
+            var fixture = (RuntimeExecutionContext)context;
+            fixture.Job = job;
+            fixture.JobScheduler = scheduler;
+            fixture.JobTrigger = manual;
+            var observed = new JObject { ["Id"] = "row", ["JobName"] = job.Key.Name,
+                ["NextTime"] = "2099-01-01 09:00:00" };
+            var writes = new List<(string Last, string Next)>();
+            var reads = 0;
+            var listener = new MicroiJobListener((tenant, name) =>
+            {
+                Assert.Equal("tenantA", tenant);
+                Assert.Equal(job.Key.Name, name);
+                reads++;
+                return Task.FromResult(observed);
+            }, (tenant, row, lastTime, nextTime) =>
+            {
+                Assert.Equal("tenantA", tenant);
+                Assert.Same(observed, row);
+                writes.Add((lastTime, nextTime));
+                row["LastTime"] = lastTime;
+                if (nextTime != null) row["NextTime"] = nextTime;
+                return Task.FromResult(1);
+            });
+
+            // 即时重试在最终完成前不投影。本次不能从瞬时触发器读取空的下次时间。
+            await listener.JobWasExecuted(context, new JobExecutionException { RefireImmediately = true }, ct);
+            Assert.Equal(0, reads);
+            await listener.JobWasExecuted(context, null, ct);
+            Assert.Equal(("2026-12-07 15:06:31", "2099-01-01 09:00:00"), Assert.Single(writes));
+
+            // 同一回调或延迟的较早回调保持零写入，不会覆盖已经记录的执行时间。
+            await listener.JobWasExecuted(context, null, ct);
+            fixture.FireTime = fixture.FireTime.AddMinutes(-1);
+            await listener.JobWasExecuted(context, null, ct);
+            Assert.Single(writes);
+        }
+        finally
+        {
+            await scheduler.Shutdown(false, ct);
+        }
+    }
+
+    public class RuntimeExecutionContext : DispatchProxy
+    {
+        public IJobDetail? Job { get; set; }
+        public IScheduler? JobScheduler { get; set; }
+        public ITrigger? JobTrigger { get; set; }
+        public DateTimeOffset FireTime { get; set; } = new(2026, 12, 7, 7, 6, 31, TimeSpan.Zero);
+        public DateTimeOffset? ScheduledTime { get; set; }
+        public DateTimeOffset? NextTime { get; set; }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_JobDetail" => Job,
+            "get_Scheduler" => JobScheduler,
+            "get_Trigger" => JobTrigger,
+            "get_FireTimeUtc" => FireTime,
+            "get_Recovering" => false,
+            "get_ScheduledFireTimeUtc" => ScheduledTime,
+            "get_NextFireTimeUtc" => NextTime,
+            _ => throw new InvalidOperationException("不允许读取 " + method?.Name)
+        };
+    }
+
+    [Fact]
+    public async Task RegularCompletion_UsesQuartzContextWithoutReadingTriggerOrMetadataSeparately()
+    {
+        var context = DispatchProxy.Create<IJobExecutionContext, RuntimeExecutionContext>();
+        var fixture = (RuntimeExecutionContext)context;
+        fixture.Job = JobBuilder.Create<MicroiApiEngineJob>()
+            .WithIdentity("cron", MicroiQuartzScheduledTask.GetTenantGroup("tenantA"))
+            .UsingJobData("OsClient", "tenantA").Build();
+        fixture.JobTrigger = TriggerBuilder.Create().ForJob(fixture.Job)
+            .WithIdentity(fixture.Job.Key.Name, fixture.Job.Key.Group)
+            .WithCronSchedule("0 * * * * ?").Build();
+        fixture.ScheduledTime = fixture.FireTime.AddSeconds(-31);
+        fixture.NextTime = fixture.ScheduledTime.Value.AddMinutes(1);
+        var regularCalls = new List<string[]>();
+        var singleCalls = 0;
+        var listener = new MicroiJobListener((_, _) =>
+        {
+            singleCalls++;
+            return Task.FromResult<JObject>(null!);
+        }, (_, _, _, _) => throw new InvalidOperationException("常规执行不单条写入"),
+            (tenant, observation) =>
+            {
+                regularCalls.Add([tenant, observation.JobName, observation.LastTime, observation.ScheduledTime,
+                    observation.NextTime, observation.CronExpression]);
+                return Task.CompletedTask;
+            });
+        await listener.JobWasExecuted(context, null, TestContext.Current.CancellationToken);
+        Assert.Equal(0, singleCalls);
+        Assert.Equal(new[] { "tenantA", "cron", "2026-12-07 15:06:31", "2026-12-07 15:06:00", "2026-12-07 15:07:00", "0 * * * * ?" },
+            Assert.Single(regularCalls));
+    }
+
+    [Fact]
     public async Task BackgroundTimeSync_ReadsAndWritesTheSameTenantForIdenticalJobNames()
     {
         var factory = new StdSchedulerFactory(new NameValueCollection
@@ -135,20 +256,17 @@ public class MicroiJobRuntimeTests
         });
         var scheduler = await factory.GetScheduler(TestContext.Current.CancellationToken);
         var runtimeWrites = new List<JObject>();
+        var readTenants = new List<string>();
         var service = new MicroiQuartzScheduledTask(factory, (tenant, row, lastTime, nextTime) =>
         {
             runtimeWrites.Add(new JObject { ["OsClient"] = tenant, ["Id"] = row["Id"],
                 ["LastTime"] = lastTime, ["NextTime"] = nextTime });
             return Task.FromResult(1);
+        }, readActiveRuntimeRows: tenant =>
+        {
+            readTenants.Add(tenant);
+            return Task.FromResult(ScheduleRows(tenant, "sameName"));
         });
-        var formEngine = DispatchProxy.Create<IFormEngine, RecordingScheduleFormEngine>();
-        var recording = (RecordingScheduleFormEngine)formEngine;
-        var services = new ServiceCollection();
-        services.AddSingleton(formEngine);
-        using var provider = services.BuildServiceProvider();
-        var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previous = locator.GetValue(null);
-        locator.SetValue(null, provider);
         try
         {
             // 使用真实 Quartz 存储两条同名、不同周期任务；不启动调度器，不执行接口或连接数据库。
@@ -163,9 +281,7 @@ public class MicroiJobRuntimeTests
                 var sync = typeof(MicroiQuartzScheduledTask).GetMethod("SyncTenantTaskTime", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 await (Task)sync.Invoke(service, new object[] { tenant })!;
             }
-            Assert.Equal(new[] { "tenantA", "tenantB" }, recording.ReadTenants);
-            // 普通表单写入会产生配置版本；定时运行态同步必须完全避开这条链路。
-            Assert.Empty(recording.Updates);
+            Assert.Equal(new[] { "tenantA", "tenantB" }, readTenants);
             Assert.Equal(2, runtimeWrites.Count);
             Assert.Equal("tenantA", runtimeWrites[0]["OsClient"]?.ToString());
             Assert.Equal("tenantB", runtimeWrites[1]["OsClient"]?.ToString());
@@ -176,7 +292,6 @@ public class MicroiJobRuntimeTests
         }
         finally
         {
-            locator.SetValue(null, previous);
             await scheduler.Shutdown(false, TestContext.Current.CancellationToken);
         }
     }
@@ -194,19 +309,16 @@ public class MicroiJobRuntimeTests
         var scheduler = await factory.GetScheduler(ct);
         var writes = new List<string>();
         var clock = new ScheduleTimeProvider(new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.Zero));
+        var jobNames = Enumerable.Range(0, 60).Select(index => $"missing{index}").Append("healthy").ToArray();
+        Task<JObject[]> ReadRows(string tenant) => Task.FromResult(ScheduleRows(tenant, jobNames));
         var service = new MicroiQuartzScheduledTask(factory, (tenant, row, _, _) =>
         {
             Assert.Equal("tenantA", tenant);
             writes.Add(row.Value<string>("JobName")!);
             return Task.FromResult(1);
-        }, clock);
-        var formEngine = DispatchProxy.Create<IFormEngine, RecordingScheduleFormEngine>();
-        var form = (RecordingScheduleFormEngine)formEngine;
-        form.JobNames =
-            Enumerable.Range(0, 60).Select(index => $"missing{index}").Append("healthy").ToArray();
+        }, clock, ReadRows);
         var logQueue = new ScheduleLogQueue();
-        using var provider = new ServiceCollection().AddSingleton(formEngine)
-            .AddSingleton<ISysLogQueue>(logQueue).BuildServiceProvider();
+        using var provider = new ServiceCollection().AddSingleton<ISysLogQueue>(logQueue).BuildServiceProvider();
         var locator = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previous = locator.GetValue(null);
         locator.SetValue(null, provider);
@@ -236,17 +348,17 @@ public class MicroiJobRuntimeTests
             Assert.Contains("读取或写回失败 0 个", log.Content);
 
             // 独立实例共享调度数据时，同一个时间窗口里的记录使用相同的 MongoDB 主键。
-            var anotherNode = new MicroiQuartzScheduledTask(factory, (_, _, _, _) => Task.FromResult(1), clock);
+            var anotherNode = new MicroiQuartzScheduledTask(factory, (_, _, _, _) => Task.FromResult(1), clock, ReadRows);
             await Refresh(anotherNode);
             Assert.Equal(2, logQueue.Records.Count);
             Assert.Equal(log.EventId, logQueue.Records[1].EventId);
             Assert.True(Guid.TryParse(log.EventId, out _));
 
-            form.JobNames = ["healthy"];
+            jobNames = ["healthy"];
             await Refresh(service);
             Assert.Equal(2, logQueue.Records.Count);
 
-            form.JobNames = ["new-missing"];
+            jobNames = ["new-missing"];
             await Refresh(service);
             var changed = logQueue.Records[2];
             Assert.Contains("无运行触发器 1 个", changed.Content);
@@ -298,33 +410,6 @@ public class MicroiJobRuntimeTests
         public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    public class RecordingScheduleFormEngine : DispatchProxy
-    {
-        public List<string> ReadTenants { get; } = new();
-        public List<JObject> Updates { get; } = new();
-        public string[] JobNames { get; set; } = ["sameName"];
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        {
-            var request = JObject.FromObject(args![0]!);
-            if (targetMethod!.Name == nameof(IFormEngine.GetTableDataAsync))
-            {
-                var tenant = request["OsClient"]!.ToString();
-                ReadTenants.Add(tenant);
-                return Task.FromResult(new DosResultList<dynamic>
-                {
-                    Code = 1,
-                    Data = JobNames.Select(jobName => (dynamic)new JObject
-                    {
-                        ["Id"] = tenant + "-row", ["JobName"] = jobName
-                    }).ToList()
-                });
-            }
-            if (targetMethod.Name == nameof(IFormEngine.UptFormDataAsync))
-            {
-                Updates.Add(request);
-                return Task.FromResult(new DosResult(1));
-            }
-            throw new InvalidOperationException("测试不允许调用 " + targetMethod.Name);
-        }
-    }
+    private static JObject[] ScheduleRows(string tenant, params string[] jobNames) =>
+        jobNames.Select(jobName => new JObject { ["Id"] = tenant + "-row", ["JobName"] = jobName }).ToArray();
 }

@@ -719,8 +719,8 @@
                             :fixed="ColIsFixed(field.Id)"
                             show-overflow-tooltip
                         >
-                            <template #header>
-                                <div class="col-header-cell" @click.stop="showColHeaderMenu(field, $event)">
+                            <template #header="{ column }">
+                                <div class="col-header-cell" @click.stop="showColHeaderMenu(field, $event, column)">
                                     <span class="col-header-label">{{ field.Label }}</span>
                                     <MciRenderSourceBadge
                                         v-if="field.Component === 'DevComponent' && GetDevComponentRenderSource(field)"
@@ -892,8 +892,8 @@
                         :width="GetAuditColumnWidth('CreateTime', 150)"
                         :min-width="GetAuditColumnMinWidth('CreateTime', 150)"
                     >
-                        <template #header>
-                            <div class="col-header-cell" @click.stop="showColHeaderMenu(getSystemAuditField('CreateTime', $t('Msg.CreateTime')), $event)">
+                        <template #header="{ column }">
+                            <div class="col-header-cell" @click.stop="showColHeaderMenu(getSystemAuditField('CreateTime', $t('Msg.CreateTime')), $event, column, true)">
                                 <span class="col-header-label">{{ $t('Msg.CreateTime') }}</span>
                                 <span class="col-header-sort-indicator" v-if="getColSortState(getSystemAuditField('CreateTime', $t('Msg.CreateTime'))) ">
                                     <el-icon v-if="getColSortState(getSystemAuditField('CreateTime', $t('Msg.CreateTime'))) === 'asc'" :size="12"><SortUp /></el-icon>
@@ -916,8 +916,8 @@
                         :width="GetAuditColumnWidth('UserName', 110)"
                         :min-width="GetAuditColumnMinWidth('UserName', 110)"
                     >
-                        <template #header>
-                            <div class="col-header-cell" @click.stop="showColHeaderMenu(getSystemAuditField('UserName', $t('Msg.Creator')), $event)">
+                        <template #header="{ column }">
+                            <div class="col-header-cell" @click.stop="showColHeaderMenu(getSystemAuditField('UserName', $t('Msg.Creator')), $event, column, true)">
                                 <span class="col-header-label">{{ $t('Msg.Creator') }}</span>
                                 <span class="col-header-sort-indicator" v-if="getColSortState(getSystemAuditField('UserName', $t('Msg.Creator'))) ">
                                     <el-icon v-if="getColSortState(getSystemAuditField('UserName', $t('Msg.Creator'))) === 'asc'" :size="12"><SortUp /></el-icon>
@@ -940,8 +940,8 @@
                         :width="GetAuditColumnWidth('UpdateTime', 150)"
                         :min-width="GetAuditColumnMinWidth('UpdateTime', 150)"
                     >
-                        <template #header>
-                            <div class="col-header-cell" @click.stop="showColHeaderMenu(getSystemAuditField('UpdateTime', $t('Msg.UpdateTime')), $event)">
+                        <template #header="{ column }">
+                            <div class="col-header-cell" @click.stop="showColHeaderMenu(getSystemAuditField('UpdateTime', $t('Msg.UpdateTime')), $event, column, true)">
                                 <span class="col-header-label">{{ $t('Msg.UpdateTime') }}</span>
                                 <span class="col-header-sort-indicator" v-if="getColSortState(getSystemAuditField('UpdateTime', $t('Msg.UpdateTime'))) ">
                                     <el-icon v-if="getColSortState(getSystemAuditField('UpdateTime', $t('Msg.UpdateTime'))) === 'asc'" :size="12"><SortUp /></el-icon>
@@ -1439,6 +1439,40 @@
                                                 </button>
                                             </div>
                                         </div>
+                                        <div v-if="diyStore.IsPhoneView && (
+                                            GetMobileCardOutsideButtons(item).length
+                                            || GetMobileCardStandardActionPosition(item, 'edit') === 'Outside'
+                                            || GetMobileCardStandardActionPosition(item, 'delete') === 'Outside'
+                                        )" class="card-mobile-inline-actions" @click.stop>
+                                            <button
+                                                v-for="btn in GetMobileCardOutsideButtons(item)"
+                                                :key="btn.Id"
+                                                type="button"
+                                                class="card-mobile-inline-action"
+                                                :disabled="BtnV8Loading"
+                                                @click.stop="RunMoreBtn(btn, item)"
+                                            >
+                                                <fa-icon :icon="btn.Icon || 'far fa-check-circle'" aria-hidden="true" />
+                                                <span>{{ btn.Name }}</span>
+                                                <span v-if="GetButtonBadge(btn, item) !== null" class="button-stat-badge" :class="'is-' + GetButtonBadgeTone(btn)" :style="GetButtonBadgeStyle(btn)">{{ GetButtonBadge(btn, item) }}</span>
+                                            </button>
+                                            <button
+                                                v-if="GetMobileCardStandardActionPosition(item, 'edit') === 'Outside'"
+                                                type="button"
+                                                class="card-mobile-inline-action"
+                                                @click.stop="OpenDetail(item, 'Edit')"
+                                            >
+                                                <el-icon aria-hidden="true"><Edit /></el-icon><span>{{ $t('Msg.Edit') }}</span>
+                                            </button>
+                                            <button
+                                                v-if="GetMobileCardStandardActionPosition(item, 'delete') === 'Outside'"
+                                                type="button"
+                                                class="card-mobile-inline-action is-danger"
+                                                @click.stop="DelDiyTableRow(item)"
+                                            >
+                                                <el-icon aria-hidden="true"><Delete /></el-icon><span>{{ $t('Msg.Delete') }}</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                                 <!-- ====== 操作按钮区域 ====== -->
@@ -1624,7 +1658,9 @@
                     <button type="button" aria-label="关闭更多操作" @click="hideMoreMenu"><el-icon><Close /></el-icon></button>
                 </div>
                 <div
-                    v-if="!IsTrashMode && !IsWorkFlowMenu() && _LimitEdit && _moreMenuRow && _moreMenuRow._IsInTableAdd !== true && _moreMenuRow.IsVisibleEdit == true && (!diyStore.IsPhoneView || (TableChildFormMode != 'View' && !TableChildField.Readonly))"
+                    v-if="diyStore.IsPhoneView
+                        ? GetMobileCardStandardActionPosition(_moreMenuRow, 'edit') === 'More'
+                        : !IsTrashMode && !IsWorkFlowMenu() && _LimitEdit && _moreMenuRow && _moreMenuRow._IsInTableAdd !== true && _moreMenuRow.IsVisibleEdit == true"
                     class="global-more-menu-item"
                     @click="handleMoreMenuAction('edit')"
                 >
@@ -1639,15 +1675,6 @@
                     <fa-icon icon="far fa-clipboard-check" />
                     <span>去处理</span>
                 </div>
-                <template v-if="diyStore.IsPhoneView && !IsTrashMode && !TableChildField.Readonly && _moreMenuRow && _moreMenuRow._RowMoreBtnsOut && _moreMenuRow._RowMoreBtnsOut.length > 0">
-                    <template v-for="(btn, btnIndex) in _moreMenuRow._RowMoreBtnsOut" :key="'global_more_btn_out_' + btnIndex">
-                        <div v-if="btn.IsVisible" class="global-more-menu-item" @click="handleMoreMenuAction('custom', btn)">
-                            <fa-icon :icon="'more-btn mr-1 ' + (DiyCommon.IsNull(btn.Icon) ? 'far fa-check-circle' : btn.Icon)" />
-                            <span>{{ btn.Name }}</span>
-                            <span v-if="GetButtonBadge(btn, _moreMenuRow) !== null" class="global-more-menu-badge" :class="'is-' + GetButtonBadgeTone(btn)" :style="GetButtonBadgeStyle(btn)">{{ GetButtonBadge(btn, _moreMenuRow) }}</span>
-                        </div>
-                    </template>
-                </template>
                 <template v-if="!IsTrashMode && _moreMenuRow && _moreMenuRow._RowMoreBtnsIn && _moreMenuRow._RowMoreBtnsIn.length > 0 && (!diyStore.IsPhoneView || !TableChildField.Readonly)">
                     <template v-for="(btn, btnIndex) in _moreMenuRow._RowMoreBtnsIn" :key="'global_more_btn_' + btnIndex">
                         <div v-if="btn.IsVisible" class="global-more-menu-item" @click="handleMoreMenuAction('custom', btn)">
@@ -1666,7 +1693,9 @@
                     <span>恢复</span>
                 </div>
                 <div
-                    v-if="!IsTrashMode && _LimitDel && _moreMenuRow && _moreMenuRow.IsVisibleDel == true && (!diyStore.IsPhoneView || (TableChildFormMode != 'View' && !TableChildField.Readonly))"
+                    v-if="diyStore.IsPhoneView
+                        ? GetMobileCardStandardActionPosition(_moreMenuRow, 'delete') === 'More'
+                        : !IsTrashMode && _LimitDel && _moreMenuRow && _moreMenuRow.IsVisibleDel == true"
                     class="global-more-menu-item global-more-menu-item-danger"
                     @click="handleMoreMenuAction('delete')"
                 >

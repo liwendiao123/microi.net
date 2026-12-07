@@ -132,6 +132,14 @@
 
 模块的 `DetailCodeShowV8`、`DelCodeShowV8` 分别控制平台内置【详情】与【删除】行按钮。例如定制微服务已承担查看入口时，可设 `DetailCodeShowV8` 为 `V8.Result = false;`，再在 `MoreBtns` 添加【打开普通表单】按钮，用 `V8.OpenAnyForm({ TableName: '表名', Id: V8.Form.Id, FormMode: 'View', DialogType: 'Dialog' })` 保留原生表单入口。删除按钮可按业务状态设 `V8.Result = ['Draft', 'Rejected'].includes(String(V8.Form.ApprovalStatus || 'Draft'));`。前端显隐不能代替服务端删除权限和状态校验。
 
+### 手机列表卡片的按钮位置
+
+在标准后台手机列表中，【行更多按钮】配置的 `ShowRow=1/true` 会把 V8 按钮直接放在卡片上，`0/false` 会放入【更多】。同一个按钮只出现一次，沿用原来的角色按钮权限、`V8CodeShow` 和点击动作。
+
+更新模块引擎应用和后台前端后，在【模块设计 → 按钮】中分别选择【移动列表编辑按钮位置】和【移动列表删除按钮位置】。选【外部】直接显示在卡片上，选【更多】则放入菜单。两项默认【更多】，可独立设置。原编辑、删除权限和删除确认继续生效。
+
+MCP 可通过 `microi_update_module` 设置 `MobileRowEditPosition` 和 `MobileRowDeletePosition`，值为 `Outside` 或 `More`，并用 `microi_get_module` 回读。
+
 ### 操作列自适应宽度
 
 升级 PC 前端后，DiyTable 按当前页每行实际渲染的操作按钮测量宽度，并采用其中最大值作为统一操作列宽。按钮文字、图标、角标、内边距及间距均参与测量，适用于动态按钮数量和翻译后长度不同的文案。
@@ -144,6 +152,8 @@
 
 桌面 DiyTable 保留 Element Plus 的横纵单元格分隔线，亮暗主题使用同一语义边框色。
 把鼠标移到表头右边界约 8px 内，出现列宽调整光标后拖动；表头中的更多按钮仍用于列设置。
+
+管理员拖动后点击表头【列设置 → 保存列宽】。存在复合列宽度时，保存当前视图的 `MinWidth`；旧模块在查询列快照中单独设置过宽度时，保存该模块列的宽度；普通列保存字段的 `TableWidth`。保存提示以回读结果为准，末列仍可随可用空间伸展。
 分隔线只提供视觉提示，不拦截鼠标事件；固定列、分组表头和用户已保存的列宽继续使用原生逻辑。
 此项由 PC 前端升级生效，无需修改租户字段或安装新的菜单资源。
 

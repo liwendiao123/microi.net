@@ -30,6 +30,7 @@ namespace Microi.net
         private IScheduler _scheduler;
         private ISchedulerFactory _schedulerFactory;
         private readonly Func<string, JObject, string, string, Task<int>> _writeRuntimeTimes;
+        private readonly Func<string, Task<JObject[]>> _readActiveRuntimeRows;
         private readonly TimeProvider _timeProvider;
         private static readonly TimeSpan TimeSyncWarningInterval = TimeSpan.FromMinutes(15);
         private readonly HashSet<(string Tenant, string Action, string Content)> _queuedTimeSyncWarnings = new();
@@ -103,6 +104,9 @@ namespace Microi.net
             return JobBelongsToTenant(job, osClient) ? job : null;
         }
 
+        private static bool IsRegisteredSchedule(ITrigger trigger, JobKey jobKey) =>
+            trigger.Key.Name == jobKey.Name && trigger.Key.Group == jobKey.Group;
+
         private static void WriteJobLog(string osClient, string action, string title, string content, int level = 2, string targetId = null, bool? success = false)
         {
             MicroiEngine.QueueSystemLog(osClient, "Job", action, title, content, level, success, targetId);
@@ -114,10 +118,12 @@ namespace Microi.net
         }
 
         internal MicroiQuartzScheduledTask(ISchedulerFactory schedulerFactory,
-            Func<string, JObject, string, string, Task<int>> writeRuntimeTimes, TimeProvider timeProvider = null)
+            Func<string, JObject, string, string, Task<int>> writeRuntimeTimes, TimeProvider timeProvider = null,
+            Func<string, Task<JObject[]>> readActiveRuntimeRows = null)
         {
             _schedulerFactory = schedulerFactory;
             _writeRuntimeTimes = writeRuntimeTimes ?? throw new ArgumentNullException(nameof(writeRuntimeTimes));
+            _readActiveRuntimeRows = readActiveRuntimeRows ?? ScheduleRuntimeTimeWriter.ReadActiveAsync;
             _timeProvider = timeProvider ?? TimeProvider.System;
             // 2026-01-03：不在这里立即创建scheduler --延迟启动未实验成功
             _scheduler = schedulerFactory.GetScheduler().GetAwaiter().GetResult();
@@ -248,6 +254,7 @@ namespace Microi.net
                 var jobs = new List<MicroiJobModel>();
                 foreach (var job in jobList)
                     jobs.Add(await PackageJob(job));
+                await MergeLastExecutionTimes(jobs, jobModel.OsClient);
                 return new MicroiJobResult()
                 {
                     Code = 1,
@@ -281,6 +288,7 @@ namespace Microi.net
                     if (job != null)
                         jobs.Add(await PackageJob(job));
                 }
+                await MergeLastExecutionTimes(jobs, osClient);
                 return new MicroiJobResult()
                 {
                     Code = 1,
@@ -314,6 +322,7 @@ namespace Microi.net
                     return new MicroiJobResult(0, "job不存在：" + jobModel.Name);
                 }
                 var result = await PackageJob(jobDetail);
+                await MergeLastExecutionTimes(new[] { result }, jobModel.OsClient);
                 return new MicroiJobResult()
                 {
                     Code = 1,
@@ -738,23 +747,61 @@ namespace Microi.net
                 TimeZoneId = timeZoneId as string,
                 OsClient = MicroiTaskSchedulingPolicy.GetTenant(job),
             };
-            var trigger = (await _scheduler.GetTriggersOfJob(job.Key)).FirstOrDefault();
+            var trigger = await ReadScheduleTrigger(_scheduler, job.Key);
             if (trigger != null)
             {
                 var state = await _scheduler.GetTriggerState(trigger.Key);
                 var cronTriggerModel = trigger as ICronTrigger;
                 model.TimeZoneId = cronTriggerModel?.TimeZone?.Id ?? model.TimeZoneId;
                 model.Status = GetTriggerState(state);
-                model.LastTime = FormatFireTime(trigger.GetPreviousFireTimeUtc());
-                model.NextTime = FormatFireTime(trigger.GetNextFireTimeUtc());
+                model.LastTime = ScheduleRuntimeTimeWriter.FormatFireTime(trigger.GetPreviousFireTimeUtc());
+                model.NextTime = ScheduleRuntimeTimeWriter.FormatFireTime(trigger.GetNextFireTimeUtc());
                 model.CronDesc = trigger.Description;
                 model.CronExpression = cronTriggerModel?.CronExpressionString;
             }
             return model;
         }
 
-        private static string FormatFireTime(DateTimeOffset? time) =>
-            time?.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? "";
+        internal static async Task<ITrigger> ReadScheduleTrigger(IScheduler scheduler, JobKey key,
+            CancellationToken cancellationToken = default, TriggerKey temporaryTrigger = null)
+        {
+            // 平台登记的周期任务以同组同名触发器为准。定制 IJob 可使用其它名称的 Cron；
+            // 临时触发器不能替换已有周期计划。没有 Cron 的独立任务保留原简单触发器语义。
+            var triggers = await scheduler.GetTriggersOfJob(key, cancellationToken).ConfigureAwait(false);
+            if (temporaryTrigger != null)
+                triggers = triggers.Where(trigger => !temporaryTrigger.Equals(trigger.Key)).ToArray();
+            var registered = triggers.FirstOrDefault(trigger => IsRegisteredSchedule(trigger, key));
+            return (registered is ICronTrigger ? registered : null)
+                ?? triggers.FirstOrDefault(trigger => trigger is ICronTrigger)
+                ?? registered
+                ?? triggers.FirstOrDefault(trigger => trigger.GetNextFireTimeUtc().HasValue)
+                ?? triggers.FirstOrDefault();
+        }
+
+        internal static async Task<ITrigger> ReadRegisteredCronTrigger(IScheduler scheduler, JobKey jobKey,
+            TriggerKey triggerKey, CancellationToken cancellationToken)
+        {
+            var trigger = await scheduler.GetTrigger(triggerKey, cancellationToken).ConfigureAwait(false);
+            return trigger is ICronTrigger && jobKey.Equals(trigger.JobKey) ? trigger : null;
+        }
+
+        private static async Task MergeLastExecutionTimes(IReadOnlyList<MicroiJobModel> jobs, string osClient)
+        {
+            if (jobs.Count == 0 || string.IsNullOrWhiteSpace(osClient)) return;
+            try
+            {
+                // 重建 Cron 和手动触发时，已存的最后一次执行可能比周期触发器记录更新。
+                var times = await ScheduleRuntimeTimeWriter.ReadLastExecutionsAsync(
+                    osClient, jobs.Select(job => job.JobName).ToArray()).ConfigureAwait(false);
+                foreach (var job in jobs)
+                    if (times.TryGetValue(job.JobName, out var persisted))
+                        job.LastTime = ScheduleRuntimeTimeWriter.LatestExecutionTime(persisted, job.LastTime);
+            }
+            catch (Exception)
+            {
+                // 可选投影失败时保留真实 Quartz 信息，管理列表仍可读取。
+            }
+        }
 
         private async Task<object> GetSchedulerDiagnostics(string osClient)
         {
@@ -887,46 +934,37 @@ namespace Microi.net
         /// </summary>
         private async Task SyncTenantTaskTime(string osClient)
         {
-            // 获取该租户的所有定时任务
-            var param = new
-            {
-                FormEngineKey = MicroiJobConst.dataTable,
-                OsClient = osClient,
-                // 时间同步不需要任务代码、参数等大字段。
-                _SelectFields = new[] { "Id", "JobName", "LastTime", "NextTime" },
-                _Where = new List<DiyWhere>() {
-                    new DiyWhere(){ Name = "Status", Value = "正常", Type = "=" }
-                },
-            };
-            DosResultList<dynamic> result = await MicroiEngine.FormEngine.GetTableDataAsync(param);
-            if (result.Code != 1)
-            {
-                WriteTimeSyncWarning(osClient, "TenantScheduleSyncFailed", "租户定时任务同步失败",
-                    OperationalLogStorage.SanitizeContent(result.Msg, 1000));
-                return;
-            }
-            if (result.Data == null) return;
-
+            // 周期校对继续覆盖其它节点完成的任务和触发器配置变化；一次主库投影读取，
+            // 避免走表单数据访问链路。常规执行完成后由 Quartz 监听器立即写回。
+            // 允许停用节点投影旧节点在共享作业库中的真实进展；此处只读取触发器，
+            // 不调用领取、补跑或推进时间，跳过事件也不会作为执行时间。
+            var rows = await _readActiveRuntimeRows(osClient);
             var missingTriggers = 0;
             var failures = 0;
             string firstError = null;
-            foreach (object data in result.Data)
+            foreach (var observed in rows)
             {
                 try
                 {
-                    var observed = data as JObject ?? JObject.FromObject(data);
                     var jobName = observed.Value<string>("JobName");
-                    var job = await ReadTenantJob(jobName, osClient);
-                    // 周期刷新只关心触发时间，不读取 JobParam，也不经过管理详情的序列化与异常日志。
-                    var trigger = job == null ? null : (await _scheduler.GetTriggersOfJob(job.Key)).FirstOrDefault();
+                    // 新租户组已经由名字隔离，快速路径不用读取 JobDataMap 或触发器状态。
+                    // 缺失时再按历史任务的 JobDataMap 验证租户归属并读取其计划。
+                    var tenantKey = new JobKey(jobName, GetTenantGroup(osClient));
+                    var trigger = await ReadRegisteredCronTrigger(_scheduler, tenantKey,
+                        new TriggerKey(jobName, tenantKey.Group), _cts.Token);
+                    if (trigger == null)
+                    {
+                        var job = await ReadTenantJob(jobName, osClient);
+                        trigger = job == null ? null : await ReadScheduleTrigger(_scheduler, job.Key);
+                    }
                     if (trigger == null)
                     {
                         missingTriggers++;
                         continue;
                     }
 
-                    var lastTime = FormatFireTime(trigger.GetPreviousFireTimeUtc());
-                    var nextTime = FormatFireTime(trigger.GetNextFireTimeUtc());
+                    var lastTime = ScheduleRuntimeTimeWriter.FormatFireTime(trigger.GetPreviousFireTimeUtc());
+                    var nextTime = ScheduleRuntimeTimeWriter.FormatFireTime(trigger.GetNextFireTimeUtc());
                     if (ScheduleRuntimeTimeWriter.HasChanged(observed, lastTime, nextTime))
                         await _writeRuntimeTimes(osClient, observed, lastTime, nextTime);
                 }

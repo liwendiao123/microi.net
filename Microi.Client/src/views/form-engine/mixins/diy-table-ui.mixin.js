@@ -2,6 +2,8 @@ import _u from "underscore";
 import { hasFieldReference } from "./table-field-data-source.js";
 import { buildIdBackedTreeFilterOptions, isIdBackedTreeFilterField } from "./column-filter-options.js";
 import { formatTableReportValue, localizeTableTemplateValue } from "../form-view-blocks/module-presentation-runtime.js";
+import { findListColumnForField, patchModuleListColumnWidth, selectModuleView } from "../form-view-blocks/view-schema-runtime.js";
+import { formMetadataCache, formSessionKey } from "../form-metadata-cache.js";
 import { projectCredentialFormPayload } from "../credential-form-payload.mjs";
 import {
     USER_TABLE_COLUMN_PREFERENCE_ENGINE,
@@ -14,7 +16,17 @@ import {
     tableFieldPreferenceKey
 } from "../utils/user-table-column-preference.js";
 
+function parseColumnSelection(value) {
+    if (Array.isArray(value)) return value;
+    if (!value) return [];
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+}
+
 export default {
+    data() {
+        return { columnMenuColumn: null, columnMenuIsAudit: false, columnWidthSaving: false };
+    },
     methods: {
 LoadFabPosition() {
         try {
@@ -744,29 +756,30 @@ LoadFabPosition() {
                     break;
             }
         },
+        GetMobileCardOutsideButtons(row) {
+            if (!this.diyStore?.IsPhoneView || this.IsTrashMode || this.TableChildField?.Readonly) return [];
+            return (row?._RowMoreBtnsOut || []).filter(button => button?.IsVisible);
+        },
+        GetMobileCardStandardActionPosition(row, action) {
+            if (!row || !this.diyStore?.IsPhoneView || this.IsTrashMode
+                || this.TableChildField?.Readonly || this.TableChildFormMode === "View") return "";
+            const isEdit = action === "edit";
+            const allowed = isEdit
+                ? this._LimitEdit && !this.IsWorkFlowMenu() && row._IsInTableAdd !== true && row.IsVisibleEdit == true
+                : this._LimitDel && row.IsVisibleDel == true;
+            if (!allowed) return "";
+            const position = this.SysMenuModel?.[isEdit ? "MobileRowEditPosition" : "MobileRowDeletePosition"];
+            return String(position || "").trim().toLowerCase() === "outside" ? "Outside" : "More";
+        },
         ShouldShowMobileCardMoreAction(row) {
-            var self = this;
-            if (!row || !self.diyStore || !self.diyStore.IsPhoneView) return false;
-            if (self.IsTrashMode) return row._IsInTableAdd !== true;
-            if (self.IsWorkFlowMenu() && row._IsInTableAdd !== true) return true;
-
-            var tableChildReadonly = !!(self.TableChildField && self.TableChildField.Readonly);
-            var hasVisibleOutsideButton = !tableChildReadonly
-                && Array.isArray(row._RowMoreBtnsOut)
-                && row._RowMoreBtnsOut.some(function (button) { return button && button.IsVisible; });
-            var hasVisibleInsideButton = !tableChildReadonly
-                && Array.isArray(row._RowMoreBtnsIn)
-                && row._RowMoreBtnsIn.some(function (button) { return button && button.IsVisible; });
-            var canEdit = !tableChildReadonly
-                && self.TableChildFormMode != 'View'
-                && self._LimitEdit
-                && row._IsInTableAdd !== true
-                && row.IsVisibleEdit == true;
-            var canDelete = !tableChildReadonly
-                && self.TableChildFormMode != 'View'
-                && self._LimitDel
-                && row.IsVisibleDel == true;
-            return hasVisibleOutsideButton || hasVisibleInsideButton || canEdit || canDelete;
+            if (!row || !this.diyStore?.IsPhoneView) return false;
+            if (this.IsTrashMode || this.IsWorkFlowMenu()) {
+                if (row._IsInTableAdd !== true) return true;
+            }
+            if (this.IsTrashMode || this.TableChildField?.Readonly) return false;
+            return (row._RowMoreBtnsIn || []).some(button => button?.IsVisible)
+                || this.GetMobileCardStandardActionPosition(row, "edit") === "More"
+                || this.GetMobileCardStandardActionPosition(row, "delete") === "More";
         },
         // ========== 性能优化V3 END ==========
 
@@ -1037,7 +1050,7 @@ LoadFabPosition() {
                 Config: (metadata && metadata.Config) || fallback.Config || {}
             });
         },
-        showColHeaderMenu(field, event) {
+        showColHeaderMenu(field, event, column, isAudit = false) {
             var self = this;
             event.stopPropagation();
             // 先关闭行更多菜单
@@ -1058,6 +1071,8 @@ LoadFabPosition() {
             };
 
             self._colMenuField = field;
+            self.columnMenuColumn = column;
+            self.columnMenuIsAudit = isAudit;
             // 初始化筛选值
             var fieldName = self.getColFieldName(field);
             if (self._colFilters[fieldName]) {
@@ -1220,34 +1235,126 @@ LoadFabPosition() {
             self.ResetUserTableColumns();
             self.hideColHeaderMenu();
         },
-        colMenuSaveWidth() {
-            var self = this;
-            if (!self._colMenuField) return;
-            var fieldName = self.DiyCommon.IsNull(self._colMenuField.AsName) ? self._colMenuField.Name : self._colMenuField.AsName;
-            // 从 el-table 获取列的实际渲染宽度
-            var tableRef = self.$refs['diy-table-' + self.TableId];
-            var newWidth = 0;
-            if (tableRef) {
-                var columns = tableRef.columns || [];
-                var col = columns.find(function(c) { return c.property === fieldName; });
-                if (col) {
-                    newWidth = Math.round(col.realWidth || col.width || 0);
-                }
+        async colMenuSaveWidth() {
+            if (!this.GetCurrentUser?._IsAdmin || this.columnWidthSaving) return;
+            const field = this._colMenuField;
+            if (!field) return;
+            // 表头插槽返回被点击的真实列。多级表头和关联别名都无需从根列重找。
+            const column = this.columnMenuColumn;
+            const width = Math.round(Number(column?.realWidth || column?.width));
+            if (!Number.isFinite(width) || width <= 0) {
+                this.DiyCommon.Tips("未能读取当前列宽，请重新拖动后保存", false);
+                return;
             }
-            if (!newWidth) {
-                newWidth = self._colMenuField.TableWidth || 150;
+            if (this.PropsMenuModelPatch?.ViewSchema != null || this.PropsMenuModelPatch?.SelectFields != null
+                || this.PropsVirtualFields?.some(item => item.Name === field.Name && item.TableWidth != null)) {
+                this.DiyCommon.Tips("当前列宽来自嵌入页面，请在嵌入配置中调整", false);
+                return;
             }
-            self.DiyCommon.Post(self.DiyApi.FormEngine.UptFormData, {
-                FormEngineKey: 'Diy_Field',
-                Id: self._colMenuField.Id,
-                TableWidth: newWidth
-            }, function(result) {
-                if (self.DiyCommon.Result(result)) {
-                    self._colMenuField.TableWidth = newWidth;
-                    self.DiyCommon.Tips('列宽 ' + newWidth + 'px 保存成功');
-                }
+            const registeredField = (this.DiyFieldList || []).find(item => item.Id === field.Id && item.TableId);
+            const menuId = this.SysMenuId;
+            const tableId = this.TableId;
+            const scope = formSessionKey(this);
+            const isAudit = this.columnMenuIsAudit;
+            const options = { device: this.diyStore?.IsPhoneView ? "Mobile" : "PC", user: this.GetCurrentUser };
+            const isCurrent = () => this.TableId === tableId && this.SysMenuId === menuId
+                && formSessionKey(this) === scope && !this._isDestroyed;
+            const api = this.DiyApi.FormEngine;
+            const request = (url, data) => this.DiyCommon.PostAsync({ url, data, dataType: "json", suppressErrorNotification: true });
+            const read = (FormEngineKey, Id, _SelectFields) => request(api.GetFormData, {
+                FormEngineKey, Id, _SelectFields, _Lang: "cn"
             });
-            self.hideColHeaderMenu();
+            const fail = message => { if (isCurrent()) this.DiyCommon.Tips(message, false); };
+            this.columnWidthSaving = true;
+            this.hideColHeaderMenu();
+            try {
+                let savedWidth = width;
+                let menuPatch;
+                if (menuId && !isAudit) {
+                    const result = await read("sys_menu", menuId, ["Id", "ViewSchema", "ViewConfigVersion", "SelectFields", "UpdateTime"]);
+                    if (!isCurrent()) return;
+                    if (result?.Code !== 1 || result.Data?.Id !== menuId) {
+                        return fail(result?.Msg || "读取当前模块的列宽配置失败");
+                    }
+                    const current = result.Data;
+                    const viewPatch = patchModuleListColumnWidth(current, options, field, width);
+                    const selectFields = parseColumnSelection(current.SelectFields);
+                    const selection = selectFields.find(item => item?.Id === field.Id
+                        && (item.AsName || "") === (field.AsName || ""))
+                        || selectFields.find(item => item?.Name === field.Name && (item.AsName || "") === (field.AsName || ""));
+                    // 复合列 > 模块选择列快照 > 字段默认值。任何覆盖宽度都要写回它自身的来源。
+                    if (viewPatch) {
+                        savedWidth = viewPatch.width;
+                        menuPatch = { ViewSchema: viewPatch.ViewSchema };
+                    } else if (selection && Object.hasOwn(selection, "TableWidth")) {
+                        selection.TableWidth = width;
+                        menuPatch = { SelectFields: JSON.stringify(selectFields) };
+                    }
+                    const renderedView = selectModuleView(this.SysMenuModel, { ...options, scene: "List" });
+                    if (!viewPatch && findListColumnForField(renderedView?.Layout.List.Columns || [], field)?.MinWidth > 0) {
+                        return fail("模块的列宽配置已变化，请刷新后重试");
+                    }
+                    if (menuPatch) {
+                        menuPatch.ViewConfigVersion = (Number(current.ViewConfigVersion) || 0) + 1;
+                        // 对版本、时间和旧配置做条件写入，避免覆盖同一菜单的并行设计修改。
+                        const update = await request(api.UptFormDataByWhere, {
+                            FormEngineKey: "sys_menu",
+                            Id: menuId,
+                            _Where: [["Id", "=", menuId], ["ViewConfigVersion", "=", current.ViewConfigVersion ?? null],
+                                ["UpdateTime", "=", current.UpdateTime ?? null],
+                                ...Object.keys(menuPatch).filter(key => key !== "ViewConfigVersion")
+                                    .map(key => [key, "=", current[key] ?? null])],
+                            _RowModel: { Id: menuId, ...menuPatch }
+                        });
+                        if (update?.Code !== 1 || Number(update.DataCount) !== 1) {
+                            return fail(update?.Msg || "模块配置已变化或列宽未写入，请刷新后重试");
+                        }
+                        formMetadataCache.invalidateMenu(scope, menuId);
+                        if (!isCurrent()) return;
+                        const verified = await read("sys_menu", menuId, ["Id", ...Object.keys(menuPatch)]);
+                        if (verified?.Code !== 1 || verified.Data?.Id !== menuId || Object.entries(menuPatch).some(
+                            ([key, value]) => String(verified.Data?.[key]) !== String(value)
+                        )) {
+                            return fail(verified?.Msg || "未能回读已保存的模块列宽，请刷新后核对");
+                        }
+                    }
+                }
+                if (!menuPatch) {
+                    if (!registeredField || String(registeredField.Id).startsWith("__runtime_field_")) {
+                        return fail("该列没有可保存的字段宽度配置");
+                    }
+                    const result = await request(api.UptFormData, {
+                        FormEngineKey: "diy_field", Id: registeredField.Id, TableWidth: width
+                    });
+                    if (result?.Code !== 1) return fail(result?.Msg || "保存字段列宽失败");
+                    formMetadataCache.invalidateTable(scope, registeredField.TableId);
+                    if (!isCurrent()) return;
+                    const verified = await read("diy_field", registeredField.Id, ["Id", "TableWidth"]);
+                    if (verified?.Code !== 1 || verified.Data?.Id !== registeredField.Id || Number(verified.Data.TableWidth) !== width) {
+                        return fail(verified?.Msg || "未能回读已保存的字段列宽，请刷新后核对");
+                    }
+                }
+                if (!isCurrent()) return;
+                if (menuPatch) {
+                    if (menuPatch.ViewSchema) this.SysMenuModel.ViewSchema = menuPatch.ViewSchema;
+                    if (menuPatch.SelectFields) this.SysMenuModel.SelectFields = parseColumnSelection(menuPatch.SelectFields);
+                    this.SysMenuModel.ViewConfigVersion = menuPatch.ViewConfigVersion;
+                } else {
+                    registeredField.TableWidth = width;
+                    field.TableWidth = width;
+                }
+                this.GetShowDiyFieldList?.();
+                if (savedWidth !== width && this.columnMenuColumn === column) {
+                    column.width = savedWidth;
+                    column.realWidth = savedWidth;
+                    this.$refs?.["diy-table-" + tableId]?.doLayout?.();
+                }
+                this.DiyCommon.Tips("列宽 " + savedWidth + "px 保存成功", true);
+            } catch {
+                fail("未能确认列宽已保存，请刷新后核对");
+            } finally {
+                this.columnWidthSaving = false;
+            }
         },
         getColFilterOperators() {
             var self = this;
@@ -1636,10 +1743,14 @@ LoadFabPosition() {
             return this.IsTableFillField(field, fieldIndex) ? this.GetColWidth(field, fieldIndex) : undefined;
         },
         GetAuditColumnWidth(fieldName, configuredWidth) {
-            return this.IsTableFillAuditField(fieldName) ? undefined : configuredWidth;
+            return this.IsTableFillAuditField(fieldName) ? undefined : this.GetAuditFieldWidth(fieldName, configuredWidth);
         },
         GetAuditColumnMinWidth(fieldName, configuredWidth) {
-            return this.IsTableFillAuditField(fieldName) ? configuredWidth : undefined;
+            return this.IsTableFillAuditField(fieldName) ? this.GetAuditFieldWidth(fieldName, configuredWidth) : undefined;
+        },
+        GetAuditFieldWidth(fieldName, configuredWidth) {
+            const field = this.DiyFieldList?.find(item => item.Name === fieldName && item.TableId === this.TableId);
+            return Number(field?.TableWidth) > 0 ? Number(field.TableWidth) : configuredWidth;
         },
 
         GetColWidth(field, fieldIndex) {
