@@ -5,10 +5,10 @@ async function accountDepartmentTree(V8) {
     var optionReply = await V8.ApiEngine.Run('platform-account-directory-tree-options', {});
     if (!optionReply || optionReply.Code !== 1) { V8.Result = optionReply || { Code: 0, Msg: '组织树个性化规则读取失败。' }; return; }
     var options = optionReply.Data || {}, excluded = new Set(options.ExcludedNodeIds || []);
-    var roots = [], expected, request = 1, where = options.IncludeInactive === true ? [] : [['State', '=', 1]];
-    // 关键词只过滤呈现，不能把当前页或搜索结果当成完整后代范围。分页读取仍走原左菜单权限。
+    var rows = [], expected, request = 1, where = options.IncludeInactive === true ? [] : [['State', '=', 1]];
+    // 树接口在部门数超过阈值时会自动懒加载。这里需要完整快照，按同一左菜单权限分页读取平铺节点。
     for (;;) {
-        var result = await V8.FormEngine.GetTableTree('sys_dept', {
+        var result = await V8.FormEngine.GetTableData('sys_dept', {
             _SysMenuId: '03ef7890-35a8-4428-86ba-0622a0f1c0a3', _SelectFields: ['Id', 'ParentId', 'Name', 'Code', 'Sort'],
             _Where: where, _OrderBy:'Sort',_OrderByType:'ASC', _OrderBys: { Sort: 'ASC', Id: 'ASC' }, _PageIndex: request, _PageSize: 100
         });
@@ -16,17 +16,29 @@ async function accountDepartmentTree(V8) {
         var count = Number(result.DataCount);
         if (!Array.isArray(result.Data) || result.DataCount === null || result.DataCount === undefined || !Number.isInteger(count)
             || count < 0 || count > 10000 || (expected !== undefined && expected !== count)) throw new Error('部门目录分页发生变化，请刷新重试。');
-        expected = count; roots = roots.concat(result.Data);
-        if (roots.length === expected) break;
-        if (roots.length > expected || result.Data.length !== 100 || ++request > 100) throw new Error('部门目录未完整加载。');
+        expected = count;
+        if (result.Data.length > 100 || rows.length + result.Data.length > expected) throw new Error('部门目录未完整加载。');
+        rows.push.apply(rows, result.Data);
+        if (rows.length === expected) break;
+        if (result.Data.length !== 100 || ++request > 100) throw new Error('部门目录未完整加载。');
     }
-    var known = new Set(), visited = 0;
+    var roots = [], childrenByParent = new Map(), known = new Set();
+    rows.forEach(function (row) {
+        if (!row || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(row.Id || ''))
+            || known.has(row.Id) || !Object.prototype.hasOwnProperty.call(row, 'ParentId')) throw new Error('部门目录结构异常。');
+        known.add(row.Id);
+        var parent = String(row.ParentId == null ? '' : row.ParentId).trim();
+        if (!parent || parent === '00000000-0000-0000-0000-000000000000' || parent === '00000000000000000000000000') {
+            roots.push(row);
+            return;
+        }
+        if (!childrenByParent.has(parent)) childrenByParent.set(parent, []);
+        childrenByParent.get(parent).push(row);
+    });
+    // 沿用原生树的根节点规则。不可见父节点下的部门不会被提升为根节点。
     function visit(node, depth) {
-        if (!node || depth > 128 || ++visited > 10000 || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(String(node.Id || '')) || known.has(node.Id)) throw new Error('部门目录结构异常。');
-        known.add(node.Id);
-        var children = Array.isArray(node._Child) ? node._Child : [];
-        var hasChild = node._HasChild === true || node._HasChild === 1 || String(node._HasChild || '').toLowerCase() === 'true' || String(node._HasChild || '') === '1' || Number(node.ChildCount || 0) > 0;
-        if (hasChild && !children.length) throw new Error('下级部门未完整加载。');
+        if (depth > 128) throw new Error('部门目录结构异常。');
+        var children = childrenByParent.get(String(node.Id)) || [];
         var copy = Object.assign({}, node), ids = [String(node.Id)];
         copy._Child = children.map(function (child) { var next = visit(child, depth + 1); ids = ids.concat(next.ids); return next.node; });
         // 兼容存量读取此呈现属性的事件；真正授权范围仍以服务端 TreeScope 为准。

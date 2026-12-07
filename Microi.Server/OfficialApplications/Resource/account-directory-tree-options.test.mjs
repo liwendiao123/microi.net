@@ -15,7 +15,15 @@ function runOptions(hook, user = { Id: 'current' }) {
 async function runTree(rows, config = {}, form = {}) {
   const requests = [];
   const V8 = { Form: form, ApiEngine: { Run: async key => { assert.equal(key, 'platform-account-directory-tree-options'); return { Code: 1, Data: config }; } },
-    FormEngine: { GetTableTree: async (key, query) => { requests.push(plain(query)); assert.equal(key, 'sys_dept'); return { Code: 1, Data: rows.slice((query._PageIndex - 1) * 100, query._PageIndex * 100), DataCount: rows.length }; } } };
+    FormEngine: {
+      GetTableTree: async () => ({ Code: 1, Data: [{ Id: 'parent', _HasChild: true }], DataCount: 1 }),
+      GetTableData: async (key, query) => {
+        requests.push(plain(query));
+        assert.equal(key, 'sys_dept');
+        return { Code: 1, Data: rows.slice((query._PageIndex - 1) * 100, query._PageIndex * 100), DataCount: rows.length };
+      }
+    }
+  };
   await vm.runInNewContext(`(async function(){${init}\n})()`, { V8 });
   return { result: plain(V8.Result), requests };
 }
@@ -26,22 +34,43 @@ test('选项只调用租户Hook，默认空规则；匿名、Hook失败、畸形
     { Code: 1, Data: { ExcludedNodeIds: ['../secret'] } }, { Code: 1, Data: { IncludeInactive: 'true' } }]) assert.equal(runOptions(hook).Code, 0);
   assert.deepEqual(runOptions({ Code: 1, Data: { ExcludedNodeIds: ['legacy'], IncludeInactive: true } }).Data, { ExcludedNodeIds: ['legacy'], IncludeInactive: true });
 });
-test('原客户隐藏节点、完整子树、父级搜索与账号范围属性在标准初始化中保留', async () => {
-  const rows = [{ Id: 'parent', Name: '管理中心', _Child: [{ Id: 'child', Name: '质量管理部' }] }, { Id: 'legacy', Name: '旧部门' }];
+test('树接口切换自动懒加载时，从同一授权菜单重建完整部门树', async () => {
+  const rows = [
+    { Id: 'child', ParentId: 'parent', Name: '质量管理部' },
+    { Id: 'parent', ParentId: null, Name: '管理中心' },
+    { Id: 'legacy', ParentId: '00000000-0000-0000-0000-000000000000', Name: '旧部门' },
+    { Id: 'unlinked', ParentId: 'hidden-parent', Name: '质量部门' }
+  ];
   const { result, requests } = await runTree(rows, { ExcludedNodeIds: ['legacy'], IncludeInactive: true }, { inputText: '质量' });
   assert.equal(result.DataCount, 1); assert.equal(result.Data[0].Id, 'parent'); assert.equal(result.Data[0]._Child[0].Id, 'child');
   assert.equal(result.Data[0].AccountDeptScopeIdsJson, '["child","parent"]');
   assert.deepEqual(requests[0]._Where, []); assert.equal(requests[0]._SysMenuId, '03ef7890-35a8-4428-86ba-0622a0f1c0a3');
 });
-test('超过100根节点按服务端分页取完整快照，呈现页仍20条且排序保留', async () => {
-  const rows = Array.from({ length: 101 }, (_, index) => ({ Id: 'dept' + index, Name: '部门' + index }));
+test('超过1000条时逐页读取，根节点分页前纳入后续页的后代', async () => {
+  const rows = Array.from({ length: 1001 }, (_, index) => ({ Id: 'dept' + index, ParentId: '', Name: '部门' + index }));
+  rows.push({ Id: 'last-child', ParentId: 'dept20', Name: '末页子部门' });
   const { result, requests } = await runTree(rows, {}, { _PageIndex: 2, _PageSize: 20 });
-  assert.equal(requests.length, 2); assert.equal(result.DataCount, 101); assert.equal(result.Data.length, 20); assert.equal(result.Data[0].Id, 'dept20');
-  for (const request of requests) { assert.equal(request._OrderBy, 'Sort'); assert.deepEqual(request._Where, [['State', '=', 1]]); }
+  assert.equal(requests.length, 11); assert.equal(result.DataCount, 1001); assert.equal(result.Data.length, 20); assert.equal(result.Data[0].Id, 'dept20');
+  assert.equal(result.Data[0]._Child[0].Id, 'last-child');
+  for (const request of requests) {
+    assert.equal(request._OrderBy, 'Sort');
+    assert.deepEqual(request._OrderBys, { Sort: 'ASC', Id: 'ASC' });
+    assert.deepEqual(request._Where, [['State', '=', 1]]);
+  }
 });
-test('重复节点与未加载的后代拒绝，失败不会被伪装成空树', async () => {
-  await assert.rejects(runTree([{ Id: 'same' }, { Id: 'same' }]), /结构异常/);
-  await assert.rejects(runTree([{ Id: 'parent', _HasChild: true }]), /未完整加载/);
+test('重复节点或缺失父级字段时失败，禁止将不可核验的节点提升为根', async () => {
+  await assert.rejects(runTree([{ Id: 'same', ParentId: '' }, { Id: 'same', ParentId: '' }]), /结构异常/);
+  await assert.rejects(runTree([{ Id: 'parent' }]), /结构异常/);
+});
+
+test('存量系统账号包与 SaaS 开通包使用同一部门树脚本', () => {
+  for (const name of ['app.microi.sys_user.json', 'app.microi.saas-engine.json']) {
+    const model = JSON.parse(source(`./${name}`));
+    const rows = model.DataSets.flatMap(set => set.Rows || [])
+      .filter(row => row.Id === '01M6Q977R5PJZCCZPN8499P8MN');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].ChushiHDM, init);
+  }
 });
 
 test('本地与真正发布控制面一致拒绝树扩展的源码、身份、匿名和Hook策略漂移', () => {
