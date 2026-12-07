@@ -52,6 +52,12 @@ namespace Microi.net
 		public string Title { get; set; }
 		public string Content { get; set; }
 		public DateTime CreateTime { get; set; }
+		// 仅任务日志导出明确的时间点。保留历史 CreateTime 合约，避免改变其它日志和 BSON 结构。
+		[MongoDB.Bson.Serialization.Attributes.BsonIgnore]
+		[Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
+		public string CreateTimeUtc => TargetType == ScheduleExecutionLog.TargetType
+			? ScheduleExecutionLog.AsMongoUtc(CreateTime).ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+			: null;
 		public string IP { get; set; }
 		public string Mac { get; set; }
 		public string OtherInfo { get; set; }
