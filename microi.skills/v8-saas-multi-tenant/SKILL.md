@@ -442,7 +442,7 @@ SELECT * FROM Contact WHERE OwnerId = $CurrentUser.Id$ AND Spouse = $CurrentUser
 
 ## 检查清单
 
-- 子租户授权使用官方 SaaS 应用的 `sys_osclients.LicenseProductType` 与 `LicenseExpirationDate`（UTC）字段；两项留空继承主授权。只允许主租户超级管理员设置，不能超过已验签主授权的版本和日期；运行时再次裁剪。两项不得通过主配置合并自动复制到子租户。不要在可编辑 V8 里代替可信授权边界。
+- 子租户授权使用官方 SaaS 应用的 `sys_osclients.LicenseProductType` 与 `LicenseExpirationDate`（UTC）字段。配套平台 API 将空版本判为开源版。SaaS 引擎 `v8.8.69` 起，清空版本时表单同步清空到期时间。直接调用保存接口时同时提交两项空值。付费版本仅由主租户超级管理员设置，授权等级和日期受已验签主授权限制。两项不得通过主配置合并复制到子租户。V8 字段事件只负责表单联动，保存权限和运行时版本由可信后端校验。
 - 授权到期文案和提前天数在消息通知页设置。官方与主租户策略分别触发，不能因官方已触发或未触发而跳过主租户检查。签发帐号 `sys_user.LicenseExpirationDate` 未设置表示永久有效，但可签发版本及请求日期仍需校验。
 
 - [ ] 缓存只通过 `V8.Cache` 使用逻辑 Key 或当前租户完整 Key
