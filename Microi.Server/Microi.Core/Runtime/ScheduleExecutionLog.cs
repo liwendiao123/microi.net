@@ -17,6 +17,15 @@ namespace Microi.net
         public const string TargetType = "ScheduledJob";
         private const int MaximumResultCharacters = 16384;
 
+        // MongoDB 的 BSON Date 存的是 UTC 时间点；兼容旧版日志接口丢掉了时区的 UTC 游标。
+        internal static DateTime AsMongoUtc(DateTime time) => time.Kind == DateTimeKind.Unspecified
+            ? DateTime.SpecifyKind(time, DateTimeKind.Utc)
+            : time.ToUniversalTime();
+
+        // 使用含偏移的文本保留 BSON 毫秒；空格使旧 HTTP JSON 绑定不会将游标自动转换成 JValue 日期。
+        internal static string FormatMongoCursor(DateTime time) =>
+            AsMongoUtc(time).ToString("yyyy-MM-dd HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
         public static bool? Success(object result)
         {
             try

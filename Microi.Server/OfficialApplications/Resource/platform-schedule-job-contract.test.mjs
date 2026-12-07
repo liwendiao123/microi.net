@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import indexContract from './official-index-table-contract.cjs';
 
 const packageData = JSON.parse(fs.readFileSync(new URL('./app.microi.saas-engine.json', import.meta.url), 'utf8'));
 const standaloneJobPackage = JSON.parse(fs.readFileSync(new URL('./StandaloneApplications/app.microi.job.json', import.meta.url), 'utf8'));
@@ -217,6 +218,21 @@ test('任务调度启用指标按可信菜单中的真实“正常”状态统�
 test('官方包元数据与接口引擎数量一致', () => {
   assert.equal(packageData.PackageInfo.ApiEngineCount, packageData.SysApiEngines.length);
   assert.equal(packageData.PackageInfo.MenuCount, packageData.SysMenus.length);
+});
+
+test('任务调度包声明可补齐的任务 Key 普通索引', () => {
+  const { validateOfficialIndexTableDependencies, readDeclarativePackageDdl } = indexContract;
+  const model = standaloneJobPackage;
+  validateOfficialIndexTableDependencies(model.PackageInfo.AppId, model);
+  assert.equal(model.PackageInfo.DDLCount, model.DDLStatements.length);
+
+  const name = 'ix_database_backup_job_name';
+  const indexes = model.DDLStatements.filter(item => readDeclarativePackageDdl(item.DDL, item.TableName).IndexName === name);
+  assert.deepEqual(indexes, [{
+    TableName: 'diy_schedule_job',
+    TableId: model.DiyTables.find(item => item.Name === 'diy_schedule_job').Id,
+    DDL: 'CREATE INDEX ix_database_backup_job_name ON diy_schedule_job (JobName);'
+  }]);
 });
 
 test('独立任务调度应用交付修复事件及字段，同时保留底层接口的单一所有权', () => {

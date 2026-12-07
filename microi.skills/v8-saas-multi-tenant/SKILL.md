@@ -209,6 +209,13 @@ IP、端口和完整 URL 只登记入口，不提交官方 ESA 域名绑定。�
 `SaasPromotionSecurity.TryResolveProvisioningDomain` 必须同时兼容，单发微服务不能
 绕过旧 API 的裸域校验。公开试用继续保持独立域名为空，不扩大匿名开通权限。
 
+SaaS 引擎 v8.8.68 的 Managed `admin_create_empty_saas_tenant` 支持受信集成通过
+`platform-background-task` 的 `RunApiEngine` 提交 `AdminPasswordHash`。使用
+`pbkdf2-sha256$210000$<Base64 十六字节随机盐>$<Base64 三十二字节 HMAC-SHA256 派生摘要>`，
+与原有 `AdminPassword` 二选一。任务仍校验主租户超级管理员和持久任务执行上下文。
+调用方按稳定幂等键回读，提交结果未知时复用同一请求编号。任何另行交付的初始口令都应绑定
+业务申请和已验证账号，避免进入任务参数、日志或 URL。
+
 创建成功页优先将已校验、归一化的填写地址作为主入口，保留 HTTP(S)、IP、端口与
 子路径；宿主生成的安全启动地址作为单独备用入口。未做访问探测只能说明“访问未验证”，
 不能因状态未知就改成“待配置”或隐藏正确的填写地址。`Upgrade.Before/Target/After`
@@ -435,7 +442,7 @@ SELECT * FROM Contact WHERE OwnerId = $CurrentUser.Id$ AND Spouse = $CurrentUser
 
 ## 检查清单
 
-- 子租户授权使用官方 SaaS 应用的 `sys_osclients.LicenseProductType` 与 `LicenseExpirationDate`（UTC）字段；两项留空继承主授权。只允许主租户超级管理员设置，不能超过已验签主授权的版本和日期；运行时再次裁剪。两项不得通过主配置合并自动复制到子租户。不要在可编辑 V8 里代替可信授权边界。
+- 子租户授权使用官方 SaaS 应用的 `sys_osclients.LicenseProductType` 与 `LicenseExpirationDate`（UTC）字段。配套平台 API 将空版本判为开源版。SaaS 引擎 `v8.8.69` 起，清空版本时表单同步清空到期时间。直接调用保存接口时同时提交两项空值。付费版本仅由主租户超级管理员设置，授权等级和日期受已验签主授权限制。两项不得通过主配置合并复制到子租户。V8 字段事件只负责表单联动，保存权限和运行时版本由可信后端校验。
 - 授权到期文案和提前天数在消息通知页设置。官方与主租户策略分别触发，不能因官方已触发或未触发而跳过主租户检查。签发帐号 `sys_user.LicenseExpirationDate` 未设置表示永久有效，但可签发版本及请求日期仍需校验。
 
 - [ ] 缓存只通过 `V8.Cache` 使用逻辑 Key 或当前租户完整 Key

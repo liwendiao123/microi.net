@@ -790,6 +790,7 @@ export default {
     },
     activated() {
         var self = this;
+        const returningToCachedPage = self._moduleViewDeactivated === true;
         self._moduleViewDeactivated = false;
         // console.log('%c[DiyTableRowlist] ========== activated 被触发 ==========', 'color: green; font-size: 16px; font-weight: bold');
         // console.log('[DiyTableRowlist] 当前路由:', self.$route.fullPath);
@@ -849,6 +850,11 @@ export default {
             // 重新初始化
             self.InitSearch();
             self.Init();
+        } else if (returningToCachedPage && self.IsTopLevelModuleContext && !self.tableLoading
+            && self.LoadMode !== 'Design' && !self.IsTrashMode
+            && self.CurrentDiyTableModel?.Name?.toLowerCase() === 'diy_schedule_job') {
+            // 自动任务执行不会触发本页保存回调，返回缓存页时只查询当前分页，保留用户筛选。
+            self.GetDiyTableRow({ _PageIndex: self.DiyTableRowPageIndex || 1 });
         }
     },
     deactivated() {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Dos.Common;
@@ -102,19 +103,10 @@ namespace Microi.net
                     System.Globalization.DateTimeStyles.None, out var start))
                 return new DosResult(0, null, "请选择任务和查询月份。");
             var size = Math.Clamp((int?)request["PageSize"] ?? 20, 1, 100);
-            DateTime? before = null;
-            var beforeText = GetJsonString(request, "BeforeLogTime");
+            var beforeValue = request["BeforeLogTime"];
             var beforeId = GetJsonString(request, "BeforeLogId");
-            if (string.IsNullOrWhiteSpace(beforeText) != string.IsNullOrWhiteSpace(beforeId))
+            if (!TryReadScheduleLogCursor(beforeValue, beforeId, out var before))
                 return new DosResult(0, null, "日志翻页游标不合法。");
-            if (!string.IsNullOrWhiteSpace(beforeText))
-            {
-                if (!DateTime.TryParse(beforeText, System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
-                    || string.IsNullOrWhiteSpace(beforeId) || beforeId.Length > 100)
-                    return new DosResult(0, null, "日志翻页游标不合法。");
-                before = parsed;
-            }
             if (!history)
             {
                 DosResultList<SysLog> result = null;
@@ -123,19 +115,25 @@ namespace Microi.net
                     result = MicroiEngine.MongoDB.GetSysLog(new SysLogParam
                     {
                         OsClient = tenant, TargetType = ScheduleExecutionLog.TargetType, TargetId = name,
-                        _SearchMonth = month, _PageSize = size, BeforeLogTime = before, BeforeLogId = beforeId
+                        _SearchMonth = month, _PageSize = size,
+                        BeforeLogTime = before.HasValue ? ScheduleExecutionLog.AsMongoUtc(before.Value) : null,
+                        BeforeLogId = beforeId
                     }).ConfigureAwait(false).GetAwaiter().GetResult();
                 }
-                catch { /* MongoDB 查询不可用，继续尝试当前租户关系库。 */ }
+                catch { /* MongoDB 查询不可用，保留当前请求的分页语义。 */ }
                 if (result?.Code == 1)
                 {
                     var cursor = result.DataAppend == null ? new JObject() : JObject.FromObject(result.DataAppend);
                     cursor["Source"] = "MongoDB";
+                    // 全局日期格式只保留到秒。按 BSON 原时间输出不透明游标，避免同秒内漏读记录。
+                    if (result.Data?.LastOrDefault() is { } lastLog)
+                        cursor["BeforeLogTime"] = ScheduleExecutionLog.FormatMongoCursor(lastLog.CreateTime);
                     return new DosResult(result.Code, result.Data, result.Msg)
                     { DataAppend = cursor, DataCount = result.DataCount };
                 }
-                // MongoDB 查询失败时才使用关系库；Mongo 查询成功但本月为空不切换来源。
-                return ReadScheduleExecutionLogs(tenant, request, true);
+                // MongoDB 分页游标指向另一套记录，存储故障发生在翻页时应提示刷新并重取第一页。
+                if (before is { Kind: not DateTimeKind.Unspecified })
+                    return new DosResult(0, null, "MongoDB 运行日志暂不可用，请刷新后重新查询。");
             }
             // 显式历史查询和 MongoDB 故障兜底共用固定投影与参数化范围。
             // 不走 TableChild 的全量 Count，避免打开任务表单时扫描多年历史。
@@ -166,6 +164,26 @@ namespace Microi.net
                 DataCount = rows.Count,
                 DataAppend = new { Source = "MySQL", HasMore = more, BeforeLogTime = last?["CreateTime"], BeforeLogId = last?["Id"], ExactTotal = false }
             };
+        }
+
+        internal static bool TryReadScheduleLogCursor(JToken time, string eventId, out DateTime? before)
+        {
+            before = null;
+            if (time == null || time.Type == JTokenType.Null
+                || time.Type == JTokenType.String && string.IsNullOrWhiteSpace(time.Value<string>()))
+                return string.IsNullOrWhiteSpace(eventId);
+            if (string.IsNullOrWhiteSpace(eventId) || eventId.Length > 100)
+                return false;
+
+            // HTTP JSON 可能提前将 ISO 字符串解析成 JValue 日期；直接读取避免 ToString 丢时区或小数秒。
+            if (time is JValue { Value: DateTime date })
+                before = date;
+            else if (time is JValue { Value: DateTimeOffset offset })
+                before = offset.UtcDateTime;
+            else if (time.Type == JTokenType.String && DateTime.TryParse(time.Value<string>(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.RoundtripKind, out var parsed))
+                before = parsed;
+            return before.HasValue;
         }
 
         /// <summary>
