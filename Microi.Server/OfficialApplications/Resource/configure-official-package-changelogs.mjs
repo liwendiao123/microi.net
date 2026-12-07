@@ -62,13 +62,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.67",
+  "version": "v8.8.68",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": moduleFormCountTitle,
-  "changeType": "Feature",
-  "content": moduleFormCountContent,
-  "releaseTime": moduleFormCountReleaseTime
+  "title": "租户开通支持初始口令摘要",
+  "changeType": "Fix",
+  "content": "SaaS 管理员开通后台任务支持传入 PBKDF2 密码摘要，集成方无需将初始口令写入任务参数。",
+  "releaseTime": "2026-12-07 11:57:53"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
