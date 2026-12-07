@@ -209,6 +209,13 @@ IP、端口和完整 URL 只登记入口，不提交官方 ESA 域名绑定。�
 `SaasPromotionSecurity.TryResolveProvisioningDomain` 必须同时兼容，单发微服务不能
 绕过旧 API 的裸域校验。公开试用继续保持独立域名为空，不扩大匿名开通权限。
 
+SaaS 引擎 v8.8.68 的 Managed `admin_create_empty_saas_tenant` 支持受信集成通过
+`platform-background-task` 的 `RunApiEngine` 提交 `AdminPasswordHash`。使用
+`pbkdf2-sha256$210000$<Base64 十六字节随机盐>$<Base64 三十二字节 HMAC-SHA256 派生摘要>`，
+与原有 `AdminPassword` 二选一。任务仍校验主租户超级管理员和持久任务执行上下文。
+调用方按稳定幂等键回读，提交结果未知时复用同一请求编号。任何另行交付的初始口令都应绑定
+业务申请和已验证账号，避免进入任务参数、日志或 URL。
+
 创建成功页优先将已校验、归一化的填写地址作为主入口，保留 HTTP(S)、IP、端口与
 子路径；宿主生成的安全启动地址作为单独备用入口。未做访问探测只能说明“访问未验证”，
 不能因状态未知就改成“待配置”或隐藏正确的填写地址。`Upgrade.Before/Target/After`
