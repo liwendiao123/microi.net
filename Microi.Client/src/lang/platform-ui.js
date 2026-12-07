@@ -382,12 +382,21 @@ Object.assign(pageEngineLiteralEn, {
     "原生视觉场景设计": "Native visual scene designer"
 });
 
-pageEngineLiteralEn['首页加载失败'] = 'Unable to load the home page';
+Object.assign(pageEngineLiteralEn, {
+    "页面加载失败": "Unable to load the page",
+    "未找到可访问的页面，请联系管理员检查菜单绑定和权限。": "The page could not be found. Ask an administrator to check the menu binding and permissions.",
+    "无法读取页面，请检查访问权限或稍后重试。": "The page could not be read. Check your access permissions or try again later.",
+    "页面数据请求异常，请稍后重试。": "The page request failed. Try again later."
+});
 const pageEngineLiteralZhCn = Object.fromEntries(Object.keys(pageEngineLiteralEn).map(key => [key, key]));
 const pageEngineLiteralZhTw = { ...pageEngineLiteralZhCn,
     "组件": "元件", "容器": "容器", "页面": "頁面", "页面编号": "頁面編號", "页面标题": "頁面標題", "页面简介": "頁面簡介", "背景颜色": "背景顏色",
     "组件JSON": "元件 JSON", "组件编号": "元件編號", "组件类型": "元件類型", "组件高度": "元件高度", "选择接口引擎": "選擇介面引擎", "保存修改": "儲存修改",
-    "打印预览": "列印預覽", "关闭预览": "關閉預覽", "界面引擎": "介面引擎", "正在加载界面引擎...": "正在載入介面引擎...", "文档加载中...": "文件載入中..."
+    "打印预览": "列印預覽", "关闭预览": "關閉預覽", "界面引擎": "介面引擎", "正在加载界面引擎...": "正在載入介面引擎...", "文档加载中...": "文件載入中...",
+    "页面加载失败": "頁面載入失敗",
+    "未找到可访问的页面，请联系管理员检查菜单绑定和权限。": "找不到可存取的頁面，請聯絡管理員檢查選單綁定和權限。",
+    "无法读取页面，请检查访问权限或稍后重试。": "無法讀取頁面，請檢查存取權限或稍後重試。",
+    "页面数据请求异常，请稍后重试。": "頁面資料請求失敗，請稍後重試。"
 };
 
 const printEngineLiteralEn = { ...pageEngineLiteralEn,

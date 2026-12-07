@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { MicroiClient, ApiResponse } from './microi-client.js';
 import type { McpServerContext } from './server.js';
-import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj } from './design-engine.js';
+import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj, withSavedPageRendererPath } from './design-engine.js';
 import { buildFileUploadConfig } from './file-upload-config.js';
 import { bindManifestExecutionClient, ManifestContextStore, type ManifestContextInput } from './manifest-context.js';
 import { validateManifestDeclarations } from './manifest-preflight.js';
@@ -3918,7 +3918,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
           if (!normalizedPage.ok || !normalizedPage.json) {
             return textResult(JSON.stringify({ ok: false, failedAt: 'savePage:normalize', page, errors: normalizedPage.errors, warnings: normalizedPage.warnings, results }, null, 2), true);
           }
-          const response = await client.savePageEngine({
+          const response = withSavedPageRendererPath(await client.savePageEngine({
             PageId: getString(page, 'pageId', 'PageId', 'Id') || undefined,
             Title: getString(page, 'title', 'Title'),
             Number: getString(page, 'number', 'Number') || undefined,
@@ -3926,7 +3926,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
             JsonStr: normalizedPage.json,
             RoutePath: getString(page, 'routePath', 'RoutePath') || undefined,
             ComponentPath: getString(page, 'componentPath', 'ComponentPath') || undefined,
-          });
+          }));
           results.push({ step: 'savePage', title: getString(page, 'title', 'Title'), response });
           if (response.Code !== 1) return textResult(JSON.stringify({ ok: false, failedAt: 'savePage', page, response, results }, null, 2), true);
         }

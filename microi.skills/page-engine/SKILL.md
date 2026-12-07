@@ -64,7 +64,7 @@ MCP 的生成/保存入口包含 `microi_build_page_design` 与 `microi_save_pag
 你正在为 Microi 吾码平台生成界面引擎页面的 JSON 数据。界面引擎页面由 `formData` 对象描述，用户导入 JSON 即可使用。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=page-engine-000 sha256=c13482f5007ea2aa645d659c95566e0ce9740608d4a615eb494e64fedc8c5108 -->
+<!-- microi-progressive:chunk id=page-engine-000 sha256=0ebd20bbb491c3acc65a60670edf15ae200b64a06cc8eadb87c79b9e008c0d31 -->
 ## 设计器源码事件
 
 设计器选中事件只能在 `isDesignMode` 为真时执行 `preventDefault/stopPropagation` 和选中状态写入。运行和预览页面必须保留 HTML 链接、按钮与键盘激活的浏览器默认行为。链接使用实际授权菜单路由，保存后逐一点击验证，不以 JSON 中存在 href 代替跳转验收；回归入口为 `Microi.Client/tests/page-engine-runtime-click.spec.mjs`。
@@ -75,6 +75,12 @@ MCP 的生成/保存入口包含 `microi_build_page_design` 与 `microi_save_pag
 `EventBus.on(eventName, handler)` 监听保存、日期选择或组件跳转等事件，并在
 组件卸载时逐项调用 `EventBus.off(eventName)`。重复挂载不解绑会造成一次操作
 触发多次；普通页面 JSON 生成不需要注册事件总线。
+
+### 菜单绑定、首页与深链接
+
+- `microi_save_page`、`microi_save_page_design` 或 `microi_build_page_design` 确认写入后，取服务器返回的 `PageId`，再用 `microi_get_page` 回读当前租户记录。Manifest 的 `savePage` 步骤也返回 `PageId` 和 `RendererPath`。回执缺少有效 Id 时，先按标题用 `microi_list_pages` 回读，禁止盲目重复创建。
+- 新菜单 `ComponentPath=/page-engine/renderer`，用回执里的 `RendererPath` 作为 `Url`。已有菜单更新继续使用同一菜单 Id。对于既有自定义业务路径，可保留匹配的 `mic_page.RoutePath`，也可传明确的 `?Id=<PageId>`；平台默认首页保持 `RoutePath=/`。
+- PC 的 `/mic/renderer/<PageId>` 和嵌入路由使用页面主键。旧版 PC 的固定菜单路由可能丢失动态参数，回执里的 `?Id=<PageId>` 可兼容旧版；遇到按 `RoutePath` 查无数据，先以同一 Id 回读并从原菜单复测。验收覆盖点击、直接刷新、存量 GUID/新建 ULID、未授权角色及默认首页，保留当前租户与菜单的 FormEngine 权限。
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=page-engine-001 sha256=9749827d05043d169e0755e03de437b67eed6c6468a907942146a892176297dc -->

@@ -1,4 +1,5 @@
 import { buildScenePage, validatePageScene } from './page-scene.js';
+import type { ApiResponse } from './microi-client.js';
 type JsonRecord = Record<string, unknown>;
 
 export type NormalizeResult = {
@@ -61,6 +62,25 @@ const defaultPageFormConfig = {
 
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {};
+}
+
+export function buildPageRendererPath(pageId: unknown): string {
+  const id = typeof pageId === 'string' ? pageId.trim() : '';
+  if (!id || id === '.' || id === '..') return '';
+  // 保留独立的菜单路径，并让旧版 PC 的固定菜单路由也从查询参数取得 Id。
+  const segment = encodeURIComponent(id);
+  return `/mic/renderer/${segment}?Id=${segment}`;
+}
+
+export function withSavedPageRendererPath(response: ApiResponse): ApiResponse {
+  if (response.Code !== 1) return response;
+  const data = asRecord(response.Data);
+  const pageId = data.PageId ?? data.Id;
+  const rendererPath = buildPageRendererPath(pageId);
+  if (!rendererPath) {
+    return { ...response, Code: 0, Msg: '页面保存已返回成功，但回执缺少有效 PageId。请先用 microi_list_pages 回读，避免重复创建。' };
+  }
+  return { ...response, Data: { ...data, PageId: pageId, RendererPath: rendererPath } };
 }
 
 const chartTextReservedValues = new Set(['true', 'false', 'axis', 'item', 'none', 'vertical', 'horizontal']);
