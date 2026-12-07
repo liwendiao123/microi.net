@@ -43,13 +43,54 @@ public class TenantLicensePolicyTests
 
     private static readonly DateTime Now = new(2026, 9, 26, 0, 0, 0, DateTimeKind.Utc);
     [Fact]
-    public void MissingOverrideInheritsAndNeverCopiesAnEmptyLicense()
+    public void MissingChildAuthorizationStaysOpenSourceAndIsNotCopiedFromParent()
     {
         Assert.False(Microi.net.TenantConfigurationSecurity.ShouldCopyFromMain("LicenseProductType"));
         Assert.False(Microi.net.TenantConfigurationSecurity.ShouldCopyFromMain("LicenseExpirationDate"));
-        Assert.Equal("Enterprise", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), null, true, Now)["ProductType"]);
-        Assert.Equal("OpenSource", TenantLicensePolicy.Resolve("", null, null, true, Now)["ProductType"]);
+        Assert.Equal("OpenSource", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), null, true, Now)["ProductType"]);
+        Assert.Equal("Enterprise", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), null, false, Now)["ProductType"]);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t ")]
+    [InlineData("OpenSource")]
+    [InlineData(" opensource ")]
+    public void ChildWithoutAPaidEditionHasNoEffectiveExpiry(string product)
+    {
+        var parentEnd = Now.AddYears(10);
+        var child = new JObject { ["LicenseProductType"] = product, ["LicenseExpirationDate"] = Now.AddDays(5).ToString("o") };
+        var value = TenantLicensePolicy.Resolve("Enterprise", parentEnd, child, true, Now);
+
+        Assert.Equal("OpenSource", value.Value<string>("ProductType"));
+        Assert.Null(value.Value<string>("LicenseExpirationDate"));
+        Assert.Null(value.Value<string>("TenantLicenseExpirationDate"));
+        Assert.Equal(parentEnd.ToString("o"), value.Value<string>("SystemLicenseExpirationDate"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t ")]
+    [InlineData("OpenSource")]
+    [InlineData(" opensource ")]
+    public void OpenSourceCanBeSavedWithoutAParentLicenseOrExpiry(string product)
+    {
+        Assert.Null(TenantLicensePolicy.Validate("OpenSource", null, product, null, Now));
+        Assert.Null(TenantLicensePolicy.Validate("Enterprise", Now.AddDays(10), product, "", Now));
+        Assert.NotNull(TenantLicensePolicy.Validate("Enterprise", Now.AddDays(10), product, Now.AddDays(2).ToString("o"), Now));
+    }
+
+    [Fact]
+    public void UnknownEditionCannotBeSavedAsAValidSelection()
+    {
+        var parentEnd = Now.AddDays(10);
+        var child = new JObject { ["LicenseProductType"] = "Unknown", ["LicenseExpirationDate"] = Now.AddDays(2).ToString("o") };
+        Assert.NotNull(TenantLicensePolicy.Validate("Enterprise", parentEnd, "Unknown", null, Now));
+        Assert.Equal("OpenSource", TenantLicensePolicy.Resolve("Enterprise", parentEnd, child, true, Now).Value<string>("ProductType"));
+    }
+
     [Fact]
     public void ChildCannotOutliveOrUpgradeParentAndExpiresIndependently()
     {
