@@ -40,7 +40,9 @@ export const bootstrapPhysicalOnlyTables = ['sys_osclients'];
 export const bootstrapApplicationOnlyFields = {
   sys_config: [
     'FileServerBakSizeMiB', 'ThemeMaterial', 'PwdForceFirstChange', 'FrameworkStatusWidgets',
-    'WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom'
+    'WeComLoginEnabled', 'WeComCorpId', 'WeComAgentId', 'DisableLoginWeCom',
+    'DingTalkLoginEnabled', 'DingTalkAppKey', 'DisableLoginDingTalk',
+    'FeishuLoginEnabled', 'FeishuAppId', 'DisableLoginFeishu'
   ],
   // 企业目录身份是可选应用的内部状态；启动恢复仍保留其物理列和运行时校验。
   sys_user: ['LoginWallpaper', 'ThemeMaterial', 'PwdChangeRequired', 'PwdRevision', 'EnterpriseDirectoryOnly'],

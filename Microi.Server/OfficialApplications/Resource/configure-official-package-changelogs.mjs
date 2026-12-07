@@ -62,13 +62,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.69",
+  "version": "v8.8.70",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "修复子租户授权版本清空保存",
-  "changeType": "Fix",
-  "content": "清空子租户授权版本时同步清除到期时间。配套更新平台 API 后，空版本按开源版运行。",
-  "releaseTime": "2026-12-07 13:35:20"
+  "title": "钉钉与飞书授权登录",
+  "changeType": "Feature",
+  "content": "增加应用标识、登录开关和入口显隐设置。配套新版前后端后，由用户先绑定本人账号，再通过钉钉或飞书登录。",
+  "releaseTime": "2026-12-07 14:02:10"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
