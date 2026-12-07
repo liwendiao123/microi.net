@@ -5,11 +5,13 @@ import { compileTemplate, compileStyle, parse } from "@vue/compiler-sfc";
 import { compile, computed, createSSRApp, reactive } from "vue";
 import { renderToString } from "@vue/server-renderer";
 import { localizeCompletedStatus } from "../src/views/form-engine/form-view-blocks/module-presentation-runtime.js";
+import { findListColumnForField } from "../src/views/form-engine/form-view-blocks/view-schema-runtime.js";
 
 function mixin(path) {
     const source = readFileSync(new URL(path, import.meta.url), "utf8");
-    return new Function("localizeCompletedStatus", source.replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, "")
-        .replace("export default", "return"))(localizeCompletedStatus);
+    return new Function("localizeCompletedStatus", "findListColumnForField",
+        source.replace(/import\s+[\s\S]*?\s+from\s+["'][^"']+["'];/g, "").replace("export default", "return")
+    )(localizeCompletedStatus, findListColumnForField);
 }
 const presentation = mixin("../src/views/form-engine/mixins/diy-table-presentation.mixin.js");
 const schema = mixin("../src/views/form-engine/mixins/diy-table-schema.mixin.js");
