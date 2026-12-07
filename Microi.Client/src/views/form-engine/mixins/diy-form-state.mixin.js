@@ -57,6 +57,11 @@ export default {
             return this.LoadMode !== "Design" && !this.RawMetadata
                 && resolveFormStyle(this.DiyTableModel.FormStyle) === "Table";
         },
+        tabularFormLayoutStyle() {
+            const width = String(this.LabelWidth ?? "").trim();
+            if (!this.UseTabularFormStyle || this.diyStore?.IsPhoneView || !width || width === "auto") return undefined;
+            return { "--mci-form-table-label-width": this.GetFormLabelWidth() };
+        },
         // ==================== 性能优化：预计算根元素 class ====================
         rootClass() {
             var self = this;
@@ -80,6 +85,7 @@ export default {
             var presentation = String(self.EffectivePresentationMode || '').trim().toLowerCase();
             classes.push(presentation === 'classic' || presentation === 'legacy' ? 'diy-form--classic' : 'diy-form--modern');
             if (self.LoadMode === 'Design') classes.push('diy-form--design-mode');
+            if (self.RawMetadata) classes.push('diy-form--raw-metadata');
             classes.push(self.DiyCommon.IsNull(self.DiyTableModel.InputBorderStyle) ? 'Border' : self.DiyTableModel.InputBorderStyle);
             return classes.join(' ');
         },
@@ -241,6 +247,14 @@ export default {
                 FooterDescriptionHtml: sanitizeHtml(section.FooterDescriptionHtml)
             }));
         },
+        PresentedFormTabs() {
+            const sections = this.IsControlCenterPresentation && !this.ShowPresentationSectionNavigation
+                ? new Map(this.PresentationSections.map(section => [section.Key, section]))
+                : new Map();
+            return this.FormTabs.map((tab, index) => ({
+                tab, tabIndex: index, section: sections.get(String(tab.Id || tab.Name))
+            }));
+        },
         ActivePresentationSection() {
             return this.PresentationSections.find((section) => section.Key === this.FieldActiveTab)
                 || this.PresentationSections[0]
@@ -253,7 +267,7 @@ export default {
                 };
         },
         ShowStandaloneSectionBadge() {
-            return !this.ShowPresentationSectionNavigation
+            return this.PresentationSections.length === 1
                 && !this.EffectivePresentationConfig.Navigation.HideBadge
                 && !!this.ActivePresentationSection.Badge?.Enabled;
         },
@@ -290,18 +304,7 @@ export default {
         },
         ShowPresentationSectionNavigation() {
             if (!this.IsControlCenterPresentation || this.PresentationSections.length <= 1) return false;
-            var navigation = this.EffectivePresentationConfig.Navigation || {};
-            return String(navigation.Mode || this.EffectivePresentationConfig.SectionNavigation || 'Auto').toLowerCase() !== 'tabs';
-        },
-        PresentationSectionNavigationPosition() {
-            if (this.diyStore && this.diyStore.IsPhoneView) return 'top';
-            var tablePosition = String(this.DiyTableModel && this.DiyTableModel.TabsPosition || '').trim().toLowerCase();
-            if (['left', 'right', 'top', 'bottom'].indexOf(tablePosition) > -1) return tablePosition;
-            var navigation = this.EffectivePresentationConfig.Navigation || {};
-            var configured = String(navigation.Position || this.EffectivePresentationConfig.SectionNavigationPosition || '').trim().toLowerCase();
-            // 与经典 el-tabs 的 GetTabsPosition() 保持同一默认值。旧表没有保存
-            // TabsPosition 时必须落在 top，不能因为启用了现代工作台就暗中改成 left。
-            return ['left', 'right', 'top', 'bottom'].indexOf(configured) > -1 ? configured : 'top';
+            return String(this.EffectivePresentationConfig.Navigation.Mode || 'Auto').trim().toLowerCase() !== 'tabs';
         },
         PresentationFieldSearchKeyword() {
             return String(this.FieldSearchKeyword || this.EffectivePresentationConfig.FieldSearchKeyword || '').trim().toLowerCase();
@@ -331,7 +334,7 @@ export default {
                 'diy-form-presentation-layout',
                 this.IsControlCenterPresentation ? 'is-control-center' : 'is-standard',
                 this.ShowPresentationSectionNavigation ? 'has-section-nav' : 'has-tab-nav',
-                'section-nav-' + this.PresentationSectionNavigationPosition
+                'section-nav-' + this.GetTabsPosition()
             ].join(' ');
         },
     },
@@ -387,16 +390,6 @@ export default {
         ActivatePresentationSection(section) {
             if (!section || !section.Key || section.Key === this.FieldActiveTab) return;
             this.tabClickField({ name: section.Key, index: section.Index });
-        },
-        GetPresentationSectionSubtitle(section) {
-            if (!section) return '0 项';
-            return section.NavigationSubtitleHtml || section.CountLabel || '0 项';
-        },
-        GetPresentationSectionFieldCount(tab) {
-            if (!tab) return 0;
-            var key = tab.Id || tab.Name;
-            var section = this.PresentationSections.find(function (item) { return item.Key === key; });
-            return section ? section.DisplayValue : 0;
         },
         BuildPresentationSectionBadgeParams(descriptors) {
             var sharedParams = Object.create(null);
