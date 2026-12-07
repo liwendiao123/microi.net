@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import test from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
 
+import { resolveAiAssistantEntryEnabled } from '../src/platform/ai-entry-visibility.mjs'
 import {
   isAiAssistantVisible,
   isInviteEntryVisible,
@@ -11,6 +14,65 @@ import {
 } from '../src/utils/feature-flags.js'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+const withoutImports = (source) => source.replace(/^(?:import|export)\s+[\s\S]*?\s+from\s+['"][^'"]+['"]\r?\n/gm, '')
+
+test('cold launch and foreground resume keep both docks hidden until config resolves', async () => {
+  const appSource = await readFile(resolve(projectRoot, 'src/App.vue'), 'utf8')
+  const source = withoutImports(appSource.match(/<script>([\s\S]*?)<\/script>/)[1])
+  const aiAssistantDockEnabled = { value: false }
+  const nativeUpdates = []
+  const reads = []
+  const app = runInNewContext(source.replace('export default', 'globalThis.app =') + '\napp', {
+    aiAssistantDockEnabled,
+    activeTabBar: {},
+    console: { log() {} },
+    initializeThemeSystem() {},
+    getSysConfig: (options) => {
+      assert.equal(options.refresh, true, 'foreground entry must bypass the cached config')
+      return new Promise((resolve) => reads.push(resolve))
+    },
+    resolveAiAssistantEntryEnabled,
+    getCurrentPages: () => [{
+      getTabBar: () => ({ setData: ({ aiAssistantEnabled }) => nativeUpdates.push(aiAssistantEnabled) })
+    }]
+  })
+  const instance = { ...app, ...app.methods, scheduleRefreshToken() {}, scheduleVersionPolicy() {} }
+
+  assert.equal(instance.globalData.mciAiAssistantEnabled, false)
+  app.onShow.call(instance)
+  assert.equal(aiAssistantDockEnabled.value, false)
+  assert.deepEqual(nativeUpdates, [])
+  reads.shift()(null)
+  await setImmediate()
+  assert.equal(aiAssistantDockEnabled.value, false)
+  assert.deepEqual(nativeUpdates, [])
+
+  app.onHide.call(instance)
+  app.onShow.call(instance)
+  reads.shift()({})
+  await setImmediate()
+  assert.equal(aiAssistantDockEnabled.value, true)
+  assert.equal(instance.globalData.mciAiAssistantEnabled, true)
+  assert.deepEqual(nativeUpdates, [true])
+
+  app.onHide.call(instance)
+  app.onShow.call(instance)
+  assert.equal(aiAssistantDockEnabled.value, false)
+  assert.equal(instance.globalData.mciAiAssistantEnabled, false)
+  assert.deepEqual(nativeUpdates, [true, false])
+  app.onHide.call(instance)
+  app.onShow.call(instance)
+  assert.equal(reads.length, 1, 'foreground resume must wait before starting a fresh config read')
+  reads.shift()({ DisableAiAssistant: 0 })
+  await setImmediate()
+  assert.equal(aiAssistantDockEnabled.value, false, 'a previous foreground request must not reopen the dock')
+  assert.equal(reads.length, 1, 'foreground resume must request new config after the previous read')
+  reads.shift()({ DisableAiAssistant: '1' })
+  await setImmediate()
+  assert.equal(aiAssistantDockEnabled.value, false)
+  assert.deepEqual(nativeUpdates, [true, false])
+})
 
 test('AI assistant is visible unless DisableAiAssistant is explicitly enabled', () => {
   for (const config of [
@@ -66,18 +128,15 @@ test('mobile entry switches are wired to both tabBar runtimes and the profile in
 
   assert.match(launcher, /getMessageTabBarEnabled/)
   assert.match(launcher, /MESSAGE_TAB_ROUTE/)
-  assert.match(launcher, /const initialEntryState = readGlobalEntryState\(\)/)
+  assert.match(launcher, /aiAssistantEnabled\(\)\s*\{\s*return aiAssistantDockEnabled\.value/)
   assert.match(launcher, /scheduleWeixinTabBarSync\(\)/)
   assert.match(launcher, /\[0, 32, 120, 300\]/)
   assert.match(
     launcher,
-    /updateGlobalEntryState\(aiAssistantEnabled, messageTabBarEnabled\)[\s\S]*scheduleWeixinTabBarSync\(\)/
+    /async resolveMessageTabBarVisibility\(\)[\s\S]*mciMessageTabBarEnabled = Boolean\(messageTabBarEnabled\)[\s\S]*scheduleWeixinTabBarSync\(\)/
   )
-  // Windows checkout 的 CRLF 不能让同一方法失去可检查性。
-  const activateMethod = launcher.match(/activate\(\) \{([\s\S]*?)\r?\n    \},\r?\n    restoreGlobalEntryState/)
-  assert.ok(activateMethod, 'launcher activate method must remain inspectable')
-  assert.doesNotMatch(activateMethod[1], /(?:sync|schedule)WeixinTabBarSync\(/,
-    'page activation must not push visible defaults before resolving the entry switches')
+  assert.doesNotMatch(launcher, /mciAiAssistantEnabled\s*=|aiAssistantEnabled:\s*this\.aiAssistantEnabled/,
+    'the launcher must not overwrite the foreground visibility of the native dock')
   assert.match(customTabBar, /messageTabBarEnabled/)
   assert.match(customTabBar, /MESSAGE_TAB_ROUTE/)
   assert.match(profile, /getInviteEntryEnabled/)

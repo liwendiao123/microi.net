@@ -22,6 +22,7 @@ export {
 const CACHE_KEY = 'sys_config_cache'
 const CACHE_EXPIRE = 30 * 60 * 1000 // 缓存30分钟
 const AI_FLAG_EXPIRE = 60 * 1000
+export const aiAssistantDockEnabled = shallowRef(false)
 
 let sysConfigRequest = null
 let aiFlagRequest = null

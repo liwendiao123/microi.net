@@ -58,7 +58,7 @@
 <script>
 import activeTabBar from '@/generated/active-tabbar.js'
 import { getSafeAreaMetrics } from '@/utils/safe-area.js'
-import { getAiAssistantEnabled, getMessageTabBarEnabled } from '@/utils/sysconfig.js'
+import { aiAssistantDockEnabled, getMessageTabBarEnabled } from '@/utils/sysconfig.js'
 
 let runtimeTarget = 'other'
 // #ifdef H5
@@ -73,19 +73,12 @@ runtimeTarget = 'mp-weixin'
 
 const normalizeRoute = (value) => String(value || '').replace(/^\/+/, '').split('?')[0]
 const MESSAGE_TAB_ROUTE = 'pages/message/index'
-const readGlobalEntryState = () => {
+const readGlobalMessageTabBarEnabled = () => {
   try {
     const app = typeof getApp === 'function' ? getApp() : null
-    const state = app && app.globalData ? app.globalData : {}
-    return {
-      aiAssistantEnabled: state.mciAiAssistantEnabled !== false,
-      messageTabBarEnabled: state.mciMessageTabBarEnabled !== false
-    }
+    return app?.globalData?.mciMessageTabBarEnabled !== false
   } catch (error) {
-    return {
-      aiAssistantEnabled: true,
-      messageTabBarEnabled: true
-    }
+    return true
   }
 }
 const normalizeAssetPath = (value) => {
@@ -96,13 +89,11 @@ const normalizeAssetPath = (value) => {
 export default {
   name: 'MciAiLauncher',
   data() {
-    const initialEntryState = readGlobalEntryState()
     return {
       activeIndex: -1,
       opening: false,
       switching: false,
-      aiAssistantEnabled: initialEntryState.aiAssistantEnabled,
-      messageTabBarEnabled: initialEntryState.messageTabBarEnabled,
+      messageTabBarEnabled: readGlobalMessageTabBarEnabled(),
       safeTop: 0,
       safeHeaderHeight: 44,
       safeLeft: 0,
@@ -114,6 +105,9 @@ export default {
     }
   },
   computed: {
+    aiAssistantEnabled() {
+      return aiAssistantDockEnabled.value
+    },
     allTabItems() {
       return (activeTabBar.list || []).map((item) => ({
         ...item,
@@ -168,20 +162,13 @@ export default {
   },
   methods: {
     activate() {
-      this.restoreGlobalEntryState()
+      this.messageTabBarEnabled = readGlobalMessageTabBarEnabled()
       this.syncActiveRoute()
       this.scheduleActiveRouteSync()
       this.refreshSafeArea()
       if (this.isCustomDock) this.activateCustomDock()
       else if (['h5', 'app'].includes(runtimeTarget)) this.releaseCustomDock()
-      // 微信端等待后台开关解析完成后再同步，不能用组件的默认显示值
-      // 覆盖当前页面已经生效的 custom-tab-bar 状态。
-      this.resolveAssistantVisibility()
-    },
-    restoreGlobalEntryState() {
-      const state = readGlobalEntryState()
-      this.aiAssistantEnabled = state.aiAssistantEnabled
-      this.messageTabBarEnabled = state.messageTabBarEnabled
+      this.resolveMessageTabBarVisibility()
     },
     refreshSafeArea() {
       const metrics = getSafeAreaMetrics()
@@ -249,27 +236,18 @@ export default {
         this.weixinTabBarSyncTimers.push(setTimeout(() => this.syncWeixinTabBar(), delay))
       })
     },
-    async resolveAssistantVisibility() {
-      const [aiAssistantEnabled, messageTabBarEnabled] = await Promise.all([
-        getAiAssistantEnabled(),
-        getMessageTabBarEnabled()
-      ])
-      this.aiAssistantEnabled = aiAssistantEnabled
+    async resolveMessageTabBarVisibility() {
+      const messageTabBarEnabled = await getMessageTabBarEnabled()
       this.messageTabBarEnabled = messageTabBarEnabled
       this.syncActiveRoute()
-      this.updateGlobalEntryState(aiAssistantEnabled, messageTabBarEnabled)
-      // 微信每个 Tab 页都有独立的 custom-tab-bar 实例。商城、资讯等页面首次
-      // 挂载时该实例可能晚于业务组件就绪，因此需要在配置落地后重试同步。
-      this.scheduleWeixinTabBarSync()
-    },
-    updateGlobalEntryState(aiAssistantEnabled, messageTabBarEnabled) {
       try {
         const app = typeof getApp === 'function' ? getApp() : null
         if (app && app.globalData) {
-          app.globalData.mciAiAssistantEnabled = Boolean(aiAssistantEnabled)
           app.globalData.mciMessageTabBarEnabled = Boolean(messageTabBarEnabled)
         }
       } catch (error) {}
+      // 微信里每个 Tab 有独立的原生底栏，新实例可能晚于消息开关就绪。
+      this.scheduleWeixinTabBarSync()
     },
     syncWeixinTabBar() {
       if (runtimeTarget !== 'mp-weixin') return
@@ -284,7 +262,6 @@ export default {
           color: activeTabBar.color,
           selectedColor: activeTabBar.selectedColor,
           backgroundColor: activeTabBar.backgroundColor,
-          aiAssistantEnabled: this.aiAssistantEnabled,
           messageTabBarEnabled: this.messageTabBarEnabled
         }
         if (typeof tabBar.applyExternalState === 'function') tabBar.applyExternalState(state)
@@ -309,7 +286,7 @@ export default {
       })
     },
     openAssistant() {
-      if (this.opening) return
+      if (!this.aiAssistantEnabled || this.opening) return
       this.opening = true
       uni.navigateTo({
         url: '/pages/ai/index',
