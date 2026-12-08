@@ -13,6 +13,18 @@
 >* 实际项目开发中，往往【**表单引擎表格**】并不能满足客户领导的需求，因此诞生了Microi吾码界面引擎
 >* 所有控件均支持数据源配置，可通过[**接口引擎**](https://microi.blog.csdn.net/article/details/143968454)来提供数据源
 
+### 绑定后台菜单并验证页面
+
+1. 保存页面后，用返回的 `PageId` 调用 `microi_get_page` 回读当前租户中的 `mic_page`。
+   新建菜单可将回执中的 `RendererPath` 用作 `Url`，并将 `ComponentPath` 设为 `/page-engine/renderer`。
+2. 通过 `/mic/renderer/<PageId>` 打开页面时，PC 框架按页面主键读取。自定义业务路径仍可配置成
+   `mic_page.RoutePath`，也可显式传入 `?Id=<PageId>` 指定页面。平台默认首页使用 `RoutePath=/`。
+3. 从原菜单点击并刷新，验证正文实际渲染，再用目标业务角色复测。读取仍受当前租户和原菜单权限约束。
+
+如果旧版 PC 在打开 `/mic/renderer/<PageId>` 时返回按 `RoutePath` 查询的 `NoExistData`，
+先回读页面 Id，再用回执给出的 `/mic/renderer/<PageId>?Id=<PageId>` 访问。
+更新包含此修复的 PC 前端后，原有 ULID 和 GUID 页面地址可直接使用。
+
 ### 紧凑布局与深色模式
 
 运行页面默认跟随平台主题，使用 `formConfig.themeMode="system"`；需要固定风格时可选 `light` 或 `dark`。`density="compact"` 使用紧凑卡片与筛选栏。卡片采用平台颜色变量，历史白色、浅灰色面板会在深色模式下转换为深色表面，业务指标颜色、图片及透明背景仍保留。

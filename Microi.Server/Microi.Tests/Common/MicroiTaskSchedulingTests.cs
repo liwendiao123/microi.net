@@ -239,6 +239,16 @@ public class MicroiTaskSchedulingTests
     }
 
     [Theory]
+    [InlineData("child", "main", true)]
+    [InlineData("iTdos", "ITDOS", false)]
+    [InlineData("child", "", false)]
+    [InlineData("", "main", false)]
+    public void ReminderBatchScopeFilteringRequiresKnownChildTenant(string tenant, string main, bool expected)
+    {
+        Assert.Equal(expected, MicroiOfficialScheduleProbe.IsReminderChildTenant(tenant, main));
+    }
+
+    [Theory]
     [InlineData(MicroiOfficialScheduleProbe.CdnJobName, "mci-cdn-worker")]
     [InlineData(MicroiOfficialScheduleProbe.ReminderJobName, MicroiOfficialScheduleProbe.ReminderJobName)]
     public async Task OfficialCatalogKeyRecreatedByQuartzCanReachTheTenantProbe(string jobName, string engineKey)

@@ -8,6 +8,7 @@ import {
   normalizePrintPageObj,
   pageDesignPayload,
   printDesignPayload,
+  withSavedPageRendererPath,
 } from './design-engine.js';
 
 type ToolContent = { type: 'text'; text: string };
@@ -72,7 +73,7 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
 
   server.tool(
     'microi_build_page_design',
-    `Build a Page Engine dashboard JsonObj. For precise gradients, glass surfaces, nested grid/flex, responsive styles and pointer animation, provide a native scene tree (block/grid/flex/text/icon/metric/chart/table etc.) plus a JSON dataApi. Scene nodes never execute HTML or JavaScript. Prefer a MicroService for arbitrary application logic; HTML-returning ApiEngine is a compatibility/share option. Default dry run; saving requires confirmExecution. OsClient ${osClient}.`,
+    `Build a Page Engine dashboard JsonObj. For precise gradients, glass surfaces, nested grid/flex, responsive styles and pointer animation, provide a native scene tree (block/grid/flex/text/icon/metric/chart/table etc.) plus a JSON dataApi. Scene nodes never execute HTML or JavaScript. Prefer a MicroService for arbitrary application logic; HTML-returning ApiEngine is a compatibility/share option. Default dry run; saving requires confirmExecution and returns PageId and RendererPath for menu binding and PC verification. OsClient ${osClient}.`,
     {
       prompt: z.string().describe('Natural language design request, such as "做一个维保工单运营驾驶舱，包含工单趋势、设备风险、待办列表".'),
       title: z.string().optional().describe('Page title. Auto-generated from prompt if omitted.'),
@@ -118,7 +119,7 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
         RoutePath: input.routePath,
         ComponentPath: input.componentPath,
       });
-      return apiText('Build And Save Page Design', response, {
+      return apiText('Build And Save Page Design', withSavedPageRendererPath(response), {
         title: payload.title,
         number: payload.number,
         warnings: normalized.warnings,
@@ -186,7 +187,7 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
 
   server.tool(
     'microi_save_page_design',
-    `Create or update mic_page with Page Engine JsonObj normalization, including native scene widgets with nested grid/flex, responsive material styles, data paths and charts. Runtime requires a PC frontend supporting scene; saving does not deploy the frontend. Writes require confirmExecution equal to title or "EXECUTE". OsClient ${osClient}.`,
+    `Create or update mic_page with Page Engine JsonObj normalization, including native scene widgets with nested grid/flex, responsive material styles, data paths and charts. Runtime requires a PC frontend supporting scene. Writes require confirmExecution equal to title or "EXECUTE". Use the returned RendererPath to configure the menu or verify the existing menu in the PC frontend. OsClient ${osClient}.`,
     {
       pageId: z.string().optional(),
       title: z.string(),
@@ -216,7 +217,7 @@ export function registerDesignTools(server: McpServer, client: MicroiClient, con
         ExpectedCurrentHash: expectedCurrentHash,
         ChangeSummary: changeSummary,
       });
-      return apiText('Save Page Design', response, { warnings: normalized.warnings });
+      return apiText('Save Page Design', withSavedPageRendererPath(response), { warnings: normalized.warnings });
     },
   );
 

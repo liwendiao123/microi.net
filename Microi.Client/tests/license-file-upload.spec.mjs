@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { formatLicenseExpiration, permanentLicenseExpiration } from "../src/utils/license-edition.js";
+import { normalizePowerBy } from "../src/utils/deployment-brand.js";
 
 const helper = new URL("../src/utils/license-file.js", import.meta.url);
 
@@ -23,43 +24,134 @@ test("empty, oversized, malformed and unsigned uploads fail before a server requ
     ]) await assert.rejects(readLicenseFile(file));
 });
 
+test("signed file validation accepts branded download names and shows the expected name in errors", async () => {
+    const { readLicenseFile } = await import(helper);
+    const content = JSON.stringify({ LicenseData: '{"HID":"customer-hid"}', Signature: "c2lnbmF0dXJl" });
+    for (const name of ["microi.net.lic", "cswork.lic"]) {
+        assert.equal(await readLicenseFile({ name, size: content.length, text: async () => content }, "cswork.lic"), content);
+    }
+    await assert.rejects(
+        readLicenseFile({ name: "unsigned.lic", size: 4, text: async () => "{}" }, "cswork.lic"),
+        /官网下载的 cswork\.lic 文件/
+    );
+});
+
 test("upload remains available for licensed servers and uses the protected deployment boundary", async () => {
     const source = await readFile(new URL("../src/views/system/license.vue", import.meta.url), "utf8");
-    assert.match(source, /v-if="isMainTenant" class="[^"]*license-upload-card/);
+    assert.match(source, /v-if="canManageLicense" class="[^"]*license-upload-card/);
     assert.match(source, /accept="\.lic,\.json"/);
     assert.match(source, /async uploadLicenseFile/);
-    assert.match(source, /readLicenseFile\(file\)/);
+    assert.match(source, /readLicenseFile\(file, this\.licenseFileName\)/);
     assert.match(source, /writeLicenseContent\(content/);
     assert.match(source, /WriteLicenseFile/);
 });
 
-async function deploymentFixture({ main = true, confirmation = "confirm", response = { Code: 1 }, powerBy } = {}) {
+async function deploymentFixture({ main = true, confirmation = "confirm", response = { Code: 1 }, powerBy, stateResponse, nodesResponse } = {}) {
     const source = await readFile(new URL("../src/views/system/license.vue", import.meta.url), "utf8");
     const script = source.match(/<script>([\s\S]*?)<\/script>/)[1]
         .replace(/^import .+;$/gm, "").replace("export default", "return");
-    const messages = [], requests = [], issuerReads = [];
+    const messages = [], requests = [], issuerReads = [], reads = [];
+    const downloads = [];
+    const document = {
+        createElement() { return { click() { downloads.push(this.download); } }; },
+        body: { appendChild() {}, removeChild() {} }
+    };
     const component = new Function("ElMessage", "ElMessageBox", "LicenseSummary", "readLicenseFile", "hasPaidLicense", "licenseEditionLabel",
-        "formatLicenseExpiration", "permanentLicenseExpiration",
+        "formatLicenseExpiration", "permanentLicenseExpiration", "normalizePowerBy",
         "Refresh", "Monitor", "CopyDocument", "EditPen", "Promotion", "Search", "Download", "Upload", "Connection",
-        "globalThis", "fetch", script)(
+        "globalThis", "document", "fetch", script)(
         { success: value => messages.push(["success", value]), error: value => messages.push(["error", value]), warning: value => messages.push(["warning", value]) },
         { confirm: async () => { if (confirmation !== "confirm") throw confirmation; } }, {},
         (await import(helper)).readLicenseFile, () => true, value => value,
-        formatLicenseExpiration, permanentLicenseExpiration,
-        {}, {}, {}, {}, {}, {}, {}, {}, {}, { PowerBy: powerBy },
+        formatLicenseExpiration, permanentLicenseExpiration, normalizePowerBy,
+        {}, {}, {}, {}, {}, {}, {}, {}, {}, { PowerBy: powerBy }, document,
         async (url, options) => {
             issuerReads.push({ url, options });
             return { json: async () => ({ Code: 1, Data: { CaptchaRequired: false } }) };
         }
     );
     let refreshes = 0;
-    const instance = { ...component.data(), ...component.methods, isMainTenant: main, hid: "current-hid",
+    const instance = { ...component.data(), ...component.methods, isMainTenant: main, canManageLicense: main, hid: "current-hid",
         checkResult: { LicenseContent: "previous" },
-        DiyCommon: { Post(url, body, done, failed) { requests.push({ url, body }); response === "network-error" ? failed() : done(response); } },
-        loadVerify(done) { refreshes++; done?.(); }, loadLicenseServers() {},
+        DiyCommon: {
+            Post(url, body, done, failed) { requests.push({ url, body }); response === "network-error" ? failed() : done(response); },
+            Get(url, params, done, failed) {
+                reads.push(url);
+                const result = url.endsWith("/GetManagementState") ? stateResponse : nodesResponse;
+                result === "network-error" ? failed() : done(result);
+            },
+        },
     };
-    return { instance, messages, requests, issuerReads, refreshes: () => refreshes };
+    if (stateResponse === undefined) {
+        instance.loadVerify = done => { refreshes++; done?.(); };
+        instance.loadLicenseServers = () => {};
+    }
+    return { instance, messages, requests, issuerReads, reads, downloads, refreshes: () => refreshes };
 }
+
+test("read-only child keeps the effective grant and never requests the protected node inventory", async () => {
+    const { instance, reads } = await deploymentFixture({
+        main: false,
+        powerBy: "cswork",
+        stateResponse: { Code: 1, Data: {
+            IsLicensed: true, ProductType: "Enterprise", ExpirationDate: "2036-09-03 22:55:26",
+            IssuedDate: "2026-11-30 07:02:06", OnlineAiLicensed: true, CurrentOsClient: "child",
+            MainOsClient: "", IsMainTenant: false, CanManageLicense: false, CanReadServerNodes: false,
+        } },
+    });
+    await instance.init();
+    assert.deepEqual(reads, ["/api/License/GetManagementState"]);
+    assert.equal(instance.licenseInfo.ProductType, "Enterprise");
+    assert.equal(instance.licenseInfo.IssuedDate, "2026-11-30 07:02:06");
+    assert.equal(instance.licenseInfo.LicenseVersion, null);
+    assert.equal(instance.canManageLicense, false);
+    assert.equal(instance.canReadServerNodes, false);
+    assert.equal(instance.issuerHost, "api.chongstech.com");
+});
+
+test("main node reads support the legacy contract and distinguish a failed read from an empty inventory", async () => {
+    const stateResponse = { Code: 1, Data: {
+        IsLicensed: true, ProductType: "Enterprise", IsMainTenant: true, CanManageLicense: true,
+        CurrentOsClient: "main", MainOsClient: "main", HID: "current-hid",
+    } };
+    const nodes = [{ HID: "current-hid", Status: "Deployed" }];
+    const loaded = await deploymentFixture({ stateResponse, nodesResponse: { Code: 1, Data: nodes } });
+    assert.equal(loaded.instance.ensureMainTenant(), true);
+    await loaded.instance.init();
+    assert.deepEqual(loaded.reads, ["/api/License/GetManagementState", "/api/License/GetServerNodes"]);
+    assert.equal(loaded.instance.canReadServerNodes, true);
+    assert.deepEqual(loaded.instance.licenseServers, nodes);
+    assert.equal(loaded.instance.licenseServersError, "");
+
+    const failed = await deploymentFixture({ stateResponse, nodesResponse: "network-error" });
+    await failed.instance.init();
+    assert.equal(failed.instance.licenseServersLoading, false);
+    assert.match(failed.instance.licenseServersError, /读取失败/);
+
+    const denied = await deploymentFixture({ stateResponse, nodesResponse: {
+        Code: 1, Data: [], DataAppend: { CanReadServerNodes: false },
+    } });
+    await denied.instance.init();
+    assert.equal(denied.instance.canReadServerNodes, false);
+    assert.equal(denied.instance.licenseServersError, "");
+});
+
+test("a read-only main-tenant session and an unsuccessful state read cannot retain management actions", async () => {
+    const denied = await deploymentFixture({ stateResponse: { Code: 1, Data: {
+        IsLicensed: true, ProductType: "Enterprise", IsMainTenant: true, CanManageLicense: false, CanReadServerNodes: false,
+    } } });
+    await denied.instance.init();
+    assert.equal(denied.instance.isMainTenant, true);
+    assert.equal(denied.instance.ensureMainTenant(false), false);
+    assert.deepEqual(denied.reads, ["/api/License/GetManagementState"]);
+
+    const failed = await deploymentFixture({ stateResponse: "network-error" });
+    await failed.instance.init();
+    assert.match(failed.instance.licenseStateError, /读取失败/);
+    assert.equal(failed.instance.ensureMainTenant(false), false);
+    assert.equal(failed.instance.hid, "");
+    assert.deepEqual(failed.reads, ["/api/License/GetManagementState"]);
+});
 
 test("online application uses the permanent UTC value only when selected", async () => {
     const { instance, requests } = await deploymentFixture({ response: { Code: 0, Msg: "fixture" } });
@@ -85,7 +177,17 @@ test("online application uses the permanent UTC value only when selected", async
 test("license issuer follows the exact deployment brand and the password stays on the protected submission path", async () => {
     for (const powerBy of [undefined, "CSWork", "cswork ", "cswork"]) {
         const cswork = powerBy === "cswork";
-        const { instance, requests, issuerReads } = await deploymentFixture({ powerBy });
+        const { instance, requests, issuerReads, downloads } = await deploymentFixture({ powerBy });
+        assert.equal(instance.licenseWebsiteLabel, cswork ? "CSWork官网" : "吾码官网");
+        assert.equal(instance.licenseWebsiteUrl, `https://${cswork ? "www.chongstech.com" : "microi.net"}/profile.html#/license-files`);
+        assert.equal(instance.licenseTitle, cswork ? "CSWork 授权管理" : "授权管理");
+        assert.equal(instance.licenseFileName, cswork ? "cswork.lic" : "microi.net.lic");
+        const legacy = "请通过 Microi吾码 官网获取授权，并联系 Microi官方。";
+        assert.equal(instance.formatLicenseMessage(legacy), cswork ? "请通过 CSWork官网获取授权，并联系 CSWork 官方。" : legacy);
+        const missingFile = "未找到License文件。请将microi.net.lic文件放置到程序运行目录。您的HID: fixture";
+        assert.equal(instance.formatLicenseMessage(missingFile), cswork ? "未找到已部署的 License，请在本页上传 CSWork 官网签发的授权文件。" : missingFile);
+        instance.downloadLicense();
+        assert.deepEqual(downloads, [instance.licenseFileName]);
         instance.checkLicense();
         assert.equal(issuerReads[0].url, `https://${cswork ? "api.chongstech.com" : "api.microi.net"}/api/License/Check`);
         assert.deepEqual(JSON.parse(issuerReads[0].options.body), { HID: "current-hid" });

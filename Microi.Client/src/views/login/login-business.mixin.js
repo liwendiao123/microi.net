@@ -224,7 +224,9 @@ export default {
                 { key: "Gitee", name: "Gitee", description: "使用 Gitee 账号授权登录", glyph: "G", tone: "gitee" },
                 { key: "WeChat", name: "微信", description: "使用微信开放平台扫码登录", glyph: "微", tone: "wechat" },
                 { key: "WeCom", name: "企业微信登录", description: "使用企业微信扫码登录已绑定的本系统账号", glyph: "企", tone: "wecom" },
-                { key: "GitHub", name: "GitHub", description: "使用 GitHub 账号授权登录", glyph: "GH", tone: "github" }
+                { key: "GitHub", name: "GitHub", description: "使用 GitHub 账号授权登录", glyph: "GH", tone: "github" },
+                { key: "DingTalk", name: "钉钉登录", description: "使用钉钉授权登录已绑定的本系统账号", glyph: "钉", tone: "dingtalk" },
+                { key: "Feishu", name: "飞书登录", description: "使用飞书授权登录已绑定的本系统账号", glyph: "飞", tone: "feishu" }
             ];
             const externalProviders = new Map(
                 (capabilities.ExternalProviders || []).map((provider) => [String(provider.Key || "").toLowerCase(), provider])

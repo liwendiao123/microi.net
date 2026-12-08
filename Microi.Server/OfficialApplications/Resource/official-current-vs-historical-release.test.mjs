@@ -56,6 +56,6 @@ for(const [name,configure] of [['AiApiKey',configureSysUserAiApiKey],['HomeUsage
   assert.throws(()=>configure(source),/Duplicate reviewed sys_user layout/);
  });
 }
-for(const [name,key,version,minimum] of [['sys_user','platform-first-password-change','v8.7.27','9.1.18'],['module-engine','platform-left-tree-scope','v8.4.14','9.0.5']])test(name+' owns exactly one new905 Managed entry without changing normal anonymous boundaries',()=>{
+for(const [name,key,version,minimum] of [['sys_user','platform-first-password-change','v8.7.28','9.1.18'],['module-engine','platform-left-tree-scope','v8.4.15','9.0.5']])test(name+' owns exactly one new905 Managed entry without changing normal anonymous boundaries',()=>{
  const model=load('./app.microi.'+name+'.json'),entry=model.SysApiEngines.filter(e=>e.ApiEngineKey===key);assert.equal(model.PackageInfo.Version,version);assert.equal(model.PackageInfo.ServerMinVersion,minimum);assert.equal(releases['app.microi.'+name+'.json'].version,version);assert.equal(entry.length,1);assert.equal(entry[0].Version,'v1.0.0');assert.equal(entry[0].EnableLog,0);assert.equal(entry[0].StopHttp,0);assert.equal(entry[0].AllowAnonymous,name==='sys_user'?1:0);assert.deepEqual(model.ResourcePolicies.ApiEngines[key],{Ownership:'Platform',UpgradePolicy:'Managed'});
 });

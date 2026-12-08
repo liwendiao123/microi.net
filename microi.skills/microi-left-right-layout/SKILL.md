@@ -174,4 +174,5 @@ RightLoadDescendants 默认0，缺失/NULL/false保持原单节点且无新范�
 - 后端存在 `platform-left-tree-scope` 不代表元数据已安装。须同时回读 `RightLoadDescendants` 字段、真实物理列、账号/角色配置的开关及完整节点事件。新租户的 SaaS 包和存量租户的系统账号包都应从官方母版标准导出树表闭包与各自拥有的种子，不能只发布接口。
 - 返回“当前菜单的左右结构配置必须唯一”时，以 `GuanlianCD` 的末级菜单 Id 精确核对全部未删除记录。先保存完整自定义初始化/事件及原 Id，再按已授权范围合并到稳定配置并可逆退役重复项；禁止任取第一条、清空客户定制或让下一次安装重新制造重复。
 - 节点事件是可执行脚本，须核验真实 `ShujieDDJSJ` 物理列为大文本；字段元数据声明 `mediumtext` 不能证明数据库已同步。出现 `Data too long` 时走标准字段/应用升级修复，并把真实物理定义纳入包，不能截断脚本后假报成功。
+- 系统账号树需要先取得有权限的完整组织快照。`GetTableTree` 会在大组织自动切换为懒加载，返回的 `_HasChild` 只表示还能展开。初始化通过原部门菜单的 `GetTableData` 按 `Sort, Id` 分页取平铺节点，再按 `ParentId` 组树。升级复测要覆盖超过 1,000 条的存量组织、后页子节点、不可读中间节点和关键词搜索。
 - 系统账号呈现规则通过 `platform-account-directory-tree-options`（Managed、登录后HTTP）调用 `platform-account-directory-tree-hook`（CreateIfMissing、StopHttp=1）。Hook阶段固定 `ReadPresentationOptions`，仅返回 `Data.ExcludedNodeIds`（最多100个稳定Id）和 `Data.IncludeInactive`（boolean）；默认无定制。原定制隐藏规则迁入租户Hook，再可逆退役重复配置，并真实执行同版本重装证明Hook与唯一活动配置保留。账号初始化须同时检查 `ChushiHDM` 真实大文本列，保留祖先搜索与服务端分页完整性；导航隐藏不能缩窄或扩大右表授权范围。

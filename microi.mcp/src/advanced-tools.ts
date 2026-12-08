@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { MicroiClient, ApiResponse } from './microi-client.js';
 import type { McpServerContext } from './server.js';
-import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj } from './design-engine.js';
+import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj, withSavedPageRendererPath } from './design-engine.js';
 import { buildFileUploadConfig } from './file-upload-config.js';
 import { bindManifestExecutionClient, ManifestContextStore, type ManifestContextInput } from './manifest-context.js';
 import { validateManifestDeclarations } from './manifest-preflight.js';
@@ -509,6 +509,16 @@ export function normalizeAllMenuJson(data: JsonRecord): { data: JsonRecord; erro
   const result = { ...data };
   const errors: string[] = [];
   const warnings: string[] = [];
+  for (const name of ['MobileRowEditPosition', 'MobileRowDeletePosition']) {
+    const alias = name[0].toLowerCase() + name.slice(1);
+    if (data[name] === undefined && data[alias] === undefined) continue;
+    const raw = data[name] === undefined ? data[alias] : data[name];
+    const value = raw === null ? '' : typeof raw === 'string' ? raw.trim().toLowerCase() : null;
+    if (value === '' || value === 'more') result[name] = 'More';
+    else if (value === 'outside') result[name] = 'Outside';
+    else errors.push(`${name} 仅支持 More、Outside 或空值。`);
+    delete result[alias];
+  }
   for (const name of ['DataLogTitle', 'DataCommentTitle', 'DataVersionTitle']) {
     const alias=name[0].toLowerCase()+name.slice(1);
     if(data[name]===undefined&&data[alias]===undefined)continue;
@@ -3908,7 +3918,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
           if (!normalizedPage.ok || !normalizedPage.json) {
             return textResult(JSON.stringify({ ok: false, failedAt: 'savePage:normalize', page, errors: normalizedPage.errors, warnings: normalizedPage.warnings, results }, null, 2), true);
           }
-          const response = await client.savePageEngine({
+          const response = withSavedPageRendererPath(await client.savePageEngine({
             PageId: getString(page, 'pageId', 'PageId', 'Id') || undefined,
             Title: getString(page, 'title', 'Title'),
             Number: getString(page, 'number', 'Number') || undefined,
@@ -3916,7 +3926,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
             JsonStr: normalizedPage.json,
             RoutePath: getString(page, 'routePath', 'RoutePath') || undefined,
             ComponentPath: getString(page, 'componentPath', 'ComponentPath') || undefined,
-          });
+          }));
           results.push({ step: 'savePage', title: getString(page, 'title', 'Title'), response });
           if (response.Code !== 1) return textResult(JSON.stringify({ ok: false, failedAt: 'savePage', page, response, results }, null, 2), true);
         }
@@ -3984,7 +3994,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
   });
   server.tool('microi_list_modules', `List menu modules for OsClient ${osClient}.`, { keyword: z.string().optional() }, async ({ keyword }) => apiText('Modules', await client.listModules(keyword)));
   server.tool('microi_get_module', `Get one menu module by ModuleId for OsClient ${osClient}.`, { moduleId: z.string() }, async ({ moduleId }) => apiText('Module Detail', await client.getModule(moduleId)));
-  server.tool('microi_update_module', `Incrementally update an existing menu module, including FieldPermissions v1 (Rules with Users/Roles/Departments/Jobs and Fields.Visible/Editable), TreeDragSortEnabled/TreeDragSortField, TableHeaders multirow groups [{Label,Fields:[visible consecutive field names]}], HideTableBanner/HideFormBanner (1 hides the corresponding top Banner), MenuBadgeEnabled/MenuBadgeApiEngineKey, ViewSchema, and button/tab JSON. 表单工具栏使用 HideFormFieldSearch（隐藏字段搜索）、HideFormRecordSearch（隐藏记录搜索、切换及总数）、HideFormRecordCount（只隐藏表单数据总数统计），1 隐藏，0 恢复默认。DetailPageV8 用于详情打开前的微服务接管，须更新实际入口（含隐藏子表）模块；InFormV8 属于已打开表单的初始化，不用来替换详情。替换后显式return false，保留ParentV8/菜单/子表上下文及服务端权限。DataLogTitle/DataCommentTitle/DataVersionTitle 自定义表单右侧日志/评论/版本文字，最多100字符，空值恢复默认名称，需先升级模块引擎应用。OsClient ${osClient}. The tool validates JSON and verifies the saved fields by remote readback, including recovery after uncertain transport timeouts. Pass plain JSON arrays for TableHeaders/MoreBtns/FormBtns/PageTabs etc.; never Base64-encode them or bypass this tool with raw FormEngine/SQL writes.`, { module: jsonRecordSchema, confirmExecution: z.string().optional() }, async ({ module, confirmExecution }) => {
+  server.tool('microi_update_module', `Incrementally update an existing menu module, including FieldPermissions v1 (Rules with Users/Roles/Departments/Jobs and Fields.Visible/Editable), TreeDragSortEnabled/TreeDragSortField, TableHeaders multirow groups [{Label,Fields:[visible consecutive field names]}], HideTableBanner/HideFormBanner (1 hides the corresponding top Banner), MenuBadgeEnabled/MenuBadgeApiEngineKey, ViewSchema, and button/tab JSON. MobileRowEditPosition/MobileRowDeletePosition 配置标准后台手机卡片内置编辑/删除的位置，可选 Outside（外部）或 More（更多，默认）。配置字段由模块引擎应用提供。表单工具栏使用 HideFormFieldSearch（隐藏字段搜索）、HideFormRecordSearch（隐藏记录搜索、切换及总数）、HideFormRecordCount（只隐藏表单数据总数统计），1 隐藏，0 恢复默认。DetailPageV8 用于详情打开前的微服务接管，须更新实际入口（含隐藏子表）模块；InFormV8 属于已打开表单的初始化，不用来替换详情。替换后显式return false，保留ParentV8/菜单/子表上下文及服务端权限。DataLogTitle/DataCommentTitle/DataVersionTitle 自定义表单右侧日志/评论/版本文字，最多100字符，空值恢复默认名称，需先升级模块引擎应用。OsClient ${osClient}. The tool validates JSON and verifies the saved fields by remote readback, including recovery after uncertain transport timeouts. Pass plain JSON arrays for TableHeaders/MoreBtns/FormBtns/PageTabs etc.; never Base64-encode them or bypass this tool with raw FormEngine/SQL writes.`, { module: jsonRecordSchema, confirmExecution: z.string().optional() }, async ({ module, confirmExecution }) => {
     const normalized = normalizeAllMenuJson(module);
     if (normalized.errors.length) return textResult(JSON.stringify(normalized, null, 2), true);
     const target = getString(module, 'moduleId', 'ModuleId', 'Id') || getString(module, 'name', 'Name');

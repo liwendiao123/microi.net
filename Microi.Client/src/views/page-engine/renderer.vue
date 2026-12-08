@@ -3,8 +3,8 @@
         <formRenderer v-if="remoteObj.Id" :remoteObj="remoteObj" />
         <div v-else-if="loadError" class="pe-page-error">
             <div class="pe-page-error__code">!</div>
-            <h2>{{ $pet('首页加载失败') }}</h2>
-            <p>{{ loadError }}</p>
+            <h2>{{ $pet('页面加载失败') }}</h2>
+            <p>{{ $pet(loadError) }}</p>
             <button type="button" @click="loadFormData">{{ $pet('重新加载') }}</button>
         </div>
         <div v-else-if="isLoading" class="pe-page-skeleton">
@@ -28,7 +28,25 @@ import { DiyCommon } from "@/utils/diy.common";
 import { formRenderer, EventBus } from "./index.js";
 import { computed, provide } from "vue";
 import { useDiyStore } from "@/pinia";
+import { normalizeRecordId } from "@/utils/record-id.js";
 import { PAGE_ENGINE_STORE_KEY, createIsolatedPageEngineStore } from "./engine/stores/pageEngine.js";
+
+function resolvePageId(route) {
+    const menuParams = new URLSearchParams(String(route.meta?.UrlParam || ""));
+    const explicitId = normalizeRecordId(route.query?.Id)
+        || normalizeRecordId(route.query?.id)
+        || normalizeRecordId(route.params?.Id)
+        || normalizeRecordId(route.params?.id)
+        || normalizeRecordId(menuParams.get("Id"))
+        || normalizeRecordId(menuParams.get("id"));
+    if (explicitId) return explicitId;
+
+    // 动态菜单会为完整 URL 注册静态路由，Vue Router 因此没有 :Id。
+    // 只识别固定渲染前缀下的平台 ULID/GUID，保留其它路径原有的 RoutePath 绑定。
+    const segment = /^\/mic\/renderer(?:-embed)?\/([a-z0-9-]+)\/?$/i.exec(route.path)?.[1];
+    const isPlatformId = /^(?:[0-7][0-9a-hjkmnp-tv-z]{25}|[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+    return segment && isPlatformId.test(segment) ? segment : "";
+}
 
 export default {
     components: {
@@ -44,9 +62,6 @@ export default {
     },
     data() {
         return {
-            pageid: "", //获取页面主键
-            RoutePath: "", //--2025-03-29新增根据路由获取界面引擎数据 --by Anderosn
-            filePath: "",
             remoteObj: {
                 Id: "",
                 Title: "",
@@ -93,19 +108,6 @@ export default {
         document.documentElement.classList.remove("pe-embedded-document");
         document.body.classList.remove("pe-embedded-document");
     },
-    created: function () {
-        //获取页面参数
-        var menuParams = new URLSearchParams(String(this.$route.meta?.UrlParam || ""));
-        this.pageid = this.$route.query.Id
-            || this.$route.query.id
-            || this.$route.params?.Id
-            || this.$route.params?.id
-            || menuParams.get("Id")
-            || menuParams.get("id")
-            || "";
-        this.filePath = this.$route.query.filePath || this.$route.params?.filePath || "";
-        this.RoutePath = this.$route.path;
-    },
     methods: {
         openPageDesigner(pageId) {
             var targetPageId = pageId || this.remoteObj.Id;
@@ -142,44 +144,33 @@ export default {
             this.isLoading = true;
             this.loadError = "";
             this.remoteObj.Id = "";
-            // 使用 postMessage 发送数据给 iframe
-            var _where = [];
-            if (this.pageid) {
-                _where.push({
-                    Name: "Id",
-                    Value: this.pageid,
-                    Type: "="
-                });
-            } else {
-                //--2025-03-29新增根据路由获取界面引擎数据 --by Anderosn
-                _where.push({
-                    Name: "RoutePath",
-                    Value: this.RoutePath,
-                    Type: "="
-                });
-            }
-            
-            var request = {
+            const route = this.$route;
+            const pageId = resolvePageId(route);
+            const request = {
                 FormEngineKey: "mic_page",
-                _Where: _where
+                _Where: [{
+                    Name: pageId ? "Id" : "RoutePath",
+                    Value: pageId || route.path,
+                    Type: "="
+                }]
             };
-            // 界面引擎也必须走当前菜单的只读授权，不能退化成 mic_page 表直连。
-            // 只为确实绑定 mic_page 的菜单传权限上下文，避免历史错误绑定影响其它界面引擎菜单。
-            var routeMeta = this.$route.meta || {};
-            var isPlatformHomeMenu = String(routeMeta.Id || "").toLowerCase() === "daa16941-afa8-4263-a77d-26a14b679bbd";
-            var isPageEngineMenu = String(routeMeta.DiyTableName || "").toLowerCase() === "mic_page";
+            // 页面 Id 只用于定位记录。仍使用当前菜单的只读授权，兼容历史首页的绑定。
+            const routeMeta = route.meta || {};
+            const isPlatformHomeMenu = String(routeMeta.Id || "").toLowerCase() === "daa16941-afa8-4263-a77d-26a14b679bbd";
+            const isPageEngineMenu = String(routeMeta.DiyTableName || "").toLowerCase() === "mic_page";
             if (routeMeta.Id && routeMeta.DiyTableId && (isPageEngineMenu || isPlatformHomeMenu)) {
-                request._SysMenuId = this.$route.meta.Id;
+                request._SysMenuId = routeMeta.Id;
             }
 
             try {
-                var res = await DiyCommon.FormEngine.GetFormData(request);
-                if (!res || res.Code !== 1 || !res.Data) {
-                    this.loadError = (res && res.Msg) || "未找到可访问的首页配置，请联系管理员检查首页只读权限。";
+                const res = await DiyCommon.FormEngine.GetFormData(request);
+                if (res?.Code !== 1 || !res.Data?.Id) {
+                    this.loadError = res?.Code === 2
+                        ? "未找到可访问的页面，请联系管理员检查菜单绑定和权限。"
+                        : "无法读取页面，请检查访问权限或稍后重试。";
                     return;
                 }
-                var JsonObj = {};
-                this.pageid = res.Data.Id;
+                let JsonObj = {};
                 if (res.Data.JsonObj) {
                     try {
                         JsonObj = typeof res.Data.JsonObj === "string" ? JSON.parse(res.Data.JsonObj) : res.Data.JsonObj;
@@ -189,19 +180,19 @@ export default {
                     }
                 }
                 this.remoteObj = {
-                    Id: this.pageid,
+                    Id: res.Data.Id,
                     Title: res.Data.Title || "",
                     Number: res.Data.Number || "",
                     Desc: res.Data.Desc || "",
                     JsonObj: JsonObj,
-                    filePath: this.filePath,
+                    filePath: route.query?.filePath || route.params?.filePath || "",
                     CanDesign: this.canDesignPage,
                     IsEmbedded: this.isEmbedded
                 };
                 this.publishPageDesignContext();
             } catch (error) {
                 console.error("[PageEngine] load failed:", error);
-                this.loadError = (error && error.message) || "首页数据请求异常，请稍后重试。";
+                this.loadError = "页面数据请求异常，请稍后重试。";
             } finally {
                 this.isLoading = false;
             }

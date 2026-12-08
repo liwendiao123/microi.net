@@ -31,6 +31,13 @@ def sha(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def disk_guard_release(installer):
+    entry = re.search(r"^\s+linux-x64\) expected='([a-f0-9]{64})'; url='(https://file\.microi\.net/[a-zA-Z0-9/_.%-]+)' ;;$", installer, re.M)
+    if not entry:
+        raise ValueError('冻结的安装器没有可验证的 Linux x64 宿主磁盘维护制品')
+    return entry.group(1), entry.group(2)
+
+
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
@@ -335,6 +342,13 @@ def main():
         return
     package = root / 'package'; package.mkdir(exist_ok=True)
     (package / 'images').mkdir(exist_ok=True); (package / 'sql').mkdir(exist_ok=True); (package / 'runtime').mkdir(exist_ok=True)
+    guard_hash, guard_url = disk_guard_release(scripts['install-microi.sh'])
+    if 'microi-disk-guard-$platform' not in scripts['install-microi-panel.sh'] or disk_guard_release(scripts['install-microi-panel.sh']) != (guard_hash, guard_url):
+        raise ValueError('平台和面板安装器必须使用同一份宿主磁盘维护制品')
+    guard = fetch(guard_url, cache / ('microi-disk-guard-' + guard_hash), guard_hash)
+    if not 0 < guard.stat().st_size <= 32 * 1024 * 1024:
+        raise ValueError('宿主磁盘维护制品超出大小预算')
+    shutil.copyfile(guard, package / 'runtime/microi-disk-guard-linux-x64')
     images = []
     lock_path = root / 'image-lock.json'
     image_lock = {} if args.refresh_images or not lock_path.exists() else json.loads(lock_path.read_text(encoding='utf-8'))

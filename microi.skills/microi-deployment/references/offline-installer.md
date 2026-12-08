@@ -32,6 +32,8 @@ OCR 和翻译的模型必须另行离线交付并实测后才能启用，不能�
 3. ZIP64 支持由包内 Python 处理，路径、普通文件类型、去重清单、大小和 SHA-256 全部
    校验后才部署。工具运行时在 `/opt/microi-offline/runtime` 独立安装，不替换系统 libc
    或 Python；对应服务运行期间该目录是长期依赖，不能作为临时目录删除。
+   宿主磁盘维护使用冻结安装器所固定的 .NET AOT 制品，制包时校验源码入口之间的摘要一致性，
+   成品中包含 `runtime/microi-disk-guard-linux-x64`。运行时从已校验的包中安装这个可执行文件。
 4. Docker classic store 的 `.Id` 是 config ID；Docker 29 containerd store 可能返回
    manifest digest。只接受清单中的这两种身份；legacy archive 导入产生新 manifest 时，
    用 `docker image save` 流式回读原 config 字节 SHA-256、架构和实际 RootFS diff_ids。

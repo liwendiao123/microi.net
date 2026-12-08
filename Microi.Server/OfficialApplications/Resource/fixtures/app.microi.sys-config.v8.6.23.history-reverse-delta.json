@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "name": "app.microi.sys-config.json",
+  "sourceVersion": "v8.6.23",
+  "sourceSize": 527602,
+  "sourceSha256": "1e2afc3af3971a4084a1606bdaa9ec90a53f4dd4459aa2d60c96bd03bd9058fd",
+  "targetVersion": "v8.6.22",
+  "targetSize": 521386,
+  "targetSha256": "bbc815d5b84ac6b7961fe4a70bd2c28822fffa80ea19e893f4bae5ada3afcd6c",
+  "operations": [
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "Version"
+      ],
+      "value": "v8.6.22"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "FieldCount"
+      ],
+      "value": 172
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "PhysicalColumnCount"
+      ],
+      "value": 459
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeHistory"
+      ],
+      "start": 0,
+      "remove": 70,
+      "insert": ""
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog"
+      ],
+      "value": {
+        "Version": "v8.6.22",
+        "Title": "新增企业微信扫码登录",
+        "ChangeType": "Feature",
+        "Content": "新增企业微信 WeCom OAuth Provider：企业自建应用扫码、本人外部账号绑定与登录；新增独立能力与入口开关、公开 CorpId/AgentId 和禁用的空 Secret 模板；主体按企业和成员隔离，授权期间变更企业或应用即拒绝。需配套前后端 9.1.12 或更高版本并配置本企业凭据和回调域名，不分发绑定或真实密钥。",
+        "ReleaseTime": "2026-11-17 14:00:00"
+      }
+    },
+    {
+      "op": "text",
+      "path": [
+        "DDLStatements",
+        0,
+        "DDL"
+      ],
+      "start": 45,
+      "remove": 321,
+      "insert": ""
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 177
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 176
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 175
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 174
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 173
+    },
+    {
+      "op": "remove",
+      "path": [
+        "DiyFields"
+      ],
+      "index": 172
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 464
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 463
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 462
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 461
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 460
+    },
+    {
+      "op": "remove",
+      "path": [
+        "PhysicalColumns"
+      ],
+      "index": 459
+    }
+  ]
+}

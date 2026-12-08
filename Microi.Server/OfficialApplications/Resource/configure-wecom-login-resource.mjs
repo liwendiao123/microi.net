@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectMonotonicPackageVersion } from './package-version-monotonic.mjs';
+import { externalBindingVersion } from './configure-microi-login-resource.mjs';
 
 const resourceRoot = path.dirname(fileURLToPath(import.meta.url));
 const releaseTime = '2026-11-17 14:00:00';
@@ -89,7 +90,7 @@ export function configureWeComLoginPackages(models, bindingSource, officialMetad
         throw new Error('缺少官方托管外部身份绑定引擎');
       }
       engine.ApiV8Code = bindingSource;
-      engine.Version = 'v1.2.0';
+      engine.Version = externalBindingVersion(bindingSource);
       const bindingHistory = '2026-11-17 v1.2.0 增加企业微信 WeCom 固定供应商白名单；身份由可信协议证明，按 CorpId 与成员 userid 隔离，保留本人绑定、解绑与停用边界。';
       if (!String(engine.ChangeHistory || '').includes(bindingHistory)) {
         engine.ChangeHistory = `${bindingHistory}\n${engine.ChangeHistory || ''}`;
@@ -100,7 +101,7 @@ export function configureWeComLoginPackages(models, bindingSource, officialMetad
     info.ClientMinVersion = selectMonotonicPackageVersion(info.ClientMinVersion, '9.1.12');
     info.RequiredPlatformCapabilities = [
       ...(info.RequiredPlatformCapabilities || []).filter(item => !String(item).startsWith('ApiEngine:platform-external-login-binding@')),
-      ...(name === 'saas-engine' ? ['ApiEngine:platform-external-login-binding@v1.2.0'] : []),
+      ...(name === 'saas-engine' ? [`ApiEngine:platform-external-login-binding@${externalBindingVersion(bindingSource)}`] : []),
     ];
     for (const [property, rows] of [
       ['FieldCount', pkg.DiyFields], ['PhysicalColumnCount', pkg.PhysicalColumns],

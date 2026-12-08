@@ -13,17 +13,19 @@
 实现没有卷删除、容器删除、全局 prune、构建缓存删除或 Docker 日志截断动作。
 删除使用同一 Unix 连接复核 Engine ID、所有容器引用、精确镜像标签/摘要，再非强制删除与回读。
 
-安装使用发行包 `install.sh --python /root控制的Python3.9+/bin/python3`；原策略和账本幂等保留。
-源码/运行时/目录必须由 root 控制，旧 systemd 219 使用受支持的只读目录隔离。
-代码版本按 SHA-256 保存在 `/opt/microi-disk-guard/releases`，激活失败尝试恢复原服务，保留运行数据。
+安装与升级使用 `sudo bash install-microi.sh --disk-guard-install`。服务使用 .NET Native AOT 自包含可执行文件，沿用原控制 socket、SQLite 账本、回滚记录和维护保护。目标机无需安装 Python 或 .NET。旧版安装记录与旧发行文件保留，用于切换失败时恢复原服务。
+
+发行目录按 SHA-256 保存在 `/opt/microi-disk-guard/releases`，服务单元保持 systemd 219 兼容的写入边界。安装时保留原有启停和开机启用状态。原服务正在执行维护时，升级停止并保留原任务。
+
+从 `HostDiskGuard` 目录使用 `docker buildx build --platform linux/amd64 --output type=local,dest=bin/host-release/linux-x64 .` 编译，ARM64 对应 `linux/arm64` 和 `bin/host-release/linux-arm64`。发布前核对 ELF 静态链接及 Linux 控制通道测试，随后为安装器更新 `native-release.json` 中的不可变下载地址和 SHA-256。
 
 宿主 CLI：
 
 ```bash
-python3 /opt/microi-disk-guard/current/daemon.py status
-python3 /opt/microi-disk-guard/current/daemon.py preview
-python3 /opt/microi-disk-guard/current/daemon.py enroll --name microi-install-api --role api
-python3 /opt/microi-disk-guard/current/daemon.py enroll --name microi-install-client --role web
+/opt/microi-disk-guard/current/microi-disk-guard status
+/opt/microi-disk-guard/current/microi-disk-guard preview
+/opt/microi-disk-guard/current/microi-disk-guard enroll --name microi-install-api --role api
+/opt/microi-disk-guard/current/microi-disk-guard enroll --name microi-install-client --role web
 ```
 
 本机 `guarded --operation 唯一任务号 --images '镜像引用JSON数组' --required-bytes 字节数 -- 命令 参数`

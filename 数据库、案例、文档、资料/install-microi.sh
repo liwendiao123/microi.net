@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-07 11:04:00
+# 版本：v2026-12-08 00:49:24
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -36,8 +36,10 @@ case "${PowerBy:-}" in
   *) DEPLOYMENT_POWER_BY='' ;;
 esac
 
+MICROI_DISK_GUARD_REQUIRED=0
 # 离线入口在完整包校验后提供本地依赖；在线用户不加载第二份业务安装流程。
 if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+  MICROI_DISK_GUARD_REQUIRED=1
   source "${MICROI_OFFLINE_ROOT}/offline/offline-functions.sh"
 fi
 
@@ -113,15 +115,16 @@ microi_install_ops() {
 
 microi_install_online_panel() (
   # 以 root 调用独立安装器前，校验已发布脚本的原始字节，避免滚动分支改变安装行为。
-  local panel_revision='d2f92df0dfb37fd01f2c1a4c96e5a3db342ec56a'
-  local panel_sha='d4e675df43f01bdd41bd27510c734d3b60099908d217802b8f32a846d2dd19d5'
-  local panel_path='%E6%95%B0%E6%8D%AE%E5%BA%93%E3%80%81%E6%A1%88%E4%BE%8B%E3%80%81%E6%96%87%E6%A1%A3%E3%80%81%E8%B5%84%E6%96%99/install-microi-panel.sh'
+  # MICROI_PANEL_INSTALL_RELEASE_BEGIN
+  local panel_url='https://file.microi.net/itdos/install/panel-native-disk-guard/e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9/202612/install-microi-panel-01M98PM20FDTMA2W7EQMX0PRER.sh'
+  local panel_sha='e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9'
+  # MICROI_PANEL_INSTALL_RELEASE_END
   local panel_installer
   panel_installer=$(mktemp /tmp/microi-panel-installer.XXXXXXXX) || return 1
   trap 'rm -- "$panel_installer"' EXIT
   curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
     --connect-timeout 15 --max-time 180 \
-    "https://gitee.com/ITdos/microi.net/raw/${panel_revision}/${panel_path}" -o "$panel_installer" || return 1
+    "$panel_url" -o "$panel_installer" || return 1
   printf '%s  %s\n' "$panel_sha" "$panel_installer" | sha256sum -c - || return 1
   API_IMAGE="$API_IMAGE" CLIENT_IMAGE="$CLIENT_IMAGE" bash "$panel_installer" \
     --host "$ACCESS_IP" --port "${OPS_HTTP_PORT:-61890}" --yes
@@ -130,44 +133,31 @@ microi_install_online_panel() (
 
 # MICROI_DISK_GUARD_GENERATED_BEGIN
 # 此模板由 tools/sync-disk-guard-installer.mjs 展开为自包含安装器；不要手工编辑生成段。
-microi_download_disk_guard_runtime() {
-  local archive="$1" url
-  local sha=17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26
-  local size=30574046 source_index=0 attempt status
-  local urls=(
-    "https://file.microi.net/itdos/install/runtime/${sha}/python-3.11.18-20261026-linux-x86_64.tar.gz"
-    'https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz'
-  )
-  for url in "${urls[@]}"; do
-    source_index=$((source_index + 1))
-    : > "$archive" || return 1
-    printf 'Microi：下载宿主磁盘维护 Python 运行时（源 %s/%s，支持断点续传）。\n' "$source_index" "${#urls[@]}"
-    for attempt in 1 2 3; do
-      status=0
-      curl --fail --location --max-redirs 5 --proto '=https' --proto-redir '=https' --tlsv1.2 \
-        --connect-timeout 15 --max-time 900 --speed-time 45 --speed-limit 512 \
-        --max-filesize "$size" --continue-at - --output "$archive" "$url" || status=$?
-      if [ "$(wc -c < "$archive")" -eq "$size" ]; then
-        if printf '%s  %s\n' "$sha" "$archive" | sha256sum -c -; then return 0; fi
-        printf 'Microi：Python 运行时校验失败，切换备用源。\n' >&2
-        break
-      fi
-      case "$status" in
-        18|28|52|55|56) ;;
-        33) : > "$archive" || return 1 ;;
-        *) break ;;
-      esac
-      if [ "$attempt" -lt 3 ]; then sleep "$attempt"; fi
-    done
+microi_root_controlled_path() {
+  local item="$1" metadata owner mode
+  [[ "$item" == /* ]] || return 1
+  while :; do
+    [ ! -L "$item" ] || return 1
+    metadata=$(stat -c '%u %a' -- "$item") || return 1
+    read -r owner mode <<< "$metadata"
+    [[ "$owner" == 0 && "$mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 8#022) == 0 )) || return 1
+    [ "$item" != / ] || return 0
+    item=$(dirname -- "$item")
   done
-  printf 'Microi：无法下载并校验宿主维护 Python 运行时。请核对 CDN 连通性，或指定已安装的 Python 3.9+。\n' >&2
-  return 1
+}
+
+microi_disk_guard_platform() {
+  case "$(uname -m)" in
+    x86_64|amd64) printf 'linux-x64\n' ;;
+    aarch64|arm64) printf 'linux-arm64\n' ;;
+    *) printf 'Microi：此 Linux 架构暂无宿主磁盘维护制品。\n' >&2; return 1 ;;
+  esac
 }
 
 microi_install_disk_guard() (
   set -e
   [ "$(id -u)" = 0 ] || { printf 'Microi：宿主维护安装需要 root。\n' >&2; exit 1; }
-  local base=/opt/microi-disk-guard stage selected='' candidate runtime_tmp archive mode
+  local base=/opt/microi-disk-guard stage candidate mode platform expected url artifact
   for candidate in / /opt "$base"; do
     [ ! -L "$candidate" ] || { printf 'Microi：维护安装路径不能是软链接。\n' >&2; exit 1; }
     if [ -e "$candidate" ]; then
@@ -176,1212 +166,421 @@ microi_install_disk_guard() (
     fi
   done
   if [ -e "$base" ] && [ "$(stat -c %a "$base")" != 700 ]; then printf 'Microi：已有维护目录权限异常，保留现场。\n' >&2; exit 1; fi
-  install -d -m 700 "$base"
-  stage=$(mktemp -d "$base/.source.XXXXXXXX")
-  trap 'case "$stage" in /opt/microi-disk-guard/.source.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac' EXIT
-  for candidate in "${MICROI_INSTALL_DISK_GUARD_PYTHON:-}" "$base/python-3.11.18/python/bin/python3" /opt/microi-panel-runtime-3.11.18-20261026/python/bin/python3 "$(command -v python3 || true)"; do
-    if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -E -s -B -c 'import sys,sqlite3,socket; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then selected=$candidate; break; fi
-  done
-  if [ -z "$selected" ]; then
-    # 精确固定官方独立运行时及哈希；只补本服务依赖，不替换系统或宝塔 Python。
-    [ -z "${MICROI_OFFLINE_ROOT:-}" ] || { printf 'Microi：离线安装缺少可用的 Python 3.9+，请校验离线包。\n' >&2; exit 1; }
-    [ "$(uname -m)" = x86_64 ] || { printf 'Microi：请为此架构配置 root 控制的 Python 3.9+。\n' >&2; exit 1; }
-    runtime_tmp="$stage/runtime"
-    archive="$stage/python-runtime.tar.gz"
-    microi_download_disk_guard_runtime "$archive" || exit 1
-    install -d -m 700 "$runtime_tmp"
-    tar -tzf "$archive" > "$stage/runtime-files.txt"
-    if grep -E '(^/|(^|/)\.\.(/|$))' "$stage/runtime-files.txt"; then printf 'Microi：运行时归档路径异常。\n' >&2; exit 1; fi
-    tar -xzf "$archive" --no-same-owner -C "$runtime_tmp"
-    "$runtime_tmp/python/bin/python3" -E -s -B -c 'import sys,sqlite3; assert sys.version_info >= (3,9)'
-    if [ -e "$base/python-3.11.18" ]; then printf 'Microi：独立运行时目录已存在但未通过选择检查，停止覆盖。\n' >&2; exit 1; fi
-    mv -- "$runtime_tmp" "$base/python-3.11.18"
-    selected="$base/python-3.11.18/python/bin/python3"
+  platform=$(microi_disk_guard_platform) || exit 1
+  case "$platform" in
+    linux-x64) expected='cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10'; url='https://file.microi.net/itdos/install/host-disk-guard/cf9694545e2a0298870e74b200a145bc5da6ef6b1ac1215638f7592735db2c10/202612/microi-disk-guard-linux-x64-01M98P6KX3N8G11NADGBD9NG4E.bin' ;;
+    linux-arm64) expected='da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869'; url='https://file.microi.net/itdos/install/host-disk-guard/da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869/202612/microi-disk-guard-linux-arm64-01M98PEQGZ3QZTBQZFVD2RFP29.bin' ;;
+  esac
+  candidate="$base/releases/$expected/microi-disk-guard"
+  if [ ! -f "$candidate" ] && [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+    candidate="$MICROI_OFFLINE_ROOT/runtime/microi-disk-guard-$platform"
+    [ -f "$candidate" ] && [ ! -L "$candidate" ] \
+      || { printf 'Microi：经过校验的离线包缺少宿主磁盘维护制品，请使用新版离线包。\n' >&2; exit 1; }
   fi
-  cat > "$stage/daemon.py" <<'MICROI_DISK_GUARD_DAEMON_SOURCE'
-#!/usr/bin/env python3
-"""吾码独立宿主磁盘维护。固定 Unix socket，所有删除都绑定镜像身份并由 Docker 再次核验引用。"""
-import argparse
-import contextlib
-import datetime as dt
-import hashlib
-import http.client
-import http.server
-import json
-import os
-from pathlib import Path
-import re
-import signal
-import socket
-import socketserver
-import sqlite3
-import stat
-import struct
-import subprocess
-import sys
-import threading
-import time
-import uuid
-from urllib.parse import quote
-
-PROTOCOL = 1
-ROOT = Path('/var/lib/microi-disk-guard')
-RUNTIME = Path('/run/microi-disk-guard')
-SOCKET = str(RUNTIME / 'control.sock')
-IMAGE = re.compile(r'^sha256:[a-f0-9]{64}$')
-NAME = re.compile(r'^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$')
-DEFAULTS = dict(enabled=True, warningPercent=85, pausePercent=90, minimumFreeGiB=5,
-                inodeWarningPercent=85, inodePausePercent=90, idleDays=7,
-                rollbackVersions=2, cleanupHour=3, utcOffsetMinutes=480)
-LIMITS = dict(warningPercent=(50, 95), pausePercent=(60, 98), minimumFreeGiB=(1, 1024),
-              inodeWarningPercent=(50, 95), inodePausePercent=(60, 98), idleDays=(1, 365),
-              rollbackVersions=(2, 20), cleanupHour=(0, 23), utcOffsetMinutes=(-720, 840))
-RESERVE_HEADER = b'MICROI_DISK_GUARD_RESERVE_V1\n'
-
-
-def reserve_space(root):
-    """仅释放本服务预分配的应急文件，为满盘后的账本和删除回执保留写入余量。"""
-    path = Path(root) / 'emergency.reserve'
-    free = os.statvfs(root).f_bavail * os.statvfs(root).f_frsize
-    if path.exists() or path.is_symlink():
-        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
-        try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_size != 16 * 1024**2 or os.read(fd, len(RESERVE_HEADER)) != RESERVE_HEADER:
-                raise GuardError('应急空间文件归属异常，保留并停止维护。')
-            if free < 8 * 1024**2:
-                if path.lstat().st_ino != info.st_ino:
-                    raise GuardError('应急空间文件已变化。')
-                path.unlink()
-        finally:
-            os.close(fd)
-        return
-    if free < 256 * 1024**2:
-        return
-    try:
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    except FileExistsError:
-        return
-    try:
-        os.write(fd, RESERVE_HEADER)
-        if hasattr(os, 'posix_fallocate'):
-            os.posix_fallocate(fd, 0, 16 * 1024**2)
-        else:
-            remaining = 16 * 1024**2 - len(RESERVE_HEADER)
-            while remaining:
-                size = min(65536, remaining)
-                os.write(fd, b'\0' * size)
-                remaining -= size
-        os.fsync(fd)
-    except BaseException:
-        if path.exists() and path.lstat().st_ino == os.fstat(fd).st_ino:
-            path.unlink()
-        raise
-    finally:
-        os.close(fd)
-
-
-class GuardError(Exception):
-    def __init__(self, message, status=409):
-        super().__init__(message)
-        self.status = status
-
-
-def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
-
-
-def repository(ref):
-    """镜像仓库按真实引用解析；不把名称含 microi 或无标签当成归属证明。"""
-    if not isinstance(ref, str) or len(ref) > 500 or not re.fullmatch(r'[a-zA-Z0-9./_:@-]+', ref):
-        raise GuardError('镜像引用格式无效。', 400)
-    if IMAGE.fullmatch(ref) or ref.startswith('<none>'):
-        return None
-    base = ref.split('@', 1)[0]
-    if ':' in base.rsplit('/', 1)[-1]:
-        base = base.rsplit(':', 1)[0]
-    return base
-
-
-def policy(body):
-    if not isinstance(body, dict) or set(body) != set(DEFAULTS):
-        raise GuardError('维护策略字段不完整或包含不受支持的动作。', 400)
-    if type(body['enabled']) is not bool:
-        raise GuardError('自动清理开关必须是布尔值。', 400)
-    for key, (low, high) in LIMITS.items():
-        if type(body[key]) is not int or not low <= body[key] <= high:
-            raise GuardError('维护参数超出范围：' + key, 400)
-    if body['pausePercent'] <= body['warningPercent'] or body['inodePausePercent'] <= body['inodeWarningPercent']:
-        raise GuardError('暂停阈值必须高于预警阈值。', 400)
-    return dict(body)
-
-
-def private_dir(path, strict=True):
-    path = Path(path)
-    if not path.is_absolute():
-        raise GuardError('维护目录必须是绝对路径。')
-    for parent in [path, *path.parents]:
-        if parent.is_symlink():
-            raise GuardError('维护目录不能经过软链接。')
-        if strict and parent.exists() and (parent.stat().st_uid != 0 or parent.stat().st_mode & 0o022):
-            raise GuardError('维护目录及祖先必须由 root 控制。')
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if strict and (path.stat().st_uid != 0 or path.stat().st_mode & 0o077):
-        raise GuardError('维护目录必须属于 root 且权限为 0700。')
-    return path
-
-
-class FileLock:
-    """命令行安装/更新与守护进程共用同一宿主锁；忙时停止本次动作，不竞争删除。"""
-    def __init__(self, path):
-        self.path = Path(path)
-        self.file = None
-
-    def __enter__(self):
-        import fcntl
-        fd = os.open(str(self.path), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        self.file = os.fdopen(fd, 'a+')
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1:
-            self.file.close()
-            raise GuardError('维护锁归属异常。')
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            self.file.close()
-            raise GuardError('其它安装、更新或清理正在维护主机，请稍后重试。')
-        return self
-
-    def __exit__(self, *_):
-        self.file.close()
-
-
-class UnixHTTP(http.client.HTTPConnection):
-    def __init__(self, path, timeout=8):
-        super().__init__('localhost', timeout=timeout)
-        self.path = path
-
-    def connect(self):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.sock.settimeout(self.timeout)
-        self.sock.connect(self.path)
-
-
-class Docker:
-    def __init__(self, path='/var/run/docker.sock'):
-        self.path, self.prefix = path, ''
-
-    def call(self, method, path, missing=False):
-        connection = UnixHTTP(self.path)
-        try:
-            connection.request(method, self.prefix + path)
-            response = connection.getresponse()
-            raw = response.read(8 * 1024 * 1024 + 1)
-            if missing and response.status == 404:
-                return None
-            if len(raw) > 8 * 1024 * 1024:
-                raise GuardError('Docker 清单超过安全预算，请先缩小主机资源范围。', 503)
-            if not 200 <= response.status < 300:
-                # Docker 错误正文可能含其它应用的信息，只暴露状态，不持久化环境或命令。
-                raise GuardError('Docker 未确认操作，HTTP ' + str(response.status), 409 if response.status == 409 else 503)
-            return json.loads(raw) if raw else None
-        finally:
-            connection.close()
-
-    def info(self):
-        if not self.prefix:
-            version = self.call('GET', '/version')
-            selected = min(tuple(map(int, version['ApiVersion'].split('.'))), (1, 53))
-            if version.get('Os') != 'linux' or selected < (1, 41):
-                raise GuardError('宿主维护需要 Linux Docker Engine API 1.41+。', 503)
-            self.prefix = '/v' + '.'.join(map(str, selected))
-        return self.call('GET', '/info')
-
-    def image(self, ref):
-        return self.call('GET', '/images/' + quote(ref, safe='') + '/json', missing=True)
-
-    def container(self, name):
-        return self.call('GET', '/containers/' + quote(name, safe='') + '/json', missing=True)
-
-    def images(self):
-        return self.call('GET', '/images/json?all=1')
-
-    def containers(self):
-        return self.call('GET', '/containers/json?all=1')
-
-    def volumes(self):
-        return sorted(x['Name'] for x in self.call('GET', '/volumes').get('Volumes') or [])
-
-    def remove_image(self, image, engine_id, tags, digests):
-        if not IMAGE.fullmatch(image):
-            raise GuardError('只能删除完整镜像 ID。', 400)
-        # 同一个 Unix 连接完成身份/引用复核与删除。Docker 重启断开连接时不自动换引擎重试。
-        connection = UnixHTTP(self.path)
-        connection.connect()
-        original_socket = connection.sock
-        def request(method, path, missing=False):
-            if connection.sock is not original_socket:
-                raise GuardError('Docker 控制连接已变化，删除结果需要重新核对。', 503)
-            connection.request(method, self.prefix + path)
-            response = connection.getresponse()
-            raw = response.read(8 * 1024 * 1024 + 1)
-            if missing and response.status == 404:
-                return None
-            if len(raw) > 8 * 1024 * 1024 or not 200 <= response.status < 300:
-                raise GuardError('Docker 未确认精确镜像删除，HTTP ' + str(response.status), 409)
-            return json.loads(raw) if raw else None
-        try:
-            if request('GET', '/info').get('ID') != engine_id:
-                raise GuardError('Docker 引擎在删除前发生变化。')
-            if any(x['ImageID'] == image for x in request('GET', '/containers/json?all=1')):
-                raise GuardError('镜像新增容器引用，已跳过。')
-            actual = request('GET', '/images/' + image + '/json')
-            if actual.get('Id') != image or sorted(actual.get('RepoTags') or []) != tags or sorted(actual.get('RepoDigests') or []) != digests:
-                raise GuardError('镜像身份或标签在删除前发生变化。')
-            request('DELETE', '/images/' + image + '?force=0&noprune=1')
-            if request('GET', '/images/' + image + '/json', missing=True) is not None:
-                raise GuardError('Docker 未确认镜像消失。', 503)
-        finally:
-            connection.close()
-
-
-def host_readonly(path, mountinfo=None):
-    # systemd ProtectSystem=strict 在本服务命名空间生成只读挂载；它不表示宿主文件系统只读。
-    # PID 1 的 mountinfo 是宿主实际挂载事实，读取它不进入宿主命名空间、不放宽服务写权限。
-    raw = Path('/proc/1/mountinfo').read_text() if mountinfo is None else mountinfo
-    target = os.path.realpath(path)
-    matches = []
-    for line in raw.splitlines():
-        fields = line.split()
-        if len(fields) < 10 or '-' not in fields:
-            continue
-        split = fields.index('-')
-        if split + 3 >= len(fields):
-            continue
-        mount = re.sub(r'\\(040|011|012|134)', lambda match: chr(int(match[1], 8)), fields[4])
-        if target == mount or target.startswith(mount.rstrip('/') + '/'):
-            readonly = 'ro' in fields[5].split(',') or 'ro' in fields[split + 3].split(',')
-            matches.append((len(mount), readonly))
-    if not matches:
-        raise GuardError('无法核对宿主实际挂载状态。', 503)
-    return max(matches)[1]
-
-
-def disk(path):
-    # 控制 socket/FIFO/设备节点不存放业务数据，所在 /run tmpfs 不能套用数据盘余量。
-    # 普通文件（如独立绑定的数据文件）和目录仍检测；stat 失败继续按不可确认存储关闭更新。
-    mode = os.stat(path).st_mode
-    if not stat.S_ISDIR(mode) and not stat.S_ISREG(mode):
-        return None
-    value = os.statvfs(path)
-    total, free = value.f_blocks * value.f_frsize, value.f_bavail * value.f_frsize
-    if total <= 0:
-        raise GuardError('无法读取实际磁盘容量。', 503)
-    return dict(path=path, totalBytes=total, availableBytes=free, usedPercent=100 * (total - free) / total,
-                inodeUsedPercent=100 * (value.f_files - value.f_favail) / value.f_files if value.f_files else None,
-                readOnly=host_readonly(path))
-
-
-class Guard:
-    def __init__(self, root=ROOT, docker=None, clock=time.time, disk_reader=disk, strict=True, recover=False):
-        self.root = private_dir(root, strict)
-        self.strict = strict
-        if strict:
-            reserve_space(self.root)
-        self.docker = docker or Docker()
-        self.clock, self.disk_reader = clock, disk_reader
-        self.mutex = threading.RLock()
-        self.error = ''
-        self.started = self.clock()
-        self.job = None
-        self.queue = threading.Event()
-        self.stop = threading.Event()
-        self.dbpath = self.root / 'maintenance.sqlite3'
-        if self.dbpath.is_symlink():
-            raise GuardError('维护账本不能是软链接。')
-        with self.db() as db:
-            db.executescript('''
-              CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, body TEXT NOT NULL);
-              CREATE TABLE IF NOT EXISTS images (id TEXT PRIMARY KEY, body TEXT NOT NULL);
-              CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, request TEXT UNIQUE NOT NULL, body TEXT NOT NULL);
-            ''')
-            self.set(db, 'policy', dict(DEFAULTS, revision=uuid.uuid4().hex), missing=True)
-            self.set(db, 'registrations', {}, missing=True)
-            self.set(db, 'leases', {}, missing=True)
-            self.set(db, 'prepared', {}, missing=True)
-            # 进程退出前未得到删除回读的任务结果未知；禁止重放旧预览直接删除。
-            for row in list(db.execute('SELECT id,body FROM jobs')) if recover else []:
-                item = json.loads(row[1])
-                if item['state'] in ('Queued', 'Running'):
-                    item.update(state='NeedsReview', error='宿主维护曾中断；请刷新预览后提交新任务。')
-                    db.execute('UPDATE jobs SET body=? WHERE id=?', (json.dumps(item), row[0]))
-        if os.name == 'posix':
-            os.chmod(self.dbpath, 0o600)
-
-    @contextlib.contextmanager
-    def db(self):
-        connection = sqlite3.connect(str(self.dbpath), timeout=5)
-        try:
-            connection.execute('PRAGMA busy_timeout=5000')
-            connection.execute('PRAGMA synchronous=FULL')
-            yield connection
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    @staticmethod
-    def get(db, key, default=None):
-        row = db.execute('SELECT body FROM settings WHERE key=?', (key,)).fetchone()
-        return json.loads(row[0]) if row else default
-
-    @staticmethod
-    def set(db, key, value, missing=False):
-        sql = 'INSERT OR IGNORE' if missing else 'INSERT OR REPLACE'
-        db.execute(sql + ' INTO settings(key,body) VALUES(?,?)', (key, json.dumps(value, allow_nan=False)))
-
-    def engine(self):
-        info = self.docker.info()
-        if not isinstance(info.get('ID'), str) or not info['ID']:
-            raise GuardError('无法确认 Docker Engine 身份。', 503)
-        with self.db() as db:
-            old = self.get(db, 'engine')
-            if old and old != info['ID']:
-                raise GuardError('Docker Engine 已变化，停止维护写入。')
-            self.set(db, 'engine', info['ID'], missing=True)
-        return info
-
-    def enroll(self, name, role, expected_repository=''):
-        if not NAME.fullmatch(name) or role not in ('api', 'web', 'data'):
-            raise GuardError('只登记明确的应用或只读监测的数据服务。', 400)
-        if expected_repository:
-            expected_repository = repository(expected_repository)
-            if not expected_repository:
-                raise GuardError('登记需要可核对的仓库，不能只给镜像 ID。', 400)
-        self.engine()
-        current = self.docker.container(name)
-        if not current or current.get('Name', '').lstrip('/') != name:
-            raise GuardError('登记目标容器不存在。', 404)
-        image = self.docker.image(current['Image'])
-        raw_ref = current['Config']['Image']
-        repo = None if re.fullmatch(r'[a-f0-9]{12,64}', raw_ref) else repository(raw_ref)
-        if not repo and image:
-            repos = {repository(x) for x in (image.get('RepoTags') or []) + (image.get('RepoDigests') or []) if not x.startswith('<none>')}
-            repos.discard(None)
-            if len(repos) == 1:
-                repo = next(iter(repos))
-            elif role == 'data' and not expected_repository:
-                repo = 'data-only'
-        if expected_repository and repo != expected_repository:
-            raise GuardError('实际镜像仓库与部署清单不同，停止登记。')
-        if not repo or not image or not IMAGE.fullmatch(image['Id']):
-            raise GuardError('无法从实际容器确认镜像仓库。')
-        labels = current['Config'].get('Labels') or {}
-        spec = dict(name=name, role=role, repository='data-only' if role == 'data' else repo, composeProject=labels.get('com.docker.compose.project', ''),
-                    initialImage=image['Id'], enrolledAt=self.clock(), history=[])
-        with self.db() as db:
-            registered = self.get(db, 'registrations')
-            if name in registered:
-                if any(registered[name][key] != spec[key] for key in ('name', 'role', 'repository', 'composeProject')):
-                    raise GuardError('已有登记与本次目标不同，保留原清理范围。')
-                return registered[name]
-            if len(registered) >= 64:
-                raise GuardError('登记服务超过主机维护预算。')
-            registered[name] = spec
-            self.set(db, 'registrations', registered)
-        return spec
-
-    def capacity(self, info, config, required=0):
-        paths = {info['DockerRootDir'], str(self.root)}
-        with self.db() as db:
-            registered = self.get(db, 'registrations')
-        for spec in registered.values():
-            current = self.docker.container(spec['name'])
-            for mount in (current or {}).get('Mounts') or []:
-                if mount.get('Type') == 'bind' and mount.get('RW') is True and mount.get('Source', '').startswith('/'):
-                    paths.add(mount['Source'])
-        observations, warnings, blocked, healthy = [], [], [], True
-        for path in sorted(paths):
-            try:
-                sample = self.disk_reader(path)
-                if sample is None:
-                    continue
-                if sample['readOnly']:
-                    blocked.append('文件系统只读：' + path)
-                    healthy = False
-                if sample['usedPercent'] >= config['warningPercent'] or sample['availableBytes'] < config['minimumFreeGiB'] * 1024**3:
-                    warnings.append('磁盘空间预警：' + path)
-                inode = sample['inodeUsedPercent']
-                if inode is not None and inode >= config['inodeWarningPercent']:
-                    warnings.append('inode 预警：' + path)
-                additional = required if path == info['DockerRootDir'] else 0
-                if sample['usedPercent'] >= config['pausePercent'] or sample['availableBytes'] < config['minimumFreeGiB'] * 1024**3 + additional:
-                    blocked.append('本次操作空间预算不足：' + path)
-                if inode is not None and inode >= config['inodePausePercent']:
-                    blocked.append('inode 余量不足：' + path)
-                observations.append(sample)
-            except (OSError, GuardError):
-                blocked.append('无法确认文件系统容量：' + path)
-                healthy = False
-        return dict(disks=observations, warnings=warnings, blockUpdates=bool(blocked), reasons=blocked,
-                    storageHealthy=healthy, requiredAdditionalBytes=required, checkedAt=self.clock())
-
-    def scan(self):
-        info = self.engine()
-        images, containers = self.docker.images(), self.docker.containers()
-        if len(images) > 10000 or len(containers) > 5000:
-            raise GuardError('主机清单超过维护预算，停止本次清理。', 503)
-        by_id = {item['Id']: item for item in images}
-        references = {item['ImageID'] for item in containers}
-        now = self.clock()
-        with self.db() as db:
-            registered = self.get(db, 'registrations')
-            config = self.get(db, 'policy')
-            leases = self.get(db, 'leases')
-            known = {key: json.loads(body) for key, body in db.execute('SELECT id,body FROM images')}
-            protected = {item for lease in leases.values() for item in lease['images']}
-            protected.update(x['imageId'] for x in self.get(db, 'prepared').values())
-            repos = {spec['repository'] for spec in registered.values() if spec['role'] in ('api', 'web')}
-            for name, spec in registered.items():
-                if spec['role'] == 'data':
-                    continue
-                # 容器卸载后，原回滚清单仍然有效，不能因目标暂时缺失就回收其历史镜像。
-                protected.update(x['id'] for x in spec['history'][:config['rollbackVersions'] + 1])
-                protected.update([x['id'] for x in spec['history'] if x.get('verification') == 'verified'][:config['rollbackVersions'] + 1])
-                if len(spec['history']) < config['rollbackVersions'] + 1:
-                    protected.update(spec.get('baselineRollback', []))
-                current = self.docker.container(name)
-                if current is None:
-                    protected.add(spec['initialImage'])
-                    continue
-                labels = current.get('Config', {}).get('Labels') or {}
-                if labels.get('com.docker.compose.project', '') != spec['composeProject']:
-                    raise GuardError('受管容器 Compose 归属变化：' + name)
-                image_id = current['Image']
-                if image_id not in by_id:
-                    raise GuardError('容器镜像清单不完整，停止清理。')
-                refs = [x for x in (by_id[image_id].get('RepoTags') or []) + (by_id[image_id].get('RepoDigests') or []) if not x.startswith('<none>')]
-                if image_id != spec['initialImage'] and not any(repository(x) == spec['repository'] for x in refs):
-                    raise GuardError('受管容器的实际镜像仓库无法确认：' + name)
-                history = spec['history']
-                if not history or history[0]['id'] != image_id:
-                    prior = next((x for x in history if x['id'] == image_id), {})
-                    history = [x for x in history if x['id'] != image_id]
-                    history.insert(0, dict(id=image_id, observedAt=now, verification=prior.get('verification', 'observed')))
-                    keep = history[:97] + [x for x in history[97:] if x.get('verification') == 'verified'][:3]
-                    spec['history'] = keep[:100]
-                if 'baselineRollback' not in spec:
-                    # 首次接入不能把未曾观测切换的存量版本全删掉；保守保留两份历史候选，验证状态仍为未知。
-                    historic = [x for x in images if x['Id'] != image_id and any(repository(ref) == spec['repository'] for ref in (x.get('RepoTags') or []) + (x.get('RepoDigests') or []) if not ref.startswith('<none>'))]
-                    historic.sort(key=lambda x: (x.get('Created', 0), x['Id']), reverse=True)
-                    spec['baselineRollback'] = [x['Id'] for x in historic[:config['rollbackVersions']]]
-                if len(spec['history']) < config['rollbackVersions'] + 1:
-                    protected.update(spec['baselineRollback'])
-                protected.update(x['id'] for x in spec['history'][:config['rollbackVersions'] + 1])
-                # 已验证的回滚版本独立保留；外部更新器观测到的镜像不冒充业务验收通过。
-                protected.update([x['id'] for x in spec['history'] if x.get('verification') == 'verified'][:config['rollbackVersions'] + 1])
-                known.setdefault(image_id, dict(id=image_id, firstSeen=now, unusedSince=None, repository=spec['repository']))
-            self.set(db, 'registrations', registered)
-            rows = []
-            for image_id, item in by_id.items():
-                if not IMAGE.fullmatch(image_id):
-                    raise GuardError('Docker 返回了无效镜像 ID。', 503)
-                tags = [x for x in item.get('RepoTags') or [] if not x.startswith('<none>')]
-                digests = [x for x in item.get('RepoDigests') or [] if not x.startswith('<none>')]
-                matches = [repository(x) for x in tags + digests]
-                related = image_id in known or any(repo in repos for repo in matches)
-                if not related:
-                    continue
-                record = known.get(image_id) or dict(id=image_id, firstSeen=now, unusedSince=None,
-                                                      repository=next(x for x in matches if x in repos))
-                used = image_id in references
-                record['unusedSince'] = None if used else record['unusedSince'] if record['unusedSince'] is not None else now
-                reason = '容器引用（含停止容器）' if used else '回滚或维护任务保护' if image_id in protected or any(x in protected for x in tags + digests) else ''
-                if not reason and any(repo not in repos for repo in matches):
-                    reason = '共享镜像仓库引用，保留'
-                if not reason and len(tags) > 1:
-                    reason = '多个标签，保留并待人工核对'
-                if not reason and (record['unusedSince'] is None or now - record['unusedSince'] < config['idleDays'] * 86400):
-                    reason = '连续闲置时间未达保留期'
-                rows.append(dict(id=image_id, tags=sorted(tags), digests=sorted(digests), size=int(item.get('Size', 0)),
-                                 unusedSince=record['unusedSince'], eligible=not reason, reason=reason or '满足安全回收条件'))
-                db.execute('INSERT OR REPLACE INTO images(id,body) VALUES(?,?)', (image_id, json.dumps(record)))
-            for stale in set(known) - set(by_id):
-                db.execute('DELETE FROM images WHERE id=?', (stale,))
-            if db.execute('SELECT COUNT(*) FROM images').fetchone()[0] > 10000:
-                raise GuardError('镜像状态超过预算，停止清理。')
-        rows.sort(key=lambda x: x['id'])
-        result = dict(engineId=info['ID'], policy=config, images=rows, capacity=self.capacity(info, config),
-                      registrations=list(registered.values()), leases=list(leases.values()), observedAt=now)
-        result['fingerprint'] = digest(dict(engineId=info['ID'], revision=config['revision'], images=rows, protected=sorted(protected)))
-        return result
-
-    def save_policy(self, body):
-        if set(body) != {'expectedRevision', 'policy'}:
-            raise GuardError('策略请求字段无效。', 400)
-        updated = policy(body['policy'])
-        with self.db() as db:
-            if body['expectedRevision'] != self.get(db, 'policy')['revision']:
-                raise GuardError('维护策略已被其它管理员修改，请刷新。')
-            updated['revision'] = uuid.uuid4().hex
-            self.set(db, 'policy', updated)
-        return updated
-
-    def preflight(self, body):
-        if set(body) != {'operationId', 'images', 'requiredBytes'} or not NAME.fullmatch(body['operationId']):
-            raise GuardError('维护保护请求无效。', 400)
-        if type(body['requiredBytes']) is not int or not 0 <= body['requiredBytes'] <= 10 * 1024**4:
-            raise GuardError('操作空间预算无效。', 400)
-        images = body['images']
-        if not isinstance(images, list) or len(images) > 128 or any(not isinstance(x, str) or len(x) > 500 for x in images):
-            raise GuardError('镜像保护清单无效。', 400)
-        for image in images:
-            repository(image)
-        info = self.engine()
-        with self.db() as db:
-            config, leases = self.get(db, 'policy'), self.get(db, 'leases')
-            if body['operationId'] not in leases and len(leases) >= 128:
-                raise GuardError('待核对的维护保护任务过多，请先处理未结束任务。')
-            prior = leases.get(body['operationId'])
-            if prior and prior['images'] != sorted(set(images)):
-                raise GuardError('同一维护任务不能替换原镜像保护清单。')
-            leases[body['operationId']] = dict(id=body['operationId'], images=sorted(set(images)), createdAt=prior['createdAt'] if prior else self.clock())
-            self.set(db, 'leases', leases)
-        capacity = self.capacity(info, config, body['requiredBytes'])
-        # 只在原保留规则内先尝试小批量回收；不临时缩短闲置期、不清卷、不扩大仓库范围。
-        if config['enabled'] and (capacity['blockUpdates'] or capacity['warnings']) and self.job is None and capacity['storageHealthy']:
-            snapshot = self.scan()
-            if any(x['eligible'] for x in snapshot['images']):
-                job = self.enqueue(dict(requestId='preflight-' + uuid.uuid4().hex, fingerprint=snapshot['fingerprint'], confirm='安全清理'), activate=False)
-                job['mode'] = 'preflight'
-                try:
-                    self.clean(job, max_images=8)
-                except Exception as error:
-                    job.update(state='Failed', error=str(error) if isinstance(error, GuardError) else '预检清理未完成', finishedAt=self.clock())
-                    self.save_job(job)
-                    raise
-                capacity = self.capacity(info, config, body['requiredBytes'])
-        if capacity['blockUpdates']:
-            raise GuardError('；'.join(capacity['reasons']))
-        return dict(ready=True, operationId=body['operationId'], capacity=capacity)
-
-    def complete(self, body):
-        if set(body) != {'operationId', 'verifiedContainers'} or not NAME.fullmatch(body['operationId']):
-            raise GuardError('维护完成请求无效。', 400)
-        names = body['verifiedContainers']
-        if not isinstance(names, list) or len(names) > 64 or any(not isinstance(x, str) or not NAME.fullmatch(x) for x in names):
-            raise GuardError('就绪回读清单无效。', 400)
-        with self.db() as db:
-            registered = self.get(db, 'registrations')
-            for name in names:
-                spec = registered.get(name)
-                current = self.docker.container(name)
-                if not spec or not current or not current['State']['Running']:
-                    raise GuardError('无法确认完成任务的受管容器。')
-                image_id = current['Image']
-                entry = next((x for x in spec['history'] if x['id'] == image_id), None)
-                if not entry:
-                    raise GuardError('需要先回读当前镜像历史再登记验证。')
-                entry['verification'] = 'verified'
-            self.set(db, 'registrations', registered)
-            leases = self.get(db, 'leases')
-            leases.pop(body['operationId'], None)
-            self.set(db, 'leases', leases)
-        return dict(completed=True)
-
-    def prepared(self, body):
-        if set(body) != {'operationId', 'images'} or not isinstance(body['images'], list) or len(body['images']) > 64 or not NAME.fullmatch(body['operationId']):
-            raise GuardError('预拉取保护请求无效。', 400)
-        with self.db() as db:
-            registered, prepared = self.get(db, 'registrations'), self.get(db, 'prepared')
-            for item in body['images']:
-                if not isinstance(item, dict) or set(item) != {'name', 'imageId'} or not IMAGE.fullmatch(item['imageId']):
-                    raise GuardError('预拉取镜像身份无效。', 400)
-                spec = registered.get(item['name'])
-                actual = self.docker.image(item['imageId'])
-                if not spec or spec['role'] == 'data' or not actual or not any(repository(x) == spec['repository'] for x in (actual.get('RepoTags') or []) + (actual.get('RepoDigests') or []) if not x.startswith('<none>')):
-                    raise GuardError('预拉取镜像不属于登记服务。')
-                # 每个服务保留最新预拉取目标；旧目标仍服从闲置期与回滚保护，不无限累积永久 pin。
-                prepared[item['name']] = dict(imageId=item['imageId'], preparedAt=self.clock())
-            self.set(db, 'prepared', prepared)
-            leases = self.get(db, 'leases')
-            leases.pop(body['operationId'], None)
-            self.set(db, 'leases', leases)
-        return dict(completed=True)
-
-    def enqueue(self, body, activate=True):
-        if set(body) != {'requestId', 'fingerprint', 'confirm'} or not NAME.fullmatch(body['requestId']) or body['confirm'] != '安全清理':
-            raise GuardError('请刷新预览并确认安全清理。', 400)
-        with self.db() as db:
-            previous = db.execute('SELECT body FROM jobs WHERE request=?', (body['requestId'],)).fetchone()
-            if previous:
-                saved = json.loads(previous[0])
-                if saved['fingerprint'] != body['fingerprint']:
-                    raise GuardError('相同请求号不能用于不同预览。')
-                return saved
-        snapshot = self.scan()
-        if snapshot['fingerprint'] != body['fingerprint']:
-            raise GuardError('主机状态或策略已变化，请重新预览。')
-        job = dict(id=uuid.uuid4().hex, requestId=body['requestId'], fingerprint=body['fingerprint'],
-                   state='Queued', createdAt=self.clock(), deleted=[], skipped=[], error='', mode='manual')
-        if self.job is not None:
-            raise GuardError('已有清理任务，请等待其结果。')
-        with self.db() as db:
-            db.execute('INSERT INTO jobs(id,request,body) VALUES(?,?,?)', (job['id'], body['requestId'], json.dumps(job)))
-            db.execute('DELETE FROM jobs WHERE id IN (SELECT id FROM jobs ORDER BY rowid DESC LIMIT -1 OFFSET 200)')
-        if activate:
-            self.job = job
-            self.queue.set()
-        return job
-
-    def save_job(self, job):
-        with self.db() as db:
-            db.execute('UPDATE jobs SET body=? WHERE id=?', (json.dumps(job, allow_nan=False), job['id']))
-
-    def clean(self, job, max_images=64):
-        """每个删除前重建候选；没有强制删除、卷删除、容器删除、全局 prune 或日志截断分支。"""
-        before = self.scan()
-        if not before['capacity']['storageHealthy']:
-            raise GuardError('文件系统状态未通过核对，停止清理。', 503)
-        if before['fingerprint'] != job['fingerprint']:
-            raise GuardError('排队后主机状态已变化，本次任务未删除镜像，请重新预览。')
-        candidates = [item for item in before['images'] if item['eligible']][:max_images]
-        volumes = self.docker.volumes()
-        job.update(state='Running', startedAt=self.clock(), beforeCapacity=before['capacity'])
-        self.save_job(job)
-        for item in candidates:
-            if self.stop.is_set():
-                raise GuardError('宿主维护服务正在停止；已删除部分的回执保留。')
-            current = self.scan()
-            fresh = next((x for x in current['images'] if x['id'] == item['id']), None)
-            if not fresh or not fresh['eligible'] or fresh['tags'] != item['tags'] or fresh['digests'] != item['digests'] or current['policy']['revision'] != before['policy']['revision']:
-                job['skipped'].append(dict(id=item['id'], reason='身份、引用、保护或策略变化'))
-                continue
-            try:
-                job['inFlight'] = item['id']
-                self.save_job(job)
-                self.docker.remove_image(item['id'], current['engineId'], item['tags'], item['digests'])
-                if self.docker.image(item['id']) is not None:
-                    raise GuardError('删除后仍能读到镜像，结果未确认。', 503)
-                job['deleted'].append(dict(id=item['id'], logicalBytes=item['size']))
-            except GuardError as error:
-                job['skipped'].append(dict(id=item['id'], reason=str(error)))
-                if error.status >= 500:
-                    job['uncertainResult'] = True
-            job.pop('inFlight', None)
-            self.save_job(job)
-        after = self.scan()
-        volume_after = self.docker.volumes()
-        job.update(state='Succeeded', finishedAt=self.clock(), afterCapacity=after['capacity'],
-                   volumeListUnchanged=volumes == volume_after, volumeDeletionAttempted=False,
-                   remainingCandidates=sum(1 for x in after['images'] if x['eligible']),
-                   pressureRemaining=after['capacity']['blockUpdates'])
-        if volumes != volume_after:
-            job.update(state='NeedsReview', error='期间数据卷清单发生外部变化，需独立核对。')
-        if job.get('uncertainResult'):
-            job.update(state='NeedsReview', error='部分镜像操作结果未确认，请核对本次回执后重新预览。')
-        self.save_job(job)
-        return job
-
-    def status(self):
-        with self.db() as db:
-            config = self.get(db, 'policy')
-            jobs = [json.loads(x[0]) for x in db.execute('SELECT body FROM jobs ORDER BY rowid DESC LIMIT 20')]
-            registered = list(self.get(db, 'registrations').values())
-            leases = list(self.get(db, 'leases').values())
-            last = self.get(db, 'lastSnapshot')
-        return dict(protocol=PROTOCOL, sourceHash=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), pid=os.getpid(),
-                    policy=config, jobs=jobs, registrations=registered, leases=leases,
-                    snapshot=last, error=self.error, observedAt=self.clock(), startedAt=self.started,
-                    monitoringFresh=bool(last and self.clock() - last['observedAt'] < 960),
-                    automaticCleanupEnabled=config['enabled'], volumesNeverDeleted=True)
-
-    def dispatch(self, method, path, body):
-        if method == 'GET' and path == '/status':
-            return self.status()
-        with self.mutex, FileLock(self.root / 'mutation.lock'):
-            if method == 'GET' and path == '/preview':
-                result = self.scan()
-                with self.db() as db:
-                    self.set(db, 'lastSnapshot', result)
-                return result
-            if method == 'PUT' and path == '/policy':
-                return self.save_policy(body)
-            if method == 'POST' and path == '/run':
-                return self.enqueue(body)
-            if method == 'POST' and path == '/preflight':
-                return self.preflight(body)
-            if method == 'POST' and path == '/complete':
-                self.scan()
-                return self.complete(body)
-            if method == 'POST' and path == '/prepared':
-                return self.prepared(body)
-            if method == 'POST' and path == '/enroll' and set(body) in ({'name', 'role'}, {'name', 'role', 'expectedRepository'}):
-                result = self.enroll(body['name'], body['role'], body.get('expectedRepository', ''))
-                self.scan()
-                return result
-        raise GuardError('不支持的固定维护动作。', 404)
-
-    def tick(self):
-        with self.mutex, FileLock(self.root / 'mutation.lock'):
-            if self.strict:
-                reserve_space(self.root)
-            snapshot = self.scan()
-            with self.db() as db:
-                self.set(db, 'lastSnapshot', snapshot)
-                config = snapshot['policy']
-                local = dt.datetime.fromtimestamp(self.clock(), dt.timezone(dt.timedelta(minutes=config['utcOffsetMinutes'])))
-                day = local.date().isoformat()
-                due = config['enabled'] and (snapshot['capacity']['warnings'] or local.hour == config['cleanupHour'] and self.get(db, 'lastCleanupDay') != day)
-            if due and self.job is None:
-                body = dict(requestId='auto-' + uuid.uuid4().hex, fingerprint=snapshot['fingerprint'], confirm='安全清理')
-                job = self.enqueue(body)
-                job['mode'] = 'automatic'
-                self.save_job(job)
-                with self.db() as db:
-                    self.set(db, 'lastCleanupDay', day)
-        self.error = ''
-
-    def work(self):
-        next_scan = 0
-        while not self.stop.is_set():
-            try:
-                if self.clock() >= next_scan:
-                    self.tick()
-                    next_scan = self.clock() + 900
-                if self.job:
-                    job = self.job
-                    try:
-                        with self.mutex, FileLock(self.root / 'mutation.lock'):
-                            self.clean(job)
-                    except Exception as error:
-                        job.update(state='Failed', error=str(error) if isinstance(error, GuardError) else '维护未完成：' + type(error).__name__, finishedAt=self.clock())
-                        self.save_job(job)
-                    finally:
-                        self.job = None
-            except Exception as error:
-                self.error = str(error) if isinstance(error, GuardError) else '维护监测失败：' + type(error).__name__
-                next_scan = self.clock() + 60
-            self.queue.wait(1)
-            self.queue.clear()
-
-
-class LinuxOnlyServer:
-    def __init__(self, *_):
-        raise GuardError('宿主控制服务仅支持 Linux Unix socket。', 503)
-
-
-class Server(socketserver.ThreadingMixIn, getattr(socketserver, 'UnixStreamServer', LinuxOnlyServer)):
-    daemon_threads = True
-    request_queue_size = 8
-
-    def __init__(self, path, guard):
-        self.guard = guard
-        self.slots = threading.BoundedSemaphore(8)
-        super().__init__(path, Handler)
-
-    def process_request(self, request, address):
-        if not self.slots.acquire(blocking=False):
-            request.close()
-            return
-        try:
-            super().process_request(request, address)
-        except BaseException:
-            self.slots.release()
-            raise
-
-    def process_request_thread(self, request, address):
-        try:
-            request.settimeout(10)
-            super().process_request_thread(request, address)
-        finally:
-            self.slots.release()
-
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = 'MicroiDiskGuard/1'
-
-    def log_message(self, *_):
-        pass
-
-    def handle_request(self):
-        code = 200
-        try:
-            _, uid, _ = struct.unpack('3i', self.connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            if uid != 0:
-                raise GuardError('仅允许本机 root 控制通道。', 403)
-            if self.headers.get('Transfer-Encoding') or self.headers.get('Expect'):
-                raise GuardError('不支持分块或 Expect 请求。', 400)
-            size = int(self.headers.get('Content-Length', '0'))
-            if not 0 <= size <= 65536:
-                raise GuardError('维护请求过大。', 413)
-            raw = self.rfile.read(size) if size else b'{}'
-            if size and len(raw) != size:
-                raise GuardError('维护请求未完整接收。', 400)
-            result = self.server.guard.dispatch(self.command, self.path, json.loads(raw))
-        except GuardError as error:
-            code, result = error.status, dict(error=str(error))
-        except (ValueError, TypeError, KeyError):
-            code, result = 400, dict(error='维护请求格式无效。')
-        except Exception as error:
-            code, result = 503, dict(error='宿主维护不可用：' + type(error).__name__)
-        payload = json.dumps(result, ensure_ascii=False, allow_nan=False).encode()
-        self.send_response(code)
-        self.send_header('Content-Type', 'application/json; charset=utf-8')
-        self.send_header('Content-Length', str(len(payload)))
-        self.send_header('Cache-Control', 'no-store')
-        self.end_headers()
-        self.wfile.write(payload)
-
-    do_GET = do_POST = do_PUT = handle_request
-
-
-def control(method, path, body=None):
-    connection = UnixHTTP(SOCKET, timeout=20)
-    try:
-        payload = json.dumps(body or {}).encode()
-        connection.request(method, path, payload, {'Content-Type': 'application/json'})
-        response = connection.getresponse()
-        result = json.loads(response.read(8 * 1024 * 1024 + 1))
-        if response.status != 200:
-            raise GuardError(result.get('error', '维护请求失败。'), response.status)
-        return result
-    finally:
-        connection.close()
-
-
-def parse_args(argv=None):
-    raw = list(sys.argv[1:] if argv is None else argv)
-    command = []
-    if '--' in raw:
-        split = raw.index('--')
-        raw, command = raw[:split], raw[split + 1:]
-    parser = argparse.ArgumentParser(description='吾码宿主磁盘维护：默认安全清理，不删除任何卷或容器')
-    parser.add_argument('action', choices=['serve', 'status', 'preview', 'run', 'enroll', 'preflight', 'complete', 'guarded'])
-    parser.add_argument('--name', default='')
-    parser.add_argument('--role', choices=['api', 'web', 'data'])
-    parser.add_argument('--expected-repository', default='')
-    parser.add_argument('--operation', default='')
-    parser.add_argument('--fingerprint', default='')
-    parser.add_argument('--request', default='')
-    parser.add_argument('--confirm', default='')
-    parser.add_argument('--images', default='[]')
-    parser.add_argument('--required-bytes', type=int, default=2 * 1024**3)
-    args = parser.parse_args(raw)
-    if command and args.action != 'guarded':
-        parser.error('只有本机 guarded 入口允许命令参数。')
-    args.command = command
-    return args
-
-
-def main(argv=None):
-    args = parse_args(argv)
-    if sys.platform != 'linux' or os.geteuid() != 0 or sys.version_info < (3, 9):
-        raise GuardError('维护服务需要 Linux root 与 Python 3.9+。', 503)
-    os.umask(0o077)
-    if args.action == 'serve':
-        private_dir(RUNTIME)
-        with FileLock(RUNTIME / 'daemon.lock'):
-            if Path(SOCKET).exists():
-                if not stat.S_ISSOCK(Path(SOCKET).lstat().st_mode):
-                    raise GuardError('控制路径已被非 socket 对象占用。')
-                Path(SOCKET).unlink()
-            guard = Guard(recover=True)
-            server = Server(SOCKET, guard)
-            os.chmod(SOCKET, 0o600)
-            worker = threading.Thread(target=guard.work, daemon=True)
-            worker.start()
-            def stop(*_):
-                guard.stop.set()
-                threading.Thread(target=server.shutdown, daemon=True).start()
-            signal.signal(signal.SIGTERM, stop)
-            signal.signal(signal.SIGINT, stop)
-            try:
-                server.serve_forever(poll_interval=.5)
-            finally:
-                guard.stop.set()
-                worker.join(timeout=30)
-                server.server_close()
-                if Path(SOCKET).exists() and stat.S_ISSOCK(Path(SOCKET).lstat().st_mode):
-                    Path(SOCKET).unlink()
-        return 0
-    if args.action in ('status', 'preview'):
-        result = control('GET', '/' + args.action)
-    elif args.action == 'run':
-        result = control('POST', '/run', dict(requestId=args.request, fingerprint=args.fingerprint, confirm=args.confirm))
-    elif args.action == 'enroll':
-        result = control('POST', '/enroll', dict(name=args.name, role=args.role, expectedRepository=args.expected_repository))
-    elif args.action == 'complete':
-        result = control('POST', '/complete', dict(operationId=args.operation, verifiedContainers=[]))
-    else:
-        request = dict(operationId=args.operation, images=json.loads(args.images), requiredBytes=args.required_bytes)
-        if args.action == 'guarded':
-            command = args.command[1:] if args.command[:1] == ['--'] else args.command
-            if not command:
-                raise GuardError('命令行维护需要明确的本机命令；HTTP 不提供此功能。', 400)
-            guard = Guard()
-            with FileLock(ROOT / 'mutation.lock'):
-                # 预拉取标签、原镜像 ID 以及旧容器一起保护；标签移动后仍保留原不可变身份。
-                current = guard.scan()
-                refs = set(request['images'])
-                for spec in current['registrations']:
-                    if spec['role'] in ('api', 'web'):
-                        item = guard.docker.container(spec['name'])
-                        if item:
-                            refs.add(item['Image'])
-                for ref in list(refs):
-                    actual = guard.docker.image(ref)
-                    if actual:
-                        refs.add(actual['Id'])
-                request['images'] = sorted(refs)
-                guard.preflight(request)
-                process = subprocess.Popen(command, start_new_session=True)
-                try:
-                    while process.poll() is None:
-                        time.sleep(2)
-                        if process.poll() is not None:
-                            break
-                        with guard.db() as db:
-                            config = guard.get(db, 'policy')
-                        capacity = guard.capacity(guard.engine(), config)
-                        if capacity['blockUpdates']:
-                            raise GuardError('下载/编排期间容量达到保护线，已停止本次客户端：' + '；'.join(capacity['reasons']))
-                finally:
-                    if process.poll() is None:
-                        # 只停止本入口创建的客户端；不停止 Docker 服务或任何业务/数据库容器。
-                        process.terminate()
-                        try:
-                            process.wait(timeout=20)
-                        except subprocess.TimeoutExpired:
-                            process.kill()
-                            process.wait(timeout=5)
-                if process.returncode == 0:
-                    guard.complete(dict(operationId=args.operation, verifiedContainers=[]))
-                return process.returncode
-        result = control('POST', '/preflight', request)
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
-    return 0
-
-
-if __name__ == '__main__':
-    try:
-        raise SystemExit(main())
-    except (GuardError, OSError, ValueError, sqlite3.Error) as error:
-        print('Microi：' + (str(error) if isinstance(error, GuardError) else '宿主维护失败：' + type(error).__name__), file=sys.stderr)
-        raise SystemExit(1)
-MICROI_DISK_GUARD_DAEMON_SOURCE
-  cat > "$stage/install.sh" <<'MICROI_DISK_GUARD_INSTALL_SOURCE'
+  install -d -m 700 "$base" || exit 1
+  stage=$(mktemp -d "$base/.source.XXXXXXXX") || exit 1
+  trap 'case "$stage" in /opt/microi-disk-guard/.source.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac' EXIT
+  artifact="$stage/microi-disk-guard"
+  if [ -f "$candidate" ]; then
+    if [ -z "${MICROI_OFFLINE_ROOT:-}" ] || [[ "$candidate" == "$base/"* ]]; then
+      microi_root_controlled_path "$candidate" || exit 1
+    fi
+    install -m 600 "$candidate" "$artifact" || exit 1
+  else
+    printf 'Microi：正在下载已固定摘要的 .NET 宿主磁盘维护制品（%s）。\n' "$platform"
+    curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --connect-timeout 12 --max-time 120 --retry 1 --max-filesize 33554432 "$url" -o "$artifact" \
+      || { printf 'Microi：无法下载宿主维护制品，原服务未切换。\n' >&2; exit 1; }
+  fi
+  [ "$(stat -c %s -- "$artifact")" -le 33554432 ] \
+    && printf '%s  %s\n' "$expected" "$artifact" | sha256sum -c --status \
+    || { printf 'Microi：宿主维护制品大小或摘要复核失败。\n' >&2; exit 1; }
+  cat > "$stage/install.sh" <<'MICROI_DISK_GUARD_INSTALL_SOURCE' || exit 1
 #!/bin/bash
-# 同一份宿主服务由平台/独立面板安装器调用；已有策略、镜像历史、保护和回执全部保留。
+# 升级只切换独立服务和可执行文件，沿用原 SQLite 账本。
 set -euo pipefail
-if [ "$(id -u)" != 0 ]; then printf 'Microi：宿主磁盘维护安装需要 root。\n' >&2; exit 1; fi
-source_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
-python_path=''
-while [ "$#" -gt 0 ]; do
-  case "$1" in --python) [ "$#" -ge 2 ] || exit 2; python_path=$2; shift 2;; *) printf 'Microi：未知维护安装参数。\n' >&2; exit 2;; esac
-done
-for candidate in "$python_path" /opt/microi-disk-guard/python-3.11.18/python/bin/python3 /opt/microi-panel-runtime-3.11.18-20261026/python/bin/python3 "$(command -v python3 || true)"; do
-  if [ -n "$candidate" ] && [ -x "$candidate" ] && "$candidate" -E -s -B -c 'import sys,sqlite3,socket; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then python_path=$candidate; break; fi
-done
-if [ -z "$python_path" ] || ! "$python_path" -E -s -B -c 'import sys; assert sys.version_info >= (3,9)' >/dev/null 2>&1; then
-  printf 'Microi：磁盘维护需要 root 控制的 Python 3.9+，请用 --python 指定独立运行时；不替换系统或宝塔 Python。\n' >&2
-  exit 1
+
+guard_install_fail() { printf 'Microi：%s\n' "$*" >&2; exit 1; }
+guard_install_trusted() {
+  local item="$1" metadata owner mode
+  [[ "$item" == /* ]] || return 1
+  while :; do
+    [ ! -L "$item" ] || return 1
+    if [ -e "$item" ]; then
+      metadata=$(stat -c '%u %a' -- "$item") || return 1
+      read -r owner mode <<< "$metadata"
+      [[ "$owner" == 0 && "$mode" =~ ^[0-7]{3,4}$ ]] && (( (8#$mode & 8#022) == 0 )) || return 1
+    fi
+    [ "$item" != / ] || return 0
+    item=$(dirname -- "$item")
+  done
+}
+
+[ "$(id -u)" = 0 ] || guard_install_fail '宿主磁盘维护安装需要 root。'
+if [ "$#" -ne 4 ] || [ "$1" != '--binary' ] || [ "$3" != '--sha256' ]; then
+  guard_install_fail '用法：install.sh --binary <已校验的宿主可执行文件> --sha256 <摘要>'
 fi
-python_path=$("$python_path" -E -s -B -c 'import os,sys; print(os.path.realpath(sys.executable))')
-"$python_path" -E -s -B - "$python_path" "$source_dir" <<'PY'
-import ast,os,pathlib,stat,sys
-for raw in sys.argv[1:]:
-    path=pathlib.Path(raw)
-    for part in [path,*path.parents]:
-        info=part.lstat()
-        if part.is_symlink() or info.st_uid!=0 or info.st_mode&0o022:raise SystemExit('Microi: maintenance installation source/runtime is not root-controlled')
-root=pathlib.Path(sys.argv[2]);source=root/'daemon.py'
-if source.is_symlink() or not source.is_file() or source.stat().st_size>256*1024:raise SystemExit('Microi: invalid maintenance source')
-ast.parse(source.read_text(encoding='utf-8'))
-PY
-if [ "$(cat /proc/1/comm)" != systemd ]; then printf 'Microi：宿主维护需要 systemd，尚未修改服务。\n' >&2; exit 1; fi
+candidate=$2
+release_hash=$4
+[[ "$release_hash" =~ ^[a-f0-9]{64}$ ]] && guard_install_trusted "$candidate" && [ -f "$candidate" ] \
+  || guard_install_fail '候选文件或目录归属异常。'
+[ "$(cat /proc/1/comm)" = systemd ] || guard_install_fail '宿主磁盘维护需要 systemd。'
+[ -x /usr/bin/sha256sum ] && [ -x /usr/bin/install ] || guard_install_fail '宿主磁盘维护需要系统自带的 coreutils 工具。'
 systemd_version=$(systemctl --version | awk 'NR==1{print $2}')
-if ! [[ "$systemd_version" =~ ^[0-9]+$ ]] || [ "$systemd_version" -lt 219 ]; then printf 'Microi：宿主维护需要 systemd 219+。\n' >&2; exit 1; fi
+[[ "$systemd_version" =~ ^[0-9]+$ ]] && [ "$systemd_version" -ge 219 ] || guard_install_fail '宿主磁盘维护需要 systemd 219+。'
+
 base=/opt/microi-disk-guard
 state=/var/lib/microi-disk-guard
+logs="$state/logs"
 runtime=/run/microi-disk-guard
-unit=/etc/systemd/system/microi-disk-guard.service
-"$python_path" -E -s -B - "$base" "$state" "$runtime" <<'PY'
-import pathlib,sys
-for raw in sys.argv[1:]:
-    p=pathlib.Path(raw)
-    for part in [p,*p.parents]:
-        if part.is_symlink() or part.exists() and (part.stat().st_uid!=0 or part.stat().st_mode&0o022):raise SystemExit('Microi: maintenance target is not root-controlled')
-    if p.exists() and p.stat().st_mode&0o077:raise SystemExit('Microi: existing maintenance directory is not private')
-PY
-install -d -m 700 "$base" "$state" "$runtime" "$base/releases"
-exec 9>"$runtime/install.lock"
-flock -n 9 || { printf 'Microi：其它安装器正在维护磁盘服务。\n' >&2; exit 1; }
-release_hash=$(sha256sum "$source_dir/daemon.py" | awk '{print $1}')
-release="$base/releases/$release_hash"
+service=microi-disk-guard.service
+unit="/etc/systemd/system/$service"
+for target in "$base" "$base/releases" "$state" "$logs" "$runtime" "$unit" "$base/installed.service"; do
+  guard_install_trusted "$target" || guard_install_fail '宿主维护目标存在符号链接或不受 root 控制。'
+done
+for target in "$base" "$state" "$logs" "$runtime"; do
+  if [ -e "$target" ] && [[ "$(LC_ALL=C stat -c '%F:%a' -- "$target")" != directory:700 ]]; then
+    guard_install_fail '既有宿主维护目录不是 root 私有目录，保留现场。'
+  fi
+done
+install -d -m 700 "$base" "$base/releases" "$state" "$logs" "$runtime"
+for lock in "$runtime/install.lock" "$runtime/activation.lock"; do
+  guard_install_trusted "$lock" || guard_install_fail '宿主维护安装锁归属异常。'
+  if [ -e "$lock" ] && [[ "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular file:1' && "$(LC_ALL=C stat -c '%F:%h' -- "$lock")" != 'regular empty file:1' ]]; then
+    guard_install_fail '宿主维护安装锁不是普通文件。'
+  fi
+done
+umask 077
+exec 9>>"$runtime/install.lock"
+flock -n 9 || guard_install_fail '其它安装器正在维护宿主磁盘服务。'
+exec 8>>"$runtime/activation.lock"
+flock -n 8 || guard_install_fail '其它安装器正在激活宿主磁盘服务。'
+
 stage=$(mktemp -d "$base/.install.XXXXXXXX")
-trap 'case "$stage" in /opt/microi-disk-guard/.install.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac' EXIT
-old_active=inactive; old_enabled=disabled; old_target=''; existed=0; activated=0; success=0
-if [ -L "$unit" ]; then printf 'Microi：现有维护单元不能是符号链接。\n' >&2; exit 1; fi
-if [ -e "$unit" ]; then
-  [ -f "$base/installed.service" ] && [ ! -L "$base/installed.service" ] && cmp -s "$unit" "$base/installed.service" || { printf 'Microi：同名服务归属不明或已有自定义修改，停止覆盖。\n' >&2; exit 1; }
-  [ "$(systemctl show microi-disk-guard.service -p DropInPaths)" = DropInPaths= ] || { printf 'Microi：维护服务存在自定义 drop-in，停止覆盖。\n' >&2; exit 1; }
-  existed=1
-  cp -- "$unit" "$stage/before.service"
-  old_active=$(systemctl is-active microi-disk-guard.service || true)
-  old_enabled=$(systemctl is-enabled microi-disk-guard.service || true)
-fi
-if [ -L "$base/current" ]; then old_target=$(readlink "$base/current"); elif [ -e "$base/current" ]; then printf 'Microi：维护 current 路径被其它文件占用。\n' >&2; exit 1; fi
-if [ -n "$old_target" ]; then
-  case "$old_target" in "$base"/releases/*) ;; *) printf 'Microi：原维护代码指向范围外，停止覆盖。\n' >&2; exit 1;; esac
-  old_hash=${old_target##*/}
-  [[ "$old_hash" =~ ^[a-f0-9]{64}$ ]] && [ ! -L "$old_target" ] && [ ! -L "$old_target/daemon.py" ] && [ "$(sha256sum "$old_target/daemon.py" | awk '{print $1}')" = "$old_hash" ] || { printf 'Microi：原维护发行身份不符。\n' >&2; exit 1; }
-fi
-finish(){
-  local code=$?
+release="$base/releases/$release_hash"
+old_target=''
+old_active=inactive
+old_enabled=disabled
+existed=0
+changed=0
+boot_created=0
+success=0
+finish() {
+  local result=$?
   trap - EXIT
-  if [ "$success" != 1 ] && [ "$activated" = 1 ]; then
-    # 只有本次写入的单元仍逐字匹配时才能回退，保留管理员并发改动与全部运行态数据。
-    if cmp -s "$unit" "$stage/new.service"; then
-      systemctl stop microi-disk-guard.service || true
-      if [ "$existed" = 1 ]; then install -m 644 "$stage/before.service" "$unit"; else systemctl disable microi-disk-guard.service >/dev/null 2>&1 || true; rm -- "$unit"; fi
-      if [ -n "$old_target" ]; then ln -s "$old_target" "$stage/rollback-current"; mv -T -- "$stage/rollback-current" "$base/current"; fi
+  if [ "$success" != 1 ] && [ "$changed" = 1 ]; then
+    if cmp -s "$unit" "$stage/new.service" || { [ "$existed" = 0 ] && [ ! -e "$unit" ]; } \
+      || { [ "$existed" = 1 ] && cmp -s "$unit" "$stage/before.service"; }; then
+      systemctl stop "$service" >/dev/null 2>&1 || true
+      if [ "$existed" = 1 ]; then
+        install -m 644 "$stage/before.service" "$unit"
+        install -m 600 "$stage/before.service" "$base/installed.service"
+      else
+        systemctl disable "$service" >/dev/null 2>&1 || true
+        rm -f -- "$unit" "$base/installed.service"
+      fi
+      if [ -n "$old_target" ]; then
+        ln -s "$old_target" "$stage/rollback-current"
+        mv -T -- "$stage/rollback-current" "$base/current"
+      elif [ -L "$base/current" ] && [ "$(readlink "$base/current")" = "$release" ]; then
+        rm -- "$base/current"
+      fi
       systemctl daemon-reload
-      if [ "$old_active" = active ]; then systemctl start microi-disk-guard.service || true; fi
-      printf 'Microi：新维护服务未通过验收，已尝试恢复原单元；策略与数据保留。\n' >&2
-    else printf 'Microi：服务单元已被外部修改，保留现场，不自动覆盖。\n' >&2; fi
+      if [ "$old_active" = active ]; then systemctl start "$service" || true; fi
+      printf 'Microi：新服务未通过验收，已尝试恢复原服务定义。维护账本保留。\n' >&2
+    else
+      printf 'Microi：服务定义已被外部修改，保留现场供核对。\n' >&2
+    fi
+  fi
+  if [ "$success" != 1 ] && [ "$boot_created" = 1 ] \
+    && cmp -s "$boot_unit" "$stage/microi-disk-guard-runtime.service"; then
+    rm -- "$boot_unit"
+    systemctl daemon-reload
   fi
   case "$stage" in "$base"/.install.*) [ ! -L "$stage" ] && rm -r -- "$stage";; esac
-  exit "$code"
+  exit "$result"
 }
 trap finish EXIT
-if [ ! -e "$release" ]; then
-  install -d -m 700 "$release"
-  install -m 600 "$source_dir/daemon.py" "$release/daemon.py"
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+if [ -e "$unit" ]; then
+  [ -f "$unit" ] && [ -f "$base/installed.service" ] && cmp -s "$unit" "$base/installed.service" \
+    || guard_install_fail '同名服务归属不明或配置已由管理员修改。'
+  [ "$(systemctl show "$service" -p DropInPaths)" = DropInPaths= ] \
+    || guard_install_fail '维护服务有自定义 drop-in，保留原配置。'
+  existed=1
+  cp -- "$unit" "$stage/before.service"
+  old_active=$(systemctl is-active "$service" || true)
+  old_enabled=$(systemctl is-enabled "$service" || true)
+  case "$old_active" in active|inactive|failed) ;; *) guard_install_fail '宿主维护正在变更状态，请稍后再更新。';; esac
+  case "$old_enabled" in enabled|disabled) ;; *) guard_install_fail '宿主维护服务启用方式由管理员定制。';; esac
 fi
-[ ! -L "$release" ] && [ ! -L "$release/daemon.py" ] && [ "$(sha256sum "$release/daemon.py" | awk '{print $1}')" = "$release_hash" ] || { printf 'Microi：维护发行目录身份校验失败。\n' >&2; exit 1; }
+if [ -L "$base/current" ]; then
+  old_target=$(readlink "$base/current")
+  old_hash=${old_target##*/}
+  [[ "$old_hash" =~ ^[a-f0-9]{64}$ && "$old_target" == "$base/releases/$old_hash" ]] && guard_install_trusted "$old_target" \
+    || guard_install_fail '原维护发行指向范围外。'
+  old_binary="$old_target/microi-disk-guard"
+  [ -f "$old_binary" ] || old_binary="$old_target/daemon.py"
+  guard_install_trusted "$old_binary" && [ -f "$old_binary" ] && printf '%s  %s\n' "$old_hash" "$old_binary" | sha256sum -c --status \
+    || guard_install_fail '无法核对原服务的回退发行。'
+elif [ -e "$base/current" ] || [ "$existed" = 1 ]; then
+  guard_install_fail '原服务的发行目录身份异常。'
+fi
+
+if [ "$existed" = 1 ] && [ "$old_target" = "$release" ]; then
+  stable="$release/microi-disk-guard"
+  if [ "$old_active" != active ] || "$stable" ready --expect-sha256 "$release_hash" >/dev/null 2>&1; then
+    success=1
+    printf 'Microi：当前宿主磁盘维护已为相同 .NET 发行。\n'
+    exit 0
+  fi
+fi
+
+install -m 700 "$candidate" "$stage/microi-disk-guard"
+printf '%s  %s\n' "$release_hash" "$stage/microi-disk-guard" | sha256sum -c --status \
+  || guard_install_fail '宿主维护候选校验失败。'
+[ "$("$stage/microi-disk-guard" version)" = 'MicroiDiskGuard dotnet protocol=1' ] \
+  || guard_install_fail '宿主维护候选与本机 Linux 运行环境不兼容。'
+if [ ! -e "$release" ]; then
+  mkdir -m 700 "$stage/release"
+  install -m 700 "$stage/microi-disk-guard" "$stage/release/microi-disk-guard"
+  mv -T -- "$stage/release" "$release"
+fi
+binary="$release/microi-disk-guard"
+guard_install_trusted "$binary" && [ -f "$binary" ] && printf '%s  %s\n' "$release_hash" "$binary" | sha256sum -c --status \
+  || guard_install_fail '宿主维护发行目录身份异常。'
+
 isolation='ProtectSystem=strict
-ReadWritePaths=/run /var/lib/microi-disk-guard
+ReadWritePaths=/run/microi-disk-guard /var/lib/microi-disk-guard
 MemoryMax=128M
 TasksMax=64'
-if [ "$systemd_version" -lt 232 ]; then isolation='ReadOnlyDirectories=/
-ReadWriteDirectories=/run /var/lib/microi-disk-guard
-MemoryLimit=128M'; fi
+boot_order='Requires=microi-disk-guard-runtime.service
+After=microi-disk-guard-runtime.service'
+runtime_setup=''
+if [ "$systemd_version" -lt 232 ]; then
+  isolation='ReadOnlyDirectories=/
+ReadWriteDirectories=/run/microi-disk-guard /var/lib/microi-disk-guard
+MemoryLimit=128M'
+elif [ "$systemd_version" -ge 235 ]; then
+  boot_order=''
+  runtime_setup='RuntimeDirectory=microi-disk-guard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes'
+fi
+
 cat > "$stage/new.service" <<EOF
 [Unit]
-Description=Microi independent host disk maintenance
+Description=Microi independent host disk maintenance (.NET)
 After=docker.service
 Wants=docker.service
+$boot_order
+
 [Service]
 Type=simple
 User=root
 Group=root
 UMask=0077
-# Docker 自动重启可能先创建 bind-mount 目录为 0755；由 systemd 在启动服务前
-# 设置自身运行目录。重启服务保留目录 inode，避免面板持有已被删除目录的挂载。
-RuntimeDirectory=microi-disk-guard
-RuntimeDirectoryMode=0700
-RuntimeDirectoryPreserve=yes
-ExecStart=$python_path -E -s -B $release/daemon.py serve
+$runtime_setup
+ExecStart=$binary serve
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=45
 NoNewPrivileges=true
-# 在线安装器的数据默认位于 /home；需要 statvfs 读取这些实际挂载点。
-# 只读暴露仍禁止宿主维护修改用户目录，写入范围仅保留上方运行态和自身账本。
 ProtectHome=read-only
 PrivateTmp=true
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_UNIX
 $isolation
+
 [Install]
 WantedBy=multi-user.target
 EOF
-systemd-analyze verify "$stage/new.service" > "$stage/verify.log" 2>&1 || { cat "$stage/verify.log" >&2; exit 1; }
-if grep -F "$stage/new.service:" "$stage/verify.log" | grep -Ei 'Unknown (lvalue|key)|Unknown assignment|Failed to parse|Ignoring.*(ReadWrite|ReadOnly|Protect|Memory|Capability)'; then printf 'Microi：systemd 忽略了关键维护限制，停止安装。\n' >&2; exit 1; fi
+if [ -n "$boot_order" ]; then
+  boot_unit=/etc/systemd/system/microi-disk-guard-runtime.service
+  guard_install_trusted "$boot_unit" || guard_install_fail '宿主维护引导单元归属异常。'
+  cat > "$stage/microi-disk-guard-runtime.service" <<'EOF'
+[Unit]
+Description=Prepare the Microi disk maintenance runtime directory
+Before=microi-disk-guard.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/install -d -m 0700 /run/microi-disk-guard
+RemainAfterExit=yes
+EOF
+  if [ -e "$boot_unit" ]; then
+    cmp -s "$boot_unit" "$stage/microi-disk-guard-runtime.service" || guard_install_fail '宿主维护引导单元由管理员定制。'
+  else
+    install -m 644 "$stage/microi-disk-guard-runtime.service" "$boot_unit"
+    boot_created=1
+  fi
+fi
+systemd-analyze verify "$stage/new.service" > "$stage/verify.log" 2>&1 \
+  || { cat "$stage/verify.log" >&2; guard_install_fail '维护服务单元验证失败。'; }
+if grep -F "$stage/new.service:" "$stage/verify.log" | grep -Ei 'Unknown (lvalue|key)|Unknown assignment|Failed to parse|Ignoring.*(ReadWrite|ReadOnly|Protect|Memory|Capability)'; then
+  guard_install_fail '本机 systemd 忽略了必要的隔离设置。'
+fi
+
+"$binary" check-idle
+changed=1
 ln -s "$release" "$stage/new-current"
 mv -T -- "$stage/new-current" "$base/current"
 install -m 644 "$stage/new.service" "$unit"
-activated=1
 systemctl daemon-reload
-if [ "$existed" = 0 ] || [ "$old_enabled" = enabled ]; then systemctl enable microi-disk-guard.service >/dev/null; fi
+if [ "$existed" = 0 ]; then systemctl enable "$service" >/dev/null; fi
 if [ "$existed" = 1 ] && [ "$old_active" != active ]; then
-  printf '%s\n' "$python_path" > "$stage/python-path"
-  install -m 600 "$stage/python-path" "$base/python-path"
   install -m 600 "$stage/new.service" "$base/installed.service"
-  printf 'Microi：宿主维护代码已更新，保留原服务的停止状态。\n'
-  success=1; exit 0
+  success=1
+  printf 'Microi：宿主磁盘维护已切换到 .NET，保留原服务的停用状态。\n'
+  exit 0
 fi
-systemctl restart microi-disk-guard.service
+systemctl restart "$service"
 for attempt in $(seq 1 20); do
-  if "$python_path" -E -s -B "$base/current/daemon.py" status > "$stage/status.json" 2>/dev/null \
-    && "$python_path" -E -s -B - "$stage/status.json" "$release_hash" <<'PY'
-import json,sys
-x=json.load(open(sys.argv[1]));sys.exit(0 if x['protocol']==1 and x['sourceHash']==sys.argv[2] and x['monitoringFresh'] and not x['error'] and x['volumesNeverDeleted'] else 1)
-PY
-  then
-    printf '%s\n' "$python_path" > "$stage/python-path"
-    install -m 600 "$stage/python-path" "$base/python-path"
+  if "$binary" ready --expect-sha256 "$release_hash" > "$stage/status.json" 2>/dev/null; then
     install -m 600 "$stage/new.service" "$base/installed.service"
     success=1
-    printf 'Microi：独立宿主磁盘维护已启动并完成真实监测回读；既有策略保留，新装默认开启安全清理。\n'
+    printf 'Microi：.NET 宿主磁盘维护已启动，实际磁盘监测已通过回读。\n'
     exit 0
   fi
   sleep 1
 done
-printf 'Microi：宿主维护未通过实际监测验收。\n' >&2
-exit 1
+guard_install_fail '新宿主维护服务未通过实际监测回读。'
 MICROI_DISK_GUARD_INSTALL_SOURCE
-  chmod 600 "$stage/daemon.py" "$stage/install.sh"
-  bash "$stage/install.sh" --python "$selected"
-  "$selected" -E -s -B -c 'import os,sys; print(os.path.realpath(sys.executable))' > "$stage/python-path"
-  install -m 600 "$stage/python-path" "$base/python-path"
+  bash "$stage/install.sh" --binary "$artifact" --sha256 "$expected"
 )
 
+microi_disk_guard_active() {
+  [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
+}
+
+microi_disk_audit_mount() {
+  local state=/var/lib/microi-disk-guard directory
+  microi_root_controlled_path /var/lib || return 1
+  for directory in "$state" "$state/logs"; do
+    if [ -e "$directory" ] || [ -L "$directory" ]; then
+      if ! microi_root_controlled_path "$directory" \
+        || [ "$(LC_ALL=C stat -c '%F:%a' -- "$directory")" != directory:700 ]; then
+        printf 'Microi：宿主磁盘维护日志目录的归属或权限异常，保留现场。\n' >&2
+        return 1
+      fi
+    else
+      install -d -m 700 -- "$directory" || return 1
+    fi
+  done
+  cat <<'MICROI_DISK_AUDIT_MOUNT'
+      - type: bind
+        source: /var/lib/microi-disk-guard/logs
+        target: /app/host-disk-guard-logs
+        bind:
+          create_host_path: false
+MICROI_DISK_AUDIT_MOUNT
+}
+
 microi_disk_guard_connect() {
+  local binary
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1
-  [ -f /opt/microi-disk-guard/python-path ] && [ ! -L /opt/microi-disk-guard/python-path ] || return 1
-  [ "$(stat -c %u:%a /opt/microi-disk-guard/python-path)" = 0:600 ] || return 1
-  MICROI_DISK_GUARD_PYTHON=$(cat /opt/microi-disk-guard/python-path)
-  [ -x "$MICROI_DISK_GUARD_PYTHON" ] || return 1
-  case "$MICROI_DISK_GUARD_PYTHON" in /*) ;; *) return 1;; esac
-  "$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py status >/dev/null
+  binary=$(readlink -e /opt/microi-disk-guard/current/microi-disk-guard) || return 1
+  [[ "$binary" =~ ^/opt/microi-disk-guard/releases/([a-f0-9]{64})/microi-disk-guard$ ]] \
+    && [ -f "$binary" ] && [ -x "$binary" ] && microi_root_controlled_path "$binary" || return 1
+  "$binary" ready --expect-sha256 "${BASH_REMATCH[1]}" >/dev/null || return 1
+  MICROI_DISK_GUARD_BINARY="$binary"
+}
+
+microi_disk_guard_migrate_active() {
+  if microi_disk_guard_active && [ ! -e /opt/microi-disk-guard/current/microi-disk-guard ]; then
+    # 安装程序核对旧单元和发行归属，确认可回退后才会替换运行中的旧服务。
+    microi_install_disk_guard || return 1
+  fi
+}
+
+microi_check_disk_space() {
+  local directory="$1" minimum_kib="$2" usage available percent inode_percent mount_options
+  if command -v findmnt >/dev/null 2>&1; then
+    if ! mount_options=$(findmnt -n -o OPTIONS -T "$directory") || [[ ",$mount_options," == *,ro,* ]]; then
+      printf 'Microi：%s 的挂载状态无法确认或处于只读，停止新增写入。\n' "$directory" >&2
+      return 1
+    fi
+  fi
+  if ! usage=$(LC_ALL=C df -Pk -- "$directory") \
+    || ! read -r available percent < <(awk 'NR == 2 {gsub(/%/, "", $5); print $4, $5}' <<< "$usage") \
+    || ! [[ "$available" =~ ^[0-9]+$ && "$percent" =~ ^[0-9]+$ ]]; then
+    printf 'Microi：无法读取 %s 的可用磁盘空间。\n' "$directory" >&2
+    return 1
+  fi
+  if [ "$available" -lt "$minimum_kib" ]; then
+    printf 'Microi：%s 可用空间不足（当前 %s MiB，至少需要 %s MiB）。\n' \
+      "$directory" "$((available / 1024))" "$(((minimum_kib + 1023) / 1024))" >&2
+    return 1
+  fi
+  if ! usage=$(LC_ALL=C df -Pi -- "$directory"); then
+    printf 'Microi：无法读取 %s 的 inode 容量。\n' "$directory" >&2
+    return 1
+  fi
+  inode_percent=$(awk 'NR == 2 {gsub(/%/, "", $5); print $5}' <<< "$usage")
+  if [ "$percent" -ge "${3:-100}" ] || { [[ "$inode_percent" =~ ^[0-9]+$ ]] && [ "$inode_percent" -ge 90 ]; }; then
+    printf 'Microi：%s 的磁盘空间或 inode 使用率已达到保护阈值，暂停新增写入。\n' "$directory" >&2
+    return 1
+  fi
 }
 
 microi_disk_run() {
   # 只拦截拉取/创建路径；只读 config/version 等仍沿用原调用，维护命令不进入业务 API。
-  local mutation=0 argument operation pins
+  local mutation=0 argument operation pins docker_root
+  local required_bytes="${MICROI_INSTALL_DISK_REQUIRED_BYTES:-2147483648}"
   for argument in "$@"; do case "$argument" in pull|up) mutation=1;; esac; done
   if [ "$mutation" != 1 ]; then "$@"; return $?; fi
-  if ! microi_disk_guard_connect; then
-    microi_install_disk_guard && microi_disk_enroll_existing || { printf 'Microi：宿主磁盘维护未就绪，保持原服务并停止新增下载/编排。\n' >&2; return 1; }
+  [[ "$required_bytes" =~ ^(0|[1-9][0-9]{0,17})$ ]] || return 1
+  if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then
+    # 核心安装直接检查真实 Docker 数据盘；没有维护服务时只做容量保护，绝不自行删镜像。
+    docker_root=$(docker info --format '{{.DockerRootDir}}') || return 1
+    [[ "$docker_root" == /* && -d "$docker_root" ]] || {
+      printf 'Microi：无法确认本机 Docker 数据目录，停止拉取或创建容器。\n' >&2
+      return 1
+    }
+    microi_check_disk_space "$docker_root" "$((5 * 1024 * 1024 + (required_bytes + 1023) / 1024))" 90 || return 1
+    "$@"
+    return $?
+  fi
+  if ! microi_disk_guard_migrate_active || ! microi_disk_guard_connect; then
+    printf 'Microi：现有宿主磁盘维护未就绪，保持原服务并停止新增下载/编排。\n' >&2
+    return 1
   fi
   operation="install-$$-$(cat /proc/sys/kernel/random/uuid)"
-  pins=$("$MICROI_DISK_GUARD_PYTHON" -E -s -B -c 'import json,sys;print(json.dumps([x for x in sys.argv[1:] if x]))' "${API_IMAGE:-}" "${CLIENT_IMAGE:-}") || return 1
-  "$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py guarded \
-    --operation "$operation" --images "$pins" --required-bytes "${MICROI_INSTALL_DISK_REQUIRED_BYTES:-2147483648}" -- "$@"
+  pins='['
+  for argument in "${API_IMAGE:-}" "${CLIENT_IMAGE:-}"; do
+    [ -n "$argument" ] || continue
+    [[ "${#argument}" -le 500 && "$argument" =~ ^[a-zA-Z0-9./_:@-]+$ ]] || return 1
+    [ "$pins" = '[' ] || pins="$pins,"
+    pins="$pins\"$argument\""
+  done
+  pins="$pins]"
+  "$MICROI_DISK_GUARD_BINARY" guarded \
+    --operation "$operation" --images "$pins" --required-bytes "$required_bytes" -- "$@"
 }
 
 microi_disk_enroll_existing() {
   local name role expected count=0
-  microi_disk_guard_connect || return 1
-  for name in microi-install-api microi-install-client microi-install-database microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
+  if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then return 0; fi
+  microi_disk_guard_migrate_active && microi_disk_guard_connect || return 1
+  for name in microi-install-api microi-install-client microi-install-database microi-install-mysql57 microi-install-mysql80 \
+    microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17 microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
     if ! docker container inspect "$name" >/dev/null 2>&1; then continue; fi
     role=data; expected=''
     case "$name" in
       microi-install-api) role=api; expected="${API_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}";;
       microi-install-client) role=web; expected="${CLIENT_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}";;
     esac
-    "$MICROI_DISK_GUARD_PYTHON" -E -s -B /opt/microi-disk-guard/current/daemon.py enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
+    "$MICROI_DISK_GUARD_BINARY" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
     count=$((count+1))
   done
   printf 'Microi：本次按实际容器登记 %s 个维护对象；data 仅监测数据盘，数据库数据卷不参与清理。\n' "$count"
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-07 11:04:00"
+SCRIPT_VERSION="v2026-12-08 00:49:24"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -1430,7 +629,7 @@ validate_dual_environment_preflight() {
 if [ "${1:-}" = --disk-guard-install ]; then
   [ "$#" = 1 ] || { printf 'Microi：此维护入口不接受其它安装参数。\n' >&2; exit 2; }
   microi_install_disk_guard
-  microi_disk_enroll_existing
+  MICROI_DISK_GUARD_REQUIRED=1 microi_disk_enroll_existing
   exit 0
 fi
 APP_API_PULL_POLICY="always"
@@ -2117,6 +1316,7 @@ repair_migrate_app_to_internal_network() {
   local network_driver=""
   local override_file="${REPAIR_TEMP_DIR}/internal-network.override.yml"
   local migrated_file="${REPAIR_TEMP_DIR}/internal-network.compose.yml"
+  local audit_mount=''
 
   if docker network inspect microi > /dev/null 2>&1; then
     network_driver=$(docker network inspect microi --format '{{.Driver}}')
@@ -2245,7 +1445,11 @@ repair_migrate_app_to_internal_network() {
   mongo_conn=$(printf '%s' "${mongo_conn}" | sed -E \
     's#(mongodb://[^@]+@)[^/:]+:[0-9]+/#\1microi-install-mongodb:27017/#')
 
-  cat > "${override_file}" <<'EOF'
+  if ! grep -Eq '^[[:space:]]+target: /app/host-disk-guard-logs[[:space:]]*$' "${api_block}"; then
+    audit_mount=$(microi_disk_audit_mount) || return 1
+  fi
+  {
+  cat <<'EOF'
 services:
   microi-install-api:
     environment:
@@ -2255,6 +1459,11 @@ services:
       OsClientDbMongoConn: ${MICROI_REPAIR_MONGO_CONN}
     networks:
       microi: null
+EOF
+  if [ -n "$audit_mount" ]; then
+    printf '    volumes:\n%s\n' "$audit_mount"
+  fi
+  cat <<'EOF'
   microi-install-client:
     networks:
       microi: null
@@ -2263,6 +1472,7 @@ networks:
     external: true
     name: microi
 EOF
+  } > "${override_file}"
   chmod 600 "${override_file}"
   if ! MICROI_REPAIR_DB_CONN="${db_conn}" MICROI_REPAIR_MONGO_CONN="${mongo_conn}" \
     microi_compose -p "${project_name}" -f "${compose_file}" -f "${override_file}" \
@@ -2898,8 +2108,6 @@ INSTALL_RECOVERY_SUMMARY_ENABLED=0
 INSTALL_SUMMARY_PRINTED=0
 INSTALL_CURRENT_STAGE="初始化"
 SQL_TMP_DIR=""
-SQL_ZIP_IS_TEMP=0
-SQL_ZIP_FILE=""
 MYSQL_CLIENT_CONFIG_FILE=""
 MINIO_MC_CONFIG_DIR=""
 API_LIVENESS_READY=0
@@ -3056,17 +2264,12 @@ disable_memory_blocked_model_config() {
 }
 
 cleanup_database_import_temp() {
-  if [[ "${SQL_TMP_DIR:-}" == /tmp/microi_database_* ]] && [ -d "${SQL_TMP_DIR}" ]; then
-    rm -rf -- "${SQL_TMP_DIR}"
-  fi
-  if [ "${SQL_ZIP_IS_TEMP:-0}" = "1" ] \
-    && [[ "${SQL_ZIP_FILE:-}" == /tmp/* ]] \
-    && [ -f "${SQL_ZIP_FILE}" ]; then
-    rm -f -- "${SQL_ZIP_FILE}"
+  if [[ "${SQL_TMP_DIR:-}" =~ ^(/tmp/microi_database_|/home/\.microi_database_)[a-z0-9_]+\.[a-zA-Z0-9]+$ ]] \
+    && [ -d "$SQL_TMP_DIR" ] && [ ! -L "$SQL_TMP_DIR" ]; then
+    rm -f -- "$SQL_TMP_DIR"/{database.zip,microi-database-init.sql,microi-database-init.sqlserver-normalized,sqlserver-nullable-unique-index.count,view-seed.log}
+    rmdir -- "$SQL_TMP_DIR"
   fi
   SQL_TMP_DIR=""
-  SQL_ZIP_IS_TEMP=0
-  SQL_ZIP_FILE=""
 }
 
 cleanup_external_service_temp() {
@@ -3969,156 +3172,212 @@ validate_database_install_preflight() {
   fi
 }
 
-# 校验数据库 ZIP：只允许一个普通 .sql 文件，拒绝目录穿越、绝对路径和加密/损坏压缩包。
-# 校验结果通过 SQL_ARCHIVE_ENTRY、SQL_UNCOMPRESSED_BYTES 返回。
-validate_sql_zip_archive() {
-  local archive_path="$1"
-  local entry=""
-  local entry_count=0
-  local part=""
-
-  if [ ! -f "${archive_path}" ]; then
-    echo "Microi：错误：数据库压缩包不存在或不是文件：${archive_path}" >&2
-    return 1
-  fi
-  if ! command -v unzip >/dev/null 2>&1; then
-    echo 'Microi：错误：缺少 unzip，无法校验数据库压缩包。' >&2
-    return 1
-  fi
-  if ! unzip -tqq "${archive_path}" >/dev/null 2>&1; then
-    echo 'Microi：错误：数据库压缩包已损坏、被加密或无法完整解压。' >&2
-    return 1
-  fi
-
-  while IFS= read -r entry; do
-    [ -z "${entry}" ] && continue
-    if [[ "${entry}" == */ ]]; then
-      echo "Microi：错误：ZIP 内不能包含目录，只能包含一个 .sql 文件：${entry}" >&2
-      return 1
-    fi
-    entry_count=$((entry_count + 1))
-    SQL_ARCHIVE_ENTRY="${entry}"
-  done < <(unzip -Z1 "${archive_path}")
-
-  if [ "${entry_count}" -ne 1 ]; then
-    echo "Microi：错误：ZIP 内必须且只能有一个 .sql 文件，当前检测到 ${entry_count} 个文件。" >&2
-    return 1
-  fi
-  if [[ ! "${SQL_ARCHIVE_ENTRY,,}" =~ \.sql$ ]]; then
-    echo "Microi：错误：ZIP 内唯一文件不是 .sql：${SQL_ARCHIVE_ENTRY}" >&2
-    return 1
-  fi
-  if [[ "${SQL_ARCHIVE_ENTRY}" == /* || "${SQL_ARCHIVE_ENTRY}" =~ ^[A-Za-z]: || "${SQL_ARCHIVE_ENTRY}" == *\\* ]]; then
-    echo "Microi：错误：ZIP 内 SQL 文件名包含不安全路径：${SQL_ARCHIVE_ENTRY}" >&2
-    return 1
-  fi
-  IFS='/' read -r -a _sql_path_parts <<< "${SQL_ARCHIVE_ENTRY}"
-  for part in "${_sql_path_parts[@]}"; do
-    if [ -z "${part}" ] || [ "${part}" = "." ] || [ "${part}" = ".." ]; then
-      echo "Microi：错误：ZIP 内 SQL 文件名包含目录穿越片段：${SQL_ARCHIVE_ENTRY}" >&2
-      return 1
-    fi
-  done
-
-  SQL_UNCOMPRESSED_BYTES=$(unzip -Z -l "${archive_path}" | awk 'NR > 2 && $1 ~ /^-/ {print $4; exit}')
-  if [[ ! "${SQL_UNCOMPRESSED_BYTES:-}" =~ ^[0-9]+$ ]] || [ "${SQL_UNCOMPRESSED_BYTES}" -le 0 ]; then
-    echo 'Microi：错误：无法读取 SQL 解压后大小，或 SQL 文件为空。' >&2
-    return 1
-  fi
+# MICROI_DATABASE_RESTORE_GENERATED_BEGIN
+# 此文件展开到两个在线安装脚本，部署时无需额外下载。
+sql_zip() {
+  LC_ALL=C UNZIP= UNZIPOPT= ZIPINFO= ZIPINFOOPT= unzip "$@"
 }
 
-# 从成熟库 SQL 的显式切库/建库语句或常见导出头识别原数据库名。
-# 仅接受各数据库共同可安全引用的短标识符；没有任何可靠候选时由调用方回退 OsClient，
-# 多个不同候选则失败关闭，避免把同一包静默导入错误数据库。
-detect_sql_database_name_from_archive() {
-  local archive_path="$1"
-  local archive_entry="$2"
-  local database_type="$3"
-  local candidates=""
-  local candidate=""
-  local candidate_count=0
-  SQL_DETECTED_DATABASE_NAME=""
+validate_sql_zip_archive() {
+  local archive_path="$1" header listing mode entry_count
+  SQL_ARCHIVE_ENTRY=''
+  SQL_UNCOMPRESSED_BYTES=''
+  if [ ! -f "$archive_path" ] || ! command -v unzip >/dev/null 2>&1; then
+    echo 'Microi：错误：数据库 ZIP 不存在，或宿主机缺少 unzip。' >&2
+    return 1
+  fi
 
-  case "${database_type}" in
-    MySql)
-      if ! candidates=$(set -o pipefail; unzip -p "${archive_path}" "${archive_entry}" \
-          | tr -d '\r`"[]' \
-          | sed -nE \
-            -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;.*$/\1/Ip' \
-            -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE([[:space:]]+IF[[:space:]]+NOT[[:space:]]+EXISTS)?[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\2/Ip' \
-            -e 's/^[[:space:]]*(--|#|\/\*)?[[:space:]]*Source[[:space:]]+(Database|Schema)[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\3/Ip' \
-            -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip' \
-            -e 's/^[[:space:]]*--[[:space:]]*Dumping[[:space:]]+database[[:space:]]+structure[[:space:]]+for[[:space:]]+([A-Za-z0-9_$-]+).*$/\1/Ip'); then
-        echo 'Microi：错误：无法读取 ZIP 内 SQL 以识别数据库名。' >&2
-        return 1
-      fi
-      ;;
-    SqlServer|SqlServer9)
-      if ! candidates=$(set -o pipefail; unzip -p "${archive_path}" "${archive_entry}" \
-          | tr -d '\r`"[]' \
-          | sed -nE \
-            -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;?[[:space:]]*$/\1/Ip' \
-            -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip' \
-            -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'); then
-        echo 'Microi：错误：无法读取 ZIP 内 SQL 以识别数据库名。' >&2
-        return 1
-      fi
-      ;;
-    PostgreSql)
-      if ! candidates=$(set -o pipefail; unzip -p "${archive_path}" "${archive_entry}" \
-          | tr -d '\r`"[]' \
-          | sed -nE \
-            -e 's/^[[:space:]]*\\(connect|c)[[:space:]]+(-reuse-previous=on[[:space:]]+)?([A-Za-z0-9_$-]+).*$/\3/Ip' \
-            -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip' \
-            -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'); then
-        echo 'Microi：错误：无法读取 ZIP 内 SQL 以识别数据库名。' >&2
-        return 1
-      fi
-      ;;
-    *)
-      return 0
+  # 从 ZIP64 中央目录读取 64 位大小，在开始解压前检查成员数量和预算。
+  if ! header=$(sql_zip -Z -h "$archive_path") \
+    || ! entry_count=$(awk '/number of entries: [0-9]+$/ {print $NF}' <<< "$header"); then
+    echo 'Microi：错误：无法读取数据库 ZIP 目录，请核查文件完整性及 unzip 的 ZIP64 支持。' >&2
+    return 1
+  fi
+  if [ "$entry_count" != 1 ]; then
+    echo 'Microi：错误：ZIP 内必须且只能有一个 .sql 文件。' >&2
+    return 1
+  fi
+  if ! listing=$(sql_zip -Z -l "$archive_path") \
+    || ! read -r mode SQL_UNCOMPRESSED_BYTES < <(awk 'NR == 3 {print $1, $4}' <<< "$listing") \
+    || ! SQL_ARCHIVE_ENTRY=$(sql_zip -Z1 "$archive_path"); then
+    echo 'Microi：错误：无法读取 ZIP 内的 SQL 文件信息。' >&2
+    return 1
+  fi
+  if ! [[ "$mode" =~ ^[-?][rwxstSTadhl-]{4,10}$ && "$SQL_UNCOMPRESSED_BYTES" =~ ^[1-9][0-9]{0,17}$ ]] \
+    || [[ "$SQL_ARCHIVE_ENTRY" == *$'\n'* || "$SQL_ARCHIVE_ENTRY" != *.[sS][qQ][lL] ]]; then
+    echo 'Microi：错误：ZIP 内必须是一个非空的普通 .sql 文件。' >&2
+    return 1
+  fi
+  case "/$SQL_ARCHIVE_ENTRY" in
+    //*|/[[:alpha:]]:*|*\\*|*/../*|*/./*|*//*)
+      echo 'Microi：错误：ZIP 内 SQL 名称包含不安全路径。' >&2
+      return 1
       ;;
   esac
-
-  candidates=$(printf '%s\n' "${candidates}" | awk -v database_type="${database_type}" '
-    {
-      name=$0
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", name)
-      if (name == "") next
-      normalized=tolower(name)
-      if (database_type == "MySql" \
-        && (normalized == "mysql" || normalized == "information_schema" \
-          || normalized == "performance_schema" || normalized == "sys")) next
-      if ((database_type == "SqlServer" || database_type == "SqlServer9") \
-        && (normalized == "master" || normalized == "tempdb" \
-          || normalized == "model" || normalized == "msdb")) next
-      if (database_type == "PostgreSql" \
-        && (normalized == "postgres" || normalized == "template0" \
-          || normalized == "template1")) next
-      if (!seen[normalized]++) print name
-    }
-  ')
-
-  while IFS= read -r candidate; do
-    [ -n "${candidate}" ] || continue
-    if ! microi_database_name_is_safe "${candidate}"; then
-      echo "Microi：错误：SQL 中识别到不安全的数据库名，无法自动还原。" >&2
-      return 1
-    fi
-    SQL_DETECTED_DATABASE_NAME="${candidate}"
-    candidate_count=$((candidate_count + 1))
-  done <<< "${candidates}"
-
-  if [ "${candidate_count}" -gt 1 ]; then
-    echo "Microi：错误：SQL 中识别到多个不同的业务数据库名，无法安全确定唯一还原目标：" >&2
-    while IFS= read -r candidate; do
-      [ -n "${candidate}" ] && printf '  - %s\n' "${candidate}" >&2
-    done <<< "${candidates}"
-    SQL_DETECTED_DATABASE_NAME=""
-    return 1
-  fi
 }
 
+stage_database_sql() {
+  local archive="$1" staged_file="$2" staging_dir="$3" same_disk_as_database="${4:-0}"
+  local source_fd archive_path staging_kib copy_count=1
+  if ! [ -f "$archive" ] || ! exec {source_fd}< "$archive"; then
+    echo "Microi：错误：无法打开数据库 ZIP：$archive" >&2
+    return 1
+  fi
+  archive_path="/proc/self/fd/$source_fd"
+  if ! validate_sql_zip_archive "$archive_path"; then
+    exec {source_fd}<&-
+    return 1
+  fi
+  case "${DATABASE_TYPE:-}" in SqlServer|SqlServer9) copy_count=2 ;; esac
+
+  staging_kib=$(( (SQL_UNCOMPRESSED_BYTES * copy_count + 1023) / 1024 + 1024 * 1024 ))
+  if [ "$same_disk_as_database" = 1 ]; then
+    staging_kib=$((staging_kib + (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024))
+  fi
+  if ! microi_check_disk_space "$staging_dir" "$staging_kib"; then
+    exec {source_fd}<&-
+    return 1
+  fi
+
+  # 只解压一次，解包器核验 CRC；固定目标文件名，不用源文件名作 glob 或写入路径。
+  echo "Microi：正在校验并解压数据库 SQL（约 $(((SQL_UNCOMPRESSED_BYTES + 1048575) / 1048576)) MiB）..."
+  if ! (set -o pipefail; sql_zip -P '' -p "$archive_path" | head -c "$((SQL_UNCOMPRESSED_BYTES + 1))" > "$staged_file") \
+    || [ "$(stat -c %s -- "$staged_file")" != "$SQL_UNCOMPRESSED_BYTES" ]; then
+    exec {source_fd}<&-
+    echo 'Microi：错误：数据库 ZIP 损坏、加密、无法解出声明大小或目标磁盘写入失败。未导入此 SQL。' >&2
+    return 1
+  fi
+  exec {source_fd}<&-
+}
+
+detect_sql_database_name_from_file() {
+  local sql_file="$1" database_type="$2" candidates status
+  local -a patterns
+  SQL_DETECTED_DATABASE_NAME=''
+
+  case "$database_type" in
+    MySql)
+      patterns=(
+        -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;.*$/\1/Ip'
+        -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE([[:space:]]+IF[[:space:]]+NOT[[:space:]]+EXISTS)?[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\2/Ip'
+        -e 's/^[[:space:]]*(--|#|\/\*)?[[:space:]]*Source[[:space:]]+(Database|Schema)[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\3/Ip'
+        -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'
+        -e 's/^[[:space:]]*--[[:space:]]*Dumping[[:space:]]+database[[:space:]]+structure[[:space:]]+for[[:space:]]+([A-Za-z0-9_$-]+).*$/\1/Ip'
+      )
+      ;;
+    SqlServer|SqlServer9)
+      patterns=(
+        -e 's/^[[:space:]]*USE[[:space:]]+([A-Za-z0-9_$-]+)[[:space:]]*;?[[:space:]]*$/\1/Ip'
+        -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip'
+        -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'
+      )
+      ;;
+    PostgreSql)
+      patterns=(
+        -e 's/^[[:space:]]*\\(connect|c)[[:space:]]+(-reuse-previous=on[[:space:]]+)?([A-Za-z0-9_$-]+).*$/\3/Ip'
+        -e 's/^[[:space:]]*CREATE[[:space:]]+DATABASE[[:space:]]+([A-Za-z0-9_$-]+)([[:space:];].*)?$/\1/Ip'
+        -e 's/^[[:space:]]*--.*Database[[:space:]]*:[[:space:]]*([A-Za-z0-9_$-]+).*$/\1/Ip'
+      )
+      ;;
+    *) return 0 ;;
+  esac
+
+  # 大包可能包含数百万条 INSERT，只送相关行进入库名匹配。保留前两个不同候选即可判断冲突。
+  if ! candidates=$(
+    set -o pipefail
+    {
+      status=0
+      LC_ALL=C grep -aiE '^[[:space:]]*(USE[[:space:]]|CREATE[[:space:]]+DATABASE[[:space:]]|--|#|/\*|Source[[:space:]]|\\(connect|c)[[:space:]])' -- "$sql_file" || status=$?
+      [ "$status" -le 1 ]
+    } | LC_ALL=C tr -d '\r`"[]' | LC_ALL=C sed -nE "${patterns[@]}" | LC_ALL=C awk -v database_type="$database_type" '
+      {
+        name=$0
+        key=tolower(name)
+        if (database_type=="MySql" && key ~ /^(mysql|information_schema|performance_schema|sys)$/) next
+        if (database_type ~ /^SqlServer/ && key ~ /^(master|tempdb|model|msdb)$/) next
+        if (database_type=="PostgreSql" && key ~ /^(postgres|template0|template1)$/) next
+        if (count<2 && (!count || key!=first)) { if (!count) first=key; print name; count++ }
+      }'
+  ); then
+    echo 'Microi：错误：读取 SQL 以识别数据库名失败。' >&2
+    return 1
+  fi
+  if [[ "$candidates" == *$'\n'* ]]; then
+    printf 'Microi：错误：SQL 中有多个不同的业务数据库名，无法安全确定唯一还原目标：\n%s\n' "$candidates" >&2
+    return 1
+  fi
+  if [ -n "$candidates" ] && ! microi_database_name_is_safe "$candidates"; then
+    echo 'Microi：错误：SQL 中识别到不安全的数据库名，无法自动还原。' >&2
+    return 1
+  fi
+  SQL_DETECTED_DATABASE_NAME="$candidates"
+}
+
+verify_mysql_restore_target_empty() {
+  local summary
+  if ! summary=$(run_mysql_client 0 --batch --skip-column-names -e "
+SELECT (SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='${DATABASE_NAME}'),
+       (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${DATABASE_NAME}')
+     + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='${DATABASE_NAME}')
+     + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='${DATABASE_NAME}');"); then
+    echo 'Microi：错误：无法检查 MySQL 目标数据库，尚未开始恢复。' >&2
+    return 1
+  fi
+  summary=${summary//$'\r'/}
+  case "$summary" in
+    $'0\t0'|$'1\t0') MYSQL_TARGET_DATABASE_EXISTS="${summary:0:1}" ;;
+    *)
+      echo "Microi：错误：MySQL 目标数据库 ${DATABASE_NAME} 含已有对象或无法验证为空，已停止恢复。" >&2
+      return 1
+      ;;
+  esac
+}
+
+emit_mysql_import_preamble() {
+  # SQL 兼容和传输等待仅作用于恢复会话；托管库可省掉大批恢复产生的 binlog。
+  printf "SET SESSION innodb_strict_mode=OFF; SET SESSION sql_mode='NO_ENGINE_SUBSTITUTION';\n"
+  if [ "$DATABASE_SERVICE_MODE" = managed ]; then
+    printf 'SET SESSION sql_log_bin=0;\n'
+  fi
+  printf 'SET SESSION net_read_timeout=600; SET SESSION net_write_timeout=600; SET autocommit=0;\n'
+}
+
+restore_mysql_dump() (
+  set -o pipefail
+  local sql_file="$1" view_marker view_offset='' grep_status=0
+  local -a mysql_options=(--binary-mode=1 --quick --max-allowed-packet=512M)
+  view_marker=$(LC_ALL=C grep -a -b -m 1 '^-- View structure' -- "$sql_file") || grep_status=$?
+  if [ "$grep_status" -gt 1 ]; then
+    echo 'Microi：错误：无法读取待导入的 SQL 文件。' >&2
+    return 1
+  fi
+  if [ "$grep_status" = 0 ]; then view_offset=${view_marker%%:*}; fi
+
+  # 源文件读取失败时不发送 COMMIT。Navicat 视图依赖仍先播种、再严格复验。
+  if ! {
+    emit_mysql_import_preamble &&
+      { if [ -n "$view_offset" ]; then head -c "$view_offset" -- "$sql_file"; else cat -- "$sql_file"; fi; } \
+        | LC_ALL=C sed '/^[[:space:]]*SET[[:space:]]\+AUTOCOMMIT[[:space:]]*=/Id' &&
+      printf '\nCOMMIT;\n'
+  } | run_mysql_client 1 "${mysql_options[@]}"; then
+    echo 'Microi：错误：MySQL 表或数据导入失败，已停止后续安装。' >&2
+    return 1
+  fi
+  if [ -z "$view_offset" ]; then return 0; fi
+
+  local -a view_options=("${mysql_options[@]}" --force)
+  if ! {
+    emit_mysql_import_preamble && tail -c "+$((view_offset + 1))" -- "$sql_file" && printf '\nCOMMIT;\n'
+  } | run_mysql_client 1 "${view_options[@]}" > "$SQL_TMP_DIR/view-seed.log" 2>&1 \
+    || ! {
+      emit_mysql_import_preamble && tail -c "+$((view_offset + 1))" -- "$sql_file" && printf '\nCOMMIT;\n'
+    } | run_mysql_client 1 "${mysql_options[@]}"; then
+    echo 'Microi：错误：MySQL 视图导入或严格复验失败，已停止后续安装。' >&2
+    if [ -s "$SQL_TMP_DIR/view-seed.log" ]; then tail -n 30 "$SQL_TMP_DIR/view-seed.log" >&2; fi
+    return 1
+  fi
+)
+# MICROI_DATABASE_RESTORE_GENERATED_END
 detect_physical_cpu_cores() {
   local cores="${MICROI_HOST_PHYSICAL_CORES_OVERRIDE:-}"
   if [[ "${cores}" =~ ^[1-9][0-9]*$ ]]; then
@@ -4921,12 +4180,14 @@ fi
 
 # 自动化验收入口：不读取交互、不访问网络、不修改 Docker。
 if [ "${MICROI_INSTALL_VALIDATE_SQL_ZIP_ONLY:-0}" = "1" ]; then
-  validate_sql_zip_archive "${MICROI_SQL_ZIP_PATH:?MICROI_SQL_ZIP_PATH is required}"
+  DATABASE_TYPE="${MICROI_SQL_DATABASE_TYPE:-}"
+  SQL_TMP_DIR=$(mktemp -d /tmp/microi_database_check.XXXXXXXX)
+  SQL_FILE="$SQL_TMP_DIR/microi-database-init.sql"
+  stage_database_sql "${MICROI_SQL_ZIP_PATH:?MICROI_SQL_ZIP_PATH is required}" "$SQL_FILE" "$SQL_TMP_DIR"
   echo "SQL_ARCHIVE_ENTRY=${SQL_ARCHIVE_ENTRY}"
   echo "SQL_UNCOMPRESSED_BYTES=${SQL_UNCOMPRESSED_BYTES}"
   if [ -n "${MICROI_SQL_DATABASE_TYPE:-}" ]; then
-    detect_sql_database_name_from_archive \
-      "${MICROI_SQL_ZIP_PATH}" "${SQL_ARCHIVE_ENTRY}" "${MICROI_SQL_DATABASE_TYPE}"
+    detect_sql_database_name_from_file "$SQL_FILE" "$DATABASE_TYPE"
     echo "SQL_DETECTED_DATABASE_NAME=${SQL_DETECTED_DATABASE_NAME}"
   fi
   exit 0
@@ -5603,8 +4864,12 @@ else
   echo "Microi：Docker Compose 安装成功: $(docker compose version --short 2>/dev/null || docker compose version) ✓"
 fi
 
-# 磁盘保护必须先于应用镜像拉取/编排；既有策略、数据卷和服务保持原样。
-microi_install_disk_guard
+# 在线核心安装复用已运行的维护服务；离线包已有工具时仍保持原来的后台维护能力。
+if [ "$MICROI_DISK_GUARD_REQUIRED" = 1 ]; then
+  microi_install_disk_guard
+elif ! microi_disk_guard_active; then
+  echo 'Microi：核心安装使用宿主磁盘容量预检。定时镜像回收由独立运维服务提供。'
+fi
 microi_disk_enroll_existing
 
 # === 创建或校验 Microi 共享内网；固定网段仅为可选项 ===
@@ -5756,8 +5021,9 @@ install_deps() {
 }
 install_deps
 
-# 在开始拉取镜像和创建数据库前完成自定义包的完整安全校验。
-SQL_REQUIRED_FREE_MB=2048
+# 在开始拉取镜像和创建数据库前校验并解压一次；数据库名和恢复都使用这一份私有 SQL。
+SQL_DATABASE_REQUIRED_KIB=$((2 * 1024 * 1024))
+microi_check_disk_space /home "$SQL_DATABASE_REQUIRED_KIB"
 DATABASE_NAME="${OS_CLIENT}"
 DATABASE_NAME_SOURCE='OsClient 回退'
 if [ "${DATABASE_TYPE}" = 'DaMeng' ]; then
@@ -5765,16 +5031,20 @@ if [ "${DATABASE_TYPE}" = 'DaMeng' ]; then
   DATABASE_NAME_SOURCE='达梦固定 Schema'
 fi
 if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
-  validate_sql_zip_archive "${SQL_CUSTOM_ZIP_PATH}"
-  detect_sql_database_name_from_archive \
-    "${SQL_CUSTOM_ZIP_PATH}" "${SQL_ARCHIVE_ENTRY}" "${DATABASE_TYPE}"
+  INSTALL_CURRENT_STAGE="步骤2/11 校验并暂存自定义数据库包"
+  SQL_TMP_DIR=$(mktemp -d "/home/.microi_database_${DATABASE_ENGINE_KEY}.XXXXXXXX")
+  SQL_FILE="$SQL_TMP_DIR/microi-database-init.sql"
+  SQL_STAGING_SHARES_DATA_DISK=0
+  if [ "${DATABASE_SERVICE_MODE}" = managed ]; then SQL_STAGING_SHARES_DATA_DISK=1; fi
+  stage_database_sql "$SQL_CUSTOM_ZIP_PATH" "$SQL_FILE" "$SQL_TMP_DIR" "$SQL_STAGING_SHARES_DATA_DISK"
+  detect_sql_database_name_from_file "$SQL_FILE" "$DATABASE_TYPE"
   if [ -n "${SQL_DETECTED_DATABASE_NAME}" ]; then
     DATABASE_NAME="${SQL_DETECTED_DATABASE_NAME}"
     DATABASE_NAME_SOURCE='SQL 显式建库/切库信息'
   fi
-  SQL_REQUIRED_FREE_MB=$(((SQL_UNCOMPRESSED_BYTES * 3 + 1048575) / 1048576 + 1024))
-  [ "${SQL_REQUIRED_FREE_MB}" -lt 2048 ] && SQL_REQUIRED_FREE_MB=2048
-  echo "Microi：数据库包校验通过：${SQL_ARCHIVE_ENTRY}，解压后约 $(((SQL_UNCOMPRESSED_BYTES + 1048575) / 1048576))MB ✓"
+  SQL_DATABASE_REQUIRED_KIB=$(( (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024 + 1024 * 1024 ))
+  if [ "$SQL_DATABASE_REQUIRED_KIB" -lt 2097152 ]; then SQL_DATABASE_REQUIRED_KIB=2097152; fi
+  echo "Microi：数据库包已通过校验：${SQL_ARCHIVE_ENTRY}，SQL ${SQL_UNCOMPRESSED_BYTES} 字节 ✓"
 fi
 if ! microi_database_name_is_safe "${DATABASE_NAME}"; then
   echo "Microi：错误：最终数据库名不安全：${DATABASE_NAME}"
@@ -5784,24 +5054,6 @@ echo "Microi：本次还原目标数据库：${DATABASE_NAME}（来源：${DATAB
 
 echo ''
 echo '[步骤2/11] Docker 环境就绪 ✓'
-
-# === 磁盘空间预检 ===
-echo ''
-echo 'Microi：检查磁盘可用空间...'
-ROOT_AVAIL_KB=$(df -P /home 2>/dev/null | tail -1 | awk '{print $4}' || echo "0")
-if [ -z "${ROOT_AVAIL_KB}" ]; then
-  ROOT_AVAIL_KB=0
-fi
-ROOT_AVAIL_MB=$((ROOT_AVAIL_KB / 1024))
-echo "Microi：/home 分区可用空间: ${ROOT_AVAIL_MB}MB"
-if [ ${ROOT_AVAIL_MB} -lt 2048 ]; then
-  echo "Microi：错误：磁盘可用空间不足（当前 ${ROOT_AVAIL_MB}MB，至少需要 2048MB）。"
-  exit 1
-elif [ ${ROOT_AVAIL_MB} -lt ${SQL_REQUIRED_FREE_MB} ]; then
-  echo "Microi：错误：自定义数据库包较大，当前可用 ${ROOT_AVAIL_MB}MB，至少需要 ${SQL_REQUIRED_FREE_MB}MB。"
-  echo 'Microi：所需空间按 SQL 解压大小、导入膨胀和 1GB 安全余量计算。'
-  exit 1
-fi
 
 # ============================================================
 # 步骤3：端口分配与占用检测
@@ -5836,7 +5088,7 @@ generate_uuid() {
 generate_random_data_dir() {
   local container_name="$1"
   local dir="/home/data-${container_name}-$(openssl rand -hex 4)"
-  if ! mkdir -p "${dir}"; then
+  if ! mkdir -- "${dir}"; then
     echo "Microi：错误：无法创建数据目录 ${dir}，请核对宿主机文件系统是否只读或空间是否充足。" >&2
     return 1
   fi
@@ -6468,7 +5720,6 @@ SHOW GRANTS FOR CURRENT_USER();"
   echo 'Microi：MySQL root 密码、Docker 网络连接、跨库建表/建库、创建帐号及授权权限检查通过 ✓'
 }
 
-MYSQL_EXTERNAL_TARGET_DATABASE_EXISTS=0
 MYSQL_DETECTED_SERVER_VERSION=""
 if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
   DATABASE_DIR=""
@@ -6508,7 +5759,6 @@ if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
   fi
   MYSQL_SCHEMA_EXISTS=$(printf '%s' "${MYSQL_SCHEMA_EXISTS}" | tr -d '[:space:]')
   if [ "${MYSQL_SCHEMA_EXISTS}" = '1' ]; then
-    MYSQL_EXTERNAL_TARGET_DATABASE_EXISTS=1
     if ! MYSQL_TARGET_OBJECT_COUNT=$(run_mysql_client 0 --batch --skip-column-names -e \
       "SELECT (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${DATABASE_NAME}') + (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='${DATABASE_NAME}') + (SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='${DATABASE_NAME}');" 2>&1); then
       echo 'Microi：错误：无法检查已有 MySQL 目标数据库中的对象数量。'
@@ -6536,21 +5786,8 @@ if [ "${DATABASE_SERVICE_MODE}" = 'external' ]; then
 else
 DATABASE_DIR="${COMPOSE_BASE_DIR}/microi-install-database"
 
-# 检查数据库数据盘空间；大 SQL 包按解压大小动态提高门槛。
-DATABASE_DATA_MOUNT=$(df -P "${DATABASE_DATA_DIR%/*}" 2>/dev/null | tail -1 | awk '{print $4}')
-if [ -n "${DATABASE_DATA_MOUNT}" ]; then
-  DISK_AVAIL_MB=$((DATABASE_DATA_MOUNT / 1024))
-  echo "Microi：数据库数据目录所在磁盘可用空间: ${DISK_AVAIL_MB}MB"
-  if [ ${DISK_AVAIL_MB} -lt ${SQL_REQUIRED_FREE_MB} ]; then
-    echo "Microi：错误：数据库数据盘可用空间不足（当前 ${DISK_AVAIL_MB}MB，至少需要 ${SQL_REQUIRED_FREE_MB}MB）。"
-    exit 1
-  fi
-else
-  echo 'Microi：警告：无法检测磁盘可用空间，继续安装...'
-fi
-
-rm -rf "${DATABASE_DATA_DIR}"
-mkdir -p "${DATABASE_DATA_DIR}"
+# 数据目录由本次安装独占创建。暂存已完成，此处只预算数据库自身的落盘空间。
+microi_check_disk_space "$DATABASE_DATA_DIR" "$SQL_DATABASE_REQUIRED_KIB"
 sudo chown -R "${DATABASE_DATA_OWNER}" "${DATABASE_DATA_DIR}"
 sudo chmod 770 "${DATABASE_DATA_DIR}"
 mkdir -p "${DATABASE_DIR}"
@@ -7199,117 +6436,28 @@ if { [ "${DATABASE_CHOICE}" = "1" ] || [ "${DATABASE_CHOICE}" = "2" ]; } \
   verify_mysql_admin_permissions || exit 1
 fi
 
-# 获取、复核并安全展开数据库包。自定义原文件只读使用，清理时绝不删除。
+# 标准包在此下载；自定义包在创建数据库之前已校验、暂存并识别目标库。
 INSTALL_CURRENT_STAGE="步骤6/11 获取并校验 ${DATABASE_DISPLAY_NAME} 初始化包"
-SQL_ZIP_IS_TEMP=0
-SQL_TMP_DIR=$(mktemp -d "/tmp/microi_database_${DATABASE_ENGINE_KEY}.XXXXXX")
-SQL_FILE="${SQL_TMP_DIR}/microi-database-init.sql"
-
-if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
-  SQL_ZIP_FILE="${SQL_CUSTOM_ZIP_PATH}"
-  echo "Microi：读取自定义数据库包：${SQL_ZIP_FILE}"
-else
-  SQL_ZIP_FILE=$(mktemp "/tmp/${SQL_ZIP_FILE_NAME}.XXXXXX")
-  SQL_ZIP_IS_TEMP=1
+if [ "${SQL_SOURCE_MODE}" = official ]; then
+  SQL_TMP_DIR=$(mktemp -d "/tmp/microi_database_${DATABASE_ENGINE_KEY}.XXXXXXXX")
+  SQL_FILE="$SQL_TMP_DIR/microi-database-init.sql"
+  SQL_ZIP_FILE="$SQL_TMP_DIR/database.zip"
   download_official_database_package "${SQL_ZIP_FILE}"
-fi
-
-# 二次校验可防止预检后文件被替换；unzip -p 输出到固定文件名，不信任 ZIP 内路径。
-validate_sql_zip_archive "${SQL_ZIP_FILE}"
-if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
-  detect_sql_database_name_from_archive \
-    "${SQL_ZIP_FILE}" "${SQL_ARCHIVE_ENTRY}" "${DATABASE_TYPE}"
-  SQL_RECHECK_DATABASE_NAME="${SQL_DETECTED_DATABASE_NAME:-${OS_CLIENT}}"
-  if [ "${DATABASE_TYPE}" = 'DaMeng' ]; then
-    SQL_RECHECK_DATABASE_NAME='SYSDBA'
-  fi
-  if [ "${SQL_RECHECK_DATABASE_NAME}" != "${DATABASE_NAME}" ]; then
-    echo 'Microi：错误：数据库包在预检后发生变化，二次识别的数据库名不一致。'
-    exit 1
-  fi
-fi
-if ! unzip -p "${SQL_ZIP_FILE}" "${SQL_ARCHIVE_ENTRY}" > "${SQL_FILE}"; then
-  echo 'Microi：错误：数据库 SQL 解压失败。'
-  exit 1
-fi
-SQL_EXTRACTED_BYTES=$(wc -c < "${SQL_FILE}" | tr -d ' ')
-if [ "${SQL_EXTRACTED_BYTES}" != "${SQL_UNCOMPRESSED_BYTES}" ]; then
-  echo "Microi：错误：SQL 解压后大小不一致（期望 ${SQL_UNCOMPRESSED_BYTES}，实际 ${SQL_EXTRACTED_BYTES}）。"
-  exit 1
+  stage_database_sql "$SQL_ZIP_FILE" "$SQL_FILE" "$SQL_TMP_DIR"
 fi
 
 normalize_sqlserver_nullable_unique_indexes
 
-echo "Microi：还原 ${DATABASE_DISPLAY_NAME} 数据库（${SQL_ARCHIVE_ENTRY}，可能需要几分钟）..."
+echo "Microi：还原 ${DATABASE_DISPLAY_NAME} 数据库（${SQL_ARCHIVE_ENTRY}）。大型数据库需等待导入完成..."
 INSTALL_CURRENT_STAGE="步骤6/11 还原 ${DATABASE_DISPLAY_NAME} 数据库"
 restore_database_sql() {
 case "${DATABASE_CHOICE}" in
   1|2)
-    if [ "${DATABASE_SERVICE_MODE}" = 'managed' ] \
-      || [ "${MYSQL_EXTERNAL_TARGET_DATABASE_EXISTS}" != '1' ]; then
-      run_mysql_client 0 -e "CREATE DATABASE IF NOT EXISTS \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    verify_mysql_restore_target_empty || return 1
+    if [ "$MYSQL_TARGET_DATABASE_EXISTS" = 0 ]; then
+      run_mysql_client 0 -e "CREATE DATABASE \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1
     fi
-    # 仅本次恢复会话关闭 InnoDB 严格建表校验，兼容来源库中已存在的超宽 Dynamic 表；
-    # 同时关闭本会话 binlog 并按事务批量提交，避免几十万条单行 INSERT 每条 fsync。
-    # 不修改 global 配置，平台恢复完成后的所有新连接仍保持 MySQL 默认严格和安全落盘行为。
-    emit_mysql_import_preamble() {
-      if [ "${DATABASE_SERVICE_MODE}" = 'managed' ]; then
-        printf "SET SESSION innodb_strict_mode=OFF; SET SESSION sql_mode='NO_ENGINE_SUBSTITUTION'; SET SESSION sql_log_bin=0; SET autocommit=0;\n"
-      else
-        printf "SET SESSION innodb_strict_mode=OFF; SET SESSION sql_mode='NO_ENGINE_SUBSTITUTION'; SET autocommit=0;\n"
-      fi
-    }
-    run_mysql_import_stream() {
-      run_mysql_client 1 --binary-mode=1
-    }
-    set +e
-    if grep -q '^-- View structure' "${SQL_FILE}"; then
-      # Navicat 可能把依赖视图排在被依赖视图之前。先严格导入表和数据，再用一次
-      # --force 播种全部视图，最后严格重放视图段确认不存在真实 SQL 错误。
-      {
-        emit_mysql_import_preamble
-        sed -e '/^-- View structure/,$d' -e '/^[[:space:]]*SET[[:space:]]\+AUTOCOMMIT[[:space:]]*=/Id' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_import_stream
-      MYSQL_MAIN_PIPE_STATUSES=("${PIPESTATUS[@]}")
-
-      {
-        emit_mysql_import_preamble
-        sed -n '/^-- View structure/,$p' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_client 1 --force --binary-mode=1 > "${SQL_TMP_DIR}/view-seed.log" 2>&1
-      MYSQL_VIEW_SEED_PIPE_STATUSES=("${PIPESTATUS[@]}")
-
-      {
-        emit_mysql_import_preamble
-        sed -n '/^-- View structure/,$p' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_import_stream
-      MYSQL_VIEW_VERIFY_PIPE_STATUSES=("${PIPESTATUS[@]}")
-      MYSQL_IMPORT_FAILED=0
-      if [ "${MYSQL_MAIN_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_MAIN_PIPE_STATUSES[1]:-1}" -ne 0 ] \
-        || [ "${MYSQL_VIEW_SEED_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_VIEW_SEED_PIPE_STATUSES[1]:-1}" -ne 0 ] \
-        || [ "${MYSQL_VIEW_VERIFY_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_VIEW_VERIFY_PIPE_STATUSES[1]:-1}" -ne 0 ]; then
-        MYSQL_IMPORT_FAILED=1
-      fi
-    else
-      {
-        emit_mysql_import_preamble
-        sed '/^[[:space:]]*SET[[:space:]]\+AUTOCOMMIT[[:space:]]*=/Id' "${SQL_FILE}"
-        printf '\nCOMMIT;\n'
-      } | run_mysql_import_stream
-      MYSQL_IMPORT_PIPE_STATUSES=("${PIPESTATUS[@]}")
-      MYSQL_IMPORT_FAILED=0
-      if [ "${MYSQL_IMPORT_PIPE_STATUSES[0]:-1}" -ne 0 ] || [ "${MYSQL_IMPORT_PIPE_STATUSES[1]:-1}" -ne 0 ]; then
-        MYSQL_IMPORT_FAILED=1
-      fi
-    fi
-    set -e
-    if [ "${MYSQL_IMPORT_FAILED:-1}" -ne 0 ]; then
-      echo 'Microi：错误：MySQL 数据库导入失败，已停止后续安装。'
-      if [ -s "${SQL_TMP_DIR}/view-seed.log" ]; then tail -n 30 "${SQL_TMP_DIR}/view-seed.log"; fi
-      exit 1
-    fi
+    restore_mysql_dump "$SQL_FILE"
     ;;
   3)
     docker exec -i "${DATABASE_CONTAINER_NAME}" "${SQLCMD_PATH}" -S localhost -U sa -P "${DATABASE_PASSWORD}" -C -b -Q "DECLARE @major int = TRY_CONVERT(int, SERVERPROPERTY('ProductMajorVersion')); IF @major < 13 THROW 50000, 'Microi requires SQL Server 2016 or later', 1; DECLARE @compat int = CASE WHEN @major >= 16 THEN 160 WHEN @major = 15 THEN 150 WHEN @major = 14 THEN 140 ELSE 130 END; IF DB_ID(N'${DATABASE_NAME}') IS NULL EXEC(N'CREATE DATABASE [${DATABASE_NAME}] COLLATE Chinese_PRC_CI_AS'); DECLARE @compatSql nvarchar(4000) = N'ALTER DATABASE [${DATABASE_NAME}] SET COMPATIBILITY_LEVEL = ' + CONVERT(nvarchar(3), @compat); EXEC sys.sp_executesql @compatSql; SELECT @major AS ProductMajorVersion, @compat AS CompatibilityLevel;"
@@ -8269,6 +7417,7 @@ if [ "${APP_API_PULL_POLICY}" = "never" ] || [ "${APP_CLIENT_PULL_POLICY}" = "ne
   echo 'Microi：检测到安装验收镜像覆盖；被覆盖的镜像仅使用本机指定版本，不访问远端仓库。'
 fi
 
+APP_API_DISK_LOG_VOLUME=$(microi_disk_audit_mount) || exit 1
 mkdir -p "${APP_DIR}"
 cat > "${APP_DIR}/docker-compose.yml" <<EOF
 services:
@@ -8307,6 +7456,7 @@ ${APP_API_EXTRA_HOSTS}
     volumes:
       - /etc/localtime:/etc/localtime
       - /usr/share/fonts:/usr/share/fonts
+${APP_API_DISK_LOG_VOLUME}
     logging:
       driver: "json-file"
       options:

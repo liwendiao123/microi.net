@@ -69,45 +69,35 @@ export default {
             return self.DiyTableModel.Tabs;
         },
         HideFormTab(tabName) {
-            var self = this;
-            self.DiyTableModel.Tabs.forEach((tab) => {
-                if (tab.Name == tabName || tab.Id == tabName) {
-                    tab.Display = false;
-                }
-            });
-            self.FormTabs.forEach((tab) => {
-                if (tab.Name == tabName || tab.Id == tabName) {
-                    tab.Display = false;
-                }
-            });
+            this.SetFormTabDisplay(tabName, false);
         },
         ShowFormTab(tabName) {
-            var self = this;
-            self.DiyTableModel.Tabs.forEach((tab) => {
-                if (tab.Name == tabName || tab.Id == tabName) {
-                    tab.Display = true;
-                }
-            });
+            this.SetFormTabDisplay(tabName, true);
+        },
+        SetFormTabDisplay(tabName, display) {
+            // FixedTabs 与表元数据可能是不同对象，显隐须与实际渲染的页签同步。
+            for (const tab of new Set([...(this.DiyTableModel.Tabs || []), ...this.FormTabs])) {
+                if (tab.Name == tabName || tab.Id == tabName) tab.Display = display;
+            }
+            if (this.FormTabs.some(tab => tab.Display !== false && (tab.Id || tab.Name) === this.FieldActiveTab)) return;
+            const index = this.FormTabs.findIndex(tab => tab.Display !== false);
+            const next = this.FormTabs[index];
+            this.tabClickField({ name: next?.Id || next?.Name || "", index: Math.max(index, 0) });
         },
         ClickFormTab(tabName) {
-            var self = this;
-            self.DiyTableModel.Tabs.forEach((tab) => {
-                if (tab.Name == tabName || tab.Id == tabName) {
-                    var tabKey = tab.Id || tab.Name;
-                    self.FieldActiveTab = tabKey;
-                    self.QueueTabRender(tabKey);
-                }
-            });
+            const index = this.FormTabs.findIndex(tab => tab.Display !== false && (tab.Name == tabName || tab.Id == tabName));
+            const tab = this.FormTabs[index];
+            if (tab) this.tabClickField({ name: tab.Id || tab.Name, index });
         },
         tabClickField(tab) {
             var self = this;
             // 修复：Element Plus el-tabs 的 tab 对象结构为 { props: { name, label }, index, ... }
-            var tabKey = tab.props?.name || tab.name || tab.Id;
+            var tabKey = tab.props?.name || tab.name || tab.Id || "";
             this.FieldActiveTab = tabKey; //切换索引
             this.currentTabIndex = tab.index; //当前索引lisaisai
 
             // 首次访问时先单独提交 Tab 选中态，再挂载重型表单内容，避免一次渲染阻塞点击反馈。
-            self.QueueTabRender(tabKey);
+            if (tabKey) self.QueueTabRender(tabKey);
         },
         QueueTabRender(tabKey) {
             if (!tabKey) return;

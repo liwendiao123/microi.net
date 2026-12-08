@@ -41,7 +41,16 @@ function stateBackend() {
                         ClientSecret: secretValue }],
                 Token: secretValue,
             } }),
+        getDbSchema: async () => ({ Code: 1, Msg: '', Data: { Tables: [{ Id: 'config-table', Name: 'Sys_Config',
+                        _Fields: ['IdentityVerificationEnabled', 'ExternalLoginEnabled', 'DingTalkAppKey', 'DingTalkLoginEnabled',
+                            'DisableLoginDingTalk', 'FeishuAppId', 'FeishuLoginEnabled', 'DisableLoginFeishu'].map(Name => ({ Name })),
+                    }] } }),
         administerTableData: async (input) => {
+            if (input.tableName === 'sys_apiengine') {
+                assert.equal(input.operation, 'query');
+                return { Code: 1, Data: { Total: 1, Data: [{ ApiEngineKey: 'platform-external-login-binding',
+                                Version: 'v1.2.1', IsEnable: 1, AllowAnonymous: 0, StopHttp: 1, Lock: 1 }] } };
+            }
             if (input.operation === 'update') {
                 writes.push(input);
                 Object.assign(state, input.row);
@@ -91,6 +100,130 @@ test('企业微信只读盘点按租户权威 ApiBase 生成回调，并过滤�
         assert.doesNotMatch(text, /fixture-secret-must-not-appear|SecretCipher|ConfigValue/);
         assert.equal(fixture.writes.length, 0);
     });
+});
+test('钉钉和飞书盘点使用独立的公开应用字段、固定回调与私密 Secret', async () => {
+    const fixture = stateBackend();
+    fixture.backend.readLoginCapabilities = async () => ({
+        Code: 1, Msg: '', Data: { ExternalLoginEnabled: false,
+            ExternalProviders: [{ Key: 'DingTalk', Enabled: false, Configured: false, Available: false }] },
+    });
+    await session(fixture.backend, async (call) => {
+        for (const [method, appField, advertised] of [
+            ['DingTalk', 'DingTalkAppKey', true],
+            ['Feishu', 'FeishuAppId', false],
+        ]) {
+            const url = `https://api.example.test/gateway/api/ExternalLogin/Callback?OsClient=tenant-one&Provider=${method}`;
+            const { payload, text } = await call('microi_get_login_configuration', { method, expectedCallbackUrl: url });
+            const guide = payload.Methods[0];
+            assert.ok(guide.Settings.includes(appField));
+            assert.ok(guide.Settings.includes(`DisableLogin${method}`));
+            assert.deepEqual(guide.PrivateSettings, []);
+            assert.deepEqual(guide.SecretKeys, [`Login.${method}.ClientSecret`]);
+            assert.equal(guide.Current.CallbackUrl, url);
+            assert.equal(guide.Current.ExpectedCallbackMatches, true);
+            assert.equal(guide.Current.RuntimeAdvertised, advertised);
+            assert.equal(guide.Current.CanProceedWithConfiguration, advertised);
+            assert.equal(guide.Current.ExternalLoginEnabled, false);
+            assert.deepEqual(guide.Current.MissingSettingsFields, []);
+            assert.equal(guide.Current.BindingEngineReady, true);
+            assert.doesNotMatch(text, /fixture-secret-must-not-appear|SecretCipher|ConfigValue/);
+        }
+        assert.equal(fixture.writes.length, 0);
+    });
+});
+test('运行时支持的租户缺少飞书配置字段时，MCP 指向商城升级并禁止建议写入', async () => {
+    const fixture = stateBackend();
+    fixture.backend.readLoginCapabilities = async () => ({
+        Code: 1, Msg: '', Data: { ExternalLoginEnabled: true,
+            ExternalProviders: [{ Key: 'Feishu', Enabled: false, Configured: false, Available: false }] },
+    });
+    const getSchema = fixture.backend.getDbSchema;
+    fixture.backend.getDbSchema = async (options) => {
+        const result = await getSchema(options);
+        result.Data.Tables[0]._Fields = result.Data.Tables[0]._Fields?.filter(field => field.Name !== 'FeishuAppId');
+        return result;
+    };
+    await session(fixture.backend, async (call) => {
+        const { payload } = await call('microi_get_login_configuration', { method: 'Feishu' });
+        const current = payload.Methods[0].Current;
+        assert.equal(current.RuntimeAdvertised, true);
+        assert.deepEqual(current.MissingSettingsFields, ['FeishuAppId']);
+        assert.equal(current.CanProceedWithConfiguration, false);
+        assert.match(current.ConfigurationBlockers.join(' '), /系统设置/);
+    });
+    assert.equal(fixture.writes.length, 0);
+});
+test('旧版或安全元数据不完整的钉钉绑定接口阻止配置', async () => {
+    const fixture = stateBackend();
+    fixture.backend.readLoginCapabilities = async () => ({
+        Code: 1, Msg: '', Data: { ExternalProviders: [{ Key: 'DingTalk', Enabled: false }] },
+    });
+    const admin = fixture.backend.administerTableData;
+    await session(fixture.backend, async (call) => {
+        for (const [version, stopHttp] of [['v1.2.0', 1], ['v1.2.1', 0]]) {
+            fixture.backend.administerTableData = async (input) => {
+                const result = await admin(input);
+                if (input.tableName === 'sys_apiengine')
+                    Object.assign(result.Data.Data[0], { Version: version, StopHttp: stopHttp });
+                return result;
+            };
+            const { payload } = await call('microi_get_login_configuration', { method: 'DingTalk' });
+            const current = payload.Methods[0].Current;
+            assert.equal(current.RuntimeAdvertised, true);
+            assert.equal(current.BindingEngineVersion, version);
+            assert.equal(current.BindingEngineReady, false);
+            assert.equal(current.CanProceedWithConfiguration, false);
+            assert.match(current.ConfigurationBlockers.join(' '), /SaaS/);
+        }
+    });
+});
+test('租户管理员可用已有 MCP 工具配置钉钉和飞书并验证互不覆盖', async () => {
+    const fixture = stateBackend();
+    const secrets = new Set();
+    fixture.backend.saveServerPrivateSecret = async ({ configKey, value }) => {
+        assert.equal(value, fixture.secretValue);
+        secrets.add(configKey);
+        return { Code: 1, Msg: '', Data: {} };
+    };
+    fixture.backend.listServerPrivateSettings = async () => ({
+        Code: 1, Msg: '', Data: [...secrets].map(ConfigKey => ({ ConfigKey, IsSecret: true, HasSecret: true, IsEnabled: true })),
+    });
+    const providers = [['DingTalk', 'DingTalkAppKey'], ['Feishu', 'FeishuAppId']];
+    fixture.backend.readLoginCapabilities = async () => ({
+        Code: 1, Msg: '', Data: { ExternalLoginEnabled: fixture.state.ExternalLoginEnabled === 1,
+            ExternalProviders: providers.map(([Key, field]) => {
+                const enabled = fixture.state[`${Key}LoginEnabled`] === 1;
+                const configured = enabled && !!fixture.state[field] && secrets.has(`Login.${Key}.ClientSecret`);
+                return { Key, Enabled: enabled, Configured: configured, Available: configured };
+            }),
+        },
+    });
+    await session(fixture.backend, async (call) => {
+        for (const [method, appField] of providers) {
+            const before = await call('microi_get_login_configuration', { method });
+            assert.equal(before.payload.Methods[0].Current.CanProceedWithConfiguration, true);
+            const update = async (row) => call('microi_admin_table_data', {
+                operation: 'update', tableName: 'sys_config', row: { Id: 'active-config', ...row },
+                readbackFields: Object.keys(row), confirmExecution: 'UPDATE:sys_config:active-config',
+            });
+            const appId = `app_${method}`;
+            assert.notEqual((await update({ [appField]: appId })).result.isError, true);
+            const configKey = `Login.${method}.ClientSecret`;
+            const secret = await call('microi_manage_server_private_secret', {
+                action: 'Save', configKey, value: fixture.secretValue, confirmExecution: `SAVE:${configKey}`,
+            });
+            assert.notEqual(secret.result.isError, true);
+            assert.doesNotMatch(secret.text, /fixture-secret-must-not-appear/);
+            assert.notEqual((await update({ [`${method}LoginEnabled`]: 1, [`DisableLogin${method}`]: 0 })).result.isError, true);
+            const { payload, text } = await call('microi_get_login_configuration', { method });
+            assert.equal(payload.Methods[0].Current.Available, true);
+            assert.equal(payload.Methods[0].Current.Secrets[0].HasSecret, true);
+            assert.doesNotMatch(text, /fixture-secret-must-not-appear/);
+        }
+    });
+    assert.equal(fixture.state.DingTalkAppKey, 'app_DingTalk');
+    assert.equal(fixture.state.FeishuAppId, 'app_Feishu');
+    assert.equal(fixture.state.WeComLoginEnabled, 0);
 });
 test('错误域名、路径、重复租户、额外票据和片段都不能匹配固定回调', async () => {
     const fixture = stateBackend();

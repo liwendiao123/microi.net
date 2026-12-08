@@ -149,8 +149,8 @@ test("heavy form tabs mount fields progressively and keep programmatic tab navig
     assert.match(schemaSource, /JsonTable/);
     assert.match(schemaSource, /BATCH_SIZE_NEXT/);
     assert.match(schemaSource, /FieldActiveTab !== tabKey/);
-    assert.match(extractBalancedBlock(schemaSource, "ClickFormTab(tabName)"), /QueueTabRender\(tabKey\)/);
-    assert.match(schemaSource, /QueueTabRender\(tabKey\)/);
+    assert.match(extractBalancedBlock(schemaSource, "ClickFormTab(tabName)"), /this\.tabClickField\(/);
+    assert.match(extractBalancedBlock(schemaSource, "tabClickField(tab)"), /QueueTabRender\(tabKey\)/);
     assert.match(schemaSource, /IsModuleDesignProgressiveRender/);
     assert.match(schemaSource, /CodeEditorMini === true/);
     assert.match(schemaSource, /tableName === "sysmenu"/);

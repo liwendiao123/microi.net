@@ -5,6 +5,7 @@
     --mci-form-table-accent: var(--mci-color-primary-on-surface, var(--el-color-primary));
     --mci-form-table-tab-selection: color-mix(in srgb, var(--mci-form-table-accent) 10%, var(--mci-form-table-surface));
     --mci-form-table-nav-width: calc(156px * var(--mci-ui-scale, 1));
+    --form-center-nav-width: var(--mci-form-table-nav-width);
     --mci-form-table-font: var(--mci-ui-base-font, 13px);
     --mci-form-table-label-width: min(calc(9.25 * var(--mci-form-table-font)), 38%);
     --mci-form-table-cell-inline-padding: var(--mci-space-2, 8px);
@@ -15,10 +16,8 @@
         gap: var(--mci-ui-form-gap, 8px);
     }
 
-    @media (min-width: 901px) {
+    @media (min-width: 769px) {
         > .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-left {
-            grid-template-columns: var(--mci-form-table-nav-width) minmax(0, 1fr);
-
             > .diy-form-section-nav {
                 padding-inline-end: var(--mci-space-1, 4px);
                 border-inline-end: 1px solid var(--mci-form-table-line);
@@ -26,8 +25,6 @@
         }
 
         > .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-right {
-            grid-template-columns: minmax(0, 1fr) var(--mci-form-table-nav-width);
-
             > .diy-form-section-nav {
                 padding-inline-start: var(--mci-space-1, 4px);
                 border-inline-start: 1px solid var(--mci-form-table-line);
@@ -139,13 +136,13 @@
         }
     }
 
-    // 表格式子表用跨整行的标题栏，排版不受普通字段左右标签宽度影响。
-    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container) {
+    // 子表默认使用整行标题。字段显式配置左右标签时，继续由组件布局处理。
+    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.el-form-item--label-top.is-field-container) {
         display: flex;
         flex-direction: column;
         align-items: stretch;
     }
-    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.is-field-container:not(.hide-label) > .el-form-item__label) {
+    :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item.el-form-item--label-top.is-field-container:not(.hide-label) > .el-form-item__label) {
         display: flex;
         align-items: center;
         align-self: stretch;
@@ -351,6 +348,11 @@
         }
     }
 
+    :deep(.diy-form-table-fields > .diy-modern-field-card > .container-form-item > .el-form-item.el-form-item--label-right > .el-form-item__label) {
+        justify-content: flex-end;
+        text-align: end;
+    }
+
     :deep(.diy-form-table-fields > .el-col > .container-form-item > .el-form-item > .el-form-item__label .diy-field-label > .diy-field-label__text) {
         flex: 0 1 auto;
         min-width: 0;
@@ -412,12 +414,6 @@
             background: var(--mci-form-table-label);
             pointer-events: none;
             content: "";
-        }
-    }
-
-    @container diy-tabular-form (max-width: 860px) {
-        :deep(.diy-form-table-fields > .el-col) {
-            grid-column: span max(12, var(--mci-form-grid-span, 24));
         }
     }
 

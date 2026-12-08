@@ -201,14 +201,7 @@ export default {
          * @returns {String} 'top' | 'left' | 'right' | 'bottom'
          */
         GetTabsPosition() {
-            var self = this;
-            if (self.diyStore && self.diyStore.IsPhoneView) {
-                return "top";
-            }
-            if (self.DiyTableModel && self.DiyTableModel.TabsPosition) {
-                return self.DiyTableModel.TabsPosition;
-            }
-            return "top";
+            return this.diyStore?.IsPhoneView ? "top" : this.EffectivePresentationConfig.Navigation.Position;
         },
         
         /**

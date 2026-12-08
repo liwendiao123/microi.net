@@ -1,3 +1,4 @@
+import type { ApiResponse } from './microi-client.js';
 type JsonRecord = Record<string, unknown>;
 export type NormalizeResult = {
     ok: boolean;
@@ -24,6 +25,8 @@ type PrintBuildInput = {
     dataApi?: string;
     paperType?: string;
 };
+export declare function buildPageRendererPath(pageId: unknown): string;
+export declare function withSavedPageRendererPath(response: ApiResponse): ApiResponse;
 export declare function buildPageDesign(input: PageBuildInput): JsonRecord;
 export declare function buildPrintTemplateDesign(input: PrintBuildInput): {
     pageObj: JsonRecord;

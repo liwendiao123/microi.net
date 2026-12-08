@@ -317,6 +317,8 @@ MCP `microi_manage_payment_channel`只执行Inspect或SaveMetadata，不接受�
 | `ExternalLoginEnabled` | `1` | 内置第三方登录总开关 |
 | `FaceVerificationEnabled` | `0` | 独立 Face Gateway 严格人脸与活体能力 |
 | `GiteeLoginEnabled` / `WeChatLoginEnabled` / `GitHubLoginEnabled` | `0` | 对应内置外部登录能力 |
+| `DingTalkLoginEnabled` / `FeishuLoginEnabled` | `0` | 各自启用钉钉或飞书授权登录 |
+| `DingTalkAppKey` / `FeishuAppId` | 空 | 公开应用标识。对应 Secret 在【安全与服务接入】维护 |
 | `MicroiLoginEnabled` | `0` | 使用 `microi.net` 注册的官方账号登录已绑定本地账号；每部署独立公共 ClientId + PKCE，无需 Secret |
 
 新字段显式值优先；字段尚未安装或值为空时，运行时才读取旧 `mci_system_setting` Key，再回退到存量 `sys_osclients` / 安全默认值。这样旧租户升级后不会被突然改值，但升级完成后的唯一配置入口始终是公开系统设置。
@@ -379,7 +381,7 @@ var clientSecret = privateSettings['Login.Gitee.ClientSecret'];
 
 `FormMaskBlur` 是全局正向开关：缺失、空值或 `0/false` 默认关闭遮罩毛玻璃，只有显式 `1/true` 才开启。平台统一 Dialog、图片裁剪、字段配置、业务弹窗和 Element Plus MessageBox 都必须从同一运行时读取该值，页面不得再用静态 CSS 默认开启毛玻璃。表级 `diy_table.DisableFormMaskBlur` 仍是负向开关；全局开启后，某张表显式配置 `1/true` 可单独关闭。旧 `sys_config.DisableFormMaskBlur` 只用于未升级租户的前端兼容回退，字段元数据必须在 PC 与移动端隐藏。
 
-登录页入口统一使用 `DisableLoginPasskey`、`DisableLoginAuthenticator`、`DisableLoginMicroi`、`DisableLoginGitee`、`DisableLoginWeChat`、`DisableLoginGitHub` 六个负向开关，字段标签分别为“关闭生物登录入口”“关闭Authenticator登录入口”“关闭Microi登录入口”“关闭Gitee登录入口”“关闭微信登录入口”“关闭GitHub登录入口”。它们缺失、空值或 `0/false` 时默认显示入口，只有显式 `1/true` 才关闭；旧 `Login*Display` 字段仅作兼容回退并隐藏。Microi 能力默认关闭，入口可见不代表已启用或已配置。`DisableAiAssistant` 同样保持负向开关语义。
+登录页的「关闭入口」开关为 `DisableLoginPasskey`、`DisableLoginAuthenticator`、`DisableLoginMicroi`、`DisableLoginGitee`、`DisableLoginWeChat`、`DisableLoginWeCom`、`DisableLoginGitHub`、`DisableLoginDingTalk` 和 `DisableLoginFeishu`。显式设为 `1/true` 时隐藏相应入口，缺失、空值或 `0/false` 时默认显示。入口显隐、能力启用和应用凭据分别配置。查看 [钉钉与飞书接入步骤](./identity-verification#dingtalk-feishu-login)。`DisableAiAssistant` 也使用关闭开关。
 
 AI 助手只保留“关闭AI助手图标”一个设置项：`DisableAiAssistant=1/true` 表示隐藏图标，`0/false` 表示显示。旧版“显示AI助手图标”（`IsShowAiAssistant`）已从官方母版字段元数据和新版系统设置安装包移除，不再作为新项目配置入口。已有数据库的旧物理列可保留供尚未升级的定制客户端兼容；字段 Id 可能曾被新开关复用，维护旧租户时须先按表名与字段名定位，不能直接套用旧 Id 删除。
 

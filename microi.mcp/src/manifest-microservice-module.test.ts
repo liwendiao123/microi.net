@@ -20,6 +20,14 @@ test('module history tab titles normalize aliases, clear defaults and reject inv
   assert.ok(normalizeAllMenuJson({DataCommentTitle:{text:'not a title'}}).errors.length);
 });
 
+test('module updates accept independent mobile row positions and reject unsupported values', () => {
+  const normalized = normalizeAllMenuJson({ mobileRowEditPosition: ' outside ', MobileRowDeletePosition: null });
+  assert.deepEqual(normalized.errors, []);
+  assert.deepEqual(normalized.data, { MobileRowEditPosition: 'Outside', MobileRowDeletePosition: 'More' });
+  assert.deepEqual(normalizeAllMenuJson({ Id: 'menu' }).data, { Id: 'menu' });
+  assert.match(normalizeAllMenuJson({ MobileRowDeletePosition: true }).errors.join(' '), /MobileRowDeletePosition/);
+});
+
 test('module field permissions preserve identity groups and tree ordering settings', () => {
   const policy = {Version:1,Enabled:true,DefaultVisible:true,DefaultEditable:false,Rules:[{Users:['user'],Roles:['role'],Departments:['dept'],Jobs:['job'],Fields:[{Name:'Salary',Visible:false,Editable:false}]}]};
   const normalized = normalizeAllMenuJson({fieldPermissions:policy,treeDragSortEnabled:true,treeDragSortField:'Sort'});

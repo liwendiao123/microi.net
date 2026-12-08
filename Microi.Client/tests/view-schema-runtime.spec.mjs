@@ -239,7 +239,7 @@ test("List FormWorkbench normalizes record switching without enabling custom det
         Mode: "Edit",
         Density: "Compact",
         SectionNavigation: "Auto",
-        SectionNavigationPosition: "Left",
+        SectionNavigationPosition: "",
         Eyebrow: "",
         Description: "",
         NavigationTitle: "",

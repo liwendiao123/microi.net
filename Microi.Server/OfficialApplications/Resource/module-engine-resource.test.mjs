@@ -238,3 +238,25 @@ test('the module designer and new-tenant snapshot support the three form toolbar
     assert.ok(modulePackage.SysMenus.every(menu => !Object.hasOwn(menu, name)));
   }
 });
+
+test('mobile row action positions are independent controls in the Buttons tab', () => {
+    const saasPackage = JSON.parse(fs.readFileSync(path.join(resourceDir, 'app.microi.saas-engine.json'), 'utf8'));
+    const bootstrapPackage = JSON.parse(fs.readFileSync(path.join(resourceDir, '../../Microi.Upgrade/Resource/app.microi.bootstrap.json'), 'utf8'));
+    for (const name of ['MobileRowEditPosition', 'MobileRowDeletePosition']) {
+        const field = resource.DiyFields.find(item => item.Name === name);
+        assert.equal(field.Tab, '01KGA478B18MCNQRBDWGX548DE');
+        assert.equal(field.Component, 'Select');
+        assert.equal(field.DefaultValue, 'More');
+        assert.deepEqual(JSON.parse(field.Data), [
+            { Key: 'More', Value: '更多' }, { Key: 'Outside', Value: '外部' }
+        ]);
+        const physical = model => model.PhysicalColumns.filter(column => column.TABLE_NAME === 'sys_menu' && column.COLUMN_NAME === name);
+        assert.equal(physical(resource).length, 1);
+        assert.deepEqual(physical(saasPackage), physical(resource));
+        assert.deepEqual(physical(bootstrapPackage), physical(resource));
+        assert.ok(!bootstrapPackage.DiyFields.some(item => item.Name === name));
+        assert.equal(physical(resource)[0].COLUMN_DEFAULT, null);
+        assert.match(resource.DDLStatements.find(item => item.TableName === 'sys_menu').DDL, new RegExp('`' + name + '` varchar\\(20\\)'));
+        assert.ok(resource.SysMenus.every(menu => !Object.hasOwn(menu, name)));
+    }
+});

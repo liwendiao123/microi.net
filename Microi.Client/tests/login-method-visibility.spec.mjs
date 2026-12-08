@@ -8,13 +8,27 @@ import {
     isLoginMethodDisplayEnabled
 } from "../src/utils/login-method-visibility.js";
 
-test("seven canonical login methods remain visible for missing and empty settings", function () {
-    assert.deepEqual(DEFAULT_LOGIN_METHOD_KEYS, ["Passkey", "Totp", "Microi", "Gitee", "WeChat", "WeCom", "GitHub"]);
+test("canonical login methods remain visible for missing and empty settings", function () {
+    assert.deepEqual(DEFAULT_LOGIN_METHOD_KEYS, [
+        "Passkey", "Totp", "Microi", "Gitee", "WeChat", "WeCom", "GitHub", "DingTalk", "Feishu"
+    ]);
     for (const methodKey of DEFAULT_LOGIN_METHOD_KEYS) {
         assert.equal(isLoginMethodDisplayEnabled({}, methodKey), true);
         assert.equal(isLoginMethodDisplayEnabled({ [LOGIN_METHOD_DISABLED_SETTINGS[methodKey]]: "" }, methodKey), true);
         assert.equal(isLoginMethodDisplayEnabled({ [LOGIN_METHOD_DISABLED_SETTINGS[methodKey]]: 0 }, methodKey), true);
     }
+});
+
+test("DingTalk and Feishu use separate visibility switches and the shared authorization entry", function () {
+    assert.equal(isLoginMethodDisplayEnabled({ DisableLoginDingTalk: 1 }, "DingTalk"), false);
+    assert.equal(isLoginMethodDisplayEnabled({ DisableLoginDingTalk: 1 }, "Feishu"), true);
+    assert.equal(isLoginMethodDisplayEnabled({ DisableLoginFeishu: "true" }, "Feishu"), false);
+    assert.equal(isLoginMethodDisplayEnabled({ DisableLoginFeishu: "true" }, "DingTalk"), true);
+    const login = readLoginSourceSync();
+    assert.match(login, /key: "DingTalk", name: "钉钉登录"[^}]*tone: "dingtalk"/);
+    assert.match(login, /key: "Feishu", name: "飞书登录"[^}]*tone: "feishu"/);
+    assert.match(login, /\.login-method-bubble\.is-dingtalk\s*\{/);
+    assert.match(login, /\.login-method-bubble\.is-feishu\s*\{/);
 });
 
 test("Microi 登录使用独立关闭开关并保持旧显示配置兼容", function () {

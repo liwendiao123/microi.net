@@ -1,5 +1,6 @@
 <template>
     <div :class="[rootClass, { 'mci-form-load-failed': !!FormLoadError }]"
+        :style="tabularFormLayoutStyle"
         :inert="!!ListFormPreview"
         v-mci-loading:form="!GetDiyTableRowModelFinish && !FormLoadError && !ListFormPreview && !FormContentClosing">
         <section v-if="FormLoadError" class="mci-form-load-error" role="alert">
@@ -64,11 +65,10 @@
                                     />
                                 </span>
                             </span>
-                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)
-                                && (!UseTabularFormStyle || section.NavigationDescriptionHtml)"
-                                v-safe-html="UseTabularFormStyle ? section.NavigationDescriptionHtml : section.NavigationSubtitleHtml"></small>
+                            <small v-if="!EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)"
+                                v-safe-html="section.NavigationSubtitleHtml"></small>
                         </span>
-                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge && (!UseTabularFormStyle || section.Badge?.Enabled)"
+                        <span v-if="!EffectivePresentationConfig.Navigation.HideBadge"
                             class="diy-form-section-nav__count">{{ section.DisplayValue }}</span>
                     </div>
                 </div>
@@ -121,13 +121,21 @@
             :class="[tabsClass, 'mci-tabs', 'mci-tabs--form']"
             @tab-click="tabClickField"
         >
-            <template v-for="(tab, tabIndex) in FormTabs">
-                <el-tab-pane :key="'tab_name_' + tab.Name" :name="tab.Id || tab.Name" v-if="tab.Display !== false">
-                    <template #label>
-                        <span class="diy-form-tab-label">
-                            <fa-icon class="mci-tab-icon" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />
-                            <span class="diy-form-tab-label__text" :title="tab.Name">{{ tab.Name }}</span>
-                            <small v-if="IsControlCenterPresentation && !UseTabularFormStyle" class="diy-form-tab-count">{{ GetPresentationSectionFieldCount(tab) }}</small>
+            <template v-for="{ tab, tabIndex, section } in PresentedFormTabs" :key="tab.Id || tab.Name">
+                <el-tab-pane :name="tab.Id || tab.Name" v-if="tab.Display !== false">
+                    <template v-if="!ShowPresentationSectionNavigation" #label>
+                        <span class="diy-form-tab-label diy-description-hover-area">
+                            <fa-icon class="mci-tab-icon" :icon="ResolveTabIcon(section?.Icon || tab.Icon, tabIndex)" />
+                            <span class="diy-form-tab-label__copy">
+                                <span class="diy-form-tab-label__text" :title="section?.Title || tab.Name">{{ section?.Title || tab.Name }}</span>
+                                <small v-if="section && !EffectivePresentationConfig.Navigation.HideCount && !ShowPresentationNavigationHint(section)"
+                                    v-safe-html="section.NavigationSubtitleHtml"></small>
+                            </span>
+                            <DiyFieldDescriptionHint v-if="section && ShowPresentationNavigationHint(section)"
+                                :description="section.NavigationDescriptionHtml" :label="`${section.Title}导航说明`" rich-text
+                                @keydown.stop />
+                            <small v-if="section && !EffectivePresentationConfig.Navigation.HideBadge"
+                                class="diy-form-tab-count">{{ section.DisplayValue }}</small>
                         </span>
                     </template>
                     <!-- 性能优化：只渲染已访问过的 tab，实现懒加载 -->
@@ -877,13 +885,14 @@ export default {
             this.DiyCommon.DiyTableStrToJson(table);
             this.DiyCommon.Base64DecodeDiyTable(table);
             this.DiyTableModel = table;
-            if (this.FixedTabs.length) {
-                this.FormTabs = this.FixedTabs;
-            } else {
-                this.FormTabs = table.Tabs;
-                const tab = this.FormTabs[table.TabsTop ? this.currentTabIndex + 1 : this.currentTabIndex];
-                this.FieldActiveTab = tab?.Id || tab?.Name;
-            }
+            this.FormTabs = this.FixedTabs.length ? this.FixedTabs : table.Tabs;
+            // 刷新后按稳定 Id 保留分组。按历史索引初始化时，跳过不可见的页签。
+            const initialIndex = (Number(this.currentTabIndex) || 0) + (!this.FixedTabs.length && table.TabsTop ? 1 : 0);
+            const indexedTab = this.FormTabs[initialIndex];
+            const activeTab = this.FormTabs.find(tab => tab.Display !== false && (tab.Id || tab.Name) === this.FieldActiveTab)
+                || (indexedTab?.Display !== false && indexedTab)
+                || this.FormTabs.find(tab => tab.Display !== false);
+            this.FieldActiveTab = activeTab?.Id || activeTab?.Name || "";
             this.CollapseGroupState = {};
             this.FieldTabsState = {};
             this._collapseRuntimeScope = undefined;
@@ -896,10 +905,7 @@ export default {
             this._tabActivationFrames = {};
             this.renderedFieldCounts = {};
             this.renderedTabs.clear();
-            const first = this.FormTabs[0];
-            const firstKey = first?.Id || first?.Name;
-            this._initialRenderedTabKey = firstKey ? (this.FieldActiveTab || firstKey) : "";
-            if (firstKey) this.renderedTabs.add(firstKey);
+            this._initialRenderedTabKey = this.FieldActiveTab;
             if (this._initialRenderedTabKey) this.renderedTabs.add(this._initialRenderedTabKey);
         },
         PrepareFormFieldMetadata(fields) {
@@ -1734,22 +1740,6 @@ export default {
                     //     }
                     // }
 
-                    //GetShowTabs
-                    // self.$nextTick(function () {
-                    //     if (self.DiyTableModel.Tabs.length > 0 &&
-                    //         (self.DiyCommon.IsNull(self.FieldActiveTab) || self.FieldActiveTab == '0' || self.FieldActiveTab == 'none' || self.FieldActiveTab == 'info')) {
-                    //         self.FieldActiveTab = self.DiyTableModel.Tabs[0].Name
-                    //     }
-                    // })
-                    self.$nextTick(function () {
-                        if (!loadRequest.current()) return;
-                        if (
-                            self.GetShowTabs().length > 0 &&
-                            (self.DiyCommon.IsNull(self.FieldActiveTab) || self.FieldActiveTab == "0" || self.FieldActiveTab == "none" || self.FieldActiveTab == "info" || !self.FieldActiveTab)
-                        ) {
-                            self.FieldActiveTab = self.GetShowTabs()[0].Id || self.GetShowTabs()[0].Name;
-                        }
-                    });
                     // console.log('准备传入表数据 - GetAllData:', self.DiyTableModel );
 
                     self.$emit("CallbackSetDiyTableModel", self.DiyTableModel);

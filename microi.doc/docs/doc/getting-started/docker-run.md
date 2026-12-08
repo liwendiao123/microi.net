@@ -145,9 +145,11 @@ docker ps -a --format "{{.Names}}" | grep "^microi-install-" | xargs -r docker r
 
 #### 标准空库下载与租户标识
 
-Linux 一键安装在没有可用的 Python 3.9+ 时，会优先从官方 CDN 下载宿主磁盘维护运行时。下载遇到短时中断会尝试续传，无法完成时切换备用源。脚本校验文件大小和 SHA-256 后才解包使用。
+Linux 核心安装和更新使用宿主自带工具检查 Docker 数据盘的可用空间和 inode。吾码独立宿主磁盘维护使用自包含的 .NET 可执行文件，目标机无需预装 Python 或 .NET。运维面板的独立认证防护有单独的运行要求。
 
 标准空数据库正文默认优先从 `hub.microi.net` 的当前已验证 NAS 副本下载，安装器先通过官方只读入口解析最新地址，并读取其 302 响应 JSON 正文中的 SHA-256 和大小进行校验；NAS 网络或完整性失败时使用官方 CDN 兜底。自定义 ZIP 仍直接使用客户指定文件。制作工具发布七种数据库包，不表示所有类型的一键安装均已开放；具体类型以当前安装器菜单为准。
+
+恢复自定义大库时，ZIP 内放一个普通 `.sql` 文件。单个 SQL 大于 4 GiB 时使用 ZIP64。安装器先按解压后的大小核对 `/home` 的空间，再校验并暂存一份 SQL，随后流式导入。使用本机托管 MySQL 时，可按 **约 3 倍 SQL 大小加 1 GiB** 估算 `/home` 所需空闲空间，并另留 Docker 镜像和宿主系统余量。17 GiB SQL 对应约 52 GiB 空闲空间，索引、日志及数据库配置可能需要额外容量。原 ZIP 会保留，已有对象的 MySQL 目标库会拒绝导入。
 
 新装时可自定义 `OsClient`：官方空库唯一的 `iTdos/Product/Internal` 模板会被原位认领为该标识，在启动 API 前回读唯一性；恢复客户库时只复用或创建指定三元组，不批量改写其它租户。新版官方空库的初始管理员密码为六位随机数字，继续显示于登录页，首次登录后请修改。恢复已有数据库不会重置原帐号密码。
 
@@ -2280,6 +2282,43 @@ docker compose -f docker-compose.yml -f docker-compose.ops.yml up -d
 
 Ops 自身更新使用宿主机上独立 Compose，不能在正在运行的控制器内自行替换自己。若 Ops 也无法使用，先确认无活动任务并停止该控制器，再执行命令行一键修复；主机或 Docker 守护进程故障仍须通过 SSH/服务器面板处理。Ops 拥有 Docker socket 管理权限，仅向主机运维管理员开放，不向普通平台用户和可编辑 V8 暴露通用 Docker 命令。
 
+#### 容器更新后，同一域名的首页与 API 路由互换 {#web-api-gateway-routing}
+
+共用域名时，更新后从用户实际访问的域名和端口检查三个 GET 请求。首页 `/` 应返回 PC 页面并引用可下载的前端入口 JS。`/api/Diagnostics/health` 应返回 JSON，包含 `Code=1` 和 `Data.Contract=microi-api-host/health-v1`。`/apiengine/platform-sys-config` 应返回业务 JSON。三条路由都可能返回 HTTP 200，需同时检查内容。
+
+如果首页显示 API 欢迎页，而健康接口返回带前端 JS 的 `Loading...` 页面，先在网关容器内按 Compose 服务名直连 Web 和 API。以下命令使用示例服务名和容器内的 HTTP 端口，按现场名称调整。
+
+```sh
+docker exec microi-gateway wget -qO- http://microi-install-client:80/ | sed -n '/<title>/p' | head -1
+docker exec microi-gateway wget -qO- http://microi-install-api:80/api/Diagnostics/health
+```
+
+若直连目标正确，在网关执行 `docker exec microi-gateway nginx -t && docker exec microi-gateway nginx -s reload`，随后从公网复验上述三条路由。若仍互换，用 `docker exec microi-gateway nginx -T` 检查网关实际加载的 `location` 和 `proxy_pass`。
+
+有外层反代时，可以在宿主机保留公网域名、端口和 TLS SNI，单独请求网关映射端口。例如公网 HTTPS 端口为 616、网关宿主机端口为 61600 时，将以下域名换成现场域名。此处若返回正确的健康 JSON，而普通公网请求仍返回前端 HTML，应检查外层入口。
+
+```sh
+domain=app.example.com
+curl -fsS --max-time 10 --noproxy '*' --connect-to "$domain:616:127.0.0.1:61600" "https://$domain:616/api/Diagnostics/health"
+```
+
+Compose 重建服务时可以重新分配容器 IP。容器化的开源 Nginx 1.27.3 及以上可在 `http` 上下文给两个上游分别配置共享区与动态解析。下面假定 Docker 网络的 DNS 为 `127.0.0.11`，可在网关内读取 `/etc/resolv.conf` 确认。
+
+```nginx
+upstream microi_pc {
+    zone microi_pc 64k;
+    resolver 127.0.0.11 valid=10s;
+    server microi-install-client:80 resolve;
+}
+upstream microi_backend {
+    zone microi_backend 64k;
+    resolver 127.0.0.11 valid=10s;
+    server microi-install-api:80 resolve;
+}
+```
+
+在现有首页和前端静态资源代理中使用 `http://microi_pc`，在现有 `/api/`、`/apiengine/` 等后端代理中使用 `http://microi_backend`。沿用原路径、尾部斜线和转发头。HTTPS/SNI 分流、WebSocket、下载及文件存储按原有专用路由处理。旧版 Nginx 可在每次重建上游后校验并平滑重载网关。
+
 #### 大文件上传的 nginx 反向代理配置
 
 SaaS 引擎中的“单文件上限 MB”和“单次总量上限 MB”只在请求进入吾码 API 后生效，不能放大 nginx 的请求体上限。普通上传默认允许 500 MB，可在 SaaS 引擎系统设置中调整为 1024 MB 或 2048 MB；若 nginx 先返回 `413 Content Too Large`，请在 **API 域名对应的 `server` 块**中配置相匹配的请求体上限。下面示例覆盖平台 2 GB 硬顶并为 multipart 封装留出余量。`proxy_*` 指令可以放在 `server` 层由真实代理 `location` 继承；如果 `location` 或宝塔 `include` 中重复配置，以更近层级的值为准，必须确认没有重新开启请求缓冲或缩短超时：
@@ -3037,6 +3076,7 @@ Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `1
 
 新版安装器内置同一份宿主维护源码，不依赖业务 API 的定时任务。现有平台只安装磁盘维护时，
 在已核对的新版脚本目录执行 `sudo bash install-microi.sh --disk-guard-install`，不会进入数据库初始化。
+该命令也用于升级旧版宿主磁盘维护服务。新版直接沿用原 SQLite 账本、维护策略、历史镜像登记、操作保护和任务回执。验收失败时恢复原服务定义，保留原账本。宿主机先有 Docker 和 systemd，使用 `sudo /opt/microi-disk-guard/current/microi-disk-guard status` 核验服务版本及监测状态。
 常规安装、更新和镜像拉取复用 `microi-disk-guard.service` 的主机锁与容量预检；达到保护线先尝试
 原规则内的小批量回收，仍不足则停止本次客户端，不关闭数据库。外部 Watchtower 或手工 Docker 命令
 不会自动受该入口拦截，应迁移到面板更新流程并处理其它增长来源。
@@ -3045,6 +3085,21 @@ Docker 内部日志。当前一键安装已对 API/Web 的 `json-file` 配置 `1
 数据持久化在 `/var/lib/microi-disk-guard`，root 控制 socket 位于 `/run/microi-disk-guard/control.sock`，
 不开放 TCP 端口。已关闭的自动清理策略在升级时保持关闭，监测继续；关闭页面或面板容器不停止宿主任务。
 系统盘、Docker 数据盘及登记容器的可写绑定盘均参与监测。默认余量 5 GiB、闲置 7 天和两版历史保护可在页面调整。
+
+宿主巡检、容量拦截、清理回执和策略变更由 `Microi.net.Api` 写入主租户的 MongoDB 系统日志，可按 `Source=Microi.HostDiskGuard` 查询。MongoDB 或 API 暂不可用时，事件保存在宿主的持久目录里。API 恢复后继续按原事件编号和发生时间补传，MongoDB 确认后才清除本地待传文件。
+
+API 收到新文件通知后批量投递，空闲时每 5 分钟补扫。MongoDB 故障期间逐步延长重试间隔，恢复后每批最多处理 64 个文件，批次之间至少间隔 1 秒。
+
+新版一键安装和应用修复会为本机主 API 配置日志目录。手工编排先安装或升级宿主维护服务，再将以下绑定加入该 API 的 `volumes`。一个宿主只给同一个主租户的 API 配置这个目录，并确认容器运行帐号可读写。
+
+```yaml
+volumes:
+  - type: bind
+    source: /var/lib/microi-disk-guard/logs
+    target: /app/host-disk-guard-logs
+    bind:
+      create_host_path: false
+```
 
 既有自定义容器名需先由管理员明确登记，不能凭名字包含 microi 扩大删除范围。仅 `api/web` 参与
 对应仓库历史镜像回收；`data` 只监测数据盘。失败与待恢复任务的保护不自动过期，核对并完成原任务后才释放。

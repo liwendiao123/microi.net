@@ -1,5 +1,10 @@
 const FORBIDDEN_PATH_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
+// JsonTable 的历史记录可能保存布尔、数字或字符串。未设置位置的按钮沿用「更多」。
+export function isOutsideRowButton(button) {
+    return [true, 1, "1", "true"].includes(button?.ShowRow);
+}
+
 function asBoolean(value, fallback = false) {
     if (value === undefined || value === null || value === "") return fallback;
     return ![false, 0, "0", "false", "no", "off"].includes(
