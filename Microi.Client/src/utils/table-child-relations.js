@@ -83,6 +83,11 @@ function appendRelations(target, index, value, importMatch) {
  * Reads the compact relation format and every historical TableChild relation
  * format. The returned objects are runtime-only and are not persisted.
  */
+export function hasTableChildParentContext(context) {
+    return ["ParentSysMenuId", "ParentTableId", "ParentFieldId", "ParentRowId", "ParentValue"]
+        .every(key => String(context?.[key] ?? "").trim() !== "");
+}
+
 export function getTableChildFieldRelations(configOrTableChild) {
     const { root, tableChild } = resolveConfigParts(configOrTableChild);
     const result = [];

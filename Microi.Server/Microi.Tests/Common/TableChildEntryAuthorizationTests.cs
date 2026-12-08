@@ -123,15 +123,83 @@ public class TableChildEntryAuthorizationTests
     }
 
     [Theory]
+    [InlineData("Add", 1)]
+    [InlineData("Edit", 1)]
+    [InlineData("Add", 2)]
+    [InlineData("Edit", 2)]
+    public async Task EditableExistingParentAllowsChildSavesFromView(string operation, int depth)
+    {
+        var fixture = new TableChildDelegationFixture(depth);
+        fixture.Snapshot.RoleLimits[0].Permission = "[\"Read\",\"Edit\"]";
+        var request = fixture.NewParam();
+        if (operation == "Add") request.Id = "new-child";
+
+        Assert.True(await Run(fixture, request, operation));
+        Assert.Equal("row-" + (depth - 1), request._RowModel.Value<string>("ParentId"));
+        Assert.Equal("ParentId", request._AuthorizedTableChildForeignKey);
+    }
+
+    [Theory]
+    [InlineData("Add")]
+    [InlineData("Edit")]
+    public async Task ViewStillRequiresParentEditEvenWithAnIndependentChildGrant(string operation)
+    {
+        var fixture = Fixture(false);
+        fixture.Snapshot.RoleLimits[0].Permission = "[\"Read\"]";
+        var request = Param(fixture, operation);
+        request._TableChildAuth.ParentFormMode = "View";
+
+        Assert.False(await Run(fixture, request, operation));
+        Assert.Null(request._AuthorizedTableChildForeignKey);
+    }
+
+    [Theory]
+    [InlineData("View", "Delete")]
+    [InlineData("View", "EditByWhere")]
+    [InlineData("View", "Import")]
+    [InlineData("", "Add")]
+    [InlineData("unknown", "Edit")]
+    public async Task ViewAllowsOnlyRecordAddAndEditAndRequiresAKnownMode(string parentMode, string operation)
+    {
+        var fixture = Fixture(true);
+        var request = Param(fixture, operation);
+        request._TableChildAuth.ParentFormMode = parentMode;
+        Assert.False(await Run(fixture, request, operation));
+    }
+
+    [Theory]
+    [InlineData("new-child", true, false, true)]
+    [InlineData("row-1", true, false, true)]
+    [InlineData("new-child", false, false, false)]
+    [InlineData("row-1", false, false, false)]
+    [InlineData("row-1", true, true, false)]
+    [InlineData("new-child", true, true, false)]
+    public async Task FieldUploadUnderParentViewAuthorizesNewAndExistingChildRecords(
+        string childId, bool canEditParent, bool readOnlyRelation, bool expected)
+    {
+        var fixture = Fixture(false);
+        if (!canEditParent) fixture.Snapshot.RoleLimits[0].Permission = "[\"Read\"]";
+        if (readOnlyRelation) fixture.Fields.Single(f => f.Id == "relation-1").Readonly = 1;
+        var request = fixture.NewParam();
+        request.Id = childId;
+
+        var probe = Activator.CreateInstance(Probe.Value, fixture)!;
+        var result = await (Task<DosResult>)Probe.Value.GetMethod("AuthorizeClientTableOperationAsync")!
+            .Invoke(probe, [request, "Upload"])!;
+        Assert.Equal(expected ? 1 : 0, result.Code);
+        Assert.Equal(expected ? "ParentId" : null, request._AuthorizedTableChildForeignKey);
+    }
+
+    [Theory]
     [InlineData(false, "forged-field")][InlineData(true, "forged-field")]
     [InlineData(false, "foreign-parent")][InlineData(true, "foreign-parent")]
     [InlineData(false, "foreign-child")][InlineData(true, "foreign-child")]
     [InlineData(false, "readonly-relation")][InlineData(true, "readonly-relation")]
     [InlineData(false, "missing-parent")][InlineData(true, "missing-parent")]
-    [InlineData(false, "view-mode")][InlineData(true, "view-mode")]
     public async Task ExistingChildPermissionsNeverBypassInvalidAggregateContext(bool admin, string mutation)
     {
         var f = Fixture(admin); var p = Param(f, "Edit");
+        p._TableChildAuth.ParentFormMode = "View";
         switch (mutation)
         {
             case "forged-field": p._TableChildAuth.ParentFieldId = "forged"; break;
@@ -139,7 +207,6 @@ public class TableChildEntryAuthorizationTests
             case "foreign-child": p.Id = "another-child"; break;
             case "readonly-relation": f.Fields.Single(x => x.Id == "relation-1").Readonly = 1; break;
             case "missing-parent": p._TableChildAuth.ParentRowId = "another-parent"; break;
-            case "view-mode": p._TableChildAuth.ParentFormMode = "View"; break;
         }
         Assert.False(await Run(f, p, "Edit"));
         Assert.Null(p._AuthorizedTableChildForeignKey);
@@ -342,7 +409,7 @@ public class TableChildEntryAuthorizationTests
         var path = Environment.GetEnvironmentVariable("TEST_TABLECHILD_AUTHORIZATION_SOURCE")
             ?? Path.Combine(root, "Microi.Server/Microi.net/FormEngine/FormEngineAuthorization.cs");
         var syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot();
-        var names = new[] { "AuthorizeClientTableCoreAsync", "AuthorizeDelegatedTableChildAsync", "IsNewTableChildParent", "IsValidTableChildContextChain", "GetRequestedRowIds", "IsWriteOperation", "IsReadOperation", "GetRequiredPermission", "HasPermission", "FindAuthorizationMenu", "ResolveAuthorizationMenu", "IsWithinMenuRowScopeAsync", "IsWithinAuthorizationPolicyAsync", "ToJObject", "ParseRoleIds", "ParseStringIds" };
+        var names = new[] { "AuthorizeClientTableOperationAsync", "TryParseClientTableOperation", "AuthorizeClientTableCoreAsync", "AuthorizeDelegatedTableChildAsync", "IsNewTableChildParent", "IsValidTableChildContextChain", "GetRequestedRowIds", "IsWriteOperation", "IsReadOperation", "GetRequiredPermission", "HasPermission", "FindAuthorizationMenu", "ResolveAuthorizationMenu", "IsWithinMenuRowScopeAsync", "IsWithinAuthorizationPolicyAsync", "ToJObject", "ParseRoleIds", "ParseStringIds" };
         var methods = names.Select(name => RewriteMarkerAssignments(syntax.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(x => x.Identifier.Text == name)).ToFullString()
             .Replace("DbSession authorizationDb = null;", "TableChildDelegationFixture authorizationDb = null;"));
         var fieldPath = Environment.GetEnvironmentVariable("TEST_TABLECHILD_FIELDS_SOURCE")
@@ -352,9 +419,9 @@ public class TableChildEntryAuthorizationTests
         var rewrittenFieldMethod = RewriteMarkerAssignments(fieldMethod).ToFullString();
         var source = """
             using System; using System.Linq; using System.Collections.Generic; using System.Threading.Tasks;
-            using Dos.Common; using Microi.net; using Newtonsoft.Json.Linq; using Microi.Tests.Common;
+            using Dos.Common; using Dos.ORM; using Microi.net; using Newtonsoft.Json.Linq; using Microi.Tests.Common;
             public class ChildEntryProbe {
-             private enum ClientTableOperation { Read,List,Add,Edit,Delete,EditByWhere,DeleteByWhere,Import,Export }
+             private enum ClientTableOperation { Read,List,Add,Edit,Delete,EditByWhere,DeleteByWhere,Import,Export,Upload }
              private readonly TableChildDelegationFixture fixture;
              private TableChildDelegationFixture OsClient => fixture;
              public ChildEntryProbe(TableChildDelegationFixture value){fixture=value;}

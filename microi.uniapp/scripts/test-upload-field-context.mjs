@@ -68,6 +68,39 @@ test('uploadFile sends authoritative lookup clues while leaving bucket choice to
   }
 })
 
+test('new and existing child photos keep the full parent View context in the upload request', async () => {
+  const calls = []
+  installUploadRuntime(calls)
+  const client = createMicroiV8({ apiBase: 'https://api.example.test', osClient: 'tenant' })
+  const tableChildAuth = {
+    ParentSysMenuId: 'follow-up-menu', ParentTableId: 'follow-ups', ParentFieldId: 'visits-field',
+    ParentRowId: 'follow-up-1', ParentValue: 'follow-up-1', ParentFormMode: 'View',
+    Parent: {
+      ParentSysMenuId: 'customer-menu', ParentTableId: 'customers', ParentFieldId: 'follow-ups-field',
+      ParentRowId: 'customer-1', ParentValue: 'customer-1', ParentFormMode: 'View'
+    }
+  }
+  try {
+    for (const id of ['preallocated-visit', 'saved-visit']) {
+      await client.uploadFile('wxfile://photo.jpg', {
+        resolveUrl: false,
+        contentSecurity: false,
+        formFieldContext: {
+          formEngineKey: 'visits', fieldId: 'visit-photos', formDataId: id, menuId: 'visits-menu', tableChildAuth
+        }
+      })
+    }
+    assert.deepEqual(calls.map(call => call.FormDataId), ['preallocated-visit', 'saved-visit'])
+    for (const call of calls) {
+      assert.equal(call.SysMenuId, 'visits-menu')
+      assert.equal(call.FieldId, 'visit-photos')
+      assert.deepEqual(JSON.parse(call._TableChildAuth), tableChildAuth)
+    }
+  } finally {
+    delete globalThis.uni
+  }
+})
+
 test('dynamic form uploader forwards the explicit upload context and defaults to its file context', async () => {
   const source = await readFile(
     new URL('../src/components/mci-media-uploader/mci-media-uploader.vue', import.meta.url),

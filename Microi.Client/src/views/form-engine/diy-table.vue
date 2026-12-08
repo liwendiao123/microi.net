@@ -116,7 +116,7 @@
             :page-index="DiyTableRowPageIndex"
             :page-size="DiyTableRowPageSize"
             :can-add="Boolean(_LimitAdd && IsVisibleAdd == true && CanAddInCurrentTableContext)"
-            :can-edit="Boolean(_LimitEdit && TableChildFormMode != 'View' && !TableChildField.Readonly)"
+            :can-edit="Boolean(_LimitEdit && CanEditInCurrentTableContext)"
             :loading="tableLoading"
             :action-loading="BtnV8Loading"
             :initial-record-id="String($route.query.RecordId || '')"
@@ -1509,7 +1509,7 @@
                                          <span v-if="GetButtonBadge(btn, item) !== null" class="button-stat-badge" :class="'is-' + GetButtonBadgeTone(btn)" :style="GetButtonBadgeStyle(btn)">{{ GetButtonBadge(btn, item) }}</span>
                                     </el-button>
                                     <el-button
-                                        v-if="!IsWorkFlowMenu() && _LimitEdit && TableChildFormMode != 'View' && !TableChildField.Readonly && item.IsVisibleEdit"
+                                        v-if="!IsWorkFlowMenu() && _LimitEdit && CanEditInCurrentTableContext && item.IsVisibleEdit"
                                         class="card-action-btn card-action-btn-edit"
                                         :aria-label="$t('Msg.Edit')"
                                         @click.stop="OpenDetail(item, 'Edit')"
@@ -1660,7 +1660,7 @@
                 <div
                     v-if="diyStore.IsPhoneView
                         ? GetMobileCardStandardActionPosition(_moreMenuRow, 'edit') === 'More'
-                        : !IsTrashMode && !IsWorkFlowMenu() && _LimitEdit && _moreMenuRow && _moreMenuRow._IsInTableAdd !== true && _moreMenuRow.IsVisibleEdit == true"
+                        : !IsTrashMode && !IsWorkFlowMenu() && _LimitEdit && CanEditInCurrentTableContext && _moreMenuRow && _moreMenuRow._IsInTableAdd !== true && _moreMenuRow.IsVisibleEdit == true"
                     class="global-more-menu-item"
                     @click="handleMoreMenuAction('edit')"
                 >
@@ -1958,6 +1958,8 @@
             @ParentFormSet="ParentFormSet"
             :FatherFormModel="FatherFormModel"
             :ParentV8="ParentV8_Data ? ParentV8_Data : ParentV8"
+            :TableChildFormMode="TableChildFormMode"
+            :TableChildField="TableChildField"
             ref="refDiyTable_DiyFormDialog"></DiyFormDialog>
 
         <!--导入功能-->
@@ -3347,8 +3349,9 @@ export default {
         //wfParam：{WorkType:'StartWork(发起流程)/ViewWork(查看流程)',FlowDesignId:''}
         async OpenDetail(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
-            if (['Add', 'Insert'].includes(formMode) && self.CanAddInCurrentTableContext === false) {
-                self.DiyCommon.Tips(self.TableChildField?.Readonly ? '此子表已设为只读，不能新增。' : '当前子表为只读，请先编辑父表再新增。', false);
+            if ((['Add', 'Insert'].includes(formMode) && self.CanAddInCurrentTableContext === false)
+                || (formMode === 'Edit' && self.CanEditInCurrentTableContext === false)) {
+                self.DiyCommon.Tips(self.TableChildField?.Readonly ? '此子表已设为只读。' : '当前子表无法打开新增或编辑表单。', false);
                 return;
             }
             if (self.IsTrashMode) {
@@ -3390,9 +3393,10 @@ export default {
         },
         async OpenDetailHandler(tableRowModel, formMode, isDefaultOpen, isOpenWorkFlowForm, wfParam) {
             var self = this;
-            if (['Add', 'Insert'].includes(formMode) && self.CanAddInCurrentTableContext === false) {
+            if ((['Add', 'Insert'].includes(formMode) && self.CanAddInCurrentTableContext === false)
+                || (formMode === 'Edit' && self.CanEditInCurrentTableContext === false)) {
                 self.BtnLoading = false;
-                self.DiyCommon.Tips(self.TableChildField?.Readonly ? '此子表已设为只读，不能新增。' : '当前子表为只读，请先编辑父表再新增。', false);
+                self.DiyCommon.Tips(self.TableChildField?.Readonly ? '此子表已设为只读。' : '当前子表无法打开新增或编辑表单。', false);
                 return;
             }
             if (formMode == "Add" && !self.DiyCommon.IsNull(self.SysMenuModel.AddPageV8)) {
@@ -3503,9 +3507,11 @@ export default {
                 self.$router.push(url);
                 return;
             }
-            if (self.CurrentDiyTableModel.FormOpenType == "Dialog" || self.CurrentDiyTableModel.FormOpenType == "Drawer" || self.DiyCommon.IsNull(self.CurrentDiyTableModel.FormOpenType)) {
-                //2021-10-29新增，如果是行内新增
-                if (self.SysMenuModel && self.SysMenuModel.AddBtnType == "InTable" && formMode == "Add") {
+            const childOfViewedParent = self.TableChildFormMode === "View" && !!self.TableChildAuth;
+            const formOpenType = self.CurrentDiyTableModel.FormOpenType;
+            if (childOfViewedParent || formOpenType === "Dialog" || formOpenType === "Drawer" || self.DiyCommon.IsNull(formOpenType)) {
+                // 查看父表时由子表弹窗独立保存，既能继承关系上下文，也不依赖父表提交行内草稿。
+                if (self.SysMenuModel?.AddBtnType === "InTable" && formMode === "Add" && !childOfViewedParent) {
                     //2022-02-13 提前将Id赋值好，以便删除
                     var newIdResult = await self.DiyCommon.PostAsync("/api/FormEngine/NewGuid", {});
                     //加入回写默认值  2021-12-06
@@ -3520,9 +3526,7 @@ export default {
                     // 已迁移至 diy-form-full.vue，通过 refDiyTable_DiyFormDialog 统一打开
                     var isWebosDesktopWindow = self.$webosWindow?.active === true
                         && ["macos", "windows"].includes(String(self.$webosWindow?.platform || "").toLowerCase());
-                    var dialogType = isWebosDesktopWindow
-                        ? "Dialog"
-                        : (self.CurrentDiyTableModel.FormOpenType || "Dialog");
+                    var dialogType = !isWebosDesktopWindow && formOpenType === "Drawer" ? "Drawer" : "Dialog";
                     var openFormDialogToken = (self._openFormDialogToken || 0) + 1;
                     self._openFormDialogToken = openFormDialogToken;
                     const openingContextIsCurrent = () => !self._isDestroyed && !self._moduleViewDeactivated

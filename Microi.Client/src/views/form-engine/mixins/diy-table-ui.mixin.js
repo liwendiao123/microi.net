@@ -762,11 +762,11 @@ LoadFabPosition() {
         },
         GetMobileCardStandardActionPosition(row, action) {
             if (!row || !this.diyStore?.IsPhoneView || this.IsTrashMode
-                || this.TableChildField?.Readonly || this.TableChildFormMode === "View") return "";
+                || this.TableChildField?.Readonly) return "";
             const isEdit = action === "edit";
             const allowed = isEdit
-                ? this._LimitEdit && !this.IsWorkFlowMenu() && row._IsInTableAdd !== true && row.IsVisibleEdit == true
-                : this._LimitDel && row.IsVisibleDel == true;
+                ? this._LimitEdit && this.CanEditInCurrentTableContext && !this.IsWorkFlowMenu() && row._IsInTableAdd !== true && row.IsVisibleEdit == true
+                : this._LimitDel && this.TableChildFormMode !== "View" && row.IsVisibleDel == true;
             if (!allowed) return "";
             const position = this.SysMenuModel?.[isEdit ? "MobileRowEditPosition" : "MobileRowDeletePosition"];
             return String(position || "").trim().toLowerCase() === "outside" ? "Outside" : "More";

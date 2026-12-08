@@ -486,7 +486,7 @@
                         >
                     </el-dropdown>
                     <el-button
-                        v-if="FormMode == 'View' && LimitEdit() && TableChildFormMode !== 'View' && !TableChildField.Readonly && ShowUpdateBtn && !IsWorkflowSubmitMode"
+                        v-if="FormMode == 'View' && LimitEdit() && ShowUpdateBtn && !IsWorkflowSubmitMode"
                         :loading="BtnLoading"
                         :icon="Edit"
                         size="small"
@@ -497,7 +497,6 @@
                     <el-button
                         v-if="
                             FormMode == 'Edit'
-                            && TableChildFormMode !== 'View'
                             && !IsWorkflowSubmitMode
                             && !diyStore.IsPhoneView
                         "
@@ -917,7 +916,7 @@
                         >
                     </el-dropdown>
                     <el-button
-                        v-if="FormMode == 'View' && LimitEdit() && TableChildFormMode !== 'View' && ShowUpdateBtn && !IsWorkflowSubmitMode"
+                        v-if="FormMode == 'View' && LimitEdit() && ShowUpdateBtn && !IsWorkflowSubmitMode"
                         :loading="BtnLoading"
                         :icon="Edit"
                         size="small"
@@ -928,7 +927,6 @@
                     <el-button
                         v-if="
                             FormMode == 'Edit'
-                            && TableChildFormMode !== 'View'
                             && !IsWorkflowSubmitMode
                             && !diyStore.IsPhoneView
                         "

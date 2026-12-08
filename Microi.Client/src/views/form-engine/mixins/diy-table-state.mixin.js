@@ -1,4 +1,5 @@
 import _u from "underscore";
+import { hasTableChildParentContext } from "../../../utils/table-child-relations.js";
 import { matchesSearchFieldArea } from "../utils/search-field-area.mjs";
 
 export default {
@@ -144,9 +145,13 @@ export default {
             if (this.TableChildField?.Readonly) return false;
             if (!this._IsTableChild && !this.TableChildAuth) return true;
             const mode = this.TableChildFormMode || this.TableChildAuth?.ParentFormMode || '';
-            if (mode === 'View') return false;
-            // 明确的委托上下文和后端保持同一父表写模式；旧独立菜单继续按自身权限。
+            // 父表详情里的子表用自己的表单保存。后端按完整关系校验父记录和写权限。
+            if (mode === 'View') return !this.IsWorkFlowMenu() && hasTableChildParentContext(this.TableChildAuth);
             return !this.TableChildAuth || ['Edit', 'Update', 'Add', 'Insert'].includes(mode);
+        },
+        CanEditInCurrentTableContext() {
+            const mode = this.TableChildFormMode || this.TableChildAuth?.ParentFormMode;
+            return !this.TableChildField?.Readonly && (mode !== 'View' || this.CanAddInCurrentTableContext);
         },
         // 🔥 性能优化：表格懒渲染窗口
         // 大分页(如每页200条)时首屏只渲染前 _lazyRenderInitial 行，

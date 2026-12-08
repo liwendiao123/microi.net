@@ -158,14 +158,13 @@ export default {
             var isWorkflow = this.IsWorkFlowMenu();
             var tableChildReadonly = !!(this.TableChildField && this.TableChildField.Readonly);
             var canEdit = !isWorkflow
-                && this.TableChildFormMode != "View"
-                && !tableChildReadonly
+                && this.CanEditInCurrentTableContext
                 && this._LimitEdit
                 && row._IsInTableAdd !== true
                 && row.IsVisibleEdit == true;
             var hasVisibleInnerButton = Array.isArray(row._RowMoreBtnsIn)
                 && row._RowMoreBtnsIn.some(function (button) { return button && button.IsVisible; });
-            var canDelete = this._LimitDel && row.IsVisibleDel == true;
+            var canDelete = !tableChildReadonly && this.TableChildFormMode !== "View" && this._LimitDel && row.IsVisibleDel == true;
             return canEdit || hasVisibleInnerButton || canDelete;
         },
 

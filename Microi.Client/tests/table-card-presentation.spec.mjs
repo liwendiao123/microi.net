@@ -128,6 +128,7 @@ test("mobile cards keep outside actions on the card and offer More only for acti
         IsWorkFlowMenu() { return false; },
         TableChildField: { Readonly: false },
         TableChildFormMode: "Edit",
+        CanEditInCurrentTableContext: true,
         SysMenuModel: {},
         _LimitEdit: true,
         _LimitDel: true

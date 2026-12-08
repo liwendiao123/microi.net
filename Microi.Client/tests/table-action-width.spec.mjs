@@ -35,6 +35,7 @@ test("row action content width follows the buttons that the same row really rend
         IsTrashMode: false,
         TableChildField: { Readonly: false },
         TableChildFormMode: "Edit",
+        CanEditInCurrentTableContext: true,
         _LimitEdit: true,
         _LimitDel: true,
         IsWorkFlowMenu() { return false; },

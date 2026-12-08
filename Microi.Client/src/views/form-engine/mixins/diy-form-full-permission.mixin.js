@@ -1,17 +1,19 @@
 import _ from "underscore";
+import { hasTableChildParentContext } from "../../../utils/table-child-relations.js";
 
 export default {
     methods: {
         // ========== 权限判断 ==========
         LimitDel() {
             var self = this;
+            if (self.TableChildFormMode === "View" || self.TableChildField?.Readonly) return false;
             if (self.GetCurrentUser._IsAdmin) {
                 return true;
             }
             var roleLimitModel = _.where(self.GetCurrentUser._RoleLimits, {
                 FkId: self.SysMenuId
             });
-            if (self.TableChildFormMode != "View" && roleLimitModel.length > 0) {
+            if (roleLimitModel.length > 0) {
                 var result = false;
                 roleLimitModel.forEach((element) => {
                     if (element.Permission.indexOf("Del") > -1) {
@@ -24,13 +26,15 @@ export default {
         },
         LimitEdit() {
             var self = this;
+            if (self.TableChildField?.Readonly
+                || (self.TableChildFormMode === "View" && !hasTableChildParentContext(self.TableChildAuth))) return false;
             if (self.GetCurrentUser._IsAdmin) {
                 return true;
             }
             var roleLimitModel = _.where(self.GetCurrentUser._RoleLimits, {
                 FkId: self.SysMenuId
             });
-            if (self.TableChildFormMode != "View" && roleLimitModel.length > 0) {
+            if (roleLimitModel.length > 0) {
                 var result = false;
                 roleLimitModel.forEach((element) => {
                     if (element.Permission.indexOf("Edit") > -1) {

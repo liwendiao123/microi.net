@@ -203,6 +203,12 @@ public sealed class TableChildDelegationFixture
     }
 
     public TableChildDelegationFixture? GetClient(string tenant) => tenant == "fixture-tenant" ? this : null;
+    public TableChildDelegationFixture GetClientDataBase(TableChildDelegationFixture client, string databaseId) =>
+        throw new NotSupportedException("此夹具仅使用当前租户主库");
+
+    public TableChildUploadRowQuery From(string name) =>
+        new(tables.TryGetValue(name, out var table) ? rows.GetValueOrDefault(table.Value<string>("Id")!) : null);
+
     public TableChildMetadataQuery<T> From<T>() => new(typeof(T) == typeof(DiyField) ? Fields.Cast<T>() : typeof(T) == typeof(SysMenu) ? Menus.Cast<T>() : throw new InvalidOperationException("夹具不允许其它元数据表"));
     public Task<DosResult<dynamic>> GetDiyTable(string key, string tenant) => Task.FromResult(new DosResult<dynamic>(tenant == "fixture-tenant" && tables.TryGetValue(key, out _) ? 1 : 0, tables.GetValueOrDefault(key)));
     public void RenameTable(int index, string name)
@@ -236,4 +242,20 @@ public sealed class TableChildMetadataQuery<T>(IEnumerable<T> source)
     private IEnumerable<T> rows = source;
     public TableChildMetadataQuery<T> Where(Func<T, bool> predicate) { rows = rows.Where(predicate); return this; }
     public T? First() => rows.FirstOrDefault();
+}
+
+public sealed class TableChildUploadRowQuery(JObject? row)
+{
+    private bool exists;
+
+    public TableChildUploadRowQuery Where(Dos.ORM.WhereClip filter)
+    {
+        // 上传入口必须按 ORM 绑定的记录 Id 区分新增和编辑，夹具只替换数据库查询。
+        var property = typeof(Dos.ORM.Expression).GetProperty("Parameters", BindingFlags.Instance | BindingFlags.NonPublic);
+        var parameters = Assert.IsType<List<Dos.ORM.Parameter>>(property!.GetValue(filter));
+        exists = row != null && Equals(row.Value<string>("Id"), Assert.Single(parameters).ParameterValue);
+        return this;
+    }
+
+    public int Count() => exists ? 1 : 0;
 }
