@@ -120,6 +120,7 @@ const CUSTOMER_ADDRESS_TABLE = 'diy_kehudz'
 const CHECKIN_TABLE = 'diy_location'
 // zhy：跟进记录及联系人表，用于新增跟进时按客户加载联系人。
 const FOLLOWUP_TABLE = 'diy_genjinjl'
+const LEAD_TABLE = 'diy_xiansuo'
 const LEAD_FOLLOWUP_TABLE = 'diy_xiansuogjjl'
 const CONTACT_TABLE = 'Diy_LianxiR'
 const CUSTOMER_CARE_TABLE = 'diy_kehuguanhuai'
@@ -2906,6 +2907,13 @@ export async function runFieldAction(context, field, action) {
 }
 
 export async function handleFieldSelect(context, payload) {
+  if (String(context.tableName || '').toLowerCase() === LEAD_TABLE &&
+    String(payload?.field?.Name || '').toLowerCase() === 'fuzer' && !payload.multiple) {
+    const ownerId = payload.cleared ? '' : selectedPersonId(payload, selectedRow(payload))
+    context.patchForm({ FuzeRID: ownerId })
+    context.state.leadOwnerChanged = true
+    return { handled: true }
+  }
   if (String(payload?.field?.Name || '').toLowerCase() === 'devicemodel' && !payload.multiple &&
     String(context.tableName || '').toLowerCase() === IOT_DEVICE_TABLE) {
     const deviceName = payload.cleared ? '' : selectedRow(payload).ShangpinMC || ''
@@ -3352,6 +3360,13 @@ export async function handleFieldChange(context, payload) {
 }
 
 export async function beforeSubmit(context) {
+  if (String(context.tableName || '').toLowerCase() === LEAD_TABLE && context.state.leadOwnerChanged) {
+    const ownerId = String(context.form.FuzeRID || '').trim()
+    if (String(context.form.FuzeR || '').trim() && !ownerId) {
+      throw new Error('请重新选择有效的线索负责人')
+    }
+    return { FuzeRID: ownerId }
+  }
   if (isDeviceFaultForm(context) && context.defaultValues?.FaultCommand === 'xjy-iot-fault-assign') {
     if (Number(context.form.CanAssign) !== 1) throw new Error('当前故障不可指派或指派权限已撤销')
     const params = faultAssignmentParams(context.rowId, context.form, context.menuId)

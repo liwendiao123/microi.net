@@ -21,10 +21,11 @@ const tabBar = {
     { pagePath: 'pages/profile/index', text: '我的' }
   ]
 }
+const globalData = { mciTabBar: tabBar }
 
 vm.runInNewContext(source, {
   Component(value) { definition = value },
-  getApp() { return { globalData: { mciTabBar: tabBar } } },
+  getApp() { return { globalData } },
   getCurrentPages() { return [{ route: currentRoute }] },
   setTimeout(callback) { callback(); return ++timerId },
   clearTimeout() {},
@@ -58,8 +59,16 @@ Object.entries(definition.methods).forEach(([name, method]) => {
   instance[name] = method.bind(instance)
 })
 
+assert.strictEqual(instance.data.aiAssistantEnabled, false, 'the native dock must start hidden before attachment')
 definition.lifetimes.attached.call(instance)
 assert.strictEqual(instance.data.selected, 0, 'refresh must select the visible workspace route')
+assert.strictEqual(instance.data.aiAssistantEnabled, false, 'unresolved App state must keep the native dock hidden')
+globalData.mciAiAssistantEnabled = true
+definition.pageLifetimes.show.call(instance)
+assert.strictEqual(instance.data.aiAssistantEnabled, true, 'a confirmed config enables the native dock')
+globalData.mciAiAssistantEnabled = false
+definition.pageLifetimes.show.call(instance)
+assert.strictEqual(instance.data.aiAssistantEnabled, false, 'returning to a cached tab must discard old visibility')
 
 instance.applyExternalState({ selected: 2 })
 assert.strictEqual(instance.data.selected, 0, 'external stale selected state must be ignored')

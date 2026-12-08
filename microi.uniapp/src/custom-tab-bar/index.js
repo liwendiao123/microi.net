@@ -33,7 +33,7 @@ Component({
     color: '#80909A',
     selectedColor: '#E54625',
     backgroundColor: '#FFFFFF',
-    aiAssistantEnabled: true,
+    aiAssistantEnabled: false,
     messageTabBarEnabled: true,
     safeTop: 0,
     safeRight: 0,

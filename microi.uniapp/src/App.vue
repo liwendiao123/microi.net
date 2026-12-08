@@ -1,6 +1,8 @@
 <script>
 import { getToken, V8 } from './utils/request.js'
+import { aiAssistantDockEnabled, getSysConfig } from './utils/sysconfig.js'
 import { initializeThemeSystem } from './utils/theme.js'
+import { resolveAiAssistantEntryEnabled } from './platform/ai-entry-visibility.mjs'
 import { warmPrimaryTabs } from './platform/preload.js'
 import activeTabBar from './generated/active-tabbar.js'
 import {
@@ -11,14 +13,15 @@ import {
 const AUTH_RESUME_MIN_INTERVAL = 60 * 1000
 let authResumeTimer = null
 let lastAuthResumeAt = 0
+let aiAssistantRefreshId = 0
+let aiAssistantConfigRequest = null
 // zhy：版本策略延迟读取，避免与首屏业务请求争抢网络。
 let versionPolicyTimer = null
 
 export default {
   globalData: {
     mciTabBar: activeTabBar,
-    // 负向入口开关缺失时默认显示，运行时读取完成后再同步明确的关闭值。
-    mciAiAssistantEnabled: true,
+    mciAiAssistantEnabled: false,
     mciMessageTabBarEnabled: true
   },
   onLaunch() {
@@ -41,6 +44,7 @@ export default {
   onShow() {
     console.log('App Show')
     initializeThemeSystem()
+    this.refreshAiAssistantDock()
     // 避开首屏渲染，并限制短时间内重复续签造成的启动网络竞争。
     this.scheduleRefreshToken()
     // zhy：最低支持版本来自 SaaS 系统配置，字段未配置时不会改变现有行为。
@@ -48,12 +52,39 @@ export default {
   },
   onHide() {
     console.log('App Hide')
+    aiAssistantRefreshId += 1
+    this.setAiAssistantDockVisibility(false)
     if (authResumeTimer) clearTimeout(authResumeTimer)
     authResumeTimer = null
     if (versionPolicyTimer) clearTimeout(versionPolicyTimer)
     versionPolicyTimer = null
   },
   methods: {
+    async refreshAiAssistantDock() {
+      const refreshId = ++aiAssistantRefreshId
+      this.setAiAssistantDockVisibility(false)
+      // 等上一轮的共享配置请求结束，避免重新进入时复用它的旧结果。
+      if (aiAssistantConfigRequest) await aiAssistantConfigRequest
+      if (refreshId !== aiAssistantRefreshId) return
+      aiAssistantConfigRequest = getSysConfig({ refresh: true })
+      const config = await aiAssistantConfigRequest
+      aiAssistantConfigRequest = null
+      if (refreshId === aiAssistantRefreshId) {
+        this.setAiAssistantDockVisibility(resolveAiAssistantEntryEnabled(config))
+      }
+    },
+    setAiAssistantDockVisibility(enabled) {
+      if (aiAssistantDockEnabled.value === enabled) return
+      aiAssistantDockEnabled.value = enabled
+      this.globalData.mciAiAssistantEnabled = enabled
+      // #ifdef MP-WEIXIN
+      try {
+        const pages = getCurrentPages()
+        const tabBar = pages[pages.length - 1]?.getTabBar?.()
+        tabBar?.setData({ aiAssistantEnabled: enabled })
+      } catch (error) {}
+      // #endif
+    },
     scheduleRefreshToken() {
       if (authResumeTimer) clearTimeout(authResumeTimer)
       authResumeTimer = setTimeout(() => {

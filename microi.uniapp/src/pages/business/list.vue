@@ -3,7 +3,7 @@
     <view class="page-header mci-safe-top">
       <view class="nav-row mci-safe-nav-row">
         <view class="nav-icon" hover-class="nav-icon--pressed" @tap="goBack"><text>‹</text></view>
-        <text class="nav-title">{{ config.title || '业务列表' }}</text>
+        <text class="nav-title">{{ baseConfig.listTitle || config.title || '业务列表' }}</text>
         <view class="nav-icon nav-icon--placeholder" aria-hidden="true"></view>
       </view>
 
