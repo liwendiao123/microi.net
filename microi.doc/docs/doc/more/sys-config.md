@@ -243,6 +243,8 @@ Api/Web 版本和开发工具连接入口继续显示。授权类型来自后端
 - 后端接口引擎和后端 V8 事件仍可读取 `sys_config` 全部字段；私密值统一从 `V8.SysConfig.ServerPrivateSettings[ConfigKey]` 读取。禁止返回、记录或复制整个 `ServerPrivateSettings`。
 - `mci_system_setting` 的 Secret 使用租户绑定认证加密，列表默认掩码；临时显示原文要求 Passkey、Authenticator 或严格人脸的一次性步进验证，并使用 `no-store`。
 
+新版 PC 的 `/apiengine/platform-sys-config` 保留全局脚本的编码协议。旧版 PC 使用 `/api/DiyTable/GetSysConfig`，SaaS 引擎 `v8.8.74` 起在该地址提供可直接执行的 `GlobalV8Code` 文本。两条路由仅返回公开的前端配置。
+
 “是否启用、是否显示、采用哪种公开交互方式”这类浏览器和管理员都需要判断的能力开关，必须建成 `sys_config` 实体字段，不能因为它与登录、OAuth 或安全功能有关就塞进“安全与服务接入”。“安全与服务接入”只维护 API Key、ClientSecret、RP ID、Origin、Issuer、供应商地址、Scope 等不能公开或仅供后端执行的参数。两边禁止维护同一个新配置；存量 `mci_system_setting` 开关只作升级兼容回退，保存入口和列表均不再展示。
 
 ## 系统设置官方应用与 Secret 边界

@@ -7,7 +7,7 @@
  * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
  */
 
-/* V8 ApiEngine | ApiEngineKey: platform-sys-config | Version: v1.1.0 */
+/* V8 ApiEngine | ApiEngineKey: platform-sys-config | Version: v1.1.1 */
 
 // 匿名启动接口禁止调用租户可编辑 Hook，避免匿名请求触发写表、通知或外呼副作用。
 // PUBLIC_SYS_CONFIG_ORCHESTRATION_V2
@@ -54,6 +54,15 @@ try {
     projection = V8.Method.GetPublicSysConfig(lang);
   }
   if (!projection || projection.Code !== 1 || !projection.Data) return unavailable(projection);
+
+  // 旧 PC 在启动时直接执行全局脚本，按实际请求路径恢复其明文协议。
+  // 只处理已经公开投影的前端字段，现代启动路由继续使用现有编码。
+  var requestPath = String((V8.Param || {})._RequestPath || '').split('?')[0]
+    .replace(/--OsClient--[^/]*--$/i, '').toLowerCase();
+  if (requestPath === '/api/diytable/getsysconfig' && projection.Data.GlobalV8Code) {
+    var clientGlobalCode = String(projection.Data.GlobalV8Code);
+    projection.Data.GlobalV8Code = V8.Base64.Base64ToString(clientGlobalCode);
+  }
   return { Code: 1, Data: projection.Data, Msg: '', DataAppend: null };
 } catch (error) {
   return unavailable({ Msg: String(error && error.message || '') });

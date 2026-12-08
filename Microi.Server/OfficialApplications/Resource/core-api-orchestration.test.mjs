@@ -28,6 +28,30 @@ test('仅宿主没有新原子时允许旧版安全投影，绝不公开 V8.SysC
   const result=await runConfig({SysConfig:{Password:'secret'},Method:{GetPublicSysConfig:()=>({Code:1,Data:{SysTitle:'legacy'},DataAppend:{Secret:'secret'}})}});
   assert.equal(result.Data.SysTitle,'legacy');assert.doesNotMatch(JSON.stringify(result),/secret/);
 });
+test('旧 PC 启动地址收到可直接执行的公开脚本，现代地址保留编码', async () => {
+  const script = "V8.Extend.GetDate = function () { return '越南'; };";
+  const encoded = Buffer.from(script, 'utf8').toString('base64');
+  for (const [requestPath, expected] of [
+    ['/api/diyTable/getSysConfig', script],
+    ['/api/DiyTable/GetSysConfig--OsClient--tenant-a--', script],
+    ['/apiengine/platform-sys-config', encoded],
+    ['/api/FormEngine/GetSysConfig', encoded]
+  ]) {
+    const V8 = {
+      Param: { _RequestPath: requestPath, ApiAddress: '/api/diytable/getsysconfig' },
+      Method: { GetPublicSysConfig: () => ({ Code: 1, Data: { GlobalV8Code: encoded } }) },
+      Base64: { Base64ToString: value => Buffer.from(value, 'base64').toString('utf8') }
+    };
+    const result = await runConfig(V8);
+    assert.equal(result.Code, 1);
+    assert.equal(result.Data.GlobalV8Code, expected);
+    if (expected === script) {
+      const runtime = { Extend: {} };
+      new Function('V8', result.Data.GlobalV8Code)(runtime);
+      assert.equal(runtime.Extend.GetDate(), '越南');
+    }
+  }
+});
 test('授权页普通账号可看公开状态，不能读取授权主体或主租户节点',()=>{
   const scope={Code:1,Data:{IsAdministrator:false,IsMainTenant:true,CurrentOsClient:'tenant-a',CanReadServerNodes:false}};
   const V8={CurrentUser:{Id:'user'},Method:{ReadLicenseAccessScope:()=>scope,

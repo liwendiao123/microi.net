@@ -233,6 +233,8 @@ dbg('耗时', { step1Ms: t1 - t0, step2Ms: t2 - t1, totalMs: t2 - t0 });
 
 ## 前端调试
 
+排查全局 V8 的 `Invalid or unexpected token` 时，先比较实际启动响应和客户端执行方式。旧版 PC 的 `/api/DiyTable/GetSysConfig` 直接执行 `GlobalV8Code`，由 SaaS 引擎 `v8.8.74` 起按旧地址返回明文。新版 `/apiengine/platform-sys-config` 继续返回受支持的编码。前端字段显隐和关联表单辅助方法须使用当前 `V8` 上下文，回归时至少连续打开两个表单实例。
+
 ```javascript
 // 前端 V8 事件中
 console.log('当前表单', V8.Form);
