@@ -47,6 +47,67 @@ test('unrelated menus and native preservation behavior retain their existing con
  const other={Id:'unrelated',Url:'/business',IsDeleted:0};const f=fixture([{...migrated,OpenType:'Component',ComponentPath:'/legacy',IsMicroiService:0},other]);
  f.run({...binding,RetireLegacyMenus:false,PreserveExistingNativeMenus:true});assert.equal(f.deletions.length,0);assert.equal(f.writes.length,0);assert.equal(f.stats.MicroServiceMenusPreserved,1);assert.deepEqual(other,{Id:'unrelated',Url:'/business',IsDeleted:0});
 });
+test('implicit migration preserves both native components already bound to the same microservice page', () => {
+  const boundNative = {
+    ...migrated,
+    Url: '/legacy/dispatch',
+    ComponentPath: '/legacy/pages/dispatch',
+    IsMicroiService: 0,
+  };
+  const owners = [
+    { ...boundNative, Id: 'dispatch-a', ParentId: 'workshop-a', Sort: 75 },
+    { ...boundNative, Id: 'dispatch-b', ParentId: 'workshop-b', Sort: 111 },
+  ];
+  const originalRows = structuredClone(owners);
+  const implicitBinding = {
+    ...binding,
+    PreserveExistingNativeMenus: true,
+    RetireLegacyMenus: false,
+    LegacyMenuUrls: [],
+    LegacyComponentPaths: [],
+  };
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const f = fixture(owners);
+    f.permissions.push(
+      { Id: 'dispatch-a-read', FkId: 'dispatch-a', Permission: 'Read' },
+      { Id: 'dispatch-b-edit', FkId: 'dispatch-b', Permission: 'Edit' },
+    );
+    const originalPermissions = structuredClone(f.permissions);
+    f.run(implicitBinding, 'Url', []);
+    f.run(implicitBinding, 'ComponentPath', []);
+
+    assert.deepEqual(Object.keys(f.context.debugLog), []);
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.deletions, []);
+    assert.deepEqual(f.cache, []);
+    assert.equal(f.stats.MicroServiceMenusPreserved, 2);
+    assert.equal(f.stats.MicroServiceMenus, 0);
+    assert.deepEqual(owners, originalRows);
+    assert.deepEqual(f.permissions, originalPermissions);
+  }
+});
+test('a stale page binding and an explicit legacy alias continue to migrate', () => {
+  const boundNative = { ...migrated, ComponentPath: '/legacy/pages/dispatch', IsMicroiService: 0 };
+  const migrationBinding = { ...binding, PreserveExistingNativeMenus: true, RetireLegacyMenus: false };
+  const stale = fixture([{ ...boundNative, MicroServicePageId: 'stale-page-id' }]);
+  stale.run(migrationBinding, 'Url', []);
+  assert.equal(stale.writes.length, 1);
+  assert.equal(stale.rows[0].MicroServicePageId, binding.PageId);
+
+  const explicit = fixture([boundNative]);
+  explicit.run(migrationBinding, 'Url', binding.LegacyMenuUrls);
+  assert.equal(explicit.writes.length, 1);
+  assert.equal(explicit.rows[0].ComponentPath, '/micro-app/host');
+
+  const componentPath = '/legacy/pages/dispatch';
+  const explicitComponent = fixture([{ ...boundNative, ComponentPath: componentPath }]);
+  const componentBinding = { ...migrationBinding, LegacyMenuUrls: [], LegacyComponentPaths: [componentPath] };
+  explicitComponent.run(componentBinding, 'Url', []);
+  explicitComponent.run(componentBinding, 'ComponentPath', [componentPath]);
+  assert.equal(explicitComponent.writes.length, 1);
+  assert.equal(explicitComponent.rows[0].ComponentPath, '/micro-app/host');
+});
 test('case compatible runtime IDs are preserved, but missing or wrong host bindings still retire',()=>{
  const compatible=fixture([{...migrated,MicroServiceId:binding.ServiceId.toUpperCase(),MicroServicePageId:binding.PageId.toUpperCase(),MicroServiceRoutePath:binding.RoutePath.toUpperCase()}]);compatible.run();assert.equal(compatible.deletions.length,0);
  for(const patch of [{ComponentPath:'/other'},{MicroServicePageId:''},{OpenType:'Iframe'}]){const f=fixture([{...migrated,...patch}]);f.run();assert.equal(f.deletions.length,1);}

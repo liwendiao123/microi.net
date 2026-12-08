@@ -52,13 +52,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.3.9",
+  "version": "v9.5.5",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "应用商城平台微服务同步",
-  "changeType": "Update",
-  "content": releaseSourceSyncContent,
-  "releaseTime": releaseSourceSyncTime
+  "title": "保留新旧客户端共用的微服务菜单",
+  "changeType": "Fix",
+  "content": "导入器 v3.2.3 在隐式恢复时保留已正确绑定同一微服务页面的原生组件菜单及其 URL、层级和角色权限。明确声明的旧入口迁移继续照原规则执行。",
+  "releaseTime": "2026-12-08 20:23:04"
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v8.8.73",

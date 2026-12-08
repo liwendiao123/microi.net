@@ -74,13 +74,20 @@ test('child edit remains available from parent View only with the configured chi
 });
 
 test('child creation and edit from View open with the full relation and a separate save target', async () => {
-    for (const formMode of ['Add', 'Edit']) {
+    for (const [formMode, openType, webosPlatform, dialogType] of [
+        ['Add', 'Page', null, 'Dialog'],
+        ['Edit', 'Page', null, 'Dialog'],
+        ['Edit', 'Drawer', null, 'Drawer'],
+        ['Edit', 'Drawer', 'windows', 'Dialog'],
+        ['Edit', 'Drawer', 'macos', 'Dialog']
+    ]) {
         const opened = [];
         const context = {
             CanAddInCurrentTableContext: true, CanEditInCurrentTableContext: true, FormMode: formMode,
             TableChildFormMode: 'View', TableChildAuth: viewedParent, TableRowId: 'child-record',
             SysMenuModel: { AddBtnType: 'InTable', SaveType: 'Submit' },
-            CurrentDiyTableModel: { FormOpenType: 'Page', Name: 'child' },
+            CurrentDiyTableModel: { FormOpenType: openType, Name: 'child' },
+            $webosWindow: webosPlatform ? { active: true, platform: webosPlatform } : null,
             DiyCommon: { IsNull: value => value == null || value === '' },
             GetListFormMetadataContext: () => null, $route: { path: '/parent' },
             $refs: { refDiyTable_DiyFormDialog: { Init: value => opened.push(value) } }
@@ -88,7 +95,7 @@ test('child creation and edit from View open with the full relation and a separa
         await method('OpenDetailHandler').call(context, null, formMode);
         assert.equal(opened.length, 1);
         assert.equal(opened[0].FormMode, formMode);
-        assert.equal(opened[0].DialogType, 'Dialog');
+        assert.equal(opened[0].DialogType, dialogType);
         assert.strictEqual(opened[0].TableChildAuth, viewedParent);
     }
 });

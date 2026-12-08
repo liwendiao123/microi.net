@@ -3526,7 +3526,9 @@ export default {
                     // 已迁移至 diy-form-full.vue，通过 refDiyTable_DiyFormDialog 统一打开
                     var isWebosDesktopWindow = self.$webosWindow?.active === true
                         && ["macos", "windows"].includes(String(self.$webosWindow?.platform || "").toLowerCase());
-                    var dialogType = !isWebosDesktopWindow && formOpenType === "Drawer" ? "Drawer" : "Dialog";
+                    var dialogType = isWebosDesktopWindow
+                        ? "Dialog"
+                        : (formOpenType === "Drawer" ? "Drawer" : "Dialog");
                     var openFormDialogToken = (self._openFormDialogToken || 0) + 1;
                     self._openFormDialogToken = openFormDialogToken;
                     const openingContextIsCurrent = () => !self._isDestroyed && !self._moduleViewDeactivated

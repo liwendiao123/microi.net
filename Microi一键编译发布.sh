@@ -1557,6 +1557,9 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
     run_release_command node --test Microi.Server/Microi.Tests/Mcp/mcp-library-boundary.test.mjs \
         Microi.Server/Microi.Tests/V8/home-header.test.mjs \
         || print_fail "内部解决方案或 UniApp 运行依赖预检失败，请核对隔离工作树的输入后续发。"
+    # 桌面壳与详情态复用同一个弹窗入口，前移原行为检查，避免在全量回归末尾发现漂移。
+    run_release_command node --test Microi.Client/tests/webos-layout.spec.mjs Microi.Client/tests/table-child-create-mode.spec.mjs \
+        || print_fail "桌面壳和子表弹窗的交互契约未通过，请修复后续发。"
     # 版本日志在本阶段已写入。前移官网大纲门禁，避免包和镜像已上传后才发现日志版式错误。
     run_release_command node --test microi.doc/tests/update-log-scope-banner.test.mjs \
         || print_fail "官网版本日志预检失败，请修复大纲和时间格式后续发。"

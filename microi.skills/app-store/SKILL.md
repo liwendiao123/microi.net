@@ -84,6 +84,11 @@ SaaS 引擎和系统账号包的发布校验同时检查字段定义、物理列
 活动所有者、查询失败或读取不全须停止；不自动删菜单、合并权限、恢复软删除菜单或修改旧失败任务。
 安装后仍需回读原菜单身份与成功终态；历史重复入口是否合并属于独立维护意图。
 
+导入器 v3.2.3 的隐式恢复保留 `OpenType=MicroService`、`IsMicroiService=0`、
+组件路径仍为旧版原生组件，且服务 Id、页面 Id 和路由均匹配的既有菜单。安装包明确声明菜单或
+旧入口迁移规则时继续执行原规则。复验同 URL 的多个原菜单应零写入、保留原 Id 和角色关联，
+再分别打开新旧客户端的原入口。
+
 - 从安装器 v3.1.1 开始，`PackageInfo.ServerMinVersion/ClientMinVersion` 接受可选 `v` 前缀的三段或四段非负整数版本；不接受范围、预发布后缀、非字符串或不合法数字。省略、空白或 null 保留旧包兼容，返回 `NotDeclared`，不得宣称已经核验。
 - 后端只信任当前节点 `V8.Method.GetBackendVersion()`，低于要求返回 `PACKAGE_RUNTIME_VERSION_TOO_LOW`；有声明但能力缺失、异常或运行版本无法解析返回 `PACKAGE_RUNTIME_VERSION_UNAVAILABLE`。格式错误返回 `PACKAGE_RUNTIME_VERSION_INVALID`。直接包、下载包、Managed 同版本重装和每个后台续跑分片都在任何安装写入前核验，不采信请求参数或历史检查点里的版本。
 - 服务端无法可信获取浏览器实际部署版本，前端声明仅返回 `PendingClientVerification` 和警告；不得从 `V8.Param.ClientVersion` 冒充检查通过，也不能据此宣称前端已部署或验收。
