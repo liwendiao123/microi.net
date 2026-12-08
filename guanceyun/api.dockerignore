@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!install-tracer.cjs
+!publish/
+!publish/**
+publish/logs/
+publish/**/*.pdb
+publish/appsettings.*.json
+publish/appsettings.json.*
+publish/.microi-local
+publish/smoke-config.json
