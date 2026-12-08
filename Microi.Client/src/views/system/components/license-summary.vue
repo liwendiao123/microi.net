@@ -11,7 +11,7 @@
                     <div><dt>当前租户</dt><dd>{{ currentOsClient || '未登记' }}</dd></div>
                 </dl>
                 <!-- 这里只承接展示和用户动作；主租户边界与实际授权判断仍由父页面及后端负责。 -->
-                <div v-if="isMainTenant" class="mci-license-actions">
+                <div v-if="canManageLicense" class="mci-license-actions">
                     <el-button class="mci-license-refresh" :loading="verifying" @click="$emit('refresh')"><el-icon><Refresh /></el-icon>重新验证</el-button>
                     <el-button class="mci-license-renew" @click="$emit('apply')">续期或重新申请 <span aria-hidden="true">↗</span></el-button>
                 </div>
@@ -47,27 +47,32 @@
                     </g>
                     <path d="m99 128 5 13 13 5-13 5-5 13-5-13-13-5 13-5 5-13ZM344 67l3 8 8 3-8 3-3 8-3-8-8-3 8-3 3-8Z" fill="var(--mci-license-metal-high)" opacity=".65"/>
                 </svg>
-                <span>{{ enterprise ? 'ENTERPRISE' : 'PERSONAL' }}<small>MICROI LICENSE</small></span>
+                <span>{{ enterprise ? 'ENTERPRISE' : 'PERSONAL' }}<small>{{ isCsWork ? 'CSWork LICENSE' : 'MICROI LICENSE' }}</small></span>
             </div>
         </div>
         <div class="mci-license-panels">
             <section class="mci-license-panel">
-                <h3><el-icon><Document /></el-icon>授权详情<span>LICENSE DETAILS</span></h3>
-                <dl class="mci-license-details">
-                    <div><dt>授权公司</dt><dd>{{ info.Company || '未登记' }}</dd></div><div><dt>授权联系人</dt><dd>{{ info.Name || '未登记' }}</dd></div>
-                    <div><dt>激活账号</dt><dd>{{ info.Account || '旧版授权未记录' }}</dd></div><div><dt>账号姓名</dt><dd>{{ info.AccountName || '未登记' }}</dd></div>
-                    <div><dt>联系电话</dt><dd>{{ info.Phone || '未登记' }}</dd></div><div><dt>签发时间</dt><dd>{{ info.IssuedDate || '未登记' }}</dd></div>
-                    <div class="is-wide"><dt>硬件指纹 HID</dt><dd><code>{{ info.HID || '未登记' }}</code></dd></div>
+                <h3><el-icon><Document /></el-icon>{{ canManageLicense ? '授权详情' : '授权信息' }}<span>LICENSE DETAILS</span></h3>
+                <dl class="mci-license-details" :class="{ 'is-single': !canManageLicense }">
+                    <template v-if="canManageLicense">
+                        <div><dt>授权公司</dt><dd>{{ info.Company || '—' }}</dd></div><div><dt>授权联系人</dt><dd>{{ info.Name || '—' }}</dd></div>
+                        <div><dt>激活账号</dt><dd>{{ info.Account || '—' }}</dd></div><div><dt>账号姓名</dt><dd>{{ info.AccountName || '—' }}</dd></div>
+                        <div><dt>联系电话</dt><dd>{{ info.Phone || '—' }}</dd></div><div class="is-wide"><dt>硬件指纹 HID</dt><dd><code>{{ info.HID || '—' }}</code></dd></div>
+                    </template>
+                    <div><dt>签发时间</dt><dd>{{ info.IssuedDate || '—' }}</dd></div>
+                    <div><dt>授权服务</dt><dd>{{ issuerHost }}</dd></div>
                 </dl>
-                <p v-if="!info.Account" class="mci-license-note"><el-icon><InfoFilled /></el-icon>部分旧版授权信息尚未登记，可重新申请签发补全。</p>
+                <p v-if="canManageLicense && !info.Account" class="mci-license-note"><el-icon><InfoFilled /></el-icon>签发文件未包含激活账号，可重新申请补全。</p>
             </section>
             <section class="mci-license-panel">
                 <h3><el-icon><Cpu /></el-icon>在线 AI 授权<el-tag :type="info.OnlineAiLicensed === true ? 'success' : 'info'" size="small">{{ info.OnlineAiLicensed === true ? '已授权' : '未授权' }}</el-tag></h3>
                 <dl class="mci-license-details is-single">
                     <div><dt>AI 产品版本</dt><dd>{{ aiProductLabel }}</dd></div>
-                    <div><dt>当前 / 主租户</dt><dd>{{ currentOsClient || '未登记' }} / {{ mainOsClient || '未登记' }}</dd></div>
-                    <div><dt>更新服务到期</dt><dd>{{ info.UpdateExpirationDate || '未登记' }}</dd></div>
-                    <div><dt>License 格式</dt><dd>v{{ info.LicenseVersion || 1 }}</dd></div>
+                    <template v-if="canManageLicense">
+                        <div><dt>当前 / 主租户</dt><dd>{{ currentOsClient || '—' }} / {{ mainOsClient || '—' }}</dd></div>
+                        <div><dt>更新服务到期</dt><dd>{{ info.UpdateExpirationDate || '—' }}</dd></div>
+                        <div><dt>License 格式</dt><dd>{{ info.LicenseVersion ? `v${info.LicenseVersion}` : '—' }}</dd></div>
+                    </template>
                     <div><dt>授权组件版本</dt><dd>{{ info.LicenseProviderAssemblyVersion || '未登记' }}</dd></div>
                 </dl>
             </section>
@@ -79,7 +84,15 @@
 import { computed, useId } from 'vue';
 import { Refresh, Document, Cpu, InfoFilled } from '@element-plus/icons-vue';
 import { formatLicenseExpiration } from '@/utils/license-edition';
-const props = defineProps({ info: { type: Object, required: true }, currentOsClient: String, mainOsClient: String, isMainTenant: Boolean, verifying: Boolean });
+const props = defineProps({
+    info: { type: Object, required: true },
+    currentOsClient: String,
+    mainOsClient: String,
+    canManageLicense: Boolean,
+    issuerHost: String,
+    isCsWork: Boolean,
+    verifying: Boolean
+});
 defineEmits(['refresh', 'apply']);
 const artId = `license-${useId().replace(/[^a-z0-9-]/gi, '')}`;
 const enterprise = computed(() => props.info.ProductType === 'Enterprise');

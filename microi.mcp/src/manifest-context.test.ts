@@ -224,6 +224,9 @@ test('新用户完整系统引用链路保留所有资源生成、关系晚绑�
     for (const method of ['saveRole', 'createTable', 'addField', 'createTableIndex', 'saveDataSource', 'saveEngineCode', 'saveEventCode', 'createModule', 'setRolePermission', 'savePageEngine', 'savePrintTemplate', 'saveWorkflowPackage', 'saveJob', 'validateLowCodeSystem']) {
       assert.ok(run.calls.some(call => call.method === method), method);
     }
+    const pageReceipt = result.results.find((item: { step: string }) => item.step === 'savePage').response.Data;
+    assert.equal(pageReceipt.PageId, 'page:overview');
+    assert.equal(pageReceipt.RendererPath, '/mic/renderer/page%3Aoverview?Id=page%3Aoverview');
     const child = run.fields.find(field => field.Component === 'TableChild');
     assert.equal(JSON.parse(child.Config).TableChildTableId, 'table:Biz_Item');
     assert.equal(JSON.parse(child.Config).TableChildSysMenuId, 'module:明细载体');

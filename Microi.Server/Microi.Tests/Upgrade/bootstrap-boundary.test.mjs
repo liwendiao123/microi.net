@@ -164,6 +164,27 @@ test('企业微信配置界面由系统设置应用交付，启动保留实体�
   assert.equal(boot.DiyFieldRetirements?.length || 0, 0);
 });
 
+test('钉钉和飞书的六个管理字段留在 SaaS 应用，启动恢复仍保留物理列', async () => {
+  const {buildBootstrapPackage, isBootstrapApplicationOnlyField} = await import('../../OfficialApplications/Resource/build-bootstrap-package.mjs');
+  const packageFile = path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.saas-engine.json');
+  const application = JSON.parse(fs.readFileSync(packageFile));
+  const bootstrap = buildBootstrapPackage();
+  const applicationTable = application.DiyTables.find(row => row.Name.toLowerCase() === 'sys_config');
+  const bootstrapTable = bootstrap.DiyTables.find(row => row.Name.toLowerCase() === 'sys_config');
+  for (const name of [
+    'DingTalkLoginEnabled', 'DingTalkAppKey', 'DisableLoginDingTalk',
+    'FeishuLoginEnabled', 'FeishuAppId', 'DisableLoginFeishu',
+  ]) {
+    assert.equal(isBootstrapApplicationOnlyField('sys_config', {Name:name}), true, name);
+    assert.equal(isBootstrapApplicationOnlyField('sys_user', {Name:name}), false, name);
+    if (!application.DiyFields.some(row => row.TableId === applicationTable.Id && row.Name === name)) continue;
+    assert.equal(bootstrap.DiyFields.some(row => row.TableId === bootstrapTable.Id && row.Name === name), false, name);
+    assert.ok(bootstrap.PhysicalColumns.some(row => row.TABLE_NAME.toLowerCase() === 'sys_config' && row.COLUMN_NAME === name), name);
+  }
+  assert.ok(bootstrap.DiyFields.length <= 800);
+  assert.equal(bootstrap.DiyFieldRetirements?.length || 0, 0);
+});
+
 test('高级表单配置元数据归完整应用，启动仍保留新增实体列兼容', () => {
   const full = JSON.parse(fs.readFileSync(path.join(root, 'Microi.Server/OfficialApplications/Resource/app.microi.form-engine.json')));
   const boot = JSON.parse(fs.readFileSync(path.join(upgrade, 'Resource/app.microi.bootstrap.json')));

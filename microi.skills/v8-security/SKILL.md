@@ -1,6 +1,6 @@
 ---
 name: v8-security
-description: Microi 登录配置与 V8 安全指南。用于 AI/MCP 配置账号密码、短信、Passkey、Authenticator、Microi/Gitee/微信/企业微信/GitHub 登录，审查 DiyToken、步进验证、业务秘密、接口权限、SQL、文件与租户隔离；企业 OIDC/SAML2/CAS 转 microi-sso。
+description: Microi 登录配置与 V8 安全指南。用于 AI/MCP 配置账号密码、短信、Passkey、Authenticator、Microi/Gitee/微信/企业微信/GitHub/钉钉/飞书登录，审查 DiyToken、步进验证、业务秘密、接口权限、SQL、文件与租户隔离；企业 OIDC/SAML2/CAS 转 microi-sso。
 ---
 
 > **Microi吾码基础规范（强制）：** 任何 AI 模型与宿主每次新建或接续吾码任务，先完整读取 `../workspace-conventions/SKILL.md`，必须执行版本播报、`@microi.net/cli` 后台自动升级、Skills/MCP 同步和进度播报。安装与诊断读取 `../microi-codex-installer/SKILL.md`；更新失败延后重试，不阻断当前工作。
@@ -11,7 +11,7 @@ description: Microi 登录配置与 V8 安全指南。用于 AI/MCP 配置账号
 
 支付接入先读[原生支付与业务事务边界](references/payment-gateway.md)：9.0.2专用原始协议、元数据MCP与秘密入口分离，不向V8传商户材料。
 
-配置任何登录方式先读[统一登录配置](references/login-configuration.md)，用 `microi_get_login_configuration` 盘点；V8 继续遵守以下安全规范。
+配置任何登录方式先读[统一登录配置](references/login-configuration.md)，用 `microi_get_login_configuration` 盘点。固定 Provider `DingTalk` 和 `Feishu` 的公开应用标识、私密 Secret 和本人绑定见[钉钉与飞书登录](references/login-configuration.md#钉钉与飞书登录)。
 
 登录与安全开关只能读取已启用且未删除的 `sys_config`；开关写入后须回读匿名能力和实际登录界面，避免历史停用/软删除行造成数据库与运行状态不一致。
 

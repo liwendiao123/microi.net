@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-07T08:42:46.318Z",
+  "generatedAt": "2026-12-07T13:40:54.794Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -1243,18 +1243,18 @@
       ]
     },
     "page-engine": {
-      "originalSha256": "817d369b13797ffd37c26dc6c2667e0aa5d45fa4b2e2b9056d4c43ec7a441f2d",
-      "originalLines": 506,
+      "originalSha256": "1a80ec218a5f3993c6cd3cbd9015d87eeda8f1e2c45dbcb960e06cda4c7736ce",
+      "originalLines": 512,
       "prefixSha256": "b881b99f98ec15bdc9b292119d66d14e2eae3c11cf9c47c201a2c1cc4be22be5",
       "prefixBytes": 7897,
-      "entryLines": 258,
+      "entryLines": 264,
       "chunks": [
         {
           "id": "page-engine-000",
           "ordinal": 0,
           "destination": "page-engine/SKILL.md",
-          "sha256": "c13482f5007ea2aa645d659c95566e0ce9740608d4a615eb494e64fedc8c5108",
-          "lines": 12,
+          "sha256": "0ebd20bbb491c3acc65a60670edf15ae200b64a06cc8eadb87c79b9e008c0d31",
+          "lines": 18,
           "heading": "设计器源码事件"
         },
         {
@@ -2857,10 +2857,10 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "2c0725e6e97ad3a579cd1d0c77bd91f33723909529c624a0bd65f32822cc1b85",
+      "originalSha256": "7d178abd369ce5abba060a9af3bc81abc4832f37ed54dc7d178a57dc045fea6c",
       "originalLines": 648,
-      "prefixSha256": "575935f5ece47ac08b1b353cbba147bad315d4c0bdc27e4b16d50e75a64dc70a",
-      "prefixBytes": 9466,
+      "prefixSha256": "057bd8dba6c825fe0be9674b5e4180982b76279a0807c18a79dfb8e1db515b7c",
+      "prefixBytes": 9622,
       "entryLines": 285,
       "chunks": [
         {

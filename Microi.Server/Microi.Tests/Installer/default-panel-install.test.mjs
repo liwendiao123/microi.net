@@ -54,7 +54,7 @@ test('multiple controllers and missing controllers cannot be reported ready', ()
 });
 
 test('default installation verifies fixed script identity and requires readiness', () => {
-    assert.match(installer, /panel_revision='[a-f0-9]{40}'/);
+    assert.match(installer, /panel_url='https:\/\/file\.microi\.net\/[^'\n]+'/);
     assert.match(installer, /panel_sha='[a-f0-9]{64}'/);
     assert.match(installer, /sha256sum -c - \|\| return 1/);
     assert.match(installer, /if microi_install_ops; then[\s\S]*?record_optional_component_failure 'Microi.Panel'/);

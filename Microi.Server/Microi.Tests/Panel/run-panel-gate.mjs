@@ -129,9 +129,18 @@ if(stage==='unit'){
  const guardCount=Number(guard.output.match(/Ran (\d+) tests? in /)?.[1]);assert(guardCount>0&&/^OK\s*$/m.test(guard.output));
  assert(!/skipped=|expected failures=|unexpected successes=/i.test(guard.output),'AuthGuard unit suite has skipped or non-passing outcomes');
  // 独立清理服务的保留、容量与失败语义属于正式候选门禁，不能只在交付时手工单跑。
- const maintenance=await run('unit-host-maintenance',parameters.get('python')||(process.platform==='win32'?'python':'python3'),['-B','-m','unittest','discover','-s','Microi.Server/Microi.Panel/HostMaintenance/tests','-p','test_*.py'],{env:{PYTHONUTF8:'1'}});
- const maintenanceCount=Number(maintenance.output.match(/Ran (\d+) tests? in /)?.[1]);assert(maintenanceCount>0&&/^OK\s*$/m.test(maintenance.output));
- assert(!/skipped=|expected failures=|unexpected successes=/i.test(maintenance.output),'Host maintenance suite has skipped or non-passing outcomes');
+ const hostPlatform=process.arch==='arm64'?'arm64':'x64';
+ const hostManifest=await json(resolve(root,'Microi.Server/Microi.Panel/HostMaintenance/native-release.json'));
+ const hostArtifact=resolve(parameters.get('host-disk-artifact')||resolve(root,'Microi.Server/Microi.Panel/HostMaintenance/HostDiskGuard/bin/host-release',`linux-${hostPlatform}`,'microi-disk-guard'));
+ assert.equal(sha256(await readFile(hostArtifact)),hostManifest[`linux-${hostPlatform}`]?.sha256,'Run the native host guard build and use the exact published executable');
+ const maintenanceImage=`microi-host-disk-gate:${runId}`;
+ let maintenance;
+ try{
+  await run('unit-host-maintenance-build','docker',['build','--provenance=false','-t',maintenanceImage,'-f','Microi.Server/Microi.Tests/Panel/Dockerfile.host-disk-guard-linux','Microi.Server/Microi.Tests/Panel']);
+  const hostInstaller=resolve(root,'Microi.Server/Microi.Panel/HostMaintenance/install.sh');
+  maintenance=await run('unit-host-maintenance','docker',['run','--rm','--network','none','--memory','256m','--cpus','1','--mount',`type=bind,source=${hostArtifact},target=/candidate/microi-disk-guard,readonly`,'--mount',`type=bind,source=${hostInstaller},target=/candidate/install.sh,readonly`,maintenanceImage]);
+ }finally{docker(['image','rm',maintenanceImage],true);}
+ const maintenanceCount=Number(maintenance.output.match(/^All (\d+) host disk guard Linux checks passed$/m)?.[1]);assert(maintenanceCount>0);
  await receipt({checks:values.total+nodeCounts.tests+legacyCount+securityCount+guardCount+maintenanceCount,counts:{csharp:values.total,node:nodeCounts.tests,legacy:legacyCount,security:securityCount,authGuard:guardCount,hostMaintenance:maintenanceCount}},[trx,nodeResult.path,legacy.path,security.path,guard.path,maintenance.path]);
 }else if(stage==='core'){
  const work=resolve(directory,runId);let owner;

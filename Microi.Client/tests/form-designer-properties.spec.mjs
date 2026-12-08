@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import { parse } from "@vue/compiler-sfc";
+import { resolveFormPresentationConfig } from "../src/views/form-engine/form-presentation-runtime.js";
+import formUtils from "../src/views/form-engine/mixins/form-utils.mixin.js";
 
 const read = (relativePath) => fs.readFileSync(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
@@ -19,11 +21,15 @@ test("form designer renders diy_table physical fields without a second custom pr
 
 test("classic tabs and modern section navigation share TabsPosition and the top default", () => {
     const state = read("src/views/form-engine/mixins/diy-form-state.mixin.js");
-    const formUtils = read("src/views/form-engine/mixins/form-utils.mixin.js");
-
-    assert.match(state, /DiyTableModel\s*&&\s*this\.DiyTableModel\.TabsPosition/);
-    assert.match(state, /configured\)\s*>\s*-1\s*\?\s*configured\s*:\s*'top'/);
-    assert.match(formUtils, /DiyTableModel\.TabsPosition[\s\S]{0,120}return "top"/);
+    assert.match(state, /'section-nav-' \+ this\.GetTabsPosition\(\)/);
+    assert.match(state, /ShowPresentationSectionNavigation \? 'top' : this\.GetTabsPosition\(\)/);
+    const getPosition = (TabsPosition, IsPhoneView = false) => formUtils.methods.GetTabsPosition.call({
+        diyStore: { IsPhoneView },
+        EffectivePresentationConfig: resolveFormPresentationConfig({ TabsPosition }, {})
+    });
+    for (const position of ["top", "bottom", "left", "right"]) assert.equal(getPosition(position), position);
+    assert.equal(getPosition(""), "top");
+    assert.equal(getPosition("right", true), "top");
 });
 
 test("opening the first record is a module setting, never a diy_table presentation setting", () => {

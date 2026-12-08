@@ -17,11 +17,12 @@ using StackExchange.Redis;
 namespace Microi.net
 {
     /// <summary>
-    /// Microi 官方帐号、Gitee、微信、企业微信和 GitHub 登录的最小协议网关。
+    /// Microi 官方帐号、Gitee、微信、企业微信、GitHub、钉钉和飞书登录的最小协议网关。
     /// 外部身份只负责证明已绑定主体，最终平台会话始终由 DiyToken 签发。
     /// </summary>
     public sealed class ExternalLoginRuntime : IPlatformApiRuntime
     {
+        internal const string FixedProviderHttpClientName = "Microi.ExternalLogin.FixedProvider";
         private const string BindingApiEngineKey = "platform-external-login-binding";
         private static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan LoginTicketLifetime = TimeSpan.FromSeconds(90);
@@ -47,7 +48,7 @@ namespace Microi.net
             {
                 "Begin" => Begin(parameters.ToObject<BeginRequest>()),
                 "Callback" => Callback(
-                    parameters["code"]?.ToString(),
+                    ReadCallbackCode(parameters),
                     parameters["state"]?.ToString(),
                     parameters["OsClient"]?.ToString(),
                     parameters["Provider"]?.ToString()),
@@ -56,6 +57,19 @@ namespace Microi.net
                 "RevokeBinding" => RevokeBinding(parameters.ToObject<BindingMutationRequest>()),
                 _ => Task.FromResult<object>(new DosResult(0, null, "不支持的外部登录动作。"))
             };
+        }
+
+        private static string ReadCallbackCode(JObject parameters)
+        {
+            var providerKey = parameters["Provider"]?.ToString();
+            // 钉钉回调字段名是 authCode。不同供应商的授权码字段不互相回退。
+            if (providerKey == "DingTalk")
+                return parameters["error"] == null && parameters["code"] == null
+                    ? ReadString(parameters, "authCode")
+                    : null;
+            if (providerKey == "Feishu")
+                return parameters["error"] == null ? ReadString(parameters, "code") : null;
+            return parameters["code"]?.ToString();
         }
 
         public sealed class BeginRequest
@@ -154,16 +168,14 @@ namespace Microi.net
                 ClientId = provider.ClientId,
                 AgentId = provider.AgentId,
                 // PKCE 私有材料只放租户共享 Redis；不能进入浏览器、V8 参数或日志。
-                CodeVerifier = provider.Key == "Microi" ? SsoSecurity.CreatePkceVerifier() : null,
+                CodeVerifier = provider.RequiresPkce ? SsoSecurity.CreatePkceVerifier() : null,
                 Nonce = provider.Key == "Microi" ? SsoSecurity.NewOpaqueValue() : null
             };
             var written = await MicroiEngine.CacheTenant.Cache(osClient).GetIDatabase()
                 .StringSetAsync(StateKey(osClient, stateValue), JsonConvert.SerializeObject(state), StateLifetime, When.NotExists)
                 .ConfigureAwait(false);
             if (!written) return Json(new DosResult(0, null, "外部登录安全状态创建失败，请重试。"));
-            var authorizeUrl = provider.Key == "Microi"
-                ? BuildMicroiAuthorizeUrl(provider, redirectUri, stateValue, state.CodeVerifier, state.Nonce)
-                : BuildAuthorizeUrl(provider, redirectUri, stateValue);
+            var authorizeUrl = BuildProviderAuthorizeUrl(provider, redirectUri, stateValue, state.CodeVerifier, state.Nonce);
             return Json(new DosResult(1, new
             {
                 Provider = provider.Key,
@@ -177,7 +189,7 @@ namespace Microi.net
 
         public async Task<object> Callback(string code, string state, string OsClient, string Provider)
         {
-            if (code.DosIsNullOrWhiteSpace() || !IdentityVerificationSecurity.IsOpaqueValue(state))
+            if (!IdentityVerificationSecurity.IsOpaqueValue(state))
                 return PopupResult(null, null, false, "外部授权已取消或未返回授权码。", null);
             OAuthState stateModel;
             try
@@ -197,12 +209,12 @@ namespace Microi.net
                 return PopupResult(null, null, false, "外部登录安全状态不存在、已过期或已使用。", null);
             }
 
+            if (string.IsNullOrWhiteSpace(code))
+                return PopupResult(stateModel.ReturnOrigin, Provider, false, "外部授权已取消或未返回授权码。", null);
+
             var provider = ExternalLoginProviderCatalog.ResolveOne(OsClient, Provider);
-            if (provider == null || !provider.Configured
-                || (provider.Key == "WeCom" && (!FixedEquals(provider.ClientId, stateModel.ClientId)
-                    || !FixedEquals(provider.AgentId, stateModel.AgentId)))
-                || (provider.Key == "Microi" && (!FixedEquals(provider.ClientId, stateModel.ClientId)
-                    || string.IsNullOrWhiteSpace(stateModel.CodeVerifier))))
+            if (!MatchesProviderApplication(provider, stateModel.ClientId, stateModel.AgentId)
+                || (provider.RequiresPkce && string.IsNullOrWhiteSpace(stateModel.CodeVerifier)))
                 return PopupResult(stateModel.ReturnOrigin, Provider, false, "登录方式已停用或配置已变更。", null);
             try
             {
@@ -293,6 +305,7 @@ namespace Microi.net
                     ["AgentId"] = provider.AgentId,
                     ["ExpiresAt"] = DateTimeOffset.UtcNow.Add(LoginTicketLifetime).ToString("O")
                 };
+                if (provider.UsesApplicationScopedSubject) ticketPayload["Subject"] = profile.Subject;
                 var saved = await MicroiEngine.CacheTenant.Cache(OsClient).GetIDatabase()
                     .StringSetAsync(LoginTicketKey(OsClient, loginTicket), ticketPayload.ToString(Formatting.None),
                         LoginTicketLifetime, When.NotExists).ConfigureAwait(false);
@@ -332,7 +345,21 @@ namespace Microi.net
             var currentProvider = ExternalLoginProviderCatalog.ResolveOne(osClient, payload["Provider"]?.ToString());
             if (!IsProviderTicketValid(currentProvider, payload))
                 return Json(new DosResult(0, null, "登录方式已停用或配置已变更。"));
-            var user = await GetEnabledUserForTokenAsync(osClient, payload["UserId"]?.ToString()).ConfigureAwait(false);
+            var ticketUserId = payload["UserId"]?.ToString();
+            if (currentProvider.UsesApplicationScopedSubject)
+            {
+                // 票据签发后本人仍可能解绑或换绑。消费时按同一绑定主体复核，失败则重新授权。
+                var binding = await RunBindingProtocolActionAsync(osClient, new JObject
+                {
+                    ["Action"] = "Resolve",
+                    ["ProviderKey"] = currentProvider.Key,
+                    ["ProviderSubject"] = payload["Subject"]
+                }).ConfigureAwait(false);
+                var boundUserId = (binding?["Data"] as JObject)?["BoundUserId"]?.ToString();
+                if (ResultCode(binding) != 1 || string.IsNullOrWhiteSpace(boundUserId) || !FixedEquals(boundUserId, ticketUserId))
+                    return Json(new DosResult(0, null, "外部账号绑定已失效，请重新授权。"));
+            }
+            var user = await GetEnabledUserForTokenAsync(osClient, ticketUserId).ConfigureAwait(false);
             if (user == null) return Json(new DosResult(0, null, "系统用户不存在或已停用。"));
             QueueAudit(osClient, user["Id"]?.ToString(), "ExternalLogin", true, payload["Provider"]?.ToString(), null);
             return await CreateDiyTokenLoginResultAsync(osClient, user, request?._ClientType, request?.Did,
@@ -396,9 +423,22 @@ namespace Microi.net
             string redirectUri,
             string codeVerifier = null)
         {
-            var client = _httpClientFactory.CreateClient();
+            using var client = provider.UsesApplicationScopedSubject
+                ? _httpClientFactory.CreateClient(FixedProviderHttpClientName)
+                : _httpClientFactory.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(20);
+            client.MaxResponseContentBufferSize = 1024 * 1024;
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Microi-External-Login/1.0");
+            if (provider.UsesApplicationScopedSubject)
+            {
+                if (!provider.Configured || string.IsNullOrWhiteSpace(code)
+                    || Encoding.UTF8.GetByteCount(code) > 2048 || code.Any(char.IsControl))
+                    throw new InvalidOperationException("ExternalAuthorizationCodeInvalid");
+                return provider.Key == "DingTalk"
+                    ? await ExchangeDingTalkProfileAsync(client, provider, code).ConfigureAwait(false)
+                    : await ExchangeFeishuProfileAsync(client, provider, code, redirectUri, codeVerifier).ConfigureAwait(false);
+            }
+
             string accessToken;
             string openId = null;
             if (provider.Key == "WeCom")
@@ -486,6 +526,82 @@ namespace Microi.net
             };
         }
 
+        private static async Task<ExternalProfile> ExchangeDingTalkProfileAsync(
+            HttpClient client, ExternalLoginProviderOptions provider, string code)
+        {
+            // 钉钉令牌接口接受 camelCase JSON，用户信息接口只接受钉钉令牌头。
+            using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, provider.TokenEndpoint)
+            {
+                Content = new StringContent(JsonConvert.SerializeObject(new
+                {
+                    clientId = provider.ClientId,
+                    clientSecret = provider.ClientSecret,
+                    code,
+                    grantType = "authorization_code"
+                }), Encoding.UTF8, "application/json")
+            };
+            var token = await ReadJsonAsync(client, tokenRequest).ConfigureAwait(false);
+            var accessToken = ReadString(token, "accessToken");
+            if (token["code"] != null || string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("DingTalkTokenExchangeFailed");
+
+            using var profileRequest = new HttpRequestMessage(HttpMethod.Get, provider.UserInfoEndpoint);
+            profileRequest.Headers.Add("x-acs-dingtalk-access-token", accessToken);
+            var user = await ReadJsonAsync(client, profileRequest).ConfigureAwait(false);
+            if (user["code"] != null)
+                throw new InvalidOperationException("DingTalkUserInfoFailed");
+            return BuildApplicationScopedProfile(provider, ReadString(user, "openId"), ReadString(user, "nick"));
+        }
+
+        private static async Task<ExternalProfile> ExchangeFeishuProfileAsync(
+            HttpClient client, ExternalLoginProviderOptions provider, string code, string redirectUri, string codeVerifier)
+        {
+            // 飞书标准 OAuth v3 使用表单交换。提交与发起时一致的 redirect_uri 和服务端 PKCE verifier。
+            _ = SsoSecurity.CreatePkceChallenge(codeVerifier);
+            using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, provider.TokenEndpoint)
+            {
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "authorization_code",
+                    ["client_id"] = provider.ClientId,
+                    ["client_secret"] = provider.ClientSecret,
+                    ["code"] = code,
+                    ["redirect_uri"] = redirectUri,
+                    ["code_verifier"] = codeVerifier
+                })
+            };
+            var token = await ReadJsonAsync(client, tokenRequest).ConfigureAwait(false);
+            var accessToken = ReadString(token, "access_token");
+            if (token["error"] != null || (token["code"] != null && !IsSuccessfulApiResult(token))
+                || !string.Equals(ReadString(token, "token_type"), "Bearer", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(accessToken))
+                throw new InvalidOperationException("FeishuTokenExchangeFailed");
+
+            using var profileRequest = new HttpRequestMessage(HttpMethod.Get, provider.UserInfoEndpoint);
+            profileRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            var user = await ReadJsonAsync(client, profileRequest).ConfigureAwait(false);
+            if (!IsSuccessfulApiResult(user) || user["data"] is not JObject identity)
+                throw new InvalidOperationException("FeishuUserInfoFailed");
+            return BuildApplicationScopedProfile(provider, ReadString(identity, "open_id"), ReadString(identity, "name"));
+        }
+
+        private static string ReadString(JObject source, string property) =>
+            source[property]?.Type == JTokenType.String ? source[property].Value<string>() : null;
+
+        private static bool IsSuccessfulApiResult(JObject source) =>
+            source["code"]?.Type == JTokenType.Integer && source["code"].ToString() == "0";
+
+        private static ExternalProfile BuildApplicationScopedProfile(
+            ExternalLoginProviderOptions provider, string openId, string displayName)
+        {
+            if (string.IsNullOrWhiteSpace(openId) || openId.Length > 256
+                || openId.Any(ch => char.IsControl(ch) || char.IsWhiteSpace(ch)))
+                throw new InvalidOperationException("ExternalOpenIdInvalid");
+            // Open ID 按应用隔离。摘要固定长度，并在大小写不敏感的数据库中保留原标识的精确身份。
+            var subject = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(provider.ClientId + "\n" + openId)));
+            return new ExternalProfile { Subject = subject, DisplayName = displayName };
+        }
+
         private static async Task<ExternalProfile> ExchangeWeComProfileAsync(
             HttpClient client, ExternalLoginProviderOptions provider, string code)
         {
@@ -524,12 +640,11 @@ namespace Microi.net
         private static async Task<JObject> ReadJsonAsync(HttpClient client, HttpRequestMessage request)
         {
             using (request)
-            using (var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false))
+            using (var response = await client.SendAsync(request).ConfigureAwait(false))
             {
-                var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-                if (!response.IsSuccessStatusCode || text.Length > 1024 * 1024)
+                if (!response.IsSuccessStatusCode)
                     throw new InvalidOperationException("ExternalProviderHttpFailure");
-                return JObject.Parse(text);
+                return JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
             }
         }
 
@@ -593,13 +708,29 @@ namespace Microi.net
                    + "&prompt=consent";
         }
 
+        private static string BuildProviderAuthorizeUrl(ExternalLoginProviderOptions provider, string redirectUri,
+            string state, string codeVerifier, string nonce)
+        {
+            if (provider.Key == "Microi")
+                return BuildMicroiAuthorizeUrl(provider, redirectUri, state, codeVerifier, nonce);
+            var url = BuildAuthorizeUrl(provider, redirectUri, state);
+            if (provider.Key == "Feishu")
+                return url + "&code_challenge=" + Uri.EscapeDataString(SsoSecurity.CreatePkceChallenge(codeVerifier))
+                       + "&code_challenge_method=S256&prompt=consent";
+            return provider.Key == "DingTalk" ? url + "&prompt=consent" : url;
+        }
+
         private static bool IsProviderTicketValid(ExternalLoginProviderOptions provider, JObject payload)
         {
-            return provider?.Configured == true && payload != null
-                   && (provider.Key != "WeCom" || (FixedEquals(provider.ClientId, payload["ClientId"]?.ToString())
-                       && FixedEquals(provider.AgentId, payload["AgentId"]?.ToString())))
-                   && (provider.Key != "Microi" || FixedEquals(provider.ClientId, payload["ClientId"]?.ToString()));
+            return payload != null
+                   && MatchesProviderApplication(provider, payload["ClientId"]?.ToString(), payload["AgentId"]?.ToString());
         }
+
+        private static bool MatchesProviderApplication(ExternalLoginProviderOptions provider, string clientId, string agentId) =>
+            provider?.Configured == true
+            && (!(provider.UsesApplicationScopedSubject || provider.Key is "WeCom" or "Microi")
+                || FixedEquals(provider.ClientId, clientId))
+            && (provider.Key != "WeCom" || FixedEquals(provider.AgentId, agentId));
 
         private string ResolveReturnOrigin(string requested)
         {

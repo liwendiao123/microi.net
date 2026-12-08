@@ -7,7 +7,14 @@
  * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
  */
 
-/* V8 ApiEngine | ApiEngineKey: platform-external-login-binding | Version: v1.2.0 */
+/*
+ * V8 ApiEngine
+ * ApiEngineKey: platform-external-login-binding
+ * Version: v1.2.1
+ * Function:
+ * - 管理本人外部身份绑定及可信宿主身份解析。
+ */
+
 /* Security metadata: StopHttp=1, AllowAnonymous=0, Lock=1（阻止并发外部主体双绑） */
 
 var param = V8.Param || {};
@@ -57,9 +64,8 @@ function runRuntimeHook(stage, details) {
 
 function normalizeProvider(value) {
   var provider = text(value, 40);
-  // Microi 官方稳定 sub 与其它供应商一样，必须经过可信协议上下文后才能绑定；
-  // 这里只扩展固定目录，不接受任意 Provider 或按邮箱自动认领本地账号。
-  return provider === 'Gitee' || provider === 'GitHub' || provider === 'WeChat' || provider === 'WeCom' || provider === 'Microi' ? provider : '';
+  // 稳定主体由固定供应商的可信协议验证。租户仍通过同一绑定与归属检查授权本地账号。
+  return ['Gitee', 'GitHub', 'WeChat', 'WeCom', 'Microi', 'DingTalk', 'Feishu'].indexOf(provider) >= 0 ? provider : '';
 }
 
 function getBindingBySubject(provider, subject, includeDisabled) {

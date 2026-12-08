@@ -1,4 +1,5 @@
 using System;
+using System.Net.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microi.net
@@ -15,6 +16,14 @@ namespace Microi.net
 
             services.AddTransient<ISsoProtocolRuntime, SsoProtocolRuntime>();
             services.AddTransient<ExternalLoginRuntime>();
+            // 钉钉、飞书只向固定官方端点发送凭据，禁止重定向转发和跨请求共享供应商 Cookie。
+            services.AddHttpClient(ExternalLoginRuntime.FixedProviderHttpClientName)
+                .RedactLoggedHeaders(_ => true)
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+                {
+                    AllowAutoRedirect = false,
+                    UseCookies = false
+                });
 
             // 协议运行时内部持有请求态响应上下文，每次调用必须创建独立实例，
             // 防止并发登录、回调或票据消费之间共享可变状态。

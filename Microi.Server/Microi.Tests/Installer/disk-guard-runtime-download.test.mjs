@@ -6,49 +6,66 @@ import { test } from 'node:test';
 const bash = process.platform === 'win32'
     ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(existsSync)
     : 'bash';
-const template = readFileSync(new URL('../../Microi.Panel/HostMaintenance/installer-functions.sh', import.meta.url), 'utf8');
-const download = template.slice(template.indexOf('microi_download_disk_guard_runtime()'), template.indexOf('\nmicroi_install_disk_guard()'));
-assert.ok(bash && download.includes('--continue-at -'));
+const installer = readFileSync(new URL('../../../数据库、案例、文档、资料/install-microi.sh', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const template = installer.match(/^# MICROI_DISK_GUARD_GENERATED_BEGIN\n([\s\S]*?)^# MICROI_DISK_GUARD_GENERATED_END/m)?.[1];
+assert.ok(template);
+assert.ok(bash);
 
 const fixture = `
 set -e
-scratch=$(mktemp -d)
-trap 'rm -- "$scratch/archive" "$scratch/trace"; rmdir -- "$scratch"' EXIT
-archive="$scratch/archive"
-trace="$scratch/trace"
-touch "$trace" "$archive"
-sleep() { :; }
-curl() {
-  local src="\${!#}" size
-  size=$(wc -c < "$archive")
-  [[ "$*" == *'--continue-at -'* ]] || return 99
-  printf '%s %s\\n' "\${src%%/itdos/*}" "$size" >> "$trace"
-  if [[ "$SITUATION" == resume && "$size" == 0 ]]; then printf a >> "$archive"; return 28; fi
-  if [[ "$SITUATION" == bad && "$src" == *file.microi.net* ]]; then printf abd > "$archive"; return 0; fi
-  if [[ "$SITUATION" == failed ]]; then return 22; fi
-  if [[ "$size" == 0 ]]; then printf abc > "$archive"; else printf bc >> "$archive"; fi
+${template}
+findmnt() { if [[ "$SITUATION" == readonly ]]; then echo ro; else echo rw; fi; }
+df() {
+  if [[ "$1" == -Pi ]]; then
+    used=10
+    if [[ "$SITUATION" == inodes ]]; then used=95; fi
+    printf 'Filesystem Inodes IUsed IFree IUse%% Mounted on\\n/dev/test 100 %s 90 %s%% /tmp\\n' "$used" "$used"
+    return
+  fi
+  available=20971520
+  if [[ "$SITUATION" == full ]]; then available=1048576; fi
+  printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/test 31457280 10485760 %s 33%% /tmp\\n' "$available"
 }
-${download.replace('17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad').replace('size=30574046', 'size=3')}
-status=0
-microi_download_disk_guard_runtime "$archive" || status=$?
-printf 'result=%s\\n' "$status"
-cat "$trace"
+docker() {
+  if [[ "$1" == info ]]; then printf '/tmp\\n'; return; fi
+  printf 'executed %s\\n' "$*"
+}
+microi_disk_guard_active() { [[ "$SITUATION" == broken-service ]]; }
+microi_disk_guard_migrate_active() { return 0; }
+microi_disk_guard_connect() { return 1; }
+microi_install_disk_guard() { echo 'unexpected installation'; return 99; }
+curl() { echo 'unexpected download'; return 99; }
+if [[ "$SITUATION" == explicit ]]; then MICROI_DISK_GUARD_REQUIRED=1; fi
+microi_disk_run docker pull official/test
 `;
 
 function run(situation) {
     const result = spawnSync(bash, ['-s'], { input: fixture, encoding: 'utf8', timeout: 15000, env: { ...process.env, SITUATION: situation } });
-    assert.equal(result.status, 0, result.stderr);
-    return result.stdout;
+    assert.ifError(result.error);
+    assert.doesNotMatch(result.stdout, /unexpected/);
+    return result;
 }
 
-test('slow transfer resumes from the previous byte on the verified CDN', () => {
-    assert.match(run('resume'), /result=0[\s\S]*https:\/\/file\.microi\.net 0\nhttps:\/\/file\.microi\.net 1/u);
+test('the core installer validates the Docker disk and runs a pull without host Python', () => {
+    const result = run('normal');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /executed pull official\/test/u);
 });
 
-test('corrupt CDN object is discarded before using the upstream mirror', () => {
-    assert.match(run('bad'), /result=0[\s\S]*https:\/\/file\.microi\.net 0\nhttps:\/\/github\.com\/[^\n]+ 0/u);
+test('insufficient space, exhausted inodes and read-only mounts block Docker writes', () => {
+    for (const situation of ['full', 'inodes', 'readonly']) {
+        const result = run(situation);
+        assert.equal(result.status, 1, result.stderr);
+        assert.doesNotMatch(result.stdout, /executed/u);
+        assert.match(result.stderr, /不足|保护阈值|只读/u);
+    }
 });
 
-test('errors from both sources return a failure without claiming readiness', () => {
-    assert.match(run('failed'), /result=1/u);
+test('installed active and explicitly required guards cannot silently fall back', () => {
+    for (const situation of ['broken-service', 'explicit']) {
+        const result = run(situation);
+        assert.equal(result.status, 1, result.stderr);
+        assert.doesNotMatch(result.stdout, /executed/u);
+        assert.match(result.stderr, /维护未就绪/u);
+    }
 });

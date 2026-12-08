@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj, pageDesignPayload, printDesignPayload, } from './design-engine.js';
+import { normalizePageJsonObj, normalizePrintObj, normalizePrintPageObj, pageDesignPayload, printDesignPayload, withSavedPageRendererPath, } from './design-engine.js';
 const jsonRecordSchema = z.record(z.string(), z.unknown());
 function textResult(text, isError = false) {
     return { content: [{ type: 'text', text }], isError };
@@ -40,7 +40,7 @@ export function registerDesignTools(server, client, context) {
         const ok = page.ok && data.ok;
         return textResult(JSON.stringify({ ok, page, printObj: data }, null, 2), !ok);
     });
-    server.tool('microi_build_page_design', `Build a Page Engine dashboard JsonObj. For precise gradients, glass surfaces, nested grid/flex, responsive styles and pointer animation, provide a native scene tree (block/grid/flex/text/icon/metric/chart/table etc.) plus a JSON dataApi. Scene nodes never execute HTML or JavaScript. Prefer a MicroService for arbitrary application logic; HTML-returning ApiEngine is a compatibility/share option. Default dry run; saving requires confirmExecution. OsClient ${osClient}.`, {
+    server.tool('microi_build_page_design', `Build a Page Engine dashboard JsonObj. For precise gradients, glass surfaces, nested grid/flex, responsive styles and pointer animation, provide a native scene tree (block/grid/flex/text/icon/metric/chart/table etc.) plus a JSON dataApi. Scene nodes never execute HTML or JavaScript. Prefer a MicroService for arbitrary application logic; HTML-returning ApiEngine is a compatibility/share option. Default dry run; saving requires confirmExecution and returns PageId and RendererPath for menu binding and PC verification. OsClient ${osClient}.`, {
         prompt: z.string().describe('Natural language design request, such as "做一个维保工单运营驾驶舱，包含工单趋势、设备风险、待办列表".'),
         title: z.string().optional().describe('Page title. Auto-generated from prompt if omitted.'),
         number: z.string().optional().describe('Page Number/code. Auto-generated if omitted.'),
@@ -82,7 +82,7 @@ export function registerDesignTools(server, client, context) {
             RoutePath: input.routePath,
             ComponentPath: input.componentPath,
         });
-        return apiText('Build And Save Page Design', response, {
+        return apiText('Build And Save Page Design', withSavedPageRendererPath(response), {
             title: payload.title,
             number: payload.number,
             warnings: normalized.warnings,
@@ -137,7 +137,7 @@ export function registerDesignTools(server, client, context) {
             warnings: [...page.warnings, ...data.warnings],
         });
     });
-    server.tool('microi_save_page_design', `Create or update mic_page with Page Engine JsonObj normalization, including native scene widgets with nested grid/flex, responsive material styles, data paths and charts. Runtime requires a PC frontend supporting scene; saving does not deploy the frontend. Writes require confirmExecution equal to title or "EXECUTE". OsClient ${osClient}.`, {
+    server.tool('microi_save_page_design', `Create or update mic_page with Page Engine JsonObj normalization, including native scene widgets with nested grid/flex, responsive material styles, data paths and charts. Runtime requires a PC frontend supporting scene. Writes require confirmExecution equal to title or "EXECUTE". Use the returned RendererPath to configure the menu or verify the existing menu in the PC frontend. OsClient ${osClient}.`, {
         pageId: z.string().optional(),
         title: z.string(),
         number: z.string().optional(),
@@ -166,7 +166,7 @@ export function registerDesignTools(server, client, context) {
             ExpectedCurrentHash: expectedCurrentHash,
             ChangeSummary: changeSummary,
         });
-        return apiText('Save Page Design', response, { warnings: normalized.warnings });
+        return apiText('Save Page Design', withSavedPageRendererPath(response), { warnings: normalized.warnings });
     });
     server.tool('microi_list_page_history', `List immutable history for one Page Engine design, including the current SHA-256 hash used for optimistic concurrency. Snapshot bodies are omitted. OsClient ${osClient}.`, {
         pageId: z.string().describe('mic_page.Id'),

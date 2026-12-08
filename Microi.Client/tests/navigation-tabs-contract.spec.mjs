@@ -80,7 +80,8 @@ test("platform tabs preserve configured icons and provide ten distinct defaults"
     assert.equal(resolveTabIcon(null, 10), DEFAULT_TAB_ICONS[0]);
     assert.match(tags, /ResolveTabIcon\(tab\.meta && tab\.meta\.icon, index\)/);
     assert.match(table, /ResolveTabIcon\(tab\.Icon, tabIndex\)/);
-    assert.match(form, /ResolveTabIcon\(tab\.Icon, tabIndex\)/);
+    assert.match(form, /ResolveTabIcon\(section\?\.Icon \|\| tab\.Icon, tabIndex\)/);
+    assert.match(form, /ResolveTabIcon\(ActivePresentationSection\.Icon, ActivePresentationSection\.Index\)/);
     assert.match(fieldTabs, /resolveTabIcon\(pane\.Icon, paneIndex\)/);
     assert.match(iconPicker, /<fa-icon\s+:icon="[^"]*ModelValue[^"]*"/);
     assert.match(design, /\.el-tabs__item[\s\S]*?display:\s*inline-flex[\s\S]*?align-items:\s*center/);

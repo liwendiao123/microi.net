@@ -19,25 +19,35 @@ const laterSysConfig=()=>{
  assert.equal(fixture.targetSha256,'bef8aa73e4f30ae4067bacd41fb86bff32ba85bbda0be8b1d3c20d555078dbf5');
  return fixture;
 };
+const sysConfig23=()=>{
+ const raw=fs.readFileSync(new URL('./app.microi.sys-config.v8.6.23.history-reverse-delta.json',import.meta.url),'utf8');
+ assert(Buffer.byteLength(raw)<32*1024);
+ assert.doesNotMatch(raw,/[A-Za-z0-9+/]{4096,}={0,2}/);
+ const fixture=JSON.parse(raw);
+ assert.equal(fixture.schemaVersion,1);
+ assert.equal(fixture.name,'app.microi.sys-config.json');
+ assert.equal(fixture.sourceVersion,'v8.6.23');
+ assert.equal(fixture.sourceSha256,'1e2afc3af3971a4084a1606bdaa9ec90a53f4dd4459aa2d60c96bd03bd9058fd');
+ assert.equal(fixture.targetSha256,'bbc815d5b84ac6b7961fe4a70bd2c28822fffa80ea19e893f4bae5ada3afcd6c');
+ return fixture;
+};
 const matches=(raw,fixture)=>Buffer.byteLength(raw)===fixture.sourceSize&&sha(raw)===fixture.sourceSha256;
 export function reviewedStatusLivePackage(name,raw){
- // 历史Live回归只从精确签收的22原件还原21；当前运行包保持22，未知字节仍拒绝。
- if(name==='app.microi.sys-config.json'&&matches(raw,laterSysConfig()))
-  return reverseExactStatusDelta(raw,laterSysConfig());
+ // 历史 Live 回归逐层核对正式版本的完整字节，再还原 21 版夹具。
+ if(name==='app.microi.sys-config.json')return reviewedFrameworkStatus21(raw);
  assert(matches(raw,readStatusHistoryDelta(name)),'unreviewed live fixture source');
  return JSON.parse(raw);
 }
 export function isReviewedStatusHistorySource(name,raw){
  return matches(raw,readStatusHistoryDelta(name))
-  ||name==='app.microi.sys-config.json'&&matches(raw,laterSysConfig());
+  ||name==='app.microi.sys-config.json'&&(matches(raw,laterSysConfig())||matches(raw,sysConfig23()));
 }
-/** Test-only exact raw-byte bridge: known22→authenticated21→20, or known31→30. */
+/** 按已核对的整包字节恢复历史状态部件测试输入。 */
 
 export function reverseStatusHistoryPackage(name,raw){
- let input=raw;
- // 只认独立原21共同基线的完整SHA。此历史测试桥不表示22的新能力已批准发布。
- if(name==='app.microi.sys-config.json'&&matches(raw,laterSysConfig()))
-  input=serializeStatusPackage(reverseExactStatusDelta(raw,laterSysConfig()));
+ const input=name==='app.microi.sys-config.json'
+  ? serializeStatusPackage(reviewedFrameworkStatus21(raw))
+  : raw;
  return reverseExactStatusDelta(input,readStatusHistoryDelta(name));
 }
 function reverseExactStatusDelta(raw,fixture){
@@ -62,9 +72,11 @@ function reverseExactStatusDelta(raw,fixture){
  const restored=Buffer.from(serializeStatusPackage(result));assert.equal(result.PackageInfo.Version,fixture.targetVersion);assert.equal(restored.length,fixture.targetSize,'exact prior raw byte size');assert.equal(sha(restored),fixture.targetSha256,'exact independently downloaded prior package SHA-256');return result;
 }
 
-/** 现行正式22只按已审完整字节逆变为历史21，供旧版本行为夹具使用；不接受任意新版或重写版本号。 */
+/** 当前及历史正式包依次通过已审的完整字节校验，供旧版本行为夹具使用。 */
 export function reviewedFrameworkStatus21(raw){
  const prior=readStatusHistoryDelta('app.microi.sys-config.json');
  if(matches(raw,prior))return JSON.parse(raw);
+ const current=sysConfig23();
+ if(matches(raw,current))raw=serializeStatusPackage(reverseExactStatusDelta(raw,current));
  return reverseExactStatusDelta(raw,laterSysConfig());
 }

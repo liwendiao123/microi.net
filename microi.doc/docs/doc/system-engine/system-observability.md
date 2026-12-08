@@ -453,7 +453,7 @@ Linux 默认只声明当前 PID 命名空间。`HostProcessesVisible=false/null`
 
 ![近30天统计范围与系统日志首屏](https://file.microi.net/itdos/official-docs/images/864e22616ebd40b45c8c8415890fbb06f3744123ec7d1028747f61908d1788bb/202610/history-range-and-logs.jpg)
 
-历史查询只扫描有索引的固定时间桶，并对相同租户、范围和 TOP 参数做短 TTL Redis 缓存；5 分钟汇总完成后会同步重建小时／天桶并自然失效缓存。MongoDB 只保存受限的高价值明细，不承担跨月排行榜的全表扫描。功能启用前已经过去的流量不会凭空回填，部署后会从第一个完整汇总桶开始积累。
+历史查询只扫描有索引的固定时间桶，并对相同租户、范围和 TOP 参数做短 TTL Redis 缓存。5 分钟汇总完成后会重建小时／天桶。重建仅移除退出排行榜的维度，MySQL 收到相同快照时会保留原更新时间。MongoDB 保存受限的高价值明细。历史流量从部署后的第一个完整汇总桶开始积累。
 
 从旧版升级时，通过应用商城更新【系统日志/监控】以补齐 `mci_network_traffic_rollup` 的五个索引。更新完成后可通过 `microi_get_table_indexes` 回读。排查小时桶汇总时，重点检查 `idx_mci_net_gran_node_bucket` 是否存在，并在同一查询范围内对照执行计划和扫描行数。
 

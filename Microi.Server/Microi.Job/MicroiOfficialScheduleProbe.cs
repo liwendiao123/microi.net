@@ -41,7 +41,9 @@ namespace Microi.net
             + " OR (Status='Succeeded' AND ExpireAt>0 AND ExpireAt<=@now))) THEN 1 ELSE 0 END";
 
         // 覆盖当前及未来的发布批次。UTC 当天过期和缺少截止时间的旧记录也沿用原任务，
-        // 避免缓存窗口跨越启动时间，或兼容时间文本格式造成漏唤醒。
+        // 避免缓存窗口跨越启动时间，或兼容时间文本格式造成漏唤醒。子租户的收件箱只将
+        // Users 视为本库提醒，Tenants 与 Editions 分别来自主租户和官方源。空库中遗留
+        // 的这两类快照无需反复唤醒。只有行范围与有效 JSON 快照完全一致才排除。
         internal const string ReminderNoWorkSql =
             "SELECT CASE WHEN (SELECT COUNT(*) FROM sys_apiengine WHERE ApiEngineKey=@job"
             + " AND (IsDeleted=0 OR IsDeleted IS NULL))=1 AND EXISTS (SELECT 1 FROM sys_apiengine"
@@ -50,7 +52,10 @@ namespace Microi.net
             + " AND SHA2(REPLACE(REPLACE(ApiV8Code,CONCAT(CHAR(13),CHAR(10)),CHAR(10)),CHAR(13),CHAR(10)),256)=@bodyHash)"
             + " AND NOT EXISTS (SELECT 1 FROM mci_platform_reminder_batch WHERE State='Published'"
             + " AND COALESCE(IsDeleted,0)<>1 AND (EndsAt IS NULL OR EndsAt>=@utcDay"
-            + " OR EndsAt NOT REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ]|$)'))"
+            + " OR EndsAt NOT REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}([T ]|$)')"
+            + " AND (@isChild=0 OR CASE WHEN BINARY ScopeType IN ('Tenants','Editions')"
+            + " AND BINARY JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(SnapshotJson),SnapshotJson,NULL),'$.ScopeType'))"
+            + " = BINARY ScopeType THEN 0 ELSE 1 END=1))"
             + " THEN 1 ELSE 0 END";
 
         private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(15);
@@ -145,6 +150,10 @@ namespace Microi.net
             return hasNoWork(session, listedKey.Name, tenant, now, token);
         }
 
+        internal static bool IsReminderChildTenant(string tenant, string mainTenant) =>
+            !string.IsNullOrWhiteSpace(tenant) && !string.IsNullOrWhiteSpace(mainTenant)
+            && !string.Equals(tenant, mainTenant, StringComparison.OrdinalIgnoreCase);
+
         private static async Task<bool> HasNoWorkAsync(DbSession session, string jobName, string tenant,
             DateTimeOffset now, CancellationToken token)
         {
@@ -158,6 +167,9 @@ namespace Microi.net
                 Add("@job", ReminderJobName);
                 Add("@bodyHash", ReminderHash);
                 Add("@utcDay", now.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                var mainTenant = OsClientExtend.GetConfigOsClient();
+                if (string.IsNullOrWhiteSpace(mainTenant)) mainTenant = OsClientDefault.OsClient;
+                Add("@isChild", IsReminderChildTenant(tenant, mainTenant) ? 1 : 0);
             }
             else
             {

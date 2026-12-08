@@ -70,7 +70,7 @@ import { registerEmailTools } from './email-tools.js';
 import { registerMessageNotificationTools } from './message-notification-tools.js';
 import { registerDesignTools } from './design-tools.js';
 import { registerGoViewTools } from './go-view-tools.js';
-import { normalizePageJsonObj } from './design-engine.js';
+import { buildPageRendererPath, normalizePageJsonObj, withSavedPageRendererPath } from './design-engine.js';
 import {
   generateMiniMaxMusic3Fallback,
   isRetiredMiniMaxMusicApi,
@@ -8220,13 +8220,13 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
       diyTableId: z.string().optional().describe('The TableId to bind this module to (from microi_create_table)'),
       parentId: z.string().optional().describe('Parent menu Id for nesting (omit for top-level)'),
       componentName: z.string().optional().describe('Component type. Default: "搜索+表格". Options: "搜索+表格", "树+搜索+表格", "详情", "报表"'),
-      componentPath: z.string().optional().describe('Component path. Default: "/diy/diy-table-rowlist"'),
+      componentPath: z.string().optional().describe('Component path. Default: "/diy/diy-table-rowlist". For a Page Engine menu, use "/page-engine/renderer".'),
       display: z.number().optional().describe('Show in PC menu (1=yes, 0=no). Default: 1'),
       appDisplay: z.number().optional().describe('Show in mobile menu (1=yes, 0=no). Default: 1'),
       hasChild: z.number().optional().describe('Whether this menu has visible child menus. A hidden TableChild carrier module MUST set 0.'),
       openType: z.string().optional().describe('Open type. Default: "Diy". Options include "Diy", "WorkFlow", "Url", "Page", "MicroService", "CodeForm". WorkFlow requires diyTableId and flowDesignId for an enabled flow bound to the same table.'),
       flowDesignId: z.string().optional().describe('Required when openType=WorkFlow: wf_flowdesign.Id of an enabled flow bound to diyTableId.'),
-      url: z.string().optional().describe('Menu route. MicroService defaults to /micro-app/{current OsClient}/{MicroServiceKey}/{routePath}. An explicit existing URL is preserved.'),
+      url: z.string().optional().describe('Menu route. For a new Page Engine menu use the RendererPath returned by the page save tool. MicroService defaults to /micro-app/{current OsClient}/{MicroServiceKey}/{routePath}. An explicit existing URL is preserved.'),
       sort: z.number().optional().describe('Sort order for menu display. Default: 100. Lower numbers appear first'),
       icon: z.string().optional().describe('Desktop image Icon URL/attachment JSON. Legacy CSS icon names are accepted for compatibility; sidebar icons belong to iconClass.'),
       iconClass: z.string().optional().describe('Sidebar IconClass: registered Element Plus component name, e.g. UserFilled, Goods, Calendar. Defaults by business semantics or stable name hash. Existing icons are preserved on idempotent creation; use microi_update_module to change one.'),
@@ -8459,11 +8459,11 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
 
         const lines = [
           `# Page Engine Pages (${pages.length})\n`,
-          '| # | Title | Number | Description | Updated |',
-          '|---|-------|--------|-------------|---------|',
+          '| # | Title | Number | Description | Updated | Id | RendererPath |',
+          '|---|-------|--------|-------------|---------|----|--------------|',
         ];
         pages.forEach((p: Record<string, string>, i: number) => {
-          lines.push(`| ${i + 1} | ${p.Title || ''} | ${p.Number || ''} | ${p.Desc || ''} | ${p.UpdateTime || ''} |`);
+          lines.push(`| ${i + 1} | ${p.Title || ''} | ${p.Number || ''} | ${p.Desc || ''} | ${p.UpdateTime || ''} | ${p.Id || ''} | ${buildPageRendererPath(p.Id)} |`);
         });
 
         return { content: [{ type: 'text', text: lines.join('\n') }] };
@@ -8490,8 +8490,12 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         }
 
         const page = result.Data as Record<string, unknown>;
+        const rendererPath = buildPageRendererPath(page?.Id);
         const lines = [
           `## Page: ${page?.Title || pageId}`,
+          page?.Id ? `- **Id**: ${page.Id}` : '',
+          rendererPath ? `- **RendererPath**: ${rendererPath}` : '',
+          page?.RoutePath ? `- **RoutePath**: ${page.RoutePath}` : '',
           page?.Number ? `- **Number**: ${page.Number}` : '',
           page?.Desc ? `- **Description**: ${page.Desc}` : '',
           '',
@@ -8513,7 +8517,7 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
   // ========================
   server.tool(
     'microi_save_page',
-    `Create or update a page engine page for OsClient "${osClient}". Accepts raw JsonObj, {JsonObj}, {JsonStr}, a mic_page row, or {formData:{JsonObj}} and normalizes it to the canonical JsonObj saved in mic_page.JsonObj. Pass pageId to update an existing page, or omit to create a new one.`,
+    `Create or update a page engine page for OsClient "${osClient}". Accepts raw JsonObj, {JsonObj}, {JsonStr}, a mic_page row, or {formData:{JsonObj}} and normalizes it to the canonical JsonObj saved in mic_page.JsonObj. Pass pageId to update an existing page, or omit to create a new one. Use the returned RendererPath with ComponentPath=/page-engine/renderer for a new menu, then verify the original menu in the PC frontend.`,
     {
       pageId: z.string().optional().describe('Page Id to update. Omit to create a new page.'),
       title: z.string().describe('Page title (e.g. "销售仪表盘", "数据概览")'),
@@ -8530,16 +8534,16 @@ export function createMcpServer(client: MicroiClient, context: McpServerContext)
         if (!normalized.ok || !normalized.json) {
           return { content: [{ type: 'text', text: JSON.stringify(normalized, null, 2) }], isError: true };
         }
-        const result = await client.savePageEngine({
+        const result = withSavedPageRendererPath(await client.savePageEngine({
           PageId: pageId, Title: title, Number: number,
           Desc: desc, JsonStr: normalized.json,
           RoutePath: routePath, ComponentPath: componentPath,
-        });
+        }));
         if (result.Code !== 1) {
           return { content: [{ type: 'text', text: `Error: ${result.Msg}` }], isError: true };
         }
-        const data = result.Data as { PageId?: string; Message?: string };
-        return { content: [{ type: 'text', text: `✅ ${data?.Message || 'Page saved successfully.'}\n- PageId: ${data?.PageId}` }] };
+        const data = result.Data as { PageId: string; RendererPath: string; Message?: string };
+        return { content: [{ type: 'text', text: `✅ ${data.Message || 'Page saved successfully.'}\n- PageId: ${data.PageId}\n- RendererPath: ${data.RendererPath}` }] };
       } catch (e: unknown) {
         return { content: [{ type: 'text', text: `Error: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
       }

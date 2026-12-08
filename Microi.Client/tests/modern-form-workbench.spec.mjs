@@ -90,13 +90,13 @@ test("modern form remains the default while classic mode and all label positions
     assert.match(styles, /\.diy-form--modern/);
     assert.match(styles, /\.diy-form--label-left/);
     assert.match(styles, /\.diy-form--label-right/);
-    assert.match(styles, /\.diy-form--label-top/);
+    assert.match(styles, /\.diy-modern-field-card \.el-form-item--label-top/);
     assert.match(styles, /&:not\(\.diy-form--settingscenter\):not\(\.diy-form--controlcenter\)/);
     assert.match(styles, /\.diy-modern-field-card > \.container-form-item[\s\S]*?border:\s*0;[\s\S]*?background:\s*transparent/);
     assert.match(styles, /\.diy-modern-field-card \.el-input__wrapper[\s\S]*?background:\s*var\(--diy-modern-surface\)/);
     assert.match(styles, /html\.dark|:global\(html\.dark\)/);
     assert.match(state, /diy-modern-field-card--tall/);
-    assert.match(styles, /\.diy-modern-field-card--tall \.el-form-item__label[\s\S]*?align-items:\s*flex-start/);
+    assert.match(styles, /\.diy-modern-field-card--tall \.el-form-item:not\(\.el-form-item--label-top\)[\s\S]*?\.el-form-item__label\s*\{\s*align-items:\s*flex-start/);
     assert.match(styles, /\.diy-modern-field-card \.el-input__prefix[\s\S]*?align-items:\s*center/);
     // 四个字段说明提示与设计器宽度提示共用真正的 CSS 三角箭头。
     assert.equal((form.match(/popper-class="diy-field-description-tooltip"/g) || []).length, 5);

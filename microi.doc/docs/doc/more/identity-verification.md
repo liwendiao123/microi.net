@@ -23,7 +23,7 @@
 
 <div class="mci-doc-grid mci-login-choices">
   <article class="mci-doc-card"><span class="mci-doc-chip">日常便捷</span><h3>用自己的设备免密进入</h3><p>Passkey 调用 Windows Hello、Face ID、Touch ID 或安全密钥；Authenticator 使用标准动态口令。</p><a href="#login-flows">了解本人登记流程 →</a></article>
-  <article class="mci-doc-card"><span class="mci-doc-chip">复用账号</span><h3>用常用平台扫码或授权</h3><p>Microi、Gitee、微信、企业微信、GitHub。先绑定本人本地账号，再通过外部身份登录。</p><a href="#wecom-login">查看企业微信配置 →</a></article>
+  <article class="mci-doc-card"><span class="mci-doc-chip">复用账号</span><h3>用常用平台扫码或授权</h3><p>Microi、Gitee、微信、企业微信、GitHub、钉钉和飞书。先绑定本人本地账号，再通过外部身份登录。</p><a href="#wecom-login">企业微信配置</a> · <a href="#dingtalk-feishu-login">钉钉与飞书配置</a></article>
   <article class="mci-doc-card"><span class="mci-doc-chip">企业协作</span><h3>连接已有企业身份中心</h3><p>OIDC、SAML2、CAS 按伙伴协议接入；本地账号、菜单与业务权限继续由吾码管理。</p><a href="./sso">查看 SSO 身份联邦 →</a></article>
 </div>
 
@@ -101,6 +101,7 @@ AI 通过工具目录确认后，可用已有工具执行相同流程：
 | Microi 登录 | OIDC 授权码 + PKCE S256 | 自部署吾码复用 `microi.net` 注册的官方账号，登录已绑定的本地账号 | **不需要**。每个部署单独登记公共客户端与精确回调，无需 ClientSecret |
 | Gitee、微信开放平台、GitHub | OAuth 2.0 / 微信网站应用扫码协议 | 已绑定外部身份后的免密码登录 | **不需要**。只需在租户系统设置中填写平台应用凭据 |
 | 企业微信 WeCom | 企业自建应用扫码授权 | 企业成员登录已绑定的本地账号 | **不需要**。配置本企业 CorpId、AgentId、Secret 与可信回调域名 |
+| 钉钉 DingTalk、飞书 Feishu | 企业应用 OAuth 2.0 授权码 | 用已绑定的企业应用身份登录本地账号 | **不需要**。配置应用标识、Secret 与精确回调 |
 | 企业 SSO | OIDC / SAML2 / CAS | 连接企业身份中心或让其它系统使用吾码身份 | 吾码协议侧不需要额外模型 Docker；身份源按企业部署 |
 | 账号密码 / 手机号短信 | 密码认证 / 实际短信验证码 | 保留日常登录与恢复路径 | 不需要模型 Docker；短信供应商须实际开通 |
 | 浏览器访问密钥 | 有限期、最小 Scope 的密钥兑换 | 固定页面看板、会议室屏幕 | 不需要；不是通用管理员账号密码 |
@@ -160,7 +161,7 @@ H5、AI 应用等可复用 `send-sms-reg`（图形校验后发信）与 `platfor
 
 未绑定的外部身份不会自动创建吾码用户，也不会按邮箱或昵称猜测账号归属。Provider 的授权、换 Token 和用户信息端点固定在后端白名单中，租户只能配置开关、名称、说明、Scope、ClientId 与 ClientSecret，不能把 OAuth code 或 Secret 改送到任意地址。
 
-本节的 Microi、Gitee、微信、企业微信和 GitHub 是平台内置、端点固定的外部身份登录。企业自建身份中心、Keycloak/ADFS/Entra ID、双向 OIDC、SAML2 或 CAS 请使用 [SSO 身份联邦](./sso)。
+Microi、Gitee、微信、企业微信、GitHub、钉钉和飞书是平台内置、端点固定的外部身份登录。企业自建身份中心、Keycloak/ADFS/Entra ID、双向 OIDC、SAML2 或 CAS 请使用 [SSO 身份联邦](./sso)。
 
 ### 3.1 Microi 官方账号登录 {#microi-login}
 
@@ -303,11 +304,14 @@ Secret 保存在 `mci_system_setting`，由【安全与服务接入】的可信�
 | `sys_config.WeComLoginEnabled` / `DisableLoginWeCom` | Bool / 浏览器公开 | 企业微信能力开关与关闭入口开关，相互独立 | `0` |
 | `sys_config.WeComCorpId` / `WeComAgentId` | String / 浏览器安全投影 | 企业 ID 与自建网页应用 ID；公开标识 | 空 |
 | `Login.WeCom.ClientSecret` | String / Secret | 企业微信自建应用 Secret，仅在可信后端换取应用令牌 | 无 |
+| `sys_config.DingTalkLoginEnabled` / `FeishuLoginEnabled` | Bool / 浏览器公开 | 钉钉与飞书分别启用 | `0` |
+| `sys_config.DingTalkAppKey` / `FeishuAppId` | String / 浏览器公开 | 钉钉 AppKey 或飞书 App ID | 空 |
+| `Login.DingTalk.ClientSecret` / `Login.Feishu.ClientSecret` | String / Secret | 应用密钥，由后端换取访问凭证 | 无 |
 | `Login.{Provider}.ClientId` | String / 服务端私有 | OAuth 应用 ClientId | 无 |
 | `Login.{Provider}.ClientSecret` | String / Secret | Gitee、WeChat、GitHub 的 OAuth 应用 ClientSecret；Microi 无此项 | 无 |
 | `Login.{Provider}.Name` / `.Description` / `.Scope` | String / 服务端私有 | 名称、简介和授权 Scope | 平台安全默认值 |
 
-`{Provider}` 目前支持 `Microi`、`Gitee`、`WeChat`、`WeCom`、`GitHub`。企业微信的公开标识只从上述 `sys_config` 字段读取，不使用 `Login.WeCom.ClientId` 或自定义 Scope。回调地址优先按当前租户有效 `sys_config.ApiBase`（含路径前缀）生成：`/api/ExternalLogin/Callback?OsClient={租户}&Provider={Provider}`，应核对【开始授权】返回的 `CallbackUrl`。生产环境必须使用 HTTPS；`localhost` 仅用于受控开发。RP ID、Origin 或第三方回调域名配错时，浏览器/供应商会拒绝验证。
+`{Provider}` 支持 `Microi`、`Gitee`、`WeChat`、`WeCom`、`GitHub`、`DingTalk` 和 `Feishu`。企业微信、钉钉和飞书的公开应用标识从上述 `sys_config` 字段读取。回调地址优先按当前租户有效 `sys_config.ApiBase`（含路径前缀）生成，路径为 `/api/ExternalLogin/Callback?OsClient={租户}&Provider={Provider}`。在供应商控制台登记【开始授权】返回的 `CallbackUrl`。生产环境必须使用 HTTPS，`localhost` 用于受控开发。
 
 ### 企业微信 WeCom 登录 {#wecom-login}
 
@@ -346,6 +350,35 @@ Secret 保存在 `mci_system_setting`，由【安全与服务接入】的可信�
 本地前端可连接已配置的公网 API 验证真实扫码；本地源码协议测试与真实成员扫码分别验收。
 仅发布配置包不能使旧后端自动具备 WeCom 协议，应用包也不携带企业标识、真实 Secret 或用户绑定。
 
+### 钉钉与飞书授权登录 {#dingtalk-feishu-login}
+
+先更新包含两个供应商的吾码前后端，再更新官方「系统设置」和「SaaS 引擎」。以当前租户的
+`microi_get_login_configuration` 回读运行能力和回调。`RuntimeAdvertised=true` 表示后端支持该协议，
+`CanProceedWithConfiguration=true` 表示当前租户的字段、受管绑定接口和回调检查通过。
+租户管理员可向吾码 AI 说「帮我在当前租户配置飞书登录，先核对能否配置和要登记的回调」。
+钉钉使用相同流程。应用密钥通过受保护入口保存，用户本人在个人中心完成绑定。
+
+| 配置 | 钉钉 | 飞书 |
+| --- | --- | --- |
+| MCP `method` / 回调 `Provider` | `DingTalk` | `Feishu` |
+| 开放平台 | 企业应用，开通获取个人信息 `Contact.User.Read`，设置成员可见范围 | 国内飞书自建应用，申请 `contact:user.base:readonly`，发布并设置成员可见范围 |
+| 普通系统设置 | `DingTalkAppKey` | `FeishuAppId` |
+| 安全与服务接入 | `Login.DingTalk.ClientSecret` | `Login.Feishu.ClientSecret` |
+| 启用能力 / 关闭入口 | `DingTalkLoginEnabled` / `DisableLoginDingTalk` | `FeishuLoginEnabled` / `DisableLoginFeishu` |
+
+1. 在对应开放平台登记吾码 API 生成的完整回调。以 `iTdos` 为例，钉钉使用
+   `https://api.example.com/api/ExternalLogin/Callback?OsClient=iTdos&Provider=DingTalk`，
+   飞书使用同一租户下的 `Provider=Feishu` 回调。
+2. 填写应用标识，通过【安全与服务接入】保存并启用 Secret。开启总开关 `ExternalLoginEnabled`
+   和对应能力开关，关闭入口开关置 `0`。配置和能力回读后，用户从【个人中心 → 外部账号】绑定本人身份。
+3. 退出吾码，从【其他登录方式】选择钉钉或飞书，完成真实授权并验证本地账号、角色和菜单。
+   解绑后再次尝试，应提示先绑定。
+
+钉钉回调接收 `authCode`，后端换取用户凭证后读取 `openId`。飞书接收 `code`，用 OAuth v3
+与 PKCE S256 交换用户凭证，再读取 `open_id`。绑定按当前吾码租户、供应商、应用标识与 Open ID 匹配。
+更换应用需要重新绑定。第三方凭证只在后端的授权交换中使用，成功后由吾码签发当前租户的 DiyToken。
+供应商昵称用于识别绑定，账号和权限由当前租户已有绑定决定。
+
 ### 微信网站应用扫码登录
 
 1. 在微信开放平台使用已审核的网站应用，并确认该应用已获得微信登录权限。
@@ -366,7 +399,7 @@ Secret 保存在 `mci_system_setting`，由【安全与服务接入】的可信�
 
 ### 入口显示与存量兼容
 
-七个浏览器公开字段完整名称为 `DisableLoginPasskey`、`DisableLoginAuthenticator`、`DisableLoginMicroi`、`DisableLoginGitee`、`DisableLoginWeChat`、`DisableLoginWeCom`、`DisableLoginGitHub`。旧 `LoginPasskeyDisplay`、`LoginAuthenticatorDisplay`、`LoginGiteeDisplay`、`LoginWeChatDisplay`、`LoginGitHubDisplay` 只用于兼容尚未升级的租户，不再作为新配置入口。旧 `mci_system_setting` 的 `Login.*.Enabled` / `Security.PasswordChange.RequireStepUp` 同样只在对应新实体字段缺失或为空时回退读取；新版“安全与服务接入”不再显示、保存或删除这些迁移项。WeCom 为新增能力，仅使用实体开关。
+浏览器公开的关闭入口开关包括 `DisableLoginPasskey`、`DisableLoginAuthenticator`、`DisableLoginMicroi`、`DisableLoginGitee`、`DisableLoginWeChat`、`DisableLoginWeCom`、`DisableLoginGitHub`、`DisableLoginDingTalk` 和 `DisableLoginFeishu`。旧 `Login*Display` 用于兼容尚未升级的租户。旧 `mci_system_setting` 的 `Login.*.Enabled` / `Security.PasswordChange.RequireStepUp` 在有兼容映射且新实体字段缺失或为空时回退读取。企业微信、钉钉和飞书使用各自的实体开关。
 
 基础空库应用 `app.microi.saas-engine` 会幂等安装身份表、动态私密设置表、外部身份表、公开系统设置字段和平台内置微服务。存量租户的增量能力由独立“系统账号” `app.microi.sys_user` 与“系统设置” `app.microi.sys-config` 安装：前者唯一拥有用户偏好/资料 Managed 接口与用户 Hook，后者唯一拥有租户私密设置 Managed 接口与设置 Hook；这些接口不再复制到 SaaS 或应用商城包。安装器不会覆盖租户已有明确选择。运行时只在新字段缺失或为空时读取历史 `mci_system_setting` / `sys_osclients` 值；管理员一旦保存新字段，`sys_config` 就成为能力开关的唯一事实源。
 
@@ -379,7 +412,7 @@ Secret 保存在 `mci_system_setting`，由【安全与服务接入】的可信�
 - `mci_identity_face`：人脸供应商、不透明主体引用、登记和验证状态；不保存人脸原图或模板。
 - `mci_identity_totp`：认证加密后的 TOTP 密钥、用途策略、最近接受计数器和状态；列表、日志和 API 不返回明文密钥。
 - `mci_system_setting`：当前租户后端私密业务设置、Secret 密文、来源和排序；不保存公开配置或部署级连接配置。
-- `mci_user_external_identity`：本地吾码用户与 Microi/Gitee/微信/WeCom/GitHub 不透明主体标识的绑定；不会保存第三方 access token。
+- `mci_user_external_identity` 保存当前租户吾码用户与各内置外部身份的不透明主体绑定。
 
 `CredentialIdHash` 必须有唯一索引，登记还会使用租户隔离的分布式租约；唯一约束与幂等检查共同防止双节点重复登记。challenge 保存到共享 Redis 五分钟，敏感操作票据保存两分钟并使用原子 `GETDEL` 消费，不能用进程内字典代替。
 

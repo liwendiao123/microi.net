@@ -61,13 +61,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.71",
+  "version": "v8.8.72",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "同步手机列表按钮配置结构",
-  "changeType": "Update",
-  "content": "同步 sys_menu 的移动列表编辑与删除按钮位置字段，支持新建租户与模块引擎的共享结构兼容。",
-  "releaseTime": mobileRowButtonsReleaseTime
+  "title": "修复大组织的系统账号部门树",
+  "changeType": "Fix",
+  "content": "系统账号经原部门菜单权限分页读取组织数据，再组装父子节点。历史租户超过千条部门时可继续展开、搜索和按父部门筛选，保留租户个性化 Hook。",
+  "releaseTime": "2026-12-07 19:37:44"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -77,22 +77,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.27",
+  "version": "v8.7.28",
   "serverMinVersion": "9.1.18",
   "clientMinVersion": "9.1.18",
-  "title": "保存系统帐号后刷新已有会话权限",
+  "title": "修复大组织的系统账号部门树",
   "changeType": "Fix",
-  "content": "提交系统帐号的编辑后，从当前租户主库刷新角色、组织、级别和资料到共享登录身份，浏览器刷新即可使用原会话读取最新权限。删除或禁用继续执行帐号停用和撤销会话流程。",
-  "releaseTime": "2026-12-03 12:38:26"
+  "content": "系统账号经原部门菜单权限分页读取组织数据，再组装父子节点。历史租户超过千条部门时可继续展开、搜索和按父部门筛选，保留租户个性化 Hook。",
+  "releaseTime": "2026-12-07 19:37:44"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.22",
+  "version": "v8.6.23",
   "serverMinVersion": "9.1.12",
   "clientMinVersion": "9.1.12",
-  "title": "新增企业微信扫码登录",
+  "title": "钉钉与飞书授权登录",
   "changeType": "Feature",
-  "content": "新增企业微信 WeCom OAuth Provider：企业自建应用扫码、本人外部账号绑定与登录；新增独立能力与入口开关、公开 CorpId/AgentId 和禁用的空 Secret 模板；主体按企业和成员隔离，授权期间变更企业或应用即拒绝。需配套前后端 9.1.12 或更高版本并配置本企业凭据和回调域名，不分发绑定或真实密钥。",
-  "releaseTime": "2026-11-17 14:00:00"
+  "content": "增加应用标识、登录开关和入口显隐设置。配套新版前后端后，由用户先绑定本人账号，再通过钉钉或飞书登录。",
+  "releaseTime": "2026-12-07 14:02:10"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.17",

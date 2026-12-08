@@ -8,7 +8,17 @@
     gap: var(--mci-space-1, 4px);
 
     .mci-tab-icon { width: 16px; flex: 0 0 16px; }
+    &__copy { display: grid; min-width: 0; }
     &__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    &__copy small {
+        overflow: hidden;
+        color: var(--el-text-color-secondary);
+        font-size: .8em;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+
+        :deep(*) { display: inline; margin: 0; padding: 0; }
+    }
 }
 
 /* ViewSchema FormWorkbench 的通用控制中心外观。
@@ -19,12 +29,13 @@
     --form-center-line: var(--mci-border-color, var(--el-border-color-lighter, #e7edf5));
     --form-center-soft: var(--mci-bg-soft, var(--el-fill-color-extra-light, #f5f8fc));
     --form-center-card: var(--mci-bg-card, var(--el-bg-color, #fff));
+    --form-center-nav-width: 190px;
     padding: 0;
 
     .diy-form-presentation-layout.is-control-center {
         display: grid;
-        grid-template-columns: 190px minmax(0, 1fr);
-        grid-template-areas: "section-nav section-main";
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "section-nav" "section-main";
         align-items: start;
         gap: 10px;
     }
@@ -248,20 +259,12 @@
         border-radius: 0;
         background: transparent;
     }
-    :deep(.field-form-tabs:not(.el-tabs--left):not(.el-tabs--right) > .el-tabs__header .el-tabs__nav-wrap::after) { display: block; }
+    :deep(.field-form-tabs:not(.mci-tabs):not(.el-tabs--left):not(.el-tabs--right) > .el-tabs__header .el-tabs__nav-wrap::after) { display: block; }
     :deep(.field-form-tabs.is-control-center-tabs > .el-tabs__header .el-tabs__item) {
-        height: 32px;
-        padding: 0 13px;
-        border-radius: 8px;
+        padding-block: var(--mci-space-1, 4px);
         color: var(--el-text-color-secondary);
-        font-size: 12px;
     }
-    :deep(.field-form-tabs.is-control-center-tabs > .el-tabs__header .el-tabs__item.is-active) {
-        color: var(--form-center-accent);
-        background: transparent;
-        box-shadow: none;
-    }
-    :deep(.field-form-tabs:not(.el-tabs--left):not(.el-tabs--right) > .el-tabs__header .el-tabs__active-bar) { display: block; }
+    :deep(.field-form-tabs:not(.mci-tabs):not(.el-tabs--left):not(.el-tabs--right) > .el-tabs__header .el-tabs__active-bar) { display: block; }
     :deep(.field-form) {
         padding: 3px;
         border: 0;
@@ -294,9 +297,9 @@
         font-size: 12px;
         font-weight: 680;
     }
-    &.diy-form--label-top {
-        :deep(.diy-presentation-field-card .el-form-item) { display: block; }
-        :deep(.diy-presentation-field-card .el-form-item__label) {
+    :deep(.diy-presentation-field-card .el-form-item--label-top) {
+        display: block;
+        > .el-form-item__label {
             width: 100% !important;
             height: auto;
             justify-content: flex-start;
@@ -305,7 +308,7 @@
             line-height: 18px;
             text-align: left;
         }
-        :deep(.diy-presentation-field-card .el-form-item__content) { margin-left: 0 !important; }
+        > .el-form-item__content { margin-left: 0 !important; }
     }
     :deep(.el-input__wrapper),
     :deep(.el-select__wrapper),
@@ -325,19 +328,18 @@
         margin:3px;
     }
 
-    .diy-form-presentation-layout.section-nav-right {
-        grid-template-columns: minmax(0, 1fr) 190px;
+    .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-left {
+        grid-template-columns: var(--form-center-nav-width) minmax(0, 1fr);
+        grid-template-areas: "section-nav section-main";
+    }
+    .diy-form-presentation-layout.is-control-center.has-section-nav.section-nav-right {
+        grid-template-columns: minmax(0, 1fr) var(--form-center-nav-width);
         grid-template-areas: "section-main section-nav";
     }
     .diy-form-presentation-layout.section-nav-right .diy-form-section-nav__item.active::before {
         right: 0;
         left: auto;
     }
-    .diy-form-presentation-layout.section-nav-top,
-    .diy-form-presentation-layout.section-nav-bottom {
-        grid-template-columns: minmax(0, 1fr);
-    }
-    .diy-form-presentation-layout.section-nav-top { grid-template-areas: "section-nav" "section-main"; }
     .diy-form-presentation-layout.section-nav-bottom { grid-template-areas: "section-main" "section-nav"; }
     .section-nav-top .diy-form-section-nav,
     .section-nav-bottom .diy-form-section-nav {
@@ -543,9 +545,9 @@
         }
     }
 
-    &.diy-form--label-top {
-        :deep(.diy-modern-field-card .el-form-item) { display: block; }
-        :deep(.diy-modern-field-card .el-form-item__label) {
+    :deep(.diy-modern-field-card .el-form-item--label-top) {
+        display: block;
+        > .el-form-item__label {
             width: 100% !important;
             height: auto;
             justify-content: flex-start;
@@ -554,22 +556,19 @@
             line-height: 18px;
             text-align: left;
         }
-        :deep(.diy-modern-field-card .el-form-item__content) { margin-left: 0 !important; }
+        > .el-form-item__content { margin-left: 0 !important; }
     }
-    &.diy-form--label-left :deep(.diy-modern-field-card .el-form-item__label) {
+    :deep(.diy-modern-field-card .el-form-item--label-left > .el-form-item__label) {
         justify-content: flex-start;
         text-align: left;
     }
-    &.diy-form--label-right :deep(.diy-modern-field-card .el-form-item__label) {
+    :deep(.diy-modern-field-card .el-form-item--label-right > .el-form-item__label) {
         justify-content: flex-end;
         text-align: right;
     }
-    &.diy-form--label-left,
-    &.diy-form--label-right {
-        :deep(.diy-modern-field-card .el-form-item) {
-            align-items: center;
-        }
-        :deep(.diy-modern-field-card .el-form-item__label) {
+    :deep(.diy-modern-field-card .el-form-item:is(.el-form-item--label-left, .el-form-item--label-right)) {
+        align-items: center;
+        > .el-form-item__label {
             min-height: 34px;
             height: 34px;
             display: inline-flex;
@@ -580,12 +579,15 @@
             padding-bottom: 0;
             line-height: 18px;
         }
-        :deep(.diy-modern-field-card .el-form-item__content) {
+        > .el-form-item__content {
             min-height: 34px;
             display: flex;
             align-items: center;
             line-height: 18px;
         }
+    }
+    &.diy-form--label-left,
+    &.diy-form--label-right {
         :deep(.diy-modern-field-card .el-date-editor.el-input) {
             height: 34px;
             min-height: 34px;
@@ -618,12 +620,11 @@
             height: 1em;
             flex: 0 0 auto;
         }
-        :deep(.diy-modern-field-card--tall .el-form-item) { align-items: flex-start; }
-        :deep(.diy-modern-field-card--tall .el-form-item__label) {
-            align-items: flex-start;
-            padding-top: 2px;
-        }
-        :deep(.diy-modern-field-card--tall .el-form-item__content) { align-items: flex-start; }
+    }
+    :deep(.diy-modern-field-card--tall .el-form-item:not(.el-form-item--label-top)) {
+        align-items: flex-start;
+        > .el-form-item__label { align-items: flex-start; padding-top: 2px; }
+        > .el-form-item__content { align-items: flex-start; }
     }
     :deep(.diy-modern-field-card .el-input__prefix),
     :deep(.diy-modern-field-card .el-input__suffix),
@@ -675,12 +676,13 @@
     }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 768px) {
     .diy-form--settingscenter,
     .diy-form--controlcenter {
-        .diy-form-presentation-layout.is-control-center { grid-template-columns: minmax(0, 1fr); }
-        .diy-form-presentation-layout.is-control-center { grid-template-areas: "section-nav" "section-main"; }
-        .diy-form-presentation-layout.is-control-center:not(.has-section-nav) { grid-template-areas: "section-main"; }
+        .diy-form-presentation-layout.is-control-center.has-section-nav:is(.section-nav-left, .section-nav-right) {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-areas: "section-nav" "section-main";
+        }
         .diy-form-section-nav { position: static; flex-direction: row; overflow-x: auto; }
         .diy-form-section-nav__items { flex: 1 0 auto; flex-direction: row; }
         .diy-form-section-nav__head { display: none; }
@@ -1193,11 +1195,10 @@
     container: mci-form-sections / inline-size;
 }
 @container mci-form-sections (max-width: 480px) {
-    .diy-form-presentation-layout.is-control-center {
+    .diy-form-presentation-layout.is-control-center.has-section-nav:is(.section-nav-left, .section-nav-right) {
         grid-template-columns: minmax(0, 1fr);
         grid-template-areas: "section-nav" "section-main";
     }
-    .diy-form-presentation-layout.section-nav-bottom { grid-template-areas: "section-main" "section-nav"; }
     .itdos-diy-form .diy-form-section-nav {
         position: static;
         min-width: 0;
@@ -1207,9 +1208,9 @@
         overflow-x: hidden;
     }
     // 仅收起重复概览与数量；业务分组标题始终可见，不用省略号代替完整标题。
-    .itdos-diy-form .diy-form-section-nav__head,
-    .itdos-diy-form .diy-form-section-nav__count,
-    .itdos-diy-form .diy-form-section-nav__copy small { display: none; }
+    .itdos-diy-form.diy-form--raw-metadata .diy-form-section-nav__head,
+    .itdos-diy-form.diy-form--raw-metadata .diy-form-section-nav__count,
+    .itdos-diy-form.diy-form--raw-metadata .diy-form-section-nav__copy small { display: none; }
     .itdos-diy-form .diy-form-section-nav__items {
         flex: 1 1 auto;
         min-width: 0;

@@ -5,7 +5,9 @@ export const LOGIN_METHOD_DISABLED_SETTINGS = Object.freeze({
     Gitee: "DisableLoginGitee",
     WeChat: "DisableLoginWeChat",
     WeCom: "DisableLoginWeCom",
-    GitHub: "DisableLoginGitHub"
+    GitHub: "DisableLoginGitHub",
+    DingTalk: "DisableLoginDingTalk",
+    Feishu: "DisableLoginFeishu"
 });
 
 const LEGACY_LOGIN_METHOD_DISPLAY_SETTINGS = Object.freeze({
