@@ -18,6 +18,7 @@ import { copyOnlineAiMcpRuntime } from '../Microi.Server/tools/online-ai-mcp-run
 import {
     root, directory, apiProject, client, runtimeRecipe, clientRecipe, nginxConfig, publicTemplate,
     sha256, fingerprint, readJson, readPlan, freezeInputs, verifyMaster, releaseBash, runtimeDockerfile, derivedDockerfile,
+    verifyPriorWebBuild,
 } from './inputs.mjs';
 import { smokeApi, smokeTrace, smokeWeb } from './smoke.mjs';
 
@@ -35,7 +36,7 @@ const writeJson = (file, value) => {
 
 class ReleaseInterrupted extends Error {}
 
-async function release(plan, gate) {
+async function release(plan, gate, webReceipt) {
     const { artifactFiles, verifySmokeReceipt } = await import('../Microi.Server/tools/release-artifact.mjs');
     const main = releaseWorktrees(root)[0];
     const configFile = path.resolve(process.env.MICROI_RELEASE_CONFIG_FILE
@@ -56,7 +57,8 @@ async function release(plan, gate) {
     assert.equal(fs.realpathSync(gate), gate, '发布记录目录须使用真实路径');
     const candidateFile = path.join(gate, 'candidate.json');
     const sessionFile = path.join(gate, 'session.json');
-    const sessionPlan = { plan, prefix, inputs };
+    const priorWeb = webReceipt ? verifyPriorWebBuild(path.resolve(webReceipt), { plan, inputs }) : null;
+    const sessionPlan = { plan, prefix, inputs, priorWeb };
     const candidate = fs.existsSync(candidateFile) ? readJson(candidateFile) : sessionPlan;
     assert.deepEqual(candidate, sessionPlan, '发布候选发生变化，请使用新目录保留原回执');
     const candidateHash = sha256(JSON.stringify(candidate));
@@ -188,8 +190,13 @@ async function release(plan, gate) {
             fs.copyFileSync(clientRecipe, path.join(webContext, 'Dockerfile'));
             fs.copyFileSync(nginxConfig, path.join(webContext, 'default.conf'));
             const buildGuard = path.join(client, 'scripts/build-with-memory-guard.mjs');
-            console.log('编译 Web。');
-            await run(node, [buildGuard], { cwd: client });
+            if (priorWeb) {
+                assert.deepEqual(verifyPriorWebBuild(path.resolve(webReceipt), candidate), priorWeb);
+                console.log(`已复用逐文件验收的 Web 产物，${priorWeb.fileCount} 个文件。`);
+            } else {
+                console.log('编译 Web。');
+                await run(node, [buildGuard], { cwd: client });
+            }
             fs.cpSync(path.join(client, 'bin/Release/dist'), dist, { recursive: true });
             webSmoke = await smokeWeb(dist);
             writeJson(path.join(scratch, 'web-smoke.json'), webSmoke);
@@ -329,7 +336,7 @@ async function release(plan, gate) {
             assert.equal(pair[0].digest, pair[1].digest);
         }
         writeJson(finalReceipt, { ...plan, sourceCommit: inputs.commits['.'],
-            sourceRepositories: inputs.commits, results, smoke: readJson(path.join(gate, 'smoke.json')),
+            sourceRepositories: inputs.commits, priorWeb, results, smoke: readJson(path.join(gate, 'smoke.json')),
             elapsedSeconds: Math.round((Date.now() - Date.parse(session.startedAt)) / 1000),
             verifiedAt: new Date().toISOString() });
         completed = true;
@@ -360,11 +367,14 @@ async function release(plan, gate) {
 }
 
 try {
-    const { values } = parseArgs({ options: { plan: { type: 'boolean' }, output: { type: 'string' }, dockerfile: { type: 'string' } } });
+    const { values } = parseArgs({ options: {
+        plan: { type: 'boolean' }, output: { type: 'string' }, dockerfile: { type: 'string' }, 'reuse-web': { type: 'string' },
+    } });
     const plan = readPlan();
     if (values.plan) console.log(JSON.stringify(plan, null, 2));
     else if (values.dockerfile) process.stdout.write(derivedDockerfile(values.dockerfile, plan.imageVersion, traceEnvironment));
-    else await release(plan, path.resolve(values.output || path.join(root, '.tmp/guanceyun-release', plan.imageVersion)));
+    else await release(plan, path.resolve(values.output || path.join(root, '.tmp/guanceyun-release', plan.imageVersion)),
+        values['reuse-web']);
 } catch (error) {
     console.error(`观测云发布失败。${error.message}`);
     process.exitCode = error instanceof ReleaseInterrupted ? 130 : 1;

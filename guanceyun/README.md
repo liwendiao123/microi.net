@@ -9,6 +9,7 @@ node guanceyun/release.mjs --output <发布记录目录>
 
 省略 `--output` 时，发布记录保存在工作树的 `.tmp/guanceyun-release/`。失败后在同一工作树使用原目录重跑，已验收的产物和标签按原候选核对后复用。构建日志、镜像摘要和冒烟结果保存在该目录。
 
+- 前端源码保持一致时，可用 `--reuse-web <原一键发布会话 JSON>` 复用工作树中已构建的 Web。入口核对统一版本、前端及 WebOS 源码和产物树摘要，并重跑 HTTP 冒烟。
 - 用同一平台版本的已发布提交准备独立闭源源码和 WebOS。构建前执行 `Microi.Client` 的 `npm ci`。独立工作树使用与该版本依赖声明一致的可信 `package-lock.json`。
 - 镜像凭据和冒烟环境默认读主工作区的 `Microi一键编译发布配置.json` 及 `.microi-e2e/platform-release/profile.json`。也可用 `MICROI_RELEASE_CONFIG_FILE`、`MICROI_PLATFORM_RELEASE_PROFILE` 指定已有私有配置。Windows 使用 Git Bash 和 PowerShell。
 - 发布 `microi-api-guance`、`microi-web-guance` 的 `v<吾码统一版本>` 和 `latest`。统一版本读取当前提交的 `MicroiNetVersion` 和前端包版本，不递增。仅当同一平台版本需要新的观测云补丁时，更新 `image-revision.json`，生成 `v<版本>-guance.<修订号>`，原版本标签可用于回退。下一平台版本自动使用统一版本标签。

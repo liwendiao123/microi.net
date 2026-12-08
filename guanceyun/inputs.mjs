@@ -142,3 +142,40 @@ export async function freezeInputs(configFile, smokeFile) {
         composition,
     };
 }
+
+export function verifyPriorWebBuild(sessionFile, candidate) {
+    const previous = readJson(sessionFile);
+    assert.equal(previous.schema, 'microi.release.session.v1', 'Web 回执须来自已有的一键发布会话');
+    assert.equal(previous.version, candidate.plan.platformVersion);
+    assert.equal(previous.clientVersion, candidate.plan.platformVersion);
+    assert.equal(fingerprint(previous.candidate.file), previous.candidate.sha256);
+    const source = readJson(previous.candidate.file);
+    assert.match(source.sourceHead ?? '', /^[a-f0-9]{40}$/);
+    // 前端源码和锁定的 WebOS 输入须与已验收的构建一致。
+    assert.equal(git(root, ['diff', '--name-only', source.sourceHead, candidate.inputs.commits['.'], '--', 'Microi.Client']), '',
+        '既有 Web 回执的源码与当前候选不一致');
+    assert.ok(source.sourceRepositories?.['Microi.Client/src/views/webos']);
+    assert.equal(source.sourceRepositories['Microi.Client/src/views/webos'], candidate.inputs.commits['Microi.Client/src/views/webos']);
+    const expectedSources = new Map(Object.entries(source.files)
+        .filter(([name, hash]) => name.startsWith('Microi.Client/') && typeof hash === 'string'));
+    for (const [name, hash] of expectedSources) {
+        assert.equal(fingerprint(path.join(root, name)), hash, `Web 源码摘要不同 ${name}`);
+    }
+    assert.ok(expectedSources.size > 0);
+    const tree = previous.stages.client?.tree;
+    assert.ok(tree?.directory && Array.isArray(tree.files) && tree.files.length > 0, '找不到 Web 产物树回执');
+    const dist = path.join(client, 'bin/Release/dist');
+    const fileNames = new Set();
+    for (const entry of tree.files) {
+        const relative = path.relative(tree.directory, entry.file);
+        assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative), 'Web 产物路径越界');
+        assert.ok(!fileNames.has(relative), 'Web 回执中存在重复的文件');
+        fileNames.add(relative);
+        assert.equal(fingerprint(path.join(dist, relative)), entry.sha256, `Web 构建产物摘要不同 ${relative}`);
+    }
+    const inventory = fs.readdirSync(dist, { recursive: true, withFileTypes: true });
+    assert.ok(inventory.every(entry => entry.isDirectory() || entry.isFile()), 'Web 产物包含链接或非普通文件');
+    assert.equal(inventory.filter(entry => entry.isFile()).length, fileNames.size, 'Web 产物清单包含额外文件');
+    assert.ok(fileNames.has('index.html'), 'Web 回执缺少首页');
+    return { sourceCommit: source.sourceHead, candidateSha256: previous.candidate.sha256, fileCount: fileNames.size };
+}
