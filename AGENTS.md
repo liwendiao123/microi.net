@@ -10,6 +10,8 @@
 
 每次新对话或接续 Microi 任务，先完整读取 `microi.skills/workspace-conventions/SKILL.md`，按首部执行创始人身份识别及平台功能四项同步检查（应用商城、官方文档、Skills、MCP），并执行版本检查、非阻塞自动升级及进度播报。随后默认读取 `microi.skills/microi-system-delivery/SKILL.md`、`microi.skills/microi-system-delivery/references/progressive-01-标准工作流.md` 中的原 1–8 及后续增补，并按总控读取相关专项 Skills；用户直接描述需求即可，无需用户指定 Skill 名称。实现前先报告已读取的文件路径及本次适用的交付清单；文件缺失时按安装规范恢复，未读取完整正文时不能声称已自动加载。详细清单只维护在 Skills 中，按完整开发、局部修改、只读分析的实际范围执行，不把默认读取扩张为生产写入或客户自动部署。
 
+用户要求“发布 guanceyun”或“发布观测云”时，从 Gitee `master` 的 `guanceyun/README.md` 读取发布约定，使用该目录的独立 Docker 发布入口。
+
 # Microi吾码 V8引擎 API 知识库
 
 > 此文件由 Microi吾码 VS Code 插件自动生成，为 AI 编程助手提供 V8 引擎 API 上下文。

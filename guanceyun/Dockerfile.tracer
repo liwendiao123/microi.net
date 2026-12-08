@@ -1,0 +1,8 @@
+ARG MICROI_TRACER_VERSION=3.59.0
+ARG MICROI_TRACER_SHA512=5fd81cb12811ebda1ae6317460afef9ccd6b46e4fdfa77d2379af3aadc26ece4706dd5cbcf330ed449878cbd4180528eaeba7324902f7ef9045ce671859adb55
+
+COPY install-tracer.cjs /tmp/guance-install-tracer.cjs
+RUN node /tmp/guance-install-tracer.cjs "${MICROI_TRACER_VERSION}" "${MICROI_TRACER_SHA512}" \
+    && mkdir -p /opt/datadog \
+    && tar -xzf /tmp/guance-tracer.tar.gz -C /opt/datadog \
+    && rm -f /tmp/guance-tracer.tar.gz /tmp/guance-install-tracer.cjs
