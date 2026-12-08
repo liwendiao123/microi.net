@@ -61,13 +61,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": releaseSourceSyncTime
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.72",
+  "version": "v8.8.73",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "修复大组织的系统账号部门树",
+  "title": "修复主租户 SaaS 配置保存",
   "changeType": "Fix",
-  "content": "系统账号经原部门菜单权限分页读取组织数据，再组装父子节点。历史租户超过千条部门时可继续展开、搜索和按父部门筛选，保留租户个性化 Hook。",
-  "releaseTime": "2026-12-07 19:37:44"
+  "content": "编辑主租户时隐藏子租户授权页签，保存数据库、存储等配置时仅提交适用于主租户的字段。主租户 License 仍在授权管理部署，子租户授权继续由 SaaS 引擎维护。",
+  "releaseTime": "2026-12-08 17:49:02"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
