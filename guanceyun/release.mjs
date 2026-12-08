@@ -213,7 +213,7 @@ async function release(plan, gate) {
                 else if (process.platform !== 'win32') await run('npm', args, { cwd: mcpStage });
                 else throw new Error('请使用包含 npm-cli.js 的 Node 发行版');
             };
-            await npmRun(['ci', '--ignore-scripts', '--prefer-offline']);
+            await npmRun(['ci', '--include=dev', '--ignore-scripts', '--prefer-offline']);
             await npmRun(['run', 'build']);
             await npmRun(['prune', '--omit=dev', '--ignore-scripts']);
             copyOnlineAiMcpRuntime(mcpStage, path.join(publish, 'ai-mcp'));
