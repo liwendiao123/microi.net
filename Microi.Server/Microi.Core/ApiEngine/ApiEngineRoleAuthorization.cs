@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Microsoft.AspNetCore.Http;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.net
@@ -74,6 +75,35 @@ namespace Microi.net
                 || allowedRoleIds.Overlaps(userRoleIds)
                 ? ApiEngineRoleAuthorizationResult.Allow(hasOnlyGet, true)
                 : ApiEngineRoleAuthorizationResult.Deny(hasOnlyGet, true, false);
+        }
+
+        /// <summary>
+        /// 兼容尚未配置 ApiRole 的存量平台启动接口。使用实际解析出的接口 Key 与宿主请求，
+        /// 保留原用户权限快照，让菜单和客户端继续按真实角色限制操作。
+        /// </summary>
+        internal static ApiEngineRoleAuthorizationResult EvaluateHttpRequest(
+            JObject currentUser,
+            string configuredApiRoles,
+            string resolvedEngineKey,
+            HttpRequest request,
+            JObject parameters)
+        {
+            var authorization = Evaluate(currentUser, configuredApiRoles);
+            if (authorization.IsAllowed || !authorization.HasOnlyGet
+                || authorization.HasExplicitRoles || authorization.HasMalformedPolicy
+                || request == null || UserAccessKeySecurity.IsSession(currentUser))
+            {
+                return authorization;
+            }
+
+            var action = PlatformBootstrapOnlyGetPolicy.ResolveAction(
+                resolvedEngineKey, request.Path.Value, request.Method,
+                parameters["Action"] is JValue { Type: JTokenType.String } value ? (string)value : null);
+            if (action == null) return authorization;
+
+            // 旧地址本身确定会话/导航动作。传入 V8 前固定动作，兼容依赖正文 Action 的早期版本。
+            if (action.Length != 0) parameters["Action"] = action;
+            return ApiEngineRoleAuthorizationResult.Allow(hasOnlyGet: true);
         }
 
         /// <summary>

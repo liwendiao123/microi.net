@@ -1,5 +1,6 @@
 using Microi.net;
 using Microi.net.Api;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Newtonsoft.Json.Linq;
@@ -23,6 +24,81 @@ public class ApiEngineRoleAuthorizationTests
         Assert.True(emptyPolicy.HasOnlyGet);
         Assert.False(emptyPolicy.HasExplicitRoles);
         Assert.False(emptyPolicy.HasMalformedPolicy);
+    }
+
+    [Theory]
+    [InlineData("platform-current-user", "/apiengine/platform-current-user", "POST", null, null)]
+    [InlineData("platform-current-user", "/api/SysUser/GetCurrentUser", "POST", null, null)]
+    [InlineData("platform-sys-menu", "/apiengine/platform-sys-menu", "POST", " getsysmenustep ", "GetSysMenuStep")]
+    [InlineData("platform-sys-menu", "/api/SysMenu/GetSysMenuStep--OsClient--tenant-a--", "POST", "DelSysMenu", "GetSysMenuStep")]
+    [InlineData("platform-sys-menu", "/api/Os/GetDesktop", "GET", null, "GetSysMenuStep")]
+    [InlineData("platform-sys-user-session", "/api/SysUser/RefreshToken", "POST", "SetPassword", "RefreshToken")]
+    [InlineData("platform-sys-user-session", "/apiengine/platform-sys-user-session", "POST", "Logout", "Logout")]
+    [InlineData("platform-sys-user-session", "/api/SysUser/TokenLogin", "GET", null, "TokenLogin")]
+    [InlineData("platform-sys-config", "/apiengine/platform-sys-config", "POST", null, null)]
+    [InlineData("platform-lang-bundle", "/api/FormEngine/GetLangBundle", "POST", null, null)]
+    [InlineData("platform-login-wallpapers", "/api/FormEngine/GetLoginWallpapers", "POST", null, null)]
+    [InlineData("microi-init", "/apiengine/microi-init", "POST", null, null)]
+    public void OnlyGetRole_CanRunPlatformBootstrapWithLegacyEmptyRolePolicy(
+        string key, string path, string method, string requestedAction, string expectedAction)
+    {
+        var user = NewUser(PersonalRoleId, onlyGet: true);
+        var original = user.DeepClone();
+        var parameters = new JObject { ["Action"] = requestedAction };
+        var request = new DefaultHttpContext().Request;
+        request.Path = path;
+        request.Method = method;
+
+        // 旧 HTTP 路径与当前后台任务共用同一默认拒绝，存量包无需更改 ApiRole。
+        Assert.False(ApiEngineRoleAuthorization.Evaluate(user, "[]").IsAllowed);
+        var result = ApiEngineRoleAuthorization.EvaluateHttpRequest(user, "[]", key, request, parameters);
+
+        Assert.True(result.IsAllowed);
+        Assert.True(result.HasOnlyGet);
+        Assert.True(JToken.DeepEquals(original, user));
+        Assert.Equal(expectedAction, (string?)parameters["Action"]);
+    }
+
+    [Theory]
+    [InlineData("platform-sys-menu", "/apiengine/platform-sys-menu", "POST", "AddSysMenu")]
+    [InlineData("platform-sys-menu", "/apiengine/platform-sys-menu", "GET", "DelSysMenu")]
+    [InlineData("platform-sys-menu", "/apiengine/platform-sys-menu", "POST", "GetSysRoleLimitByMenuId")]
+    [InlineData("platform-sys-menu", "/api/SysMenu/GetSysMenuModel", "POST", "GetSysMenuStep")]
+    [InlineData("platform-sys-menu", "/apiengine/platform-sys-menu", "POST", null)]
+    [InlineData("platform-sys-user-session", "/apiengine/platform-sys-user-session", "POST", "SetPassword")]
+    [InlineData("platform-sys-user-session", "/api/SysUser/GetSysUserPassword", "POST", "TokenLogin")]
+    [InlineData("platform-sys-user-session", "/api/SysUser/RefreshToken", "GET", "RefreshToken")]
+    [InlineData("platform-current-user", "/apiengine/platform-current-user", "DELETE", null)]
+    [InlineData("business-write-engine", "/apiengine/platform-current-user", "POST", null)]
+    [InlineData("platform-current-user", "/api/Custom/UnrelatedRoute", "POST", null)]
+    [InlineData("business-query", "/apiengine/business-query", "GET", "Query")]
+    public void OnlyGetRole_CannotUseBootstrapDefaultsForOtherActionsOrEngines(
+        string key, string path, string method, string action)
+    {
+        var user = NewUser(PersonalRoleId, onlyGet: true);
+        var parameters = new JObject { ["Action"] = action, ["_RequestPath"] = "/api/SysMenu/GetSysMenuStep" };
+        var request = new DefaultHttpContext().Request;
+        request.Path = path;
+        request.Method = method;
+
+        Assert.False(ApiEngineRoleAuthorization.EvaluateHttpRequest(user, "", key, request, parameters).IsAllowed);
+        Assert.Equal(action, (string?)parameters["Action"]);
+    }
+
+    [Theory]
+    [InlineData("[\"another-role\"]", false)]
+    [InlineData("not-json", false)]
+    [InlineData("[]", true)]
+    public void PlatformBootstrap_PreservesExplicitDenialsAndAccessKeyScopes(string policy, bool accessKey)
+    {
+        var user = NewUser(PersonalRoleId, onlyGet: true);
+        user["_AccessKeySession"] = accessKey;
+        var request = new DefaultHttpContext().Request;
+        request.Path = "/apiengine/platform-current-user";
+        request.Method = "POST";
+
+        Assert.False(ApiEngineRoleAuthorization.EvaluateHttpRequest(
+            user, policy, "platform-current-user", request, new JObject()).IsAllowed);
     }
 
     [Fact]
@@ -162,6 +238,7 @@ public class ApiEngineRoleAuthorizationTests
     [InlineData("ApiEngine", "Run_Request_Get", true)]
     [InlineData("ApiEngine", "Run_Response_File", true)]
     [InlineData("ApiEngine", "Run_Response_Html", true)]
+    [InlineData("ApiEngine", "Run_Response_Http", true)]
     [InlineData("ApiEngine", "Run_Response_Stream", true)]
     [InlineData("BackgroundTask", "RunApiEngine", true)]
     [InlineData("BackgroundTask", "Cancel", false)]
@@ -236,6 +313,27 @@ public class ApiEngineRoleAuthorizationTests
         Assert.Equal(
             expected,
             DiyFilter<dynamic>.AllowsOnlyGetAction(descriptor));
+    }
+
+    [Theory]
+    [InlineData("/api/SysUser/RefreshToken", "POST", true)]
+    [InlineData("/api/SysUser/RefreshToken", "GET", false)]
+    [InlineData("/api/SysUser/TokenLogin", "POST", true)]
+    [InlineData("/api/SysUser/Logout", "POST", true)]
+    [InlineData("/api/SysMenu/GetSysMenuStep", "POST", true)]
+    [InlineData("/api/SysMenu/DelSysMenu", "POST", false)]
+    [InlineData("/api/SysUser/SetPassword", "POST", false)]
+    [InlineData("/api/SysLog/AddSysLog", "POST", false)]
+    public void LegacyBootstrapDispatcher_DefersOnlyFixedStartupRoutes(
+        string path, string method, bool expected)
+    {
+        var descriptor = new ControllerActionDescriptor
+        {
+            ControllerName = "LegacyMobileCompatibility",
+            ActionName = "Run"
+        };
+
+        Assert.Equal(expected, DiyFilter<dynamic>.AllowsOnlyGetAction(descriptor, path, method));
     }
 
     private static JObject NewUser(string roleId, bool onlyGet)

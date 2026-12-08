@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-07T13:40:54.794Z",
+  "generatedAt": "2026-12-08T08:14:23.834Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2857,8 +2857,8 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "7d178abd369ce5abba060a9af3bc81abc4832f37ed54dc7d178a57dc045fea6c",
-      "originalLines": 648,
+      "originalSha256": "9f9ff5e2c8f7f47934fc7930473fc3370b463517553f8158cdbd3c81f541647b",
+      "originalLines": 651,
       "prefixSha256": "057bd8dba6c825fe0be9674b5e4180982b76279a0807c18a79dfb8e1db515b7c",
       "prefixBytes": 9622,
       "entryLines": 285,
@@ -2907,8 +2907,8 @@
           "id": "v8-security-005",
           "ordinal": 3,
           "destination": "v8-security/references/progressive-01-2-权限校验.md",
-          "sha256": "2742e53581c0b5052e3b2a191fd62eb47c58abfb377b2bdf6bdbf31c2d7a4eef",
-          "lines": 125,
+          "sha256": "9c6042fd611c09bf7f9f784fb77c4e35a16ee92005ef690aa792db7f75c0d9cd",
+          "lines": 128,
           "heading": "2. 权限校验"
         },
         {

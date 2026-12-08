@@ -48,6 +48,7 @@ namespace Microi.net.Api
                 "Run_Request_Get",
                 "Run_Response_File",
                 "Run_Response_Html",
+                "Run_Response_Http",
                 "Run_Response_Stream"
             };
         private static readonly HashSet<string> OnlyGetSafeActions =
@@ -127,7 +128,8 @@ namespace Microi.net.Api
         /// </summary>
         public static bool AllowsOnlyGetAction(
             ActionDescriptor actionDescriptor,
-            string requestPath = null)
+            string requestPath = null,
+            string requestMethod = null)
         {
             if (actionDescriptor == null) return false;
             if (DefersOnlyGetToApiEngineRoleAuthorization(actionDescriptor, requestPath)) return true;
@@ -144,8 +146,15 @@ namespace Microi.net.Api
                 actionDescriptor.RouteValues?.TryGetValue("action", out actionName);
             }
 
-            return OnlyGetSafeActions.Contains(
-                $"{controllerName}.{actionName}");
+            if (OnlyGetSafeActions.Contains($"{controllerName}.{actionName}")) return true;
+
+            // 兼容调度器处理历史启动地址并固定动作。由它继续执行权威路由查询、
+            // 鉴权与启停校验，普通 Controller 仍走原有 OnlyGet 限制。
+            if (controllerName != "LegacyMobileCompatibility" || actionName != "Run") return false;
+            var path = DynamicRoute.NormalizeApiEngineRouteAddress(requestPath);
+            var route = LegacyMobileCompatibilityController.ResolveRoute(path, null);
+            return route != null && PlatformBootstrapOnlyGetPolicy.ResolveAction(
+                route.EngineKey, path, requestMethod, route.Action) != null;
         }
         /// <summary>
         /// 记录请求耗时，并将超过阈值的调用写入异步系统日志。
@@ -720,7 +729,8 @@ namespace Microi.net.Api
                 // 网关已复核主会话、明确的成员及本地账号。保留该目标角色的仅查询限制，
                 // 具体的表、行、按钮与接口权限仍由下面的业务执行管线校验。
                 if (GetUserBaseLimits(portalIdentity.TargetUser).Contains("OnlyGet")
-                    && !AllowsOnlyGetAction(context.ActionDescriptor, context.HttpContext.Request.Path.Value))
+                    && !AllowsOnlyGetAction(context.ActionDescriptor, context.HttpContext.Request.Path.Value,
+                        context.HttpContext.Request.Method))
                     context.Result = new JsonResult(new DosResult(0, null, "该账户角色拥有【仅查询】权限。"));
                 return;
             }
@@ -1200,7 +1210,8 @@ namespace Microi.net.Api
                                 var allowsOnlyGetAction =
                                     AllowsOnlyGetAction(
                                         context.ActionDescriptor,
-                                        context.HttpContext.Request.Path.Value);
+                                        context.HttpContext.Request.Path.Value,
+                                        context.HttpContext.Request.Method);
                                 if (requestType.ToUpper() != "GET"
                                     && baseLimit.Any(d => d == "OnlyGet")
                                     && !allowsOnlyGetAction)
