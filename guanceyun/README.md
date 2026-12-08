@@ -14,6 +14,7 @@ node guanceyun/release.mjs --output <发布记录目录>
 - 发布 `microi-api-guance`、`microi-web-guance` 的 `v<吾码统一版本>` 和 `latest`。统一版本读取当前提交的 `MicroiNetVersion` 和前端包版本，不递增。仅当同一平台版本需要新的观测云补丁时，更新 `image-revision.json`，生成 `v<版本>-guance.<修订号>`，原版本标签可用于回退。下一平台版本自动使用统一版本标签。
 - 本通道运行 API/Web 编译、闭源 DLL 加密、API 启动及会话冒烟、Web 首页和入口脚本冒烟、实际 Docker 镜像校验和 .NET 11 链路上报冒烟。平台全量自动化属于普通 `Microi一键编译发布.sh` 的发布范围。
 - 在线 AI 的 MCP 运行包编译时显式安装开发依赖，确保 TypeScript 可用。编译结束后裁剪开发依赖再装入 API 镜像。
+- API 冒烟保留任务内运行日志，通过 `api.dockerignore` 从 Docker 上下文排除。
 
 ## DataKit 接入
 

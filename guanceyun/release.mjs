@@ -17,7 +17,7 @@ import { captureDockerPlan, inspectDockerRemote, recheckDockerPlan, writeDockerP
 import { copyOnlineAiMcpRuntime } from '../Microi.Server/tools/online-ai-mcp-runtime.mjs';
 import {
     root, directory, apiProject, client, runtimeRecipe, clientRecipe, nginxConfig, publicTemplate,
-    sha256, fingerprint, readJson, readPlan, freezeInputs, verifyMaster, runtimeDockerfile, derivedDockerfile,
+    sha256, fingerprint, readJson, readPlan, freezeInputs, verifyMaster, releaseBash, runtimeDockerfile, derivedDockerfile,
 } from './inputs.mjs';
 import { smokeApi, smokeTrace, smokeWeb } from './smoke.mjs';
 
@@ -43,6 +43,7 @@ async function release(plan, gate) {
     const profileFile = path.resolve(process.env.MICROI_PLATFORM_RELEASE_PROFILE
         || path.join(main, '.microi-e2e/platform-release/profile.json'));
     const profile = loadProfile(root, profileFile);
+    const bash = releaseBash();
     const config = readJson(configFile);
     assert.match(config.Region ?? '', /^[a-z][a-z0-9-]*$/);
     assert.match(config.Namespace ?? '', /^[a-z0-9][a-z0-9_-]*$/);
@@ -102,8 +103,10 @@ async function release(plan, gate) {
     async function artifact(kind, context, smoke) {
         const files = await artifactFiles(context, kind === 'api' ? 'api' : 'client');
         if (kind === 'api') {
-            verifySmokeReceipt(smoke, files);
-            assertCompositionArtifacts(candidate.inputs.composition ?? {}, files);
+            const imageFiles = Object.fromEntries(Object.entries(files).filter(([name]) => !name.startsWith('publish/logs/')));
+            verifySmokeReceipt(smoke, imageFiles);
+            assertCompositionArtifacts(candidate.inputs.composition ?? {}, imageFiles);
+            return imageFiles;
         } else {
             assert.equal(files['dist/index.html'], smoke.indexSha256);
             assert.equal(files[`dist${smoke.entry}`], smoke.entrySha256);
@@ -181,6 +184,7 @@ async function release(plan, gate) {
             fs.writeFileSync(path.join(apiContext, 'Dockerfile'),
                 runtimeDockerfile(fs.readFileSync(runtimeRecipe, 'utf8').replace(/\r\n/g, '\n'), traceRecipe, traceEnvironment));
             fs.copyFileSync(path.join(directory, 'install-tracer.cjs'), path.join(apiContext, 'install-tracer.cjs'));
+            fs.copyFileSync(path.join(directory, 'api.dockerignore'), path.join(apiContext, '.dockerignore'));
             fs.copyFileSync(clientRecipe, path.join(webContext, 'Dockerfile'));
             fs.copyFileSync(nginxConfig, path.join(webContext, 'default.conf'));
             const buildGuard = path.join(client, 'scripts/build-with-memory-guard.mjs');
@@ -222,7 +226,6 @@ async function release(plan, gate) {
             }
             verifyPublishedConfig(publish, publicTemplate);
             capturePlain(publish, encryption);
-            const bash = process.env.MICROI_GUANCE_BASH || 'bash';
             await run(bash, ['Microi.Server/Microi.net/License/scripts/encrypt-dll.sh', publish]);
             verifyEncrypted(publish, encryption);
             try {
@@ -237,10 +240,6 @@ async function release(plan, gate) {
                     await stopRuntime(control);
                     control = undefined;
                 }
-            }
-            // API 冒烟产生的运行日志留在任务目录，镜像上下文仅保留发布正文。
-            if (fs.existsSync(path.join(publish, 'logs'))) {
-                fs.renameSync(path.join(publish, 'logs'), path.join(scratch, 'api-smoke-runtime-logs'));
             }
             save('build', { directory: scratch, encryptionSha256: fingerprint(encryption),
                 apiSha256: sha256(JSON.stringify(await artifact('api', apiContext, apiSmoke))),

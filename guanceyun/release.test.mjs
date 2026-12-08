@@ -43,3 +43,12 @@ test('Web 冒烟检查本地入口脚本', () => {
     assert.equal(webEntry('<script src="./assets/index-123.js" type="module"></script>'), '/assets/index-123.js');
     assert.throws(() => webEntry('<script type="module" src="//other.example/assets/index.js"></script>'), /本地入口/);
 });
+
+test('API Docker 上下文排除冒烟日志及本机配置', () => {
+    const rules = fs.readFileSync(path.join(directory, 'api.dockerignore'), 'utf8').split(/\r?\n/);
+    const publishRule = rules.indexOf('!publish/**');
+    assert.ok(publishRule >= 0);
+    for (const entry of ['publish/logs/', 'publish/**/*.pdb', 'publish/appsettings.*.json', 'publish/.microi-local']) {
+        assert.ok(rules.indexOf(entry) > publishRule, entry);
+    }
+});

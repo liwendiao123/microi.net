@@ -60,6 +60,21 @@ export function readPlan() {
         readJson(path.join(directory, 'image-revision.json')));
 }
 
+export function releaseBash(environment = process.env) {
+    if (environment.MICROI_GUANCE_BASH) return environment.MICROI_GUANCE_BASH;
+    if (process.platform !== 'win32') return 'bash';
+    // Windows 的系统 bash 可能指向 WSL，DLL 加密脚本需要能访问原生构建路径的 Git Bash。
+    const gitLocation = execFileSync('where.exe', ['git'], { encoding: 'utf8', windowsHide: true }).trim().split(/\r?\n/)[0];
+    const candidates = [
+        path.resolve(path.dirname(gitLocation), '../bin/bash.exe'),
+        environment.ProgramFiles && path.join(environment.ProgramFiles, 'Git/bin/bash.exe'),
+        environment.LOCALAPPDATA && path.join(environment.LOCALAPPDATA, 'Programs/Git/bin/bash.exe'),
+    ];
+    const bash = candidates.find(file => file && fs.existsSync(file));
+    if (!bash) throw new Error('请安装 Git Bash，或用 MICROI_GUANCE_BASH 指定其位置');
+    return bash;
+}
+
 export function runtimeDockerfile(baseRecipe, tracerRecipe, environmentRecipe) {
     // 保留 master 的基础镜像选择和应用层。探针层放在 COPY publish 前，业务更新可以复用探针缓存。
     const copies = [...baseRecipe.matchAll(/^COPY[ \t]+publish\/[ \t]+\/app[ \t]*$/gm)];
