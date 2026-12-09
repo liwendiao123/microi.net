@@ -568,6 +568,11 @@ Upgrade16/Upgrade35 会在 `sys_osclients` 增加以下可空字段，并将容�
 在 SaaS 引擎编辑目标租户，打开「后端运行配置」调整 [V8.PDF.ExtractText](../v8-engine/v8-server.md#v8-pdf)
 的文件大小和单次页数。`PdfMaxFileMB` 留空使用 50 MiB，可配置 1～64 MiB。
 `PdfMaxPages` 留空使用 100 页，可配置 1～300 页。
+
+### 旧 HTTPS 服务端握手兼容
+
+`HttpLegacyTlsOrigins` 留空时，后端 `V8.Http` 会为符合出站条件的公网 HTTPS 地址自动兼容特定旧版握手错误。可在目标租户的「后端运行配置」中逐行登记 HTTPS 源站，填写后只有名单中的主机和端口使用此兼容。适用错误和连接限制见 [旧 HTTPS 服务端握手兼容](../v8-engine/v8-server.md#旧-https-服务端握手兼容)。
+更新 SaaS 引擎应用后可编辑，更新后端后可通过 `microi_get_status` 的 `PdfTextExtractionLimits` 核验生效值。
 更新 SaaS 引擎应用后可编辑，更新后端后可通过 `microi_get_status` 的 `PdfTextExtractionLimits` 核验生效值。
 
 ## 基础配置

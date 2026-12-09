@@ -45,3 +45,23 @@ test('SaaS 包交付两项 PDF 限额的表单字段和可空物理列', () => {
   assert.equal(model.PackageInfo.FieldCount, model.DiyFields.length);
   assert.equal(model.PackageInfo.PhysicalColumnCount, model.PhysicalColumns.length);
 });
+
+test('SaaS 包为旧 HTTPS 源站提供配置且不写入租户名单', () => {
+  const model = read('./app.microi.saas-engine.json');
+  const table = model.DiyTables.find(row => row.Name === 'sys_osclients');
+  const field = model.DiyFields.filter(row => row.TableId === table.Id && row.Name === 'HttpLegacyTlsOrigins');
+  const column = model.PhysicalColumns.filter(row => row.TABLE_NAME === table.Name && row.COLUMN_NAME === 'HttpLegacyTlsOrigins');
+  const ddl = model.DDLStatements.find(row => row.TableName === table.Name && /^CREATE TABLE/i.test(row.DDL)).DDL;
+
+  assert.equal(field.length, 1);
+  assert.equal(field[0].Component, 'Textarea');
+  assert.equal(field[0].Tab, 'aab748f2-870a-4d2c-9fe8-4c34c86c70c1');
+  assert.equal(field[0].Type, 'mediumtext');
+  assert.equal(column.length, 1);
+  assert.equal(column[0].IS_NULLABLE, 'YES');
+  assert.equal(column[0].COLUMN_DEFAULT, null);
+  assert.match(ddl, /`HttpLegacyTlsOrigins` mediumtext (?:NULL|DEFAULT NULL)\b/i);
+  assert.ok(!model.DataSets.some(dataSet => dataSet.TableName === table.Name));
+  assert.equal(model.PackageInfo.FieldCount, model.DiyFields.length);
+  assert.equal(model.PackageInfo.PhysicalColumnCount, model.PhysicalColumns.length);
+});

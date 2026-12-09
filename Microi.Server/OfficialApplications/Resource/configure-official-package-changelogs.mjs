@@ -61,13 +61,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-08 20:23:04"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.75",
+  "version": "v8.8.77",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "空库业务资源依赖清理",
-  "changeType": "Update",
-  "content": "官方空库按完整菜单 ID 清理已移除菜单的名称和按钮词条，并按 StoreId 清理业务应用的商城更新日志，兼容历史库缺少日志表。",
-  "releaseTime": "2026-12-09 16:32:20"
+  "title": "旧 HTTPS 服务端握手兼容配置",
+  "changeType": "Feature",
+  "content": "配套新版 API，旧版 TLS 兼容地址留空时，对公网 HTTPS 的指定初始握手错误自动兼容。填写后只对名单中精确匹配的主机及端口兼容，证书和主机名继续校验。",
+  "releaseTime": "2026-12-09 20:16:15"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

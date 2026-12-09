@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-09T09:15:53.403Z",
+  "generatedAt": "2026-12-09T12:21:10.384Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2516,18 +2516,18 @@
       ]
     },
     "v8-http-integration": {
-      "originalSha256": "1b91b341547f012e7e503098af70a9b7f54180b91cc36f22f2c0ac40a26f51be",
-      "originalLines": 405,
+      "originalSha256": "008fe6979b1bb8188890659b57b94f110f99ed596dc7a104fd8e2683b30e6c97",
+      "originalLines": 407,
       "prefixSha256": "efa01f809af3df007befdebcf6b1eb1b22d2cb048915df469fcfc6ac0588bdd6",
       "prefixBytes": 1790,
-      "entryLines": 183,
+      "entryLines": 185,
       "chunks": [
         {
           "id": "v8-http-integration-000",
           "ordinal": 0,
           "destination": "v8-http-integration/SKILL.md",
-          "sha256": "87c42439055059080e765dc466c015267021eb78a7f7c67efd49c00a30fd17af",
-          "lines": 56,
+          "sha256": "039da16175d55ad6cf956dc5477d8d3db4d7e0d4e892b88143d276085c505159",
+          "lines": 58,
           "heading": "V8.Http API"
         },
         {

@@ -1885,6 +1885,15 @@ var uploadText = V8.Http.Post({
 
 后端 `V8.Http` 的严格 SSRF 防护默认关闭，未配置时完全保留历史行为：不限制协议、URL 内嵌凭据、`localhost`、私网、链路本地或云元数据地址，并继续自动处理重定向。只有在 SaaS 引擎主租户启用 `SsrfProtectionEnabled` 后，才只允许 HTTP(S)，拒绝 URL 内嵌凭据、回环、私网、链路本地、云元数据和其它特殊地址，同时禁止自动跟随 3xx；受控目标可通过 `SsrfAllowedHosts` 精确放行。白名单匹配主机，不匹配 URL 子串；严格模式下需要跳转时，先用 `GetResponse/PostResponse/PatchResponse` 检查状态码和 `Location`，再显式发起下一次请求。租户配置方法见 [平台安全总览](../more/security.md)。
 
+#### 旧 HTTPS 服务端握手兼容
+
+后端先使用标准 TLS。对端初始握手报 `unsafe legacy renegotiation disabled` 时，后端 `V8.Http` 会按 **SaaS 引擎 → 对应租户 → 后端运行配置 → 旧版 TLS 兼容地址** 确定能否自动兼容。
+
+- `HttpLegacyTlsOrigins` 留空或未创建时，所有符合出站条件的公网 HTTPS 地址均可自动兼容。
+- 填写该字段后，只有名单中的源站可以自动兼容。每行填写一个 HTTPS 源站，例如 `https://partner.example.com` 或 `https://partner.example.com:8443`。按主机与端口精确匹配。清空名单恢复默认规则。
+
+兼容连接使用 TLS 1.2 或更新版本，仍验证证书链和主机名，并连接已校验的公网地址。它适用于 `Get`、`Post`、`Patch` 及相应异步、完整响应方法。HTTP 响应及发送后的错误沿用原有行为，只有指定初始握手失败会触发兼容。兼容传输的请求和响应正文分别限 32 MiB。标准 API 镜像已包含 Node.js 运行时。Windows 源码部署使用支持 `--use-system-ca` 的 Node.js 22。
+
 ### 从后端 V8 调用 Microi.AI
 
 后端接口引擎和表单后端事件已注入第一等 `V8.AI`，无需再通过 HTTP 自请求当前服务器。对象创建时固定绑定当前 V8 执行的 `OsClient` 与 `V8.CurrentUser`；脚本传入的用户、租户、Endpoint、ApiKey、NL2SQL 表白名单和服务端授权标记都会被清除：

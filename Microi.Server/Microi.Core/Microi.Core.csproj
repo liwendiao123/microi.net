@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="V8Engine/Runtime/GlobalDateFunctions.js" LogicalName="Microi.GlobalDateFunctions.js" />
+    <EmbeddedResource Include="Http/LegacyTlsHttpWorker.cjs" LogicalName="Microi.LegacyTlsHttpWorker.cjs" />
     <EmbeddedResource Include="ApiEngine/legacy-api-routes.json" LogicalName="Microi.LegacyApiRoutes.json" />
     <EmbeddedResource Include="../OfficialApplications/Resource/platform-tencent-im.js" LogicalName="Microi.Legacy.platform-tencent-im.js" />
     <EmbeddedResource Include="../OfficialApplications/Resource/platform-mqtt.js" LogicalName="Microi.Legacy.platform-mqtt.js" />

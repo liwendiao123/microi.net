@@ -41,6 +41,7 @@ namespace Microi.net
         private static readonly RestClient _sharedClient = new RestClient(new RestClientOptions
         {
             ThrowOnAnyError = false,
+            ConfigureMessageHandler = handler => new LegacyTlsFallbackHandler(handler),
             // Respect per-request V8.Http Timeout values; RestSharp uses the lower value between
             // RestClientOptions.Timeout and RestRequest.Timeout.
             Timeout = System.Threading.Timeout.InfiniteTimeSpan
@@ -52,6 +53,7 @@ namespace Microi.net
         {
             ThrowOnAnyError = false,
             FollowRedirects = false,
+            ConfigureMessageHandler = handler => new LegacyTlsFallbackHandler(handler),
             Timeout = System.Threading.Timeout.InfiniteTimeSpan
         });
 
@@ -380,10 +382,8 @@ namespace Microi.net
                     $"SSRF 防护已拦截此请求：{reason}。如需放行请在 SaaS 引擎配置 SsrfAllowedHosts。");
             }
 
-            // 两种模式分别复用连接池：默认模式保留历史自动重定向；严格模式禁止自动重定向。
-            RestClient client = strictSsrf
-                ? _strictSsrfClient
-                : _sharedClient;
+            // 严格模式保留原有重定向策略，两种客户端均只在初始 TLS 握手明确失败时尝试兼容。
+            var client = strictSsrf ? _strictSsrfClient : _sharedClient;
 
             // client.RemoteCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) => true; // 禁用证书验证
 
