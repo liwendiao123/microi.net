@@ -17,7 +17,7 @@
         <view class="summary-filter summary-filter--unfinished" :class="{ active: serviceStatus === 'unfinished' }" hover-class="summary-filter--pressed" @tap="changeServiceStatus('unfinished')"><text>{{ unfinishedCount }}</text><text>未完成</text></view>
       </view>
 
-      <scroll-view class="device-scroll" scroll-y :scroll-top="mciScrollCommand" :refresher-enabled="true" :refresher-triggered="refreshing" :lower-threshold="120" @scroll="handleMciListScroll" @refresherrefresh="refresh" @scrolltolower="loadMore">
+      <view class="device-panel">
         <view class="search-band">
           <view class="search-row">
             <view class="search-box">
@@ -36,30 +36,36 @@
               <view class="filter-button__icon" aria-hidden="true"><view></view><view></view><view></view></view>
               <text>筛选</text><text v-if="activeFilterCount" class="filter-button__count">{{ activeFilterCount }}</text>
             </view>
+            <button v-if="scanAvailable" class="scan-button" :disabled="!!scanPhase" hover-class="scan-button--pressed" aria-label="扫码找设备" @tap="scanDevice">
+              <mci-symbol name="scan" tone="inverse" :size="44" />
+              <text>{{ scanPhase === 'lookup' ? '查找中…' : '扫码找设备' }}</text>
+            </button>
           </view>
           <view v-if="hasListFilters" class="search-feedback">
             <text>{{ searching ? '正在筛选设备...' : `当前条件找到 ${count} 台设备` }}</text>
             <text @tap="resetAllFilters">重置筛选</text>
           </view>
         </view>
-        <mci-skeleton v-if="searching && !devices.length" type="list" :rows="5" />
-        <view v-else-if="devices.length" class="device-list">
-          <view v-for="device in devices" :id="deviceAnchorId(device)" :key="device.Id" class="device-card device-list-session-item" hover-class="device-card--pressed" @tap="openDevice(device)">
-            <image src="/static/xjy/business/shebei.png" mode="aspectFit" />
-            <view class="device-copy">
-              <text class="device-name">{{ device.name }}</text>
-              <text class="device-meta">{{ [device.model, device.code].filter(Boolean).join(' · ') || '暂无型号与设备编号' }}</text>
-              <text class="device-position">安装位置：{{ device.position || '暂未维护' }}</text>
+        <scroll-view class="device-scroll" scroll-y :scroll-top="mciScrollCommand" :refresher-enabled="true" :refresher-triggered="refreshing" :lower-threshold="120" @scroll="handleMciListScroll" @refresherrefresh="refresh" @scrolltolower="loadMore">
+          <mci-skeleton v-if="searching && !devices.length" type="list" :rows="5" />
+          <view v-else-if="devices.length" class="device-list">
+            <view v-for="device in devices" :id="deviceAnchorId(device)" :key="device.Id" class="device-card device-list-session-item" hover-class="device-card--pressed" @tap="openDevice(device)">
+              <image src="/static/xjy/business/shebei.png" mode="aspectFit" />
+              <view class="device-copy">
+                <text class="device-name">{{ device.name }}</text>
+                <text class="device-meta">{{ [device.model, device.code].filter(Boolean).join(' · ') || '暂无型号与设备编号' }}</text>
+                <text class="device-position">安装位置：{{ device.position || '暂未维护' }}</text>
+              </view>
+              <view class="device-side"><text class="device-status" :class="{ complete: device.status === '已完成' }">{{ device.status }}</text><text class="device-arrow">›</text></view>
             </view>
-            <view class="device-side"><text class="device-status" :class="{ complete: device.status === '已完成' }">{{ device.status }}</text><text class="device-arrow">›</text></view>
+            <mci-skeleton v-if="loadingMore || searching" type="list" :rows="1" compact />
+            <view v-else class="list-end"><text v-if="finished">已展示全部 {{ count }} 台任务设备</text><text v-else>上拉加载更多</text></view>
           </view>
-          <mci-skeleton v-if="loadingMore || searching" type="list" :rows="1" compact />
-          <view v-else class="list-end"><text v-if="finished">已展示全部 {{ count }} 台任务设备</text><text v-else>上拉加载更多</text></view>
-        </view>
-        <view v-else-if="hasListFilters" class="empty-state"><image src="/static/xjy/business/shebei.png" mode="aspectFit" /><text>没有符合条件的任务设备</text><text>请调整服务状态、搜索词或筛选字段后重试</text><view class="empty-state__action" hover-class="empty-state__action--pressed" @tap="resetAllFilters"><text>重置筛选</text></view></view>
-        <view v-else class="empty-state"><image src="/static/xjy/business/shebei.png" mode="aspectFit" /><text>当前任务尚未关联设备</text><text>添加后可在这里逐台查看和处理</text></view>
-        <view class="safe-space"></view>
-      </scroll-view>
+          <view v-else-if="hasListFilters" class="empty-state"><image src="/static/xjy/business/shebei.png" mode="aspectFit" /><text>没有符合条件的任务设备</text><text>请调整服务状态、搜索词或筛选字段后重试</text><view class="empty-state__action" hover-class="empty-state__action--pressed" @tap="resetAllFilters"><text>重置筛选</text></view></view>
+          <view v-else class="empty-state"><image src="/static/xjy/business/shebei.png" mode="aspectFit" /><text>当前任务尚未关联设备</text><text>添加后可在这里逐台查看和处理</text></view>
+          <view class="safe-space"></view>
+        </scroll-view>
+      </view>
 
       <!-- 暂时隐藏添加入口，保留按钮、权限判断和添加逻辑，便于后续恢复。 -->
       <view v-if="canManageDevices" v-show="false" class="bottom-bar">
@@ -106,7 +112,8 @@ import { getUser } from '@/utils/request.js'
 import { listReturnMixin } from '@/platform/list-return.js'
 import { buildListFilterWhere, hasListFilterValue, validateListFilters } from '@/platform/list-filter-fields.mjs'
 import { TASK_DEVICE_FALLBACK_FILTER_FIELDS } from '@/tenants/xjy/task-device-filters.mjs'
-import { loadTask, loadTaskDeviceFilterConfig, loadTaskDeviceSummary, loadTaskDevicesPage } from '@/utils/xjy-task.js'
+import { parseTaskDeviceQr } from '@/tenants/xjy/task-device-scan.mjs'
+import { loadScannedTaskDevice, loadTask, loadTaskDeviceFilterConfig, loadTaskDeviceSummary, loadTaskDevicesPage } from '@/utils/xjy-task.js'
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 
 export default {
@@ -143,6 +150,8 @@ export default {
       deviceMenuId: '',
       deviceModuleEngineKey: '',
       tableChildAuth: null,
+      scanPhase: '',
+      scanRequestId: 0,
       error: '',
       deviceListSessionKey: ''
     }
@@ -151,6 +160,12 @@ export default {
     unfinishedCount() { return Math.max(0, this.totalCount - this.completedCount) },
     activeFilterCount() { return this.filterFields.reduce((count, field) => count + (hasListFilterValue(this.filterValues[field.key]) ? 1 : 0), 0) },
     hasListFilters() { return Boolean(String(this.keyword || '').trim() || this.activeFilterCount || this.serviceStatus !== 'all') },
+    scanAvailable() {
+      // #ifdef H5
+      return false
+      // #endif
+      return typeof uni.scanCode === 'function'
+    },
     filterFormData() { return { ShouhouDDID: this.taskId } },
     isOwner() { return !!(this.currentUser.Id && String(this.currentUser.Id) === String(this.task.serviceUserId)) },
     isAdmin() { return Number(this.currentUser.Level || 0) >= 999 || /管理员/.test(this.currentUser.RoleName || '') },
@@ -173,7 +188,18 @@ export default {
     this.closeAdvancedFilters()
     return true
   },
-  onUnload() { if (this.searchTimer) clearTimeout(this.searchTimer); this.searchRequestId += 1 },
+  onHide() {
+    // 原生扫码期间页面会隐藏，只有相机已返回后的在途查询需要随离页失效。
+    if (this.scanPhase === 'lookup') {
+      this.scanRequestId += 1
+      this.scanPhase = ''
+    }
+  },
+  onUnload() {
+    if (this.searchTimer) clearTimeout(this.searchTimer)
+    this.searchRequestId += 1
+    this.scanRequestId += 1
+  },
   methods: {
     shouldMciRetainListSession() { return !!this.taskId && !!this.deviceListSessionKey },
     getMciListSnapshotKey() { return this.deviceListSessionKey },
@@ -399,8 +425,57 @@ export default {
       }
       await this.refreshRestoredDeviceList(snapshot)
     },
+    async scanDevice() {
+      if (!this.scanAvailable || this.scanPhase || this.mciDetailReturnPending) return
+      if (!this.tableChildAuth) {
+        uni.showToast({ title: '设备权限未就绪，请下拉刷新后重试', icon: 'none' })
+        return
+      }
+      const requestId = ++this.scanRequestId
+      this.scanPhase = 'camera'
+      try {
+        const scanned = await new Promise((resolve, reject) => uni.scanCode({
+          onlyFromCamera: true,
+          scanType: ['qrCode'],
+          success: resolve,
+          fail: reject
+        }))
+        if (requestId !== this.scanRequestId) return
+        const deviceId = parseTaskDeviceQr(scanned.result)
+        if (!deviceId) {
+          uni.showToast({ title: '请扫描平台生成的设备二维码', icon: 'none' })
+          return
+        }
+        this.scanPhase = 'lookup'
+        const result = await loadScannedTaskDevice(this.taskId, deviceId, this.tableChildAuth)
+        if (requestId !== this.scanRequestId) return
+        if (result.state === 'matched') {
+          this.openDevice(result.device)
+        } else if (result.state === 'multiple' || result.state === 'conflict') {
+          uni.showModal({
+            title: '请核对设备关联',
+            content: '当前任务的设备关联存在冲突，请在列表中按编号和安装位置核对。',
+            showCancel: false
+          })
+        } else {
+          const title = result.state === 'unverified'
+            ? '未找到关联设备，可手输编号核对'
+            : '该设备未关联到当前任务'
+          uni.showToast({ title, icon: 'none' })
+        }
+      } catch (error) {
+        if (requestId !== this.scanRequestId || /cancel/i.test(error?.errMsg || '')) return
+        const title = this.scanPhase === 'camera'
+          ? '无法扫码，请检查相机权限或手输编号'
+          : '查询失败，请重试或手输设备编号'
+        uni.showToast({ title, icon: 'none' })
+      } finally {
+        if (requestId === this.scanRequestId) this.scanPhase = ''
+      }
+    },
     openDevice(device) {
-      const type = this.taskType || this.task.type || ''
+      if (this.mciDetailReturnPending) return
+      const type = this.task.type || this.taskType || ''
       this.mciNavigateToDetail(`/pages/task/device?id=${encodeURIComponent(device.Id)}&taskId=${encodeURIComponent(this.taskId)}&taskType=${encodeURIComponent(type)}`)
     },
     openMap() {
@@ -433,7 +508,12 @@ export default {
 .summary-band .summary-filter--unfinished.active { background: #fff5e8; box-shadow: inset 0 0 0 1px rgba(194,113,26,.28); }
 .summary-band .summary-filter--unfinished.active text { color: #a95d12; }
 .summary-filter--pressed { transform: scale(.94); }
-.device-scroll { height: calc(100vh - var(--mci-safe-top) - 92rpx - 116rpx - var(--mci-safe-bottom)); }
+.device-panel { height: calc(100vh - var(--mci-safe-top) - 92rpx - 116rpx - var(--mci-safe-bottom)); display: flex; flex-direction: column; }
+.device-panel > .search-band { flex: none; }
+.device-scroll { flex: 1; height: 0; min-height: 0; }
+.scan-button { flex: none; display: flex; align-items: center; justify-content: center; gap: 5rpx; height: 88rpx; min-height: 44px; margin: 0; padding: 0 12rpx; border: 0; border-radius: 9px; color: var(--mci-text-on-primary, #fff); background: var(--mci-color-primary, #087da8); font-size: 22rpx; font-weight: 650; line-height: 1; white-space: nowrap; }
+.scan-button::after { border: 0; }
+.scan-button--pressed, .scan-button[disabled] { opacity: .72; }
 .search-band { padding: 17rpx 20rpx 12rpx; background: #f4f8f9; }.search-row { display: flex; align-items: center; gap: 12rpx; }.search-box { min-width: 0; height: 88rpx; flex: 1; display: flex; align-items: center; gap: 16rpx; padding: 0 14rpx 0 22rpx; border: 1px solid #dbe7ea; border-radius: 9px; background: #fff; box-sizing: border-box; box-shadow: 0 4rpx 12rpx rgba(24,64,78,.04); }.search-icon { position: relative; flex: none; width: 23rpx; height: 23rpx; border: 3rpx solid #789099; border-radius: 50%; box-sizing: border-box; }.search-icon::after { content: ''; position: absolute; right: -10rpx; bottom: -7rpx; width: 12rpx; height: 3rpx; border-radius: 2rpx; background: #789099; transform: rotate(45deg); }.search-box input { min-width: 0; height: 84rpx; flex: 1; color: #294b57; font-size: 23rpx; }.search-clear { width: 64rpx; height: 64rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #748b94; background: #edf3f5; font-size: 32rpx; transition: transform .16s ease, background .16s ease; }.search-clear--pressed { transform: scale(.92); background: #e2ecef; }.filter-button { position: relative; flex: none; min-width: 116rpx; height: 88rpx; display: flex; align-items: center; justify-content: center; padding: 0 14rpx; border: 1px solid #dbe7ea; border-radius: 9px; color: #496873; background: #fff; box-sizing: border-box; font-size: 22rpx; transition: transform .16s ease, background-color .16s ease; }.filter-button.active { color: #087da8; border-color: rgba(8,125,168,.36); background: #edf8fb; }.filter-button--pressed { transform: scale(.96); background: #edf6fa; }.filter-button__icon { display: flex; flex-direction: column; align-items: flex-start; gap: 4rpx; width: 24rpx; margin-right: 7rpx; }.filter-button__icon view { height: 3rpx; padding: 0; border: 0; border-radius: 2rpx; background: currentColor; }.filter-button__icon view:nth-child(1) { width: 24rpx; }.filter-button__icon view:nth-child(2) { width: 16rpx; }.filter-button__icon view:nth-child(3) { width: 8rpx; }.filter-button__count { min-width: 28rpx; height: 28rpx; margin-left: 5rpx; padding: 0 4rpx; border-radius: 14rpx; color: #fff; background: #e94b2c; font-size: 18rpx; line-height: 28rpx; text-align: center; }.search-feedback { min-height: 56rpx; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 4rpx; color: #83969d; font-size: 19rpx; }.search-feedback text:last-child { min-width: 100rpx; color: #087da8; text-align: right; }
 .device-list { padding: 4rpx 20rpx 0; }
 .device-card { min-height: 122rpx; display: grid; grid-template-columns: 54rpx minmax(0,1fr) auto; gap: 14rpx; align-items: center; margin-bottom: 14rpx; padding: 15rpx 16rpx; border: 1px solid #dfe9ec; border-radius: 9px; background: #fff; box-sizing: border-box; box-shadow: 0 5rpx 15rpx rgba(24,64,78,.05); transition: transform .16s ease, background .16s ease; }.device-card--pressed { transform: scale(.988); background: #f0f7f9; }

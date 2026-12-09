@@ -17,6 +17,7 @@ import {
   buildTaskDeviceKeywordWhere,
   buildTaskDeviceServiceStatusWhere
 } from '@/tenants/xjy/task-device-filters.mjs'
+import { resolveTaskDeviceScan } from '@/tenants/xjy/task-device-scan.mjs'
 
 export const TASK_STATES = [
   { value: '', label: '全部', code: 0 },
@@ -502,6 +503,20 @@ export async function loadTaskDevicesPage(taskId, options = {}) {
   const result = ensureSuccess(cached.data, '售后设备加载失败')
   const rows = (result.Data || []).map(normalizeTaskDevice)
   return { rows, count: Number(result.DataCount ?? rows.length), stale: cached.stale === true }
+}
+
+export function loadScannedTaskDevice(taskId, deviceId, tableChildAuth) {
+  return resolveTaskDeviceScan(taskId, deviceId, tableChildAuth, {
+    async getRows(table, params) {
+      const result = ensureSuccess(await V8.FormEngine.GetTableData(table, params), '设备查询失败')
+      if (!Array.isArray(result.Data)) throw new Error('设备查询结果无效')
+      return result.Data
+    },
+    async getDeviceMenuId() {
+      const menu = await findMenu(['设备列表', '客户设备', '我的设备', '设备管理'], 'Diy_KehuSB')
+      return menu?.Id || ''
+    }
+  })
 }
 
 export async function loadTaskDeviceSummary(taskId, options = false) {
