@@ -105,6 +105,27 @@ public class SqlParameterAllocationTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(9)]
+    public void PrepareMySqlCommand_PreservesLegacyPlaceholderRulesOnBothSidesOfSmallCommandLimit(int count)
+    {
+        const string sql = "SELECT @p0, :p0, ?p0, @p4, @p8, @p10, '@p0', `@p0`, @@p0 # @p0\nFROM T";
+        using var command = new MySqlConnector.MySqlCommand(sql);
+        for (var i = 0; i < count; i++)
+            command.Parameters.Add(new MySqlConnector.MySqlParameter("?p" + i, i));
+
+        var expected = Dos.ORM.SqlParameterText.Rewrite(sql, command.Parameters.Cast<DbParameter>(),
+            parameter => parameter.ParameterName);
+        var provider = new Dos.ORM.MySql.MySqlProvider("Server=localhost;Database=unused;");
+        provider.PrepareCommand(command);
+
+        Assert.Equal(expected, command.CommandText);
+        Assert.StartsWith("SELECT ?p0, ?p0, ?p0,", command.CommandText);
+        Assert.Contains("'@p0', `@p0`, @@p0 # @p0", command.CommandText);
+    }
+
+    [Theory]
     [InlineData("@order.Id", "?order_Id", ":order_Id")]
     [InlineData(":id", "?id", ":id")]
     [InlineData("?id", "?id", ":id")]

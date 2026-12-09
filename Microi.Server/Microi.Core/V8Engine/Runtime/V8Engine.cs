@@ -12,6 +12,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -48,10 +49,12 @@ namespace Microi.net
         /// IP辅助类对象（静态复用，避免高并发下重复创建）
         /// </summary>
         private static readonly IPHelper _ipHelper = new IPHelper();
-        private static int MaxConcurrentV8Executions => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:MaxConcurrentExecutions", 128);
-        private static int TenantMaxConcurrentV8Executions => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:TenantMaxConcurrentExecutions", 32);
-        private static int KeyMaxConcurrentV8Executions => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:KeyMaxConcurrentExecutions", 16);
+        private static int MaxConcurrentV8Executions => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:MaxConcurrentExecutions", V8ConcurrencyDefaults.Current.Global);
+        private static int TenantMaxConcurrentV8Executions => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:TenantMaxConcurrentExecutions", V8ConcurrencyDefaults.Current.Tenant);
+        private static int KeyMaxConcurrentV8Executions => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:KeyMaxConcurrentExecutions", V8ConcurrencyDefaults.Current.Key);
         private static int V8ExecutionWaitMilliseconds => ConfigHelper.GetRuntimeConfigurationInt("V8Limits:ExecutionWaitMilliseconds", 1800000);
+        private const int MaxPendingV8Executions = 2048;
+        private static int _pendingV8Executions;
         private static int PreparedScriptCacheSize => Math.Clamp(
             ConfigHelper.GetRuntimeConfigurationInt("V8Limits:PreparedScriptCacheSize", 1024),
             0,
@@ -219,79 +222,132 @@ namespace Microi.net
             return globalLimit;
         }
 
-        private static async Task<V8ExecutionLease> TryAcquireV8ExecutionLease(V8EngineParam param, bool isNestedExecution)
+        internal static async ValueTask<V8ExecutionLease> TryAcquireV8ExecutionLease(
+            string osClient, string apiEngineKey, string eventName, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            var isNestedExecution = MicroiV8ExecutionScope.IsActive;
+            osClient = string.IsNullOrWhiteSpace(osClient) ? "__unknown__" : osClient.Trim();
+            var key = string.IsNullOrWhiteSpace(apiEngineKey) ? eventName?.Trim() : apiEngineKey.Trim();
             var lease = new V8ExecutionLease();
-            var cancellationToken = param?.ExternalCancellationToken ?? CancellationToken.None;
-            var ready = false;
+            if (!string.IsNullOrEmpty(key)
+                && !(isNestedExecution && MicroiV8ExecutionScope.ContainsEngineKey(osClient, key)))
+            {
+                lease.AddGate($"v8:key:{osClient}:{key}", ReadTenantLimit(osClient, KeyMaxConcurrentV8Executions, KeyExecutionLimitFields));
+            }
+            if (!isNestedExecution)
+            {
+                lease.AddGate($"v8:tenant:{osClient}", ReadTenantLimit(osClient, TenantMaxConcurrentV8Executions, TenantExecutionLimitFields));
+                lease.AddGate("v8:global", MaxConcurrentV8Executions);
+            }
+
+            if (lease.TryEnter())
+            {
+                return lease;
+            }
+
+            // 排队只占待执行名额。拿不到任一配额时归还其余槽位，避免热点接口占满共享容量。
+            var pending = Interlocked.Increment(ref _pendingV8Executions);
             try
             {
-                if (!isNestedExecution
-                    && !await lease.TryAcquire("v8:global", MaxConcurrentV8Executions, V8ExecutionWaitMilliseconds, cancellationToken))
+                if (pending > MaxPendingV8Executions)
                 {
                     return null;
                 }
 
-                var osClient = string.IsNullOrWhiteSpace(param?.OsClient) ? "__unknown__" : param.OsClient.Trim();
-                var tenantMaxConcurrent = ReadTenantLimit(osClient, TenantMaxConcurrentV8Executions, TenantExecutionLimitFields);
-                var keyMaxConcurrent = ReadTenantLimit(osClient, KeyMaxConcurrentV8Executions, KeyExecutionLimitFields);
-
-                if (!isNestedExecution
-                    && !await lease.TryAcquire($"v8:tenant:{osClient}", tenantMaxConcurrent, V8ExecutionWaitMilliseconds, cancellationToken))
+                var started = Stopwatch.GetTimestamp();
+                var waitBudget = TimeSpan.FromMilliseconds(V8ExecutionWaitMilliseconds);
+                do
                 {
-                    return null;
-                }
+                    var remaining = waitBudget - Stopwatch.GetElapsedTime(started);
+                    if (remaining <= TimeSpan.Zero
+                        || !await lease.WaitForAvailableGate(remaining, cancellationToken).ConfigureAwait(false))
+                    {
+                        return null;
+                    }
+                } while (!lease.TryEnterAfterWait(cancellationToken));
 
-                var key = !string.IsNullOrWhiteSpace(param?.ApiEngineKey)
-                    ? param.ApiEngineKey.Trim()
-                    : (!string.IsNullOrWhiteSpace(param?.EventName) ? param.EventName.Trim() : "");
-                var isReentrantKey = isNestedExecution && MicroiV8ExecutionScope.ContainsEngineKey(osClient, key);
-                if (!string.IsNullOrWhiteSpace(key)
-                    && !isReentrantKey
-                    && !await lease.TryAcquire($"v8:key:{osClient}:{key}", keyMaxConcurrent, V8ExecutionWaitMilliseconds, cancellationToken))
-                {
-                    return null;
-                }
-
-                ready = true;
                 return lease;
             }
             finally
             {
-                // 等租户或接口配额时，请求取消也需要归还已经占用的上层槽位。
-                if (!ready) lease.Dispose();
+                Interlocked.Decrement(ref _pendingV8Executions);
             }
         }
 
-        private sealed class V8ExecutionLease : IDisposable
+        internal static DosResult<V8EngineParam> ExecutionQueueUnavailable()
         {
-            private readonly List<SemaphoreSlim> _acquired = new List<SemaphoreSlim>(3);
+            return new DosResult<V8EngineParam>(
+                0, null, "系统繁忙，V8 引擎执行队列已满，请稍后重试。",
+                new
+                {
+                    V8Limit = new
+                    {
+                        Code = "V8_EXECUTION_QUEUE_TIMEOUT",
+                        LimitType = "ConcurrencyQueue",
+                        WaitMilliseconds = V8ExecutionWaitMilliseconds,
+                        IsNestedExecution = MicroiV8ExecutionScope.IsActive
+                    }
+                });
+        }
 
-            public async Task<bool> TryAcquire(string key, int limit, int waitMilliseconds, CancellationToken cancellationToken)
+        internal sealed class V8ExecutionLease : IDisposable
+        {
+            private readonly List<SemaphoreSlim> _gates = new(3);
+            private int _unavailable;
+            private bool _entered;
+
+            internal void AddGate(string key, int limit)
             {
-                if (limit <= 0)
-                {
-                    return true;
-                }
-
-                var gate = V8ExecutionGates.GetOrAdd($"{key}:limit:{limit}",
-                    static (_, capacity) => new SemaphoreSlim(capacity, capacity), limit);
-                if (!await gate.WaitAsync(TimeSpan.FromMilliseconds(waitMilliseconds), cancellationToken).ConfigureAwait(false))
-                {
-                    return false;
-                }
-
-                _acquired.Add(gate);
-                return true;
+                _gates.Add(V8ExecutionGates.GetOrAdd($"{key}:limit:{limit}",
+                    static (_, capacity) => new SemaphoreSlim(capacity, capacity), limit));
             }
+
+            internal bool TryEnter() => TryEnter(-1, default);
+
+            internal bool TryEnterAfterWait(CancellationToken cancellationToken) =>
+                TryEnter(_unavailable, cancellationToken);
+
+            private bool TryEnter(int reserved, CancellationToken cancellationToken)
+            {
+                var acquired = 0;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    for (; acquired < _gates.Count; acquired++)
+                    {
+                        if (acquired != reserved && !_gates[acquired].Wait(0))
+                        {
+                            _unavailable = acquired;
+                            return false;
+                        }
+                    }
+                    return _entered = true;
+                }
+                finally
+                {
+                    if (!_entered)
+                    {
+                        Release(acquired);
+                        if (reserved >= acquired) _gates[reserved].Release();
+                    }
+                }
+            }
+
+            // 被唤醒的请求保留刚取得的一格再抢占其余配额，让该格直接进入执行。
+            internal Task<bool> WaitForAvailableGate(TimeSpan remaining, CancellationToken cancellationToken) =>
+                _gates[_unavailable].WaitAsync(remaining, cancellationToken);
 
             public void Dispose()
             {
-                for (var i = _acquired.Count - 1; i >= 0; i--)
-                {
-                    _acquired[i].Release();
-                }
-                _acquired.Clear();
+                if (!_entered) return;
+                _entered = false;
+                Release(_gates.Count);
+            }
+
+            private void Release(int acquired)
+            {
+                for (var index = acquired - 1; index >= 0; index--) _gates[index].Release();
             }
         }
 
@@ -389,7 +445,8 @@ namespace Microi.net
                 // 等危险命名空间访问宿主机能力（防 RCE / 沙箱逃逸）。
                 options.SetTypeResolver(_safeTypeResolver);
                 options.AddObjectConverter(DdlDiagnosticsConverter);
-                options.AddObjectConverter(TaskRejectionConverter);
+                // 任务异常转换只接收 Exception。其它 CLR 值沿用引擎原有映射。
+                options.AddObjectConverter(TaskRejectionConverter, typeof(Exception));
 
                 // 2026-05-01 安全加固：禁止 GetType()、Activator、反射相关 API，
                 // 防止用户脚本通过 obj.GetType().Assembly.GetTypes() 绕过黑名单。
@@ -590,11 +647,22 @@ namespace Microi.net
 
         private static CancellationTokenSource CreateExecutionCancellation(
             V8EngineParam param,
-            bool unlimitedRuntime)
+            bool unlimitedRuntime,
+            out CancellationToken token)
         {
             var requestToken = param?.HttpContext?.RequestAborted ?? CancellationToken.None;
             var externalToken = param?.ExternalCancellationToken ?? CancellationToken.None;
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(requestToken, externalToken);
+            var singleToken = !requestToken.CanBeCanceled || !externalToken.CanBeCanceled || requestToken == externalToken;
+            if (unlimitedRuntime && singleToken)
+            {
+                // 无脚本超时且只有一个取消信号时直接使用原 Token，避免请求在同一来源上重复注册。
+                token = externalToken.CanBeCanceled ? externalToken : requestToken;
+                return null;
+            }
+
+            var cancellation = singleToken
+                ? CancellationTokenSource.CreateLinkedTokenSource(externalToken.CanBeCanceled ? externalToken : requestToken)
+                : CancellationTokenSource.CreateLinkedTokenSource(requestToken, externalToken);
             if (!unlimitedRuntime)
             {
                 var timeoutSeconds = (param?.Timeout ?? 0) > 0
@@ -602,6 +670,7 @@ namespace Microi.net
                     : new CreateV8EngineParam().Timeout;
                 cancellation.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
             }
+            token = cancellation.Token;
             return cancellation;
         }
 
@@ -761,7 +830,10 @@ namespace Microi.net
         /// <summary>
         /// 执行V8引擎代码（已优化：独立Engine+脚本缓存+热路径检测）
         /// </summary>
-        public async Task<DosResult<V8EngineParam>> Run(V8EngineParam param)
+        public Task<DosResult<V8EngineParam>> Run(V8EngineParam param) => RunWithLease(param, null);
+
+        // 接口引擎同时运行租户全局代码和接口代码。可信调用方持有同一租约直至事务收尾。
+        internal async Task<DosResult<V8EngineParam>> RunWithLease(V8EngineParam param, V8ExecutionLease admission)
         {
             // V8 参数会暴露给业务脚本。诊断始终使用执行前的租户和脚本标识，避免写入另一租户或归因到其它资源。
             var diagnosticTenant = param?.OsClient;
@@ -814,23 +886,11 @@ namespace Microi.net
                         });
                 }
 
-                executionLease = await TryAcquireV8ExecutionLease(param, isNestedExecution);
-                if (executionLease == null)
+                if (admission == null)
                 {
-                    return new DosResult<V8EngineParam>(
-                        0,
-                        null,
-                        "系统繁忙，V8 引擎执行队列已满，请稍后重试。",
-                        new
-                        {
-                            V8Limit = new
-                            {
-                                Code = "V8_EXECUTION_QUEUE_TIMEOUT",
-                                LimitType = "ConcurrencyQueue",
-                                WaitMilliseconds = V8ExecutionWaitMilliseconds,
-                                IsNestedExecution = isNestedExecution
-                            }
-                        });
+                    executionLease = await TryAcquireV8ExecutionLease(param?.OsClient, param?.ApiEngineKey,
+                        param?.EventName, param?.ExternalCancellationToken ?? CancellationToken.None);
+                    if (executionLease == null) return ExecutionQueueUnavailable();
                 }
                 var aiApplicationUserId = param?.Param?["UserId"]?.ToString();
                 tenantScope = V8TenantContext.Enter(
@@ -916,10 +976,10 @@ namespace Microi.net
                     {
                         ApplySyncEvaluationResult(param, engineResult);
                     }
-                    using (var executionCancellation = CreateExecutionCancellation(param, unlimitedRuntime))
+                    using (var executionCancellation = CreateExecutionCancellation(param, unlimitedRuntime, out var cancellationToken))
                     {
                         await hostEnvironment
-                            .DrainTimersAsync(engine, executionCancellation.Token)
+                            .DrainTimersAsync(engine, cancellationToken)
                             .ConfigureAwait(false);
                     }
                     param.SyncRun = null;
@@ -929,11 +989,11 @@ namespace Microi.net
                 {
                     // 4.6+ 的 EvaluateAsync 会非阻塞地等待 Promise；Prepared<Script> 避免每次重复解析。
                     // 同步脚本也可走此路径，若结果不是 Promise 会立即完成。
-                    using var executionCancellation = CreateExecutionCancellation(param, unlimitedRuntime);
+                    using var executionCancellation = CreateExecutionCancellation(param, unlimitedRuntime, out var cancellationToken);
                     var preparedScript = PrepareExecutableScript(param.V8Code, out scriptLineOffset);
                     executingScript = preparedScript.Program;
                     var evaluateResult = await engine
-                        .EvaluateAsync(preparedScript, executionCancellation.Token)
+                        .EvaluateAsync(preparedScript, cancellationToken)
                         .ConfigureAwait(false);
 
                     if (!evaluateResult.IsNull() && !evaluateResult.IsUndefined())
@@ -944,7 +1004,7 @@ namespace Microi.net
                     // setTimeout 是请求作用域调度：所有回调都在当前 Engine 上串行执行，
                     // 完成后才释放 Engine，杜绝跨线程访问及引擎释放后的回调。
                     await hostEnvironment
-                        .DrainTimersAsync(engine, executionCancellation.Token)
+                        .DrainTimersAsync(engine, cancellationToken)
                         .ConfigureAwait(false);
 
                     return new DosResult<V8EngineParam>(1, param);

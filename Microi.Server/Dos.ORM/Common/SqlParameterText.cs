@@ -10,8 +10,24 @@ namespace Dos.ORM
     /// </summary>
     public static class SqlParameterText
     {
+        internal static string NormalizeCommandParameters(string sql, DbParameterCollection parameters)
+        {
+            if (string.IsNullOrEmpty(sql) || parameters.Count == 0) return sql;
+
+            // 普通单条 CRUD 的绑定参数很少。直接按索引匹配，避免为每条 SQL 建字典、
+            // 切分参数名称和枚举器。大批参数仍走字典，防止扫描成本随参数数目成平方增长。
+            return parameters.Count <= 8
+                ? RewriteCore(sql, null, parameters, parameter => parameter.ParameterName, 0)
+                : Rewrite(sql, System.Linq.Enumerable.Cast<DbParameter>(parameters),
+                    parameter => parameter.ParameterName);
+        }
+
         public static string Rewrite(string sql, IEnumerable<DbParameter> parameters,
-            Func<DbParameter, string> replacement, int maxLength = 0)
+            Func<DbParameter, string> replacement, int maxLength = 0) =>
+            RewriteCore(sql, parameters, null, replacement, maxLength);
+
+        private static string RewriteCore(string sql, IEnumerable<DbParameter> parameters,
+            DbParameterCollection smallCommand, Func<DbParameter, string> replacement, int maxLength)
         {
             if (string.IsNullOrEmpty(sql)) return sql;
             DbParameter firstParameter = null;
@@ -19,6 +35,11 @@ namespace Dos.ORM
             var firstNameOffset = 0;
             Dictionary<string, DbParameter> byName = null;
             var mysqlSyntax = false;
+            if (smallCommand != null)
+            {
+                for (var index = 0; index < smallCommand.Count && !mysqlSyntax; index++)
+                    mysqlSyntax = smallCommand[index]?.GetType().Name == "MySqlParameter";
+            }
             if (parameters != null)
                 foreach (var parameter in parameters)
                 {
@@ -27,9 +48,7 @@ namespace Dos.ORM
                     mysqlSyntax |= parameter?.GetType().Name == "MySqlParameter";
                     var parameterName = parameter?.ParameterName;
                     if (string.IsNullOrEmpty(parameterName)) continue;
-                    var first = 0;
-                    while (first < parameterName.Length && (parameterName[first] == '@'
-                        || parameterName[first] == ':' || parameterName[first] == '?')) first++;
+                    var first = ParameterNameOffset(parameterName);
                     if (first == parameterName.Length) continue;
                     if (firstParameter == null)
                     {
@@ -46,7 +65,7 @@ namespace Dos.ORM
                     };
                     byName.TryAdd(first == 0 ? parameterName : parameterName.Substring(first), parameter);
                 }
-            if (firstParameter == null)
+            if (smallCommand == null && firstParameter == null)
                 return maxLength > 0 && sql.Length > maxLength ? sql.Substring(0, maxLength) + "..." : sql;
 
             // 大部分命令只校验已规范的参数名。等到首个实际替换时再复制原文。
@@ -107,7 +126,12 @@ namespace Dos.ORM
                         if (i == start + 1) continue;
                         var name = sql.AsSpan(start + 1, i - start - 1);
                         DbParameter parameter;
-                        if (byName == null)
+                        if (smallCommand != null)
+                        {
+                            parameter = FindParameter(smallCommand, name);
+                            if (parameter == null) continue;
+                        }
+                        else if (byName == null)
                         {
                             if (!name.SequenceEqual(firstName.AsSpan(firstNameOffset))) continue;
                             parameter = firstParameter;
@@ -139,6 +163,26 @@ namespace Dos.ORM
                 return output.Append(sql, copiedThrough, maxLength - output.Length).Append("...").ToString();
             output.Append(sql, copiedThrough, remaining);
             return output.ToString();
+        }
+
+        private static DbParameter FindParameter(DbParameterCollection parameters, ReadOnlySpan<char> name)
+        {
+            for (var index = 0; index < parameters.Count; index++)
+            {
+                var parameter = parameters[index];
+                var candidate = parameter?.ParameterName;
+                if (!string.IsNullOrEmpty(candidate) && name.SequenceEqual(candidate.AsSpan(ParameterNameOffset(candidate))))
+                    return parameter;
+            }
+            return null;
+        }
+
+        private static int ParameterNameOffset(string name)
+        {
+            var offset = 0;
+            while (offset < name.Length && (name[offset] == '@' || name[offset] == ':' || name[offset] == '?'))
+                offset++;
+            return offset;
         }
 
         private static bool IsNameCharacter(char ch) => char.IsLetterOrDigit(ch) || ch == '_' || ch == '$';

@@ -396,11 +396,11 @@ namespace Dos.ORM
             return result;
         }
 
-        protected async Task<DbDataReader> ToDataReaderInternalAsync()
+        protected Task<DbDataReader> ToDataReaderInternalAsync()
         {
             return tran == null
-                ? await this.dbSession.ExecuteReaderAsync(cmd).ConfigureAwait(false)
-                : await this.dbSession.ExecuteReaderAsync(cmd, tran).ConfigureAwait(false);
+                ? this.dbSession.ExecuteReaderAsync(cmd)
+                : this.dbSession.ExecuteReaderAsync(cmd, tran);
         }
 
         /// <summary>
@@ -408,11 +408,11 @@ namespace Dos.ORM
         /// </summary>
         public virtual Task<object> ToScalarAsync()
         {
-            return ExecuteWithTimingAsync(async () =>
-                tran == null
-                    ? await this.dbSession.ExecuteScalarAsync(cmd).ConfigureAwait(false)
-                    : await this.dbSession.ExecuteScalarAsync(cmd, tran).ConfigureAwait(false),
-                "ToScalar");
+            var started = StartAsyncTiming();
+            var operation = tran == null
+                ? this.dbSession.ExecuteScalarAsync(cmd)
+                : this.dbSession.ExecuteScalarAsync(cmd, tran);
+            return ObserveAsync(operation, started, "ToScalar");
         }
 
         /// <summary>

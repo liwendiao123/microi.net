@@ -423,8 +423,7 @@ namespace Dos.ORM
                     rightToken,
                     DatabaseType);
                 if (cmd.Parameters.Count != 0)
-                    sql = SqlParameterText.Rewrite(sql,
-                        cmd.Parameters.Cast<DbParameter>(), parameter => parameter.ParameterName);
+                    sql = SqlParameterText.NormalizeCommandParameters(sql, cmd.Parameters);
                 // SQL 未变化时不重设命令，避免驱动重复更新命令文本和绑定状态。
                 if (!ReferenceEquals(originalSql, sql)) cmd.CommandText = sql;
             }

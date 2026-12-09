@@ -384,4 +384,24 @@ public class V8MemoryConstraintTests
 
         Assert.Equal(0D, engine.Evaluate("timerResult").AsNumber());
     }
+
+    [Fact]
+    public void TimerGlobals_PreserveTheOriginalDelegateDescriptors()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        using var host = new JintHostEnvironment();
+        engine.SetValue("originalTimer", new Action<int>(_ => { }));
+        host.InjectTo(engine);
+
+        Assert.True(engine.Evaluate("""
+            ['setTimeout', 'clearTimeout'].every(name => {
+                const original = Object.getOwnPropertyDescriptor(globalThis, 'originalTimer');
+                const timer = Object.getOwnPropertyDescriptor(globalThis, name);
+                return typeof timer.value === 'function' &&
+                    timer.enumerable === original.enumerable &&
+                    timer.configurable === original.configurable &&
+                    timer.writable === original.writable;
+            })
+            """).AsBoolean());
+    }
 }

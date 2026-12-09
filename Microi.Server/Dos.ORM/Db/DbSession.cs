@@ -893,6 +893,12 @@ namespace Dos.ORM
             return new DbTrans(db.BeginTransaction(), this);
         }
 
+        internal async Task<DbTrans> BeginTransactionAsync(System.Threading.CancellationToken cancellationToken)
+        {
+            var transaction = await db.BeginOwnedTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return new DbTrans(transaction, this);
+        }
+
         /// <summary>
         /// Begins the transaction.
         /// </summary>

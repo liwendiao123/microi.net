@@ -65,25 +65,33 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         using var runtime = new RuntimeFixture();
         using var database = ApprovalDatabase.OpenMySqlFixture();
         var cancellation = TestContext.Current.CancellationToken;
+        await database.VerifyAsyncOwnedTransaction(cancellation);
         // 同时保留生产默认配额对比与同配额对比。后者只限制 C# 对照入口，便于定位执行器开销。
         var matchNativeConcurrency = Environment.GetEnvironmentVariable("MICROI_TEST_V8_APPROVAL_MATCH_NATIVE_CAP") == "1";
-        using var nativeGate = matchNativeConcurrency ? new SemaphoreSlim(16, 16) : null;
+        var limits = V8ConcurrencyDefaults.Current;
+        using var nativeGate = matchNativeConcurrency ? new SemaphoreSlim(limits.Key, limits.Key) : null;
         await using var app = await StartHttpAsync(database, cancellation, nativeGate);
         using var handler = new SocketsHttpHandler { MaxConnectionsPerServer = 64 };
         using var client = new HttpClient(handler) { BaseAddress = GetAddress(app) };
         var routes = new[] { "/native", "/apiengine/approve-order" };
         var version = typeof(Engine).Assembly.GetName().Version?.ToString();
 
-        foreach (var (concurrency, rows, count) in new[] { (1, 16, 200), (16, 16, 1200), (64, 16, 2400), (16, 400, 480) })
+        foreach (var (concurrency, rows, count) in new[] { (1, 16, 400), (16, 16, 2400), (64, 16, 4800), (16, 400, 960) })
         {
             foreach (var route in routes)
-                await RunWaveAsync(client, database, route, concurrency, rows, Math.Max(24, concurrency), cancellation);
-            for (var round = 0; round < 3; round++)
+                await RunWaveAsync(client, database, route, concurrency, rows, Math.Max(64, concurrency * 4), cancellation);
+            // 交替先跑两条路径，避免预热、数据库刷盘或同机负载只影响固定一方。
+            for (var round = 0; round < 6; round++)
             {
                 foreach (var route in round % 2 == 0 ? routes : routes.Reverse())
                 {
                     var result = await RunWaveAsync(client, database, route, concurrency, rows, count, cancellation);
-                    output.WriteLine("V8_ORDER_APPROVAL " + JsonSerializer.Serialize(new { version, round, route, concurrency, rows, count, matchNativeConcurrency, result }));
+                    output.WriteLine("V8_ORDER_APPROVAL " + JsonSerializer.Serialize(new
+                    {
+                        version, round, route, concurrency, rows, count, matchNativeConcurrency,
+                        limits = new { limits.Key, limits.Tenant, limits.Global },
+                        serverGc = System.Runtime.GCSettings.IsServerGC, result
+                    }));
                 }
             }
         }
@@ -133,17 +141,34 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         builder.Logging.ClearProviders();
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
         var app = builder.Build();
-        app.MapPost("/native", (ApprovalRequest request, HttpContext http) =>
-            database.ExecuteAsync(request.Id, async transaction =>
+        var pressureOptions = RequestPressureGuardOptions.FromConfiguration();
+        app.Use(async (http, next) =>
+        {
+            using var requestLease = await RequestPressureGuardService.TryEnterAsync(
+                http.Request.Path, RuntimeFixture.Tenant, pressureOptions, http.RequestAborted);
+            if (requestLease.IsEntered) await next(http);
+            else http.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        });
+        app.MapPost("/native", async (ApprovalRequest request, HttpContext http) =>
+        {
+            if (nativeGate != null) await nativeGate.WaitAsync(http.RequestAborted);
+            try
             {
-                if (nativeGate is null) return await RunNativeAsync(transaction, request, http.RequestAborted);
-                await nativeGate.WaitAsync(http.RequestAborted);
-                try { return await RunNativeAsync(transaction, request, http.RequestAborted); }
-                finally { nativeGate.Release(); }
-            }, http.RequestAborted));
-        app.MapPost("/apiengine/approve-order", (ApprovalRequest request, HttpContext http) =>
-            database.ExecuteAsync(request.Id, async transaction =>
+                return await database.ExecuteAsync(request.Id,
+                    transaction => RunNativeAsync(transaction, request, http.RequestAborted), http.RequestAborted);
+            }
+            finally { nativeGate?.Release(); }
+        });
+        app.MapPost("/apiengine/approve-order", async (ApprovalRequest request, HttpContext http) =>
+        {
+            var queuedAt = Stopwatch.GetTimestamp();
+            using var admission = await V8Engine.TryAcquireV8ExecutionLease(
+                RuntimeFixture.Tenant, "approve-order", null, http.RequestAborted);
+            if (admission == null) throw new InvalidOperationException(V8Engine.ExecutionQueueUnavailable().Msg);
+            var admissionWaitMs = Stopwatch.GetElapsedTime(queuedAt).TotalMilliseconds;
+            return await database.ExecuteAsync(request.Id, async transaction =>
             {
+                transaction.AdmissionWaitMs = admissionWaitMs;
                 var context = new V8EngineParam
                 {
                     OsClient = RuntimeFixture.Tenant,
@@ -164,14 +189,15 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                 transaction.EngineCreationMs = Stopwatch.GetElapsedTime(engineStarted).TotalMilliseconds;
                 context.Engine = engine;
                 var executionStarted = Stopwatch.GetTimestamp();
-                var result = await new V8Engine().Run(context);
+                var result = await new V8Engine().RunWithLease(context, admission);
                 transaction.EngineRunMs = Stopwatch.GetElapsedTime(executionStarted).TotalMilliseconds;
                 if (result.Code != 1) throw new InvalidOperationException(result.Msg);
                 var payload = JObject.FromObject((object)result.Data.Result);
                 var response = new ApprovalResult(payload.Value<int>("Code"), payload.Value<int>("Data"));
                 if (response.Code == 1) await transaction.CommitAsync(http.RequestAborted);
                 return response;
-            }, http.RequestAborted));
+            }, http.RequestAborted);
+        });
         try
         {
             await app.StartAsync(cancellation);
@@ -256,14 +282,20 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         var tail = new TailTiming(samples[slowest], stages.Queue, stages.TransactionOpen, stages.Approval,
             Math.Max(0, samples[slowest] - stages.Elapsed));
         var slowestApproval = serverSamples.MaxBy(sample => sample.Approval);
+        var meanServerTiming = new ServerTiming(
+            serverSamples.Average(sample => sample.Elapsed), serverSamples.Average(sample => sample.Queue),
+            serverSamples.Average(sample => sample.TransactionOpen), serverSamples.Average(sample => sample.Approval),
+            serverSamples.Average(sample => sample.EngineCreation), serverSamples.Average(sample => sample.EngineRun),
+            serverSamples.Average(sample => sample.Sql), serverSamples.Average(sample => sample.Commit));
         Array.Sort(samples);
         double Percentile(double value) => samples[(int)Math.Ceiling(samples.Length * value) - 1];
         return new((count - failures) / started.Elapsed.TotalSeconds, samples.Average(), Percentile(.50), Percentile(.95),
-            Percentile(.99), maximum, failures, cpu, allocated / count, tail, slowestApproval);
+            Percentile(.99), maximum, failures, cpu, allocated / count, tail, slowestApproval, meanServerTiming);
     }
 
     private sealed record Wave(double Rps, double Mean, double P50, double P95, double P99, int MaxInFlight,
-        int Failed, double CpuMs, long AllocatedBytesPerRequest, TailTiming SlowestRequest, ServerTiming SlowestApproval);
+        int Failed, double CpuMs, long AllocatedBytesPerRequest, TailTiming SlowestRequest,
+        ServerTiming SlowestApproval, ServerTiming MeanServerTiming);
     private sealed record TailTiming(double RequestMs, double QueueMs, double TransactionOpenMs,
         double ApprovalMs, double OutsideHandlerMs);
     private readonly record struct ServerTiming(double Elapsed, double Queue, double TransactionOpen, double Approval,
@@ -366,6 +398,27 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
             command.ExecuteNonQuery();
         }
 
+        internal async Task VerifyAsyncOwnedTransaction(CancellationToken cancellationToken)
+        {
+            var session = Dos.ORM.MySql.MySqlProvider.CreatePlatformSession(_connectionString);
+            using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                await cancelled.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.BeginTransactionAsync(cancelled.Token));
+            }
+
+            var sql = $"INSERT INTO {_audit} (order_id, amount) VALUES (@id, @amount)";
+            for (var commit = 0; commit < 2; commit++)
+            {
+                using var transaction = await session.BeginTransactionAsync(cancellationToken);
+                Assert.Equal(1, await transaction.FromSql(sql).AddInParameter("@id", 1)
+                    .AddInParameter("@amount", 7).ExecuteNonQueryAsync());
+                if (commit == 0) transaction.Rollback();
+                else transaction.Commit();
+                Assert.Equal((0, commit, 0L, commit * 7L), ReadBack());
+            }
+        }
+
         private async Task<ApprovalTransaction> BeginAsync(CancellationToken cancellation)
         {
             DbConnection connection = _sqlitePath is null
@@ -435,8 +488,8 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                 if (Timings is { } timings)
                 {
                     var completed = Stopwatch.GetTimestamp();
-                    timings[id - 1] = new(Stopwatch.GetElapsedTime(entered, completed).TotalMilliseconds,
-                        Stopwatch.GetElapsedTime(entered, acquired).TotalMilliseconds,
+                    timings[id - 1] = new(transaction.AdmissionWaitMs + Stopwatch.GetElapsedTime(entered, completed).TotalMilliseconds,
+                        transaction.AdmissionWaitMs + Stopwatch.GetElapsedTime(entered, acquired).TotalMilliseconds,
                         Stopwatch.GetElapsedTime(acquired, opened).TotalMilliseconds,
                         Stopwatch.GetElapsedTime(opened, completed).TotalMilliseconds,
                         transaction.EngineCreationMs, transaction.EngineRunMs, transaction.SqlMs, transaction.CommitMs);
@@ -487,6 +540,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
     private sealed class ApprovalTransaction(DbConnection connection, DbTransaction transaction,
         string orders, string linesTable, string auditTable) : IAsyncDisposable
     {
+        internal double AdmissionWaitMs { get; set; }
         internal double EngineCreationMs { get; set; }
         internal double EngineRunMs { get; set; }
         internal double SqlMs { get; private set; }
