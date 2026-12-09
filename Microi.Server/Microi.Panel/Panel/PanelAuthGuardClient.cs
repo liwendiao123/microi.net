@@ -14,7 +14,9 @@ public sealed class PanelAuthGuardClient : IDisposable
         ConnectCallback = async (_, ct) =>
         {
             var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(SocketPath), ct); return new NetworkStream(socket, ownsSocket: true); }
+            var socketPath = Environment.GetEnvironmentVariable("PowerBy") == "cswork"
+                ? "/run/cswork-auth-guard/control.sock" : SocketPath;
+            try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), ct); return new NetworkStream(socket, ownsSocket: true); }
             catch { socket.Dispose(); throw; }
         },
         UseProxy = false, AllowAutoRedirect = false

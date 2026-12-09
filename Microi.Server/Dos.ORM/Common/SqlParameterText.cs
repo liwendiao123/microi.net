@@ -22,26 +22,31 @@ namespace Dos.ORM
                     // MySql.Data 与 MySqlConnector 都使用 MySqlParameter；按真实提供程序
                     // 识别反斜杠和 # 注释，避免把 SQL Server 临时表或 Oracle 路径字面量吞掉。
                     mysqlSyntax |= parameter?.GetType().Name == "MySqlParameter";
-                    var name = parameter?.ParameterName?.TrimStart('@', ':', '?');
-                    if (!string.IsNullOrEmpty(name) && !byName.ContainsKey(name)) byName.Add(name, parameter);
+                    var parameterName = parameter?.ParameterName;
+                    if (string.IsNullOrEmpty(parameterName)) continue;
+                    var first = 0;
+                    while (first < parameterName.Length && (parameterName[first] == '@'
+                        || parameterName[first] == ':' || parameterName[first] == '?')) first++;
+                    if (first < parameterName.Length)
+                        byName.TryAdd(first == 0 ? parameterName : parameterName.Substring(first), parameter);
                 }
             if (byName.Count == 0)
                 return maxLength > 0 && sql.Length > maxLength ? sql.Substring(0, maxLength) + "..." : sql;
 
-            var output = new StringBuilder(Math.Min(sql.Length, maxLength > 0 ? maxLength : 4096));
-            bool Append(string text, int start, int count)
-            {
-                if (maxLength > 0 && count > maxLength - output.Length)
-                {
-                    output.Append(text, start, maxLength - output.Length).Append("...");
-                    return false;
-                }
-                output.Append(text, start, count);
-                return true;
-            }
+            // 大部分命令只校验已规范的参数名。等到首个实际替换时再复制原文。
+            StringBuilder output = null;
+            var copiedThrough = 0;
+#if NET9_0_OR_GREATER
+            var names = byName.GetAlternateLookup<ReadOnlySpan<char>>();
+#endif
+
             for (var i = 0; i < sql.Length;)
             {
                 var start = i;
+                // 保留脱敏预览的截断契约。已经写满时，后续参数不需要求值。
+                if (maxLength > 0 && (output?.Length ?? 0) + (start - copiedThrough) > maxLength)
+                    break;
+
                 var ch = sql[i++];
                 if (ch == '\'' || ch == '"' || ch == '`' || ch == '[')
                 {
@@ -83,16 +88,33 @@ namespace Dos.ORM
                     else
                     {
                         while (i < sql.Length && IsNameCharacter(sql[i])) i++;
-                        if (i > start + 1 && byName.TryGetValue(sql.Substring(start + 1, i - start - 1), out var parameter))
+                        if (i > start + 1 &&
+#if NET9_0_OR_GREATER
+                            names.TryGetValue(sql.AsSpan(start + 1, i - start - 1), out var parameter))
+#else
+                            byName.TryGetValue(sql.Substring(start + 1, i - start - 1), out var parameter))
+#endif
                         {
                             var value = replacement(parameter) ?? string.Empty;
-                            if (!Append(value, 0, value.Length)) break;
-                            continue;
+                            if (!sql.AsSpan(start, i - start).SequenceEqual(value.AsSpan()))
+                            {
+                                output ??= new StringBuilder(Math.Min(sql.Length, maxLength > 0 ? maxLength : 4096));
+                                output.Append(sql, copiedThrough, start - copiedThrough);
+                                copiedThrough = i;
+                                if (maxLength > 0 && value.Length > maxLength - output.Length)
+                                    return output.Append(value, 0, maxLength - output.Length).Append("...").ToString();
+                                output.Append(value);
+                            }
                         }
                     }
                 }
-                if (!Append(sql, start, i - start)) break;
             }
+            if (output == null)
+                return maxLength > 0 && sql.Length > maxLength ? sql.Substring(0, maxLength) + "..." : sql;
+            var remaining = sql.Length - copiedThrough;
+            if (maxLength > 0 && remaining > maxLength - output.Length)
+                return output.Append(sql, copiedThrough, maxLength - output.Length).Append("...").ToString();
+            output.Append(sql, copiedThrough, remaining);
             return output.ToString();
         }
 

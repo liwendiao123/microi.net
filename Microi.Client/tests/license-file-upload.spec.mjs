@@ -44,6 +44,10 @@ test("upload remains available for licensed servers and uses the protected deplo
     assert.match(source, /readLicenseFile\(file, this\.licenseFileName\)/);
     assert.match(source, /writeLicenseContent\(content/);
     assert.match(source, /WriteLicenseFile/);
+    const summary = await readFile(new URL("../src/views/system/components/license-summary.vue", import.meta.url), "utf8");
+    for (const component of [source, summary]) {
+        assert.doesNotMatch(component.split("<script")[0], /cswork|microi|吾码|issuerHost/i);
+    }
 });
 
 async function deploymentFixture({ main = true, confirmation = "confirm", response = { Code: 1 }, powerBy, stateResponse, nodesResponse } = {}) {
@@ -204,12 +208,19 @@ test("license issuer follows the exact deployment brand and the password stays o
 });
 
 test("confirmed deployment sends the exact signed file through the existing protected endpoint", async () => {
-    const fixture = await deploymentFixture();
-    await fixture.instance.writeLicenseContent("signed-file", "microi.net.lic");
-    assert.deepEqual(fixture.requests, [{ url: "/api/License/WriteLicenseFile", body: { LicenseContent: "signed-file" } }]);
-    assert.equal(fixture.instance.checkResult, null);
-    assert.equal(fixture.instance.deploying, false);
-    assert.equal(fixture.refreshes(), 1);
+    const content = JSON.stringify({ LicenseData: '{"HID":"customer-hid"}', Signature: "c2lnbmF0dXJl" });
+    for (const powerBy of [undefined, "cswork"]) {
+        for (const name of ["cswork.lic", "microi.net.lic"]) {
+            const fixture = await deploymentFixture({ powerBy });
+            const input = { value: name, files: [{ name, size: content.length, text: async () => content }] };
+            await fixture.instance.uploadLicenseFile({ target: input });
+            assert.deepEqual(fixture.requests, [{ url: "/api/License/WriteLicenseFile", body: { LicenseContent: content } }]);
+            assert.equal(input.value, "");
+            assert.equal(fixture.instance.checkResult, null);
+            assert.equal(fixture.instance.deploying, false);
+            assert.equal(fixture.refreshes(), 1);
+        }
+    }
 });
 
 test("child tenants and cancelled confirmation never submit a file", async () => {

@@ -70,6 +70,22 @@ public class SqlParameterAllocationTests
     }
 
     [Fact]
+    public void ParameterText_ReusesIdenticalSqlAndTruncatesAtTheProjectedBoundary()
+    {
+        const string sql = "SELECT @value /* unchanged */, @value";
+        DbParameter[] parameters = [new MySqlConnector.MySqlParameter("@value", 7)];
+        Assert.Same(sql, Dos.ORM.SqlParameterText.Rewrite(sql, parameters, parameter => parameter.ParameterName));
+
+        var rendered = Render(sql, parameters);
+        Assert.Equal("SELECT 7 /* unchanged */, 7", rendered);
+        for (var limit = 1; limit <= rendered.Length; limit++)
+        {
+            var expected = limit == rendered.Length ? rendered : rendered[..limit] + "...";
+            Assert.Equal(expected, Render(sql, parameters, limit));
+        }
+    }
+
+    [Fact]
     public void ParameterText_RespectsProviderSpecificQuotesAndHashCharacters()
     {
         // Oracle / SQL Server 的反斜杠不是字符串转义；# 也不是它们的行注释。

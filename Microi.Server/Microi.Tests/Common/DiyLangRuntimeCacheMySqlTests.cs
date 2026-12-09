@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Data;
 using Dos.Common.Tests;
 using Dos.ORM;
 using Microi.net;
@@ -12,6 +13,65 @@ namespace Microi.Tests.Common;
 public class DiyLangRuntimeCacheMySqlTests
 {
     public static bool HasMySqlFixture => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MICROI_UPGRADE_MYSQL_TEST_CONN"));
+
+    [Fact(Skip = "Requires isolated local MySQL fixture", SkipUnless = nameof(HasMySqlFixture))]
+    [Trait("Category", "FullStack")]
+    public void ChangedRowsUpdate_AcceptsSameValueAndRejectsASoftDeleteAfterTheSnapshot()
+    {
+        var connection = new MySqlConnectionStringBuilder(ConnectionStringCompatibility.NormalizeProviderSyntax(
+            DatabaseType.MySql, Environment.GetEnvironmentVariable("MICROI_UPGRADE_MYSQL_TEST_CONN")));
+        Assert.Equal("127.0.0.1", connection.Server);
+        connection.UseAffectedRows = true;
+        connection.Database = "mysql";
+        var master = Dos.ORM.MySql.MySqlProvider.CreatePlatformSession(connection.ConnectionString);
+        var schema = "lang_rows_fixture_" + Guid.NewGuid().ToString("N");
+        master.FromSql($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4").ExecuteNonQuery();
+        try
+        {
+            connection.Database = schema;
+            var db = Dos.ORM.MySql.MySqlProvider.CreatePlatformSession(connection.ConnectionString);
+            db.FromSql("""
+                CREATE TABLE diy_lang (Id varchar(36) PRIMARY KEY, IsDeleted int NULL,
+                    Owner varchar(36), vi varchar(60), UpdateTime datetime) ENGINE=InnoDB
+                """).ExecuteNonQuery();
+            db.FromSql("INSERT INTO diy_lang VALUES ('row',NULL,'owner','Số lượng','2026-12-08 14:00:00')")
+                .ExecuteNonQuery();
+            Assert.True(FormEngineExtend.UsesDiyLangMySqlChangedRows(db));
+
+            var where = "Id=@id AND Owner=@scope AND " + FormEngineExtend.BuildDiyLangDeleteStatePredicate("IsDeleted");
+            void Bind(SqlSection command) => command.AddInParameter("id", "row").AddInParameter("scope", "owner");
+            int Save(DbTrans transaction, string text)
+            {
+                var command = transaction.FromSql($"UPDATE diy_lang SET vi=@vi, UpdateTime=@time WHERE {where}");
+                Bind(command);
+                return command.AddInParameter("vi", text).AddInParameter("time", new DateTime(2026, 12, 8, 14, 0, 0))
+                    .ExecuteNonQuery();
+            }
+
+            using (var transaction = db.BeginTransaction(IsolationLevel.RepeatableRead))
+            {
+                Assert.Equal(0, FormEngineExtend.ExecuteDiyLangRowUpdate(
+                    transaction, "`diy_lang`", where, Bind, () => Save(transaction, "Số lượng")));
+                transaction.Commit();
+            }
+
+            using (var transaction = db.BeginTransaction(IsolationLevel.RepeatableRead))
+            {
+                var original = transaction.FromSql($"SELECT vi FROM diy_lang WHERE {where}");
+                Bind(original);
+                Assert.Equal("Số lượng", original.ToStringValue());
+                Assert.Equal(1, db.FromSql("UPDATE diy_lang SET IsDeleted=1 WHERE Id='row'").ExecuteNonQuery());
+                Assert.Null(FormEngineExtend.ExecuteDiyLangRowUpdate(transaction, "`diy_lang`", where, Bind,
+                    () => throw new InvalidOperationException("The deleted row must not reach UPDATE.")));
+                transaction.Rollback();
+            }
+            Assert.Equal("Số lượng", db.FromSql("SELECT vi FROM diy_lang WHERE Id='row'").ToStringValue());
+        }
+        finally
+        {
+            master.FromSql($"DROP DATABASE `{schema}`").ExecuteNonQuery();
+        }
+    }
 
     [Fact(Skip = "Requires isolated local MySQL fixture", SkipUnless = nameof(HasMySqlFixture))]
     [Trait("Category", "FullStack")]

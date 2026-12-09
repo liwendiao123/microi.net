@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watchEffect } from 'vue';
 import { MciButton, MciCard, MciFormField, MciModal, MciThemePanel } from '@microi/mci-ui';
 import MciDataState from './PanelDataState.vue';
 import { api, states, formatTime, formatBytes } from './api.js';
@@ -26,7 +26,12 @@ const taskId = ref(location.hash.slice(1));
 function showTask(id) { taskId.value = id; location.hash = id; }
 function hashChanged() { taskId.value = location.hash.slice(1); }
 let timer, polling = false;
-const nav = [ ['server', '服务器总览'], ['disk', '磁盘与安全清理'], ['security', '安全防护'], ['market', '插件市场'], ['websites', '网站与反向代理'], ['certificates', 'SSL 证书'], ['files', '网站文件'], ['backups', '备份与恢复'], ['schedules', '计划任务'], ['services', '容器管理'], ['operations', '操作任务'], ['overview', '吾码运行状态'], ['updates', '吾码平台升级'], ['tasks', '升级任务'], ['policy', '自动更新'], ['platform', '平台连接'], ['logs', '运维日志'] ];
+const isCswork = computed(() => session.value?.powerBy === 'cswork');
+const platformName = computed(() => session.value ? (isCswork.value ? 'CSWork' : '吾码') : '');
+const panelTitle = computed(() => `${platformName.value}服务器运维面板`);
+const panelName = computed(() => session.value ? (isCswork.value ? 'CSWork Panel' : 'Microi.Panel') : '');
+const nav = computed(() => [ ['server', '服务器总览'], ['disk', '磁盘与安全清理'], ['security', '安全防护'], ['market', '插件市场'], ['websites', '网站与反向代理'], ['certificates', 'SSL 证书'], ['files', '网站文件'], ['backups', '备份与恢复'], ['schedules', '计划任务'], ['services', '容器管理'], ['operations', '操作任务'], ['overview', `${platformName.value}运行状态`], ['updates', `${platformName.value}平台升级`], ['tasks', '升级任务'], ['policy', '自动更新'], ['platform', '平台连接'], ['logs', '运维日志'] ]);
+watchEffect(() => { document.title = panelName.value ? `${panelTitle.value} · ${panelName.value}` : panelTitle.value; });
 const modes = { Manual: '仅手动', Notify: '检查并通知', Download: '自动下载', Automatic: '维护窗口自动更新' };
 const releaseObservation = computed(() => snapshot.value?.deployment.releaseObservationOnly === true);
 const availableModes = computed(() => releaseObservation.value ? { Manual: '仅手动检查', Notify: modes.Notify } : modes);
@@ -114,13 +119,13 @@ onUnmounted(() => { clearInterval(timer); window.removeEventListener('hashchange
 
 <template>
   <div class="ops-shell" data-mci-ui-root>
-    <header class="topbar"><div class="brand-mark">M</div><div class="brand-copy"><strong>吾码服务器运维面板</strong><small>Microi.Panel · Docker 服务管理</small></div><div class="topbar-actions"><MciButton variant="ghost" @click="themeOpen = true">主题</MciButton><template v-if="session?.authenticated"><span>{{ session.account }}</span><MciButton variant="ghost" @click="logout">退出</MciButton></template></div></header>
+    <header class="topbar"><div v-if="session" class="brand-mark">{{ isCswork ? 'C' : 'M' }}</div><div class="brand-copy"><strong>{{ panelTitle }}</strong><small v-if="panelName">{{ panelName }} · Docker 服务管理</small></div><div class="topbar-actions"><MciButton variant="ghost" @click="themeOpen = true">主题</MciButton><template v-if="session?.authenticated"><span>{{ session.account }}</span><MciButton variant="ghost" @click="logout">退出</MciButton></template></div></header>
     <div v-if="error" class="banner danger" role="alert">{{ error }}<button aria-label="关闭错误提示" @click="error = ''">×</button></div>
     <div v-if="pollingError" class="banner danger" role="status">状态采样暂不可用：{{ pollingError }}。连接恢复后自动更新。</div>
     <div v-if="notice" class="banner success" role="status">{{ notice }}</div>
     <div v-if="!session" class="loading"><MciDataState title="正在连接运维中心" description="读取独立服务状态…" /></div>
     <main v-else-if="!session.authenticated" class="login-layout">
-      <div class="login-copy"><span class="eyebrow">KEEP YOUR PLATFORM RUNNING</span><h1>每一次更新，<br>进度都在掌握。</h1><p>查看服务、检查镜像、追踪更新与恢复。<br>平台维护期间，也能从这里继续操作。</p><div class="status-pill">● 独立于吾码 API / Web 运行</div></div>
+      <div class="login-copy"><span class="eyebrow">KEEP YOUR PLATFORM RUNNING</span><h1>每一次更新，<br>进度都在掌握。</h1><p>查看服务、检查镜像、追踪更新与恢复。<br>平台维护期间，也能从这里继续操作。</p><div class="status-pill">● 独立于{{ platformName }} API / Web 运行</div></div>
       <MciCard class="login-card"><h2>登录运维中心</h2><p class="muted">使用部署时配置的独立运维账号。</p><form @submit.prevent="login" class="form-stack"><MciFormField v-model="credentials.account" label="运维账号" required /><MciFormField v-model="credentials.password" label="运维密码" type="password" required /><button class="primary submit" type="submit" :disabled="busy">{{ busy ? '正在验证…' : '登录运维中心' }}</button></form><p class="muted fine">在平台中打开时，如浏览器限制嵌入登录，请使用独立地址。</p><a :href="session.publicUrl" target="_blank" rel="noopener noreferrer">独立窗口打开 ↗</a></MciCard>
     </main>
     <div v-else class="workspace">
@@ -129,7 +134,7 @@ onUnmounted(() => { clearInterval(timer); window.removeEventListener('hashchange
         <div class="address-strip"><span>独立访问地址</span><a :href="session.publicUrl" target="_blank" rel="noopener noreferrer">{{ session.publicUrl }} ↗</a><button @click="copyUrl">复制</button></div>
         <MciDataState v-if="!snapshot && !isPanelPage" title="正在读取部署状态" description="连接 Docker 引擎…" />
         <template v-else>
-          <div class="page-heading"><div><span class="eyebrow">{{ snapshot?.deployment.name || '吾码服务器运维面板' }}</span><h1>{{ nav.find(x => x[0] === tab)?.[1] }}</h1></div><MciButton variant="plain" :disabled="busy" @click="refresh">刷新状态</MciButton></div>
+          <div class="page-heading"><div><span class="eyebrow">{{ snapshot?.deployment.name || panelTitle }}</span><h1>{{ nav.find(x => x[0] === tab)?.[1] }}</h1></div><MciButton variant="plain" :disabled="busy" @click="refresh">刷新状态</MciButton></div>
           <PanelWorkspace v-if="['server','market','services','operations'].includes(tab)" :page="tab" @navigate="chooseTab" />
           <SecurityWorkspace v-if="tab === 'security'" />
           <DiskMaintenanceWorkspace v-if="tab === 'disk'" />

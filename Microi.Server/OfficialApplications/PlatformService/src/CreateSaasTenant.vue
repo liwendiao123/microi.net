@@ -12,7 +12,7 @@
       <span class="intro__icon" aria-hidden="true">▦</span>
       <div>
         <h1>创建 SaaS 租户</h1>
-        <p>可使用吾码官方标准空库，也可上传一个仅含单个 SQL 文件的 ZIP 数据库包。</p>
+        <p>可使用标准空库，也可上传一个仅含单个 SQL 文件的 ZIP 数据库包。</p>
       </div>
     </section>
 
@@ -98,7 +98,7 @@
         <legend>数据库来源 <em>*</em></legend>
         <label :class="{ 'is-selected': databaseSource === 'empty' }">
           <input v-model="databaseSource" type="radio" value="empty" />
-          <span><strong>吾码官方标准空库</strong><small>自动获取最新 MySQL 空库模板</small></span>
+          <span><strong>标准空库</strong><small>自动获取最新 MySQL 空库模板</small></span>
         </label>
         <label :class="{ 'is-selected': databaseSource === 'zip' }">
           <input v-model="databaseSource" type="radio" value="zip" />

@@ -7,14 +7,14 @@ namespace Microi.Tests.Common;
 public class V8MemoryConstraintTests
 {
     [Fact]
-    public void JintPackage_IsAtLeast414()
+    public void JintPackage_IsAtLeast4182()
     {
         var actual = typeof(Engine).Assembly.GetName().Version;
 
         Assert.NotNull(actual);
         Assert.True(
-            actual >= new Version(4, 14, 0),
-            $"Expected Jint >= 4.14.0, actual assembly version was {actual}.");
+            actual >= new Version(4, 18, 2),
+            $"Expected Jint >= 4.18.2, actual assembly version was {actual}.");
     }
 
     [Fact]

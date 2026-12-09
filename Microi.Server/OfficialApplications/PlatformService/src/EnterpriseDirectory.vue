@@ -1,5 +1,5 @@
 <template>
-    <div v-if="kind" class="mci-enterprise-directory" data-mci-ui-root="enterprise-directory">
+    <div v-if="kind" class="mci-enterprise-directory" data-mci-ui-root="enterprise-directory" :data-theme="themeMode">
         <template v-if="visible">
                 <div class="mci-directory-title">
                     <span class="mci-directory-mark"><el-icon><Connection /></el-icon></span>
@@ -36,7 +36,7 @@
                         <div v-if="section !== 'adoption'" class="enterprise-directory-filters">
                             <el-form inline size="small" @submit.prevent>
                                 <el-form-item label="所属系统">
-                                    <el-select v-model="target" aria-label="所属系统" filterable @change="reloadScope">
+                                    <el-select v-model="target" aria-label="所属系统" :disabled="busy" filterable @change="reloadScope">
                                         <el-option v-if="section === 'directory' && selectedKind !== 'Role'" :value="owner" label="企业统一目录" />
                                         <el-option v-for="system in managedSystems" :key="system.OsClient"
                                             :label="systemLabel(system.OsClient)" :value="system.OsClient" />
@@ -53,16 +53,16 @@
                                     <el-button @click="applyDirectorySearch">搜索</el-button>
                                 </el-form-item>
                             </el-form>
-                            <el-button v-if="section === 'changes' && target" type="primary" :disabled="busy"
-                                @click="reconcile"><el-icon><Refresh /></el-icon>核对并同步</el-button>
-                            <el-button v-if="section === 'changes'" :disabled="busy" @click="resumeWorker">
-                                <el-icon><VideoPlay /></el-icon>恢复自动同步
-                            </el-button>
+                            <div v-if="section === 'changes'" class="mci-directory-actions">
+                                <el-button :disabled="busy" @click="resumeWorker"><el-icon><VideoPlay /></el-icon>恢复自动同步</el-button>
+                                <el-button v-if="target" type="primary" :loading="busy"
+                                    @click="reconcile"><el-icon><Refresh /></el-icon>立即同步</el-button>
+                            </div>
                         </div>
                         <el-skeleton v-if="sectionLoading && section !== 'adoption'" :rows="7" animated class="mci-directory-skeleton" />
                         <template v-else-if="section === 'directory'">
                             <div class="enterprise-directory-footer">
-                                <span>{{ !target ? '请选择已纳管系统。' : selectedKind === 'Role' ? '角色和权限归各系统，可在子系统的角色管理中直接维护。' : target === owner ? '维护企业资料，按成员关系同步至各系统。' : '受管资料修改后同步到关联的系统，本地资料仅在所选系统生效。' }}</span>
+                                <span>{{ !target ? '请选择已纳管系统。' : selectedKind === 'Role' ? '角色和权限在相应系统的角色管理中维护。' : target === owner ? '已绑定的人员、组织和岗位自动同步到对应系统。' : '修改前会显示资料归属。企业资料保存到主租户，本地资料保存到所选系统。' }}</span>
                                 <el-button v-if="target === owner || selectedKind === 'Role'" type="primary" :disabled="!target" @click="createSource">新增{{ objectTitles[selectedKind] }}</el-button>
                             </div>
                             <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="当前范围暂无目录记录">
@@ -112,7 +112,7 @@
                                 <el-table-column label="最近同步" min-width="160">
                                     <template #default="{ row }">{{ policy(row.OsClient)?.LastSyncTime || '尚未同步' }}</template>
                                 </el-table-column>
-                                <el-table-column label="处理" width="250">
+                                <el-table-column label="处理" min-width="210">
                                     <template #default="{ row }">
                                         <template v-if="!['Managed', 'Detaching'].includes(policy(row.OsClient)?.Mode)">
                                             <el-button link type="primary" :disabled="busy" @click="adoptSystems([row])">
@@ -120,8 +120,9 @@
                                             </el-button>
                                             <el-button link :disabled="busy" @click="inspect(row.OsClient)">核对存量</el-button>
                                         </template>
-                                        <el-button v-if="['Managed','Detaching'].includes(policy(row.OsClient)?.Mode)" link type="danger" @click="detach(row.OsClient)">{{ policy(row.OsClient)?.Mode === 'Detaching' ? '继续退出' : '退出纳管' }}</el-button>
-                                        <el-button v-if="policy(row.OsClient)?.Mode === 'Detaching'" link type="primary" @click="abortDetach(row.OsClient)">恢复纳管</el-button>
+                                        <el-button v-if="policy(row.OsClient)?.Mode === 'Managed'" link type="primary" :disabled="busy" @click="showSync(row.OsClient)">查看同步</el-button>
+                                        <el-button v-if="['Managed','Detaching'].includes(policy(row.OsClient)?.Mode)" link type="danger" :disabled="busy" @click="detach(row.OsClient)">{{ policy(row.OsClient)?.Mode === 'Detaching' ? '继续退出' : '退出纳管' }}</el-button>
+                                        <el-button v-if="policy(row.OsClient)?.Mode === 'Detaching'" link type="primary" :disabled="busy" @click="abortDetach(row.OsClient)">恢复纳管</el-button>
                                     </template>
                                 </el-table-column>
                             </el-table>
@@ -131,21 +132,35 @@
                             </div>
                         </template>
                         <template v-else-if="section === 'members'">
-                            <div class="enterprise-directory-footer"><span>从统一目录选人，可同时授权多套系统。</span>
+                            <div class="enterprise-directory-footer"><span>企业成员可从系统入口使用统一密码登录，权限由此系统的角色决定。</span>
                                 <el-button type="primary" :disabled="!managedSystems.length || busy" @click="addMember"><el-icon><Plus /></el-icon>添加企业成员</el-button></div>
-                            <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="当前系统暂无企业成员">
+                            <div v-if="phone" class="mci-directory-member-list">
+                                <p v-if="!rows.length" class="mci-directory-note">当前系统暂无企业成员</p>
+                                <article v-for="row in rows" :key="row.Id" class="mci-directory-member">
+                                    <div class="mci-directory-member-heading">
+                                        <strong>{{ personName(row.SourceUserId) }}</strong>
+                                        <el-tag size="small" :type="memberAccess(row) === '已授权' ? 'success' : 'info'">{{ memberAccess(row) }}</el-tag>
+                                    </div>
+                                    <div class="mci-directory-member-actions">
+                                        <el-button link type="primary" :disabled="busy" @click="editMember(row)">角色与有效期</el-button>
+                                        <el-button link :disabled="busy || memberAccess(row) !== '已授权'" @click="prepareIndependentCredential(row)">预设退出密码</el-button>
+                                        <el-button v-if="supportsLifecycle" link type="danger" :disabled="busy" @click="removeMember(row)">移出系统</el-button>
+                                    </div>
+                                </article>
+                            </div>
+                            <el-table v-else :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="当前系统暂无企业成员">
                                 <el-table-column label="企业人员" min-width="170">
                                     <template #default="{ row }">{{ personName(row.SourceUserId) }}</template>
                                 </el-table-column>
                                 <el-table-column label="访问资格" width="110">
-                                    <template #default="{ row }"><el-tag :type="Number(row.Enabled) === 1 ? 'success' : 'info'">{{ Number(row.Enabled) === 1 ? '允许' : '停用' }}</el-tag></template>
+                                    <template #default="{ row }"><el-tag size="small" :type="memberAccess(row) === '已授权' ? 'success' : 'info'">{{ memberAccess(row) }}</el-tag></template>
                                 </el-table-column>
-                                <el-table-column prop="AuthorizationSource" label="授权来源" min-width="150" />
-                                <el-table-column label="操作" width="275">
+                                <el-table-column label="凭据类型" min-width="110"><template #default>统一密码</template></el-table-column>
+                                <el-table-column label="操作" min-width="260">
                                     <template #default="{ row }">
                                         <el-button link type="primary" :disabled="busy" @click="editMember(row)">角色与有效期</el-button>
+                                        <el-button link :disabled="busy || memberAccess(row) !== '已授权'" @click="prepareIndependentCredential(row)">预设退出密码</el-button>
                                         <el-button v-if="supportsLifecycle" link type="danger" :disabled="busy" @click="removeMember(row)">移出系统</el-button>
-                                        <el-button v-else link :disabled="busy" @click="prepareIndependentCredential(row)">准备独立登录</el-button>
                                     </template>
                                 </el-table-column>
                             </el-table>
@@ -162,6 +177,7 @@
                             </el-table>
                         </template>
                         <template v-else-if="section === 'changes'">
+                            <p class="mci-directory-note">主租户的受管资料自动同步。立即同步会重新核对已绑定的记录，发现本地差异时可逐项确认覆盖。</p>
                             <el-table :data="rows" row-key="Id" :max-height="tableMaxHeight" size="small" empty-text="暂无同步任务">
                                 <el-table-column prop="TargetOsClient" label="系统" width="130" />
                                 <el-table-column label="目录" width="110"><template #default="{ row }">{{ objectTitles[row.Kind] || row.Kind }}</template></el-table-column>
@@ -208,6 +224,7 @@
         </el-dialog>
         <el-dialog v-model="editVisible" :title="editTitle" :width="selectedKind === 'Role' && editType === 'source' ? '90%' : 'min(660px, 94vw)'"
             :fullscreen="phone" :draggable="!phone" align-center append-to-body destroy-on-close class="mci-directory-editor"
+            :class="{ 'mci-directory-theme-dark': themeMode === 'dark' }"
             modal-class="mci-directory-overlay" :close-on-click-modal="!busy" :close-on-press-escape="!busy" :show-close="!busy" @closed="password = ''">
             <template #header="{ titleId }">
                 <div class="mci-directory-title">
@@ -274,8 +291,8 @@
                     <el-form-item v-if="selectedKind === 'Department' && editContext?.Scope !== 'Local'" label="上级组织"><el-select v-model="form.ParentId" clearable filterable><el-option v-for="item in roots.Department.filter(value => value.Id !== editing?.Id)" :key="item.Id" :value="item.Id" :label="item.Name" /></el-select></el-form-item>
                 </template>
                 <template v-else-if="editType === 'password' || editType === 'independent'">
-                    <el-alert type="info" :closable="false" title="使用现有系统帐号的可信改密接口。密码仅本次提交，不写入同步任务或日志。" />
-                    <el-form-item :label="editType === 'independent' ? '退出后使用的新密码' : '统一登录新密码'"><el-input v-model="password" type="password" autocomplete="new-password" show-password /></el-form-item>
+                    <p v-if="editType === 'independent'" class="mci-directory-note">子系统登录帐号为 <strong>{{ editing.LocalAccount }}</strong>。此密码在系统退出纳管后生效，纳管期间继续使用统一密码。</p>
+                    <el-form-item :label="editType === 'independent' ? '退出后使用的新密码' : '统一登录新密码'"><el-input v-model="password" type="password" autocomplete="new-password" show-password @keyup.enter="saveEdit" /></el-form-item>
                 </template>
                 <template v-else-if="editType === 'new-member'">
                     <el-alert v-if="assignmentError" :title="assignmentError" type="error" :closable="false" show-icon />
@@ -375,7 +392,7 @@ export default {
     data() {
         return {
             tableName: '', hostScope: '', phone: false, unsubscribeContext: null,
-            visible: false, initializing: false, busy: false, sectionLoading: false, error: '', bootstrap: null,
+            visible: false, initializing: false, busy: false, sectionLoading: false, error: '', bootstrap: null, themeMode: 'light',
             section: 'directory', target: '', selectedKind: 'User', page: 1, rows: [], plans: [], selection: [],
             directorySearch: '', appliedDirectorySearch: '', adoptionSearch: '', managedOnly: false,
             adoptionRequestIds: new Map(),
@@ -444,6 +461,7 @@ export default {
             const table = String(context.dialogData?.TableName || 'sys_user');
             const scope = `${context.osClient}:${context.currentUser?.Id || ''}`;
             this.phone = (context.hostViewport?.width || window.innerWidth) < 768;
+            this.themeMode = context.themeMode;
             if (this.tableName === table && this.hostScope === scope) return;
             this.hostScope = scope;
             this.tableName = table;
@@ -479,7 +497,10 @@ export default {
         },
         async confirm(message, title) {
             try {
-                await ElMessageBox.confirm(message, title, { type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消' });
+                await ElMessageBox.confirm(message, title, {
+                    type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消',
+                    customClass: this.themeMode === 'dark' ? 'mci-directory-theme-dark' : ''
+                });
                 return true;
             } catch { return false; }
         },
@@ -595,6 +616,17 @@ export default {
             if (section === this.section || this.busy) return;
             this.section = section;
             this.reloadScope();
+        },
+        showSync(target) {
+            this.target = target;
+            this.switchSection('changes');
+        },
+        memberAccess(member) {
+            if (Number(member.Enabled) !== 1) return '停用';
+            if (!member.ExpiresTime) return '已授权';
+            const expires = Date.parse(member.ExpiresTime);
+            if (!Number.isFinite(expires)) return '待核对';
+            return expires <= Date.now() ? '已到期' : '已授权';
         },
         reloadScope() { this.page = 1; return this.loadSection(); },
         applyDirectorySearch() {
@@ -739,9 +771,10 @@ export default {
         },
         async reconcile() {
             await this.guarded(async () => {
-                await this.call('QueueSync', { Target: this.target });
-                const result = await this.call('RunSync', { Target: this.target });
-                this.notify(`本次完成 ${result.Succeeded} 条，${result.Failed} 条待恢复。`, result.Failed === 0);
+                const target = this.target;
+                await this.call('QueueSync', { Target: target });
+                const result = await this.call('RunSync', { Target: target });
+                this.notify(`本批完成 ${result.Succeeded} 条，${result.Conflicts || 0} 条冲突，${result.Failed - (result.Conflicts || 0)} 条待恢复。`, result.Failed === 0);
                 await this.loadSection();
             });
         },
@@ -906,10 +939,12 @@ export default {
         },
         async prepareIndependentCredential(member) {
             await this.guarded(async () => {
-                const record = await this.call('ReadOne', { Target: this.target, Kind: 'User', Id: member.TargetUserId });
+                const target = this.target;
+                const record = await this.call('ReadOne', { Target: target, Kind: 'User', Id: member.TargetUserId });
+                if (!record?.Id) throw new Error('目标帐号已不存在，请刷新成员。');
                 this.editType = 'independent';
-                this.editing = { ...member, ExpectedTargetHash: await directoryHash(record) };
-                this.password = ''; this.editTitle = `准备独立登录 · ${this.personName(member.SourceUserId)}`;
+                this.editing = { ...member, CredentialTarget: target, LocalAccount: record.Account, ExpectedTargetHash: await directoryHash(record) };
+                this.password = ''; this.editTitle = `预设退出密码 · ${this.systemLabel(target)}`;
                 this.editVisible = true;
             });
         },
@@ -940,10 +975,12 @@ export default {
                             throw new Error('未确认统一密码版本已更新。请核对主库系统帐号和 API 版本。');
                     } finally { this.password = ''; }
                 } else if (this.editType === 'independent') {
+                    if (!this.password) throw new Error('请输入退出纳管后使用的密码。');
                     try {
-                        await this.call('StageIndependentCredential', { Target: this.target, Id: this.editing.Id,
+                        const result = await this.call('StageIndependentCredential', { Target: this.editing.CredentialTarget, Id: this.editing.Id,
                             ExpectedRevision: this.editing.Revision, ExpectedHash: this.editing.ExpectedTargetHash,
                             Password: this.password });
+                        if (!result?.IndependentCredentialReady) throw new Error('预设密码未确认保存，请刷新后重新核对。');
                     } finally { this.password = ''; }
                 } else if (this.editType === 'member') {
                     await this.call('SaveMember', { Target: this.target, Id: this.editing.Id,
@@ -997,6 +1034,7 @@ export default {
                 this.editVisible = false;
                 this.formRequestId = '';
                 this.notify(this.editType === 'password' ? '统一密码已更新，关联子系统登录使用新密码。'
+                    : this.editType === 'independent' ? '预设密码已保存，将在系统退出纳管后使用。'
                     : this.editContext?.Scope === 'Local' ? '本地资料已保存。' : '已保存。');
                 await this.loadSection();
             });
@@ -1013,7 +1051,7 @@ export default {
             await this.guarded(async () => {
                 const preview = await this.call('DetachPlan', { Target: target });
                 if (preview.LifecycleVersion >= 2) {
-                    if (!await this.confirm(`退出 ${this.systemLabel(target)} 的统一纳管将处理 ${preview.TotalMembers} 名成员。保留帐号、角色与业务记录。可安全移交的帐号沿用当前密码，其余帐号停用，由子系统管理员按需重置。`, '退出统一管理')) return;
+                    if (!await this.confirm(`退出 ${this.systemLabel(target)} 后保留帐号、角色与业务记录。${preview.TotalMembers} 名企业成员将依次处理：优先使用预设退出密码，其次移交可用的统一密码。其余帐号由子系统管理员按需启用并重置密码。`, '退出统一管理')) return;
                     const request = { Target: target, ExpectedRevision: preview.Revision, ExpectedHash: preview.ExitHash,
                         RequestId: preview.ExitRequestId || directoryRequestId(), AutoPrepare: true };
                     let remaining = Infinity;
@@ -1054,12 +1092,24 @@ export default {
 </script>
 
 <style scoped>
-.mci-enterprise-directory { min-width: 0; padding: 14px; background: var(--mci-bg-card, var(--el-bg-color)); }
-.mci-enterprise-directory > .mci-directory-title { margin-bottom: 12px; }
+.mci-enterprise-directory { min-width: 0; padding: 10px; background: var(--mci-bg-card, var(--el-bg-color)); }
+.mci-enterprise-directory > .mci-directory-title { margin-bottom: 8px; }
 :global(.mci-directory-dialog.el-dialog), :global(.mci-directory-editor.el-dialog) {
     --el-dialog-padding-primary: 16px;
     max-height: 94dvh;
     overflow-y: auto;
+}
+:global(.mci-directory-editor.el-dialog > .el-dialog__footer) {
+    background: var(--el-dialog-bg-color, var(--el-bg-color));
+    border-color: var(--el-border-color-lighter);
+}
+:global(.mci-directory-editor.el-dialog > .el-dialog__header .el-dialog__headerbtn) {
+    inset: 10px 10px auto auto;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--mci-radius-sm, 6px);
+    background: var(--el-fill-color-light);
 }
 .mci-directory-title .mci-directory-mark > .el-icon { margin: 0; }
 .mci-directory-title, .mci-directory-section-head, .mci-directory-targets-head, .mci-directory-editor-footer {
@@ -1068,13 +1118,13 @@ export default {
     gap: 10px;
 }
 .mci-directory-title h2, .mci-directory-section-head h3 { color: var(--mci-text-primary, var(--el-text-color-primary)); margin: 0; }
-.mci-directory-title h2 { font-size: 19px; font-weight: 650; }
+.mci-directory-title h2 { font-size: 16px; font-weight: 650; }
 .mci-directory-title p { margin: 3px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .mci-directory-mark {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 32px;
+    height: 32px;
     font-size: 18px;
     border-radius: var(--mci-radius-sm, 8px);
     color: var(--mci-text-link, var(--el-color-primary));
@@ -1087,8 +1137,8 @@ export default {
 }
 .mci-directory-layout {
     display: grid;
-    grid-template-columns: 148px minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: 128px minmax(0, 1fr);
+    gap: 10px;
 }
 .mci-directory-nav {
     display: flex;
@@ -1142,7 +1192,68 @@ export default {
 .enterprise-directory-filters :deep(.el-input) { flex: 1; min-width: 90px; }
 .mci-directory-adoption-filters { display: flex; align-items: center; gap: 12px; margin-block: 8px; }
 .mci-directory-adoption-filters .el-input { max-width: 240px; }
-.enterprise-directory-footer,.enterprise-directory-pagination { margin: 8px 0; }
+.enterprise-directory-footer,.enterprise-directory-pagination { margin: 6px 0; }
+.mci-directory-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mci-directory-actions :deep(.el-button) { margin: 0; }
+.mci-directory-note { margin: 6px 0 8px; font-size: 13px; line-height: 1.5; color: var(--el-text-color-regular); }
+.mci-directory-member-list { display: grid; gap: 6px; }
+.mci-directory-member {
+    min-width: 0;
+    padding: 7px 8px 0;
+    border: 1px solid var(--el-border-color-light);
+    border-radius: var(--mci-radius-sm, 6px);
+    background: var(--el-bg-color);
+}
+.mci-directory-member-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.mci-directory-member-heading strong { overflow-wrap: anywhere; }
+.mci-directory-member-actions { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.mci-directory-member-actions :deep(.el-button) { margin: 0; min-height: 44px; }
+:is(.mci-enterprise-directory[data-theme="dark"], :global(.mci-directory-theme-dark)) {
+    color-scheme: dark;
+    --mci-bg-card: #1b222c;
+    --mci-text-primary: #edf2f8;
+    --mci-text-link: #94c7ff;
+    --mci-surface-muted: #212b37;
+    --el-bg-color: #1b222c;
+    --el-bg-color-overlay: #1b222c;
+    --el-bg-color-page: #141a22;
+    --el-text-color-primary: #edf2f8;
+    --el-text-color-regular: #d9e3f0;
+    --el-text-color-secondary: #a9b7c8;
+    --el-text-color-placeholder: #96a6ba;
+    --el-text-color-disabled: #79899e;
+    --el-disabled-bg-color: #232c38;
+    --el-fill-color: #273341;
+    --el-fill-color-light: #222d3a;
+    --el-fill-color-lighter: #1f2936;
+    --el-fill-color-blank: #19212b;
+    --el-border-color: #506074;
+    --el-border-color-light: #37475b;
+    --el-border-color-lighter: #303f51;
+    --el-border-color-extra-light: #2b394a;
+    --el-color-primary: #2864a3;
+    --el-color-primary-light-3: #316fae;
+    --el-color-primary-dark-2: #1c4f8a;
+    --el-color-primary-light-7: #3b5878;
+    --el-color-primary-light-9: #233952;
+    --el-color-success: #8cd6ad;
+    --el-color-success-light-8: #335344;
+    --el-color-success-light-9: #20382d;
+    --el-color-info: #bdcbdc;
+    --el-color-info-light-8: #455469;
+    --el-color-info-light-9: #293545;
+}
+:global(.mci-directory-editor.mci-directory-theme-dark.el-dialog) {
+    --el-dialog-bg-color: #1b222c;
+}
+.mci-enterprise-directory[data-theme="dark"] :deep(.el-button--primary.is-link) {
+    color: var(--mci-text-link);
+}
 .enterprise-directory-footer > span { font-size: 12px; color: var(--el-text-color-secondary); }
 .enterprise-directory-pagination { justify-content: flex-end; }
 .enterprise-directory-pagination > span { margin-right: auto; }
@@ -1192,6 +1303,8 @@ export default {
     :global(.el-overlay.mci-directory-overlay > .el-overlay-dialog) { padding: 0; }
     :global(.el-overlay.mci-directory-overlay .el-dialog.is-fullscreen) {
         --el-dialog-padding-primary: 8px;
+        display: flex;
+        flex-direction: column;
         width: 100% !important;
         max-width: 100%;
         max-height: 100dvh;
@@ -1204,7 +1317,17 @@ export default {
         padding: 6px 58px 6px 8px;
         cursor: default;
     }
-    :global(.el-overlay.mci-directory-overlay .el-dialog.is-fullscreen > .el-dialog__body) { padding: 8px; }
+    :global(.el-overlay.mci-directory-overlay .el-dialog.is-fullscreen > .el-dialog__body) {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 8px;
+    }
+    :global(.mci-directory-editor.el-dialog.is-fullscreen > .el-dialog__header .el-dialog__headerbtn) {
+        inset: 4px 6px auto auto;
+        width: 44px;
+        height: 44px;
+    }
     .mci-directory-target { grid-template-columns: minmax(0, 1fr); padding-bottom: 5px; }
     .mci-directory-target :deep(.el-checkbox), .mci-directory-targets-head :deep(.el-checkbox) { min-height: 44px; }
     .mci-directory-editor-form :deep(.el-select__wrapper) { min-height: 44px; }

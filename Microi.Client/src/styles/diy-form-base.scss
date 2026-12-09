@@ -381,14 +381,13 @@
         }
 
         .diy-field-tabs {
-            min-height: 44px;
             border: 0 !important;
             border-bottom: 0 !important;
             border-top-left-radius: 8px !important;
             border-top-right-radius: 8px !important;
             border-bottom-left-radius: 0;
             border-bottom-right-radius: 0;
-            background: color-mix(in srgb, var(--field-tabs-color) 3%, var(--el-bg-color) 97%);
+            background: transparent;
             box-shadow: none !important;
         }
 

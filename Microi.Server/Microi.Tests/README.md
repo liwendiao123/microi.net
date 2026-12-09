@@ -225,6 +225,33 @@ MySQL 升级夹具支持 `MICROI_TEST_UPGRADE_DATABASE=microi_test_upgrade_<任�
 `MICROI_TEST_API_ENGINE_RESPONSE_MODE=Any`，此时仍校验 GET/POST HTTP 与
 JSON 传输，但不会伪造不存在的 DosResult 断言。
 
+## V8 订单审批性能对照
+
+`V8OrderApprovalTests` 的性能场景使用回环 HTTP 和现有 MySQL 验收库。原生 C# 和生产
+`V8Engine.Run` 共用驱动、连接池、SQL 和事务，读取订单及明细、核对状态和版本、更新订单并写审计。
+测试创建独占 InnoDB 表，结束后清理。回读验证全部订单和审计记录，报告实际并发、吞吐、
+P50/P95/P99、CPU 及每请求分配。接口引擎保留生效的租户和单 Key 并发限制。
+
+从私有测试配置注入 `MICROI_TEST_V8_APPROVAL_MYSQL_CONNECTION` 和
+`MICROI_TEST_V8_APPROVAL_MYSQL_OWNER`。后者须与验收库 `_ui_full_owner` 的唯一 `TaskId` 一致。
+普通离线回归验证审批及重复提交。服务层与反向代理的开销需要使用生产 HTTP 入口另行测量。
+
+```powershell
+$env:MICROI_TEST_V8_APPROVAL_BENCHMARK = '1'
+dotnet test Microi.Server/Microi.Tests/Microi.Tests.csproj -c Release `
+  --filter 'FullyQualifiedName~ApprovalBenchmarkUsesIdenticalRequestsAndSqlWhenSelected' `
+  --logger 'trx;LogFileName=approval-benchmark.trx'
+Remove-Item Env:MICROI_TEST_V8_APPROVAL_BENCHMARK
+
+$env:MICROI_TEST_V8_WAIT_OVER_FIVE_MINUTES = '1'
+dotnet test Microi.Server/Microi.Tests/Microi.Tests.csproj -c Release `
+  --filter 'FullyQualifiedName~LongApprovalKeepsTheRequestEngineAliveWhenSelected' `
+  --logger 'trx;LogFileName=approval-long.trx'
+Remove-Item Env:MICROI_TEST_V8_WAIT_OVER_FIVE_MINUTES
+```
+
+长任务测试同时验证默认不限 Jint 单次预算和显式 600 秒预算的运行路径。
+
 ## Admission fixture：真实维护准入 HTTP 门禁
 
 仅显式 Full 深度测试的维护准入门禁由 `run-tests.ps1` 调用正式

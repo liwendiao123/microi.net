@@ -10,6 +10,8 @@ using Microi.Panel.Panel;
 
 if (args.Contains("--bootstrap", StringComparer.Ordinal)) { await Bootstrap.Run(CancellationToken.None); return; }
 if (args.Contains("--init-panel", StringComparer.Ordinal)) { PanelBootstrap.Initialize(); return; }
+var isCswork = Environment.GetEnvironmentVariable("PowerBy") == "cswork";
+var panelName = isCswork ? "CSWork Panel" : "Microi.Panel";
 if (args.Contains("--health-check", StringComparer.Ordinal) || args.Contains("--ready-check", StringComparer.Ordinal))
 {
     // 镜像不额外安装curl；探测命令不加载凭据、不创建账本，也不会启动第二个控制器。
@@ -18,7 +20,7 @@ if (args.Contains("--health-check", StringComparer.Ordinal) || args.Contains("--
     {
         var readiness = args.Contains("--ready-check", StringComparer.Ordinal);
         var health=await healthClient.GetFromJsonAsync<System.Text.Json.Nodes.JsonObject>("http://127.0.0.1:8080/" + (readiness ? "ready" : "health"));
-        Environment.ExitCode=health?["service"]?.ToString()=="Microi.Panel"&&health["status"]?.ToString()==(readiness ? "ready" : "healthy")?0:1;
+        Environment.ExitCode=health?["service"]?.ToString()==panelName&&health["status"]?.ToString()==(readiness ? "ready" : "healthy")?0:1;
     }
     catch(Exception){Environment.ExitCode=1;}
     return;
@@ -178,7 +180,7 @@ app.MapPost(TenantFrontendIngress.Route, (TenantFrontendIngressRequest request, 
         return Results.NotFound();
     return Results.Ok(ingress.Ensure(request));
 });
-app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Microi.Panel", version = "2.0.4" }));
+app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = panelName, version = "2.0.4" }));
 app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEngine docker, PanelAuthGuardClient guard, HostDiskMaintenanceClient maintenance, CancellationToken ct) =>
 {
     _ = store.Get<string>("panel-owner-id");
@@ -193,12 +195,13 @@ app.MapGet("/ready", async (OpsStore store, PanelRepository repository, DockerEn
         && protection?["firewall"]?["verified"]?.GetValue<bool>() == true
         && diskMaintenance["monitoringFresh"]?.GetValue<bool>() == true && string.IsNullOrEmpty(diskMaintenance["error"]?.ToString())
         && diskMaintenance["snapshot"]?["capacity"]?["storageHealthy"]?.GetValue<bool>() == true;
-    return Results.Json(new { service = "Microi.Panel", status = ready ? "ready" : "not-ready" }, statusCode: ready ? 200 : 503);
+    return Results.Json(new { service = panelName, status = ready ? "ready" : "not-ready" }, statusCode: ready ? 200 : 503);
 });
 app.MapGet("/ops-api/session", (HttpContext ctx, IAntiforgery antiforgery) => Results.Ok(new
 {
     authenticated = ctx.User.Identity?.IsAuthenticated == true, account = ctx.User.Identity?.Name,
-    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.4"
+    csrfToken = antiforgery.GetAndStoreTokens(ctx).RequestToken, publicUrl = options.PublicUrl.ToString(), version = "2.0.4",
+    powerBy = isCswork ? "cswork" : ""
 }));
 app.MapPost("/ops-api/login", async (OpsLogin request, HttpContext ctx, OpsAudit audit, PanelLoginSecurity security, PanelAuthGuardClient guard) =>
 {

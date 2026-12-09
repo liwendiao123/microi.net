@@ -62,10 +62,7 @@ namespace Microi.net
                 {
                     var item = JObject.FromObject((object)candidate);
                     var target = item.Value<string>("TargetOsClient");
-                    ValidateEnterpriseDirectoryTarget(OsClientDefault.OsClient, target);
-                    var local = PasswordCredentialStateRuntime.ReadPrimary(target, item.Value<string>("TargetUserId"));
-                    if (EnterpriseDirectoryRuntime.Policy(target)?.Value<string>("Mode") == "Managed"
-                        && EnterpriseDirectoryRuntime.AllowsSession(target, item.Value<string>("TargetUserId"), local))
+                    if (CanOfferEnterpriseSwitchTarget(target, item.Value<string>("TargetUserId")))
                         systems.Add(new JObject { ["OsClient"] = target, ["Current"] = target == tenant });
                 }
                 if (action == "Systems") return new DosResult(1, new { Systems = systems });
@@ -93,6 +90,22 @@ namespace Microi.net
             catch (Exception)
             {
                 return new DosResult(0, null, "系统切换未完成，请核对当前成员资格和目录同步状态。");
+            }
+        }
+
+        private static bool CanOfferEnterpriseSwitchTarget(string target, string userId)
+        {
+            try
+            {
+                if (EnterpriseDirectoryRuntime.Policy(target)?.Value<string>("Mode") != "Managed") return false;
+                EnterpriseSwitchAddress(target);
+                var local = PasswordCredentialStateRuntime.ReadPrimary(target, userId);
+                return PasswordResetSecurity.IsResettable(local)
+                    && EnterpriseDirectoryRuntime.AllowsSession(target, userId, local);
+            }
+            catch
+            {
+                return false;
             }
         }
 

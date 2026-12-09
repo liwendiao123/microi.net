@@ -368,23 +368,32 @@ namespace Dos.ORM
 
         #region 异步执行
 
-        private async Task<T> ExecuteWithTimingAsync<T>(Func<Task<T>> action, string method)
+        private static long StartAsyncTiming()
         {
-            if (_isTiming || OnSlowSql == null || SlowSqlThresholdMs <= 0)
-                return await action().ConfigureAwait(false);
+            return _isTiming || OnSlowSql == null || SlowSqlThresholdMs <= 0 ? 0 : Stopwatch.GetTimestamp();
+        }
+
+        private Task<T> ExecuteWithTimingAsync<T>(Func<Task<T>> action, string method)
+        {
+            var started = StartAsyncTiming();
+            return ObserveAsync(action(), started, method);
+        }
+
+        private Task<T> ObserveAsync<T>(Task<T> operation, long started, string method) =>
+            started == 0 ? operation : LogSlowCompletionAsync(operation, started, method);
+
+        private async Task<T> LogSlowCompletionAsync<T>(Task<T> operation, long started, string method)
+        {
+            var result = await operation.ConfigureAwait(false);
+            var elapsed = (long)((Stopwatch.GetTimestamp() - started) * (1000d / Stopwatch.Frequency));
+            if (elapsed < SlowSqlThresholdMs || _isTiming) return result;
+
+            // 只在同步发布日志时阻止递归。线程本地标记跨 await 会留在发起线程，误抑制其上的其它请求。
             _isTiming = true;
-            try
-            {
-                var sw = Stopwatch.StartNew();
-                var result = await action().ConfigureAwait(false);
-                sw.Stop();
-                if (sw.ElapsedMilliseconds >= SlowSqlThresholdMs)
-                {
-                    try { OnSlowSql(cmd, sw.ElapsedMilliseconds, method); } catch { }
-                }
-                return result;
-            }
+            try { OnSlowSql?.Invoke(cmd, elapsed, method); }
+            catch { }
             finally { _isTiming = false; }
+            return result;
         }
 
         protected async Task<DbDataReader> ToDataReaderInternalAsync()
@@ -503,7 +512,8 @@ namespace Dos.ORM
         /// </summary>
         public Task<List<TEntity>> ToListAsync<TEntity>()
         {
-            return ExecuteWithTimingAsync(() => ToListInternalAsync<TEntity>(), "ToList");
+            var started = StartAsyncTiming();
+            return ObserveAsync(ToListInternalAsync<TEntity>(), started, "ToList");
         }
 
         private async Task<List<TEntity>> ToListInternalAsync<TEntity>()
@@ -523,11 +533,11 @@ namespace Dos.ORM
         /// </summary>
         public virtual Task<int> ExecuteNonQueryAsync()
         {
-            return ExecuteWithTimingAsync(async () =>
-                tran == null
-                    ? await this.dbSession.ExecuteNonQueryAsync(cmd).ConfigureAwait(false)
-                    : await this.dbSession.ExecuteNonQueryAsync(cmd, tran).ConfigureAwait(false),
-                "ExecuteNonQuery");
+            var started = StartAsyncTiming();
+            var operation = tran == null
+                ? dbSession.ExecuteNonQueryAsync(cmd)
+                : dbSession.ExecuteNonQueryAsync(cmd, tran);
+            return ObserveAsync(operation, started, "ExecuteNonQuery");
         }
 
         #endregion

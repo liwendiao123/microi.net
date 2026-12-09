@@ -11,7 +11,14 @@ test('连接提示词只保留安装、凭据导入和安装 Skill 引用', () =
     assert.match(prompt, /microi ai init --workspace/);
     assert.match(prompt, /microi.skills\/microi-codex-installer\/SKILL.md/);
     assert.match(prompt, /microi_get_status/);
-    assert.doesNotMatch(prompt, /mcp-tool-list\.json|WorkBuddy|stdio 桥接/);
+    assert.doesNotMatch(prompt, /mcp-tool-list\.json|stdio 桥接/);
+});
+
+test('简短入口明确要求 WorkBuddy 完成原生注册后再报告连接成功', () => {
+    const prompt = buildAiConnectionPrompt({ ApiBase: 'https://test.invalid', OsClient: 'fixture', Token: 'session-fixture' });
+    assert.match(prompt, /WorkBuddy.*--host workbuddy --profile <mcpName>/);
+    assert.match(prompt, /microi_get_status.*成功.*才.*已连接/);
+    assert.ok(prompt.length < 650);
 });
 
 test('只有精确部署标识会切换两条提示词的 CLI、版本查询和工作进度', async () => {
@@ -26,10 +33,13 @@ test('只有精确部署标识会切换两条提示词的 CLI、版本查询和�
             assert.match(connectionPrompt, /npm install -g @cswork\/cli@latest/);
             assert.match(connectionPrompt, /cswork auth import --session-stdin/);
             assert.match(connectionPrompt, /cswork ai init --workspace/);
+            assert.match(connectionPrompt, /cswork\.skills\/csowrk-codex-installer\/SKILL\.md/);
+            assert.match(connectionPrompt, /cswork_get_status 成功/);
+            assert.match(developmentPrompt, /cswork\.skills\/csowrk-system-delivery\/SKILL\.md/);
             for (const prompt of [connectionPrompt, developmentPrompt]) {
                 assert.match(prompt, /npm view @cswork\/cli version/);
                 assert.match(prompt, /【CSWork当前工作进度】/);
-                assert.doesNotMatch(prompt, /@microi\.net\/cli/);
+                assert.doesNotMatch(prompt, /@microi\.net\/cli|microi\.skills\/|microi_get_status/);
             }
         } else {
             assert.match(connectionPrompt, /npm install -g @microi\.net\/cli@latest/);

@@ -10,45 +10,38 @@ const scripts=resolve(root,'数据库、案例、文档、资料');
 const bash=process.platform==='win32'?['D:/Program Files/Git/bin/bash.exe','C:/Program Files/Git/bin/bash.exe'].find(existsSync):'bash';
 assert(bash,'Bash is required to verify the real installer function');
 const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
-const onlineSource=readFileSync(resolve(scripts,'install-microi.sh'),'utf8').replaceAll('\r\n','\n');
-const onlineReadiness=onlineSource.match(/^microi_panel_check_readiness\(\) \{[\s\S]*?^\}/m)?.[0];
-assert(onlineReadiness,'Installer readiness probe was not found');
 for(const name of ['install-microi.sh','install-microi-offline.sh']){
  const source=readFileSync(resolve(scripts,name),'utf8').replaceAll('\r\n','\n');
- let fn=source.match(/^microi_install_ops\(\) \{[\s\S]*?^\}/m)?.[0];
- if(!fn && name==='install-microi-offline.sh'){
+ let implementation=source;
+ if(!source.includes('microi_install_ops() {') && name==='install-microi-offline.sh'){
   // 新离线入口委托经包校验的在线脚本，不再维护第二份函数；同一保护逻辑仍须执行。
   assert.match(source,/^bash "\$ROOT\/install-microi\.sh"$/m,'Offline installer must delegate to the validated shared entry');
   assert.match(source,/python3 -I "\$ROOT\/offline\/verify\.py" "\$ROOT"/);
-  fn=onlineSource.match(/^microi_install_ops\(\) \{[\s\S]*?^\}/m)?.[0];
+  implementation=readFileSync(resolve(scripts,'install-microi.sh'),'utf8').replaceAll('\r\n','\n');
  }
+ const fn=implementation.match(/^microi_install_ops\(\) \{[\s\S]*?^\}/m)?.[0];
+ const readiness=implementation.match(/^microi_panel_check_readiness\(\) \{[\s\S]*?^\}/m)?.[0];
  assert(fn,'Installer entry function was not found');
- const readiness=source.match(/^microi_panel_check_readiness\(\) \{[\s\S]*?^\}/m)?.[0] || onlineReadiness;
+ assert(readiness,'Installer readiness function was not found');
+ const script=readiness+'\n'+fn+'\nmicroi_install_ops';
  for(const label of ['io.microi.panel.controller=true','io.microi.ops.controller=true']){
-  for(const ready of [true,false])test(`${name}: preserve ${ready?'ready':'stopped'} ${label}`,()=>{
-   const controllerId='0123456789ab';
-   const stub=`docker() {
-    if [ "$1" = ps ] && [ "$2" = -aq ]; then
-      if [ "$4" = ${quote('label='+label)} ]; then printf '%s\\n' ${controllerId}; fi
-      return 0
-    fi
-    if [ "$*" = "exec ${controllerId} dotnet Microi.Panel.dll --ready-check" ]; then
-      printf '%s\\n' "READINESS_PROBED" >> "$PROBE_LOG"
-      return ${ready?0:1}
-    fi
-    printf '%s\\n' "UNEXPECTED_MUTATION" >> "$PROBE_LOG"
-    return 92
+  for(const [state,probeStatus] of [['ready',0],['stopped',66]])test(`${name}: preserve ${state} controller ${label}`,()=>{
+   // 只允许容器清单和真实就绪探针。停止控制器要保留，同时就绪结果不能被当作成功。
+   const id='a'.repeat(64);
+   const stub=`docker(){
+     case "$*" in
+       ${quote('ps -aq --filter label='+label)}) printf '%s\\n' ${id};;
+       'ps -aq --filter label=io.microi.panel.controller=true'|'ps -aq --filter label=io.microi.ops.controller=true'|'ps -aq --filter name=^/microi-ops$') return 0;;
+       ${quote('exec '+id+' dotnet Microi.Panel.dll --ready-check')}) return ${probeStatus};;
+       *) echo UNEXPECTED_MUTATION:"$*" >&2; return 92;;
+     esac
    }`;
-   const invocation=`PROBE_LOG=$(mktemp)\ntrap 'rm -f -- "$PROBE_LOG"' EXIT\n${stub}\n${readiness}\n${fn}\nmicroi_install_ops\nresult=$?\ncat "$PROBE_LOG"\nexit "$result"`;
-   const run=spawnSync(bash,['-c',invocation],{encoding:'utf8',windowsHide:true});
-   assert.equal(run.status,ready?0:1,run.stderr);
-   assert.match(run.stdout,/不创建第二个控制器/);
-   assert.match(run.stdout,/READINESS_PROBED/);
-   assert.doesNotMatch(run.stdout+run.stderr,/UNEXPECTED_MUTATION/);
+   const run=spawnSync(bash,['-c',stub+'\n'+script],{encoding:'utf8',windowsHide:true});
+   assert.equal(run.status,probeStatus,run.stderr);assert.match(run.stdout,/不创建第二个控制器/);assert.doesNotMatch(run.stderr,/UNEXPECTED_MUTATION/);
   });
  }
  test(`${name}: unavailable Docker inventory fails before initialization`,()=>{
-  const run=spawnSync(bash,['-c','docker(){ return 57; }\n'+fn+'\nmicroi_install_ops'],{encoding:'utf8',windowsHide:true});
+  const run=spawnSync(bash,['-c','docker(){ return 57; }\n'+script],{encoding:'utf8',windowsHide:true});
   assert.notEqual(run.status,0);assert.doesNotMatch(run.stdout,/已就绪|配置完成/);
  });
 }

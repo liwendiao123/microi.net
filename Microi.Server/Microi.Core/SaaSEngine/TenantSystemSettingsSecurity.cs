@@ -171,19 +171,18 @@ namespace Microi.net
                     });
                 }
                 AddSnapshotValues(output, values, osClient);
-                if (output.Count > 0)
+                try
                 {
-                    try
-                    {
-                        MicroiEngine.CacheTenant.Cache(osClient).Set(
-                            cacheKey,
-                            output.Values.ToList(),
-                            TimeSpan.FromMinutes(10));
-                    }
-                    catch
-                    {
-                        // 缓存写入失败不影响当前请求使用数据库结果。
-                    }
+                    // 仅缓存成功读取的空库结果，避免每次执行 V8 都重复查询。
+                    // 表单引擎提交设置变更后会失效同一个键，短 TTL 兼容库外同步。
+                    MicroiEngine.CacheTenant.Cache(osClient).Set(
+                        cacheKey,
+                        output.Values.ToList(),
+                        output.Count == 0 ? TimeSpan.FromSeconds(10) : TimeSpan.FromMinutes(10));
+                }
+                catch
+                {
+                    // 缓存写入失败不影响当前请求使用数据库结果。
                 }
             }
             catch

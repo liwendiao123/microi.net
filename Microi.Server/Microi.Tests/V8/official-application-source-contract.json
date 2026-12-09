@@ -156,82 +156,87 @@
     {
       "AppKey": "ai-employee-center",
       "AppId": "01M3F2GZ388EZWSFX43K6AX6FP",
-      "Version": "v1.1.9",
+      "Version": "v1.2.7",
       "SourceRoot": "Microi-V8-Engine/Microi吾码 (api.itdos.com)/iTdos.Product.Internal/AI应用/ai-employee-center",
-      "SourceManifestHash": "f0dce4f1c61ee5020b181209e00f0bc9658363358b03490cce90ebc44bdb4482",
-      "ContextSha256": "84c90c20d7da517efc149b11c83aee5e3151933215e9cce85a0cc776d86424ec",
-      "FileCount": 60,
-      "SourceBytes": 593382,
+      "SourceManifestHash": "a20882910589b75c4bf3a2decad62eb5ee1e66bb3eaf7ac000fe0ba987df0e16",
+      "ContextSha256": "7ea74aa9f21d8f399a2a286373bb4fdcc31ea51dff270381c486f582bdd4d007",
+      "FileCount": 70,
+      "SourceBytes": 722107,
       "Files": [
         {
           "Path": ".gitignore",
-          "Size": 88,
-          "Sha256": "fcfe8d766d4be0f33f3d00690d352fa6f36a575313932ebc7bdcd533eb0f7528"
+          "Size": 83,
+          "Sha256": "3674a74ac509526a491d05339e22c798bf8b4c97405613743e1d4f5bd7943cec"
         },
         {
           "Path": ".microi-micro-app.json",
-          "Size": 543,
-          "Sha256": "19cdddc4c82e0d573cc445153703e9e13dc5ed7538ca6b66fc8d36df5f931026"
+          "Size": 529,
+          "Sha256": "b23d8bbe59c3d400a72eadb96eabbdea441e7b030b94c804be90346da610d95b"
         },
         {
           "Path": "backend/draft.js",
-          "Size": 5404,
-          "Sha256": "872822a2919d1204706922bae60e200f027072713f73e8707edbbecdb733cd12"
+          "Size": 5576,
+          "Sha256": "260b3639220db99e32f203ea1128425b48689238560dae9647f0525b175c4c38"
         },
         {
           "Path": "backend/gateway.js",
-          "Size": 24839,
-          "Sha256": "3b29416a427d7a3a385e0a3ccc6f2907378c34c0e8e7f8b11fafe07fc1482dae"
+          "Size": 24744,
+          "Sha256": "0de60ab245cd2ffb09472124e155ce904d62224478506245900d7a2d3ff404af"
         },
         {
           "Path": "backend/group-chat.js",
-          "Size": 26391,
-          "Sha256": "08a65bfc9c38f3d488b481cc1633f0aa13e74d1c5f390ac46c5c1b14f6d03914"
+          "Size": 33211,
+          "Sha256": "2d88adb8f6b02ed4a506c53a22757e8eaf04a396bf63a0e2965bfddedce0e4b4"
         },
         {
           "Path": "backend/group-realtime-authorize.js",
-          "Size": 1074,
-          "Sha256": "255feb15f357786b0d3d56d12f53d63c450ea71f5abd83a4ae9d99fc9c163565"
+          "Size": 1342,
+          "Sha256": "ed45f6c217a1cb141c7c3023545f40e5d2ebff6bc956433d9a35e439d7093693"
         },
         {
           "Path": "backend/group-storage.js",
-          "Size": 24349,
-          "Sha256": "e2c05067502b2785829fec3a8afc12d9e757aaeb3ea0c070e51414c5ebc79bc5"
+          "Size": 29087,
+          "Sha256": "0049d22d49f24c3a00edc5d0dfedb76723747ff1b4bb1b509a94f1c484b29858"
+        },
+        {
+          "Path": "backend/group-workflow.js",
+          "Size": 13007,
+          "Sha256": "63f16472f01cf0719540950ccfb6d32e61846343d54847a08f363fee1d62837b"
         },
         {
           "Path": "backend/roles.json",
-          "Size": 2828,
-          "Sha256": "0cfb99adafb80417bdd24faa93e071b53ac85d53790905f7ba54a92e30e0b486"
+          "Size": 2815,
+          "Sha256": "538b2c34fadcd50559b9da8f2fa87db506ae165e660fac552a453b6b74a24dfd"
         },
         {
           "Path": "DESIGN.md",
-          "Size": 10061,
-          "Sha256": "c07be5ee97367a5a08519d2204f8daec2f16b8542247cb311a2432e7ce27fcbc"
+          "Size": 12290,
+          "Sha256": "b96dc6a68b0505606eb33373ce8fe10d0dade30100763c1438fbd1cec056c2c3"
         },
         {
           "Path": "index.html",
-          "Size": 331,
-          "Sha256": "366ba23bbcd3bd03f6d59efb7a8fa34d3c8967912151703e312479731f28f943"
+          "Size": 319,
+          "Sha256": "e7a5c94286704e34c2ff558161b6a0f5badaeb3125cba57c4d0c0f2958d1e9e9"
         },
         {
           "Path": "manifest.json",
-          "Size": 144628,
-          "Sha256": "ccf46cd0d7e8ddbd00b6d0ece89c112900f8ad209f6b810b4c111e4c33ff95d0"
+          "Size": 180905,
+          "Sha256": "0420985d0c031ade1efbc0bb2d2c74fca2333ebf68331270e78c88d2597cb996"
         },
         {
           "Path": "microi.routes.json",
-          "Size": 1223,
-          "Sha256": "61a6d9ee1bfdae665a9e315b868f6e4bdc9e6714452a70da5c55f8d3a1dbe35e"
+          "Size": 1165,
+          "Sha256": "cadf8b687a014bb4700aea0afc08e1cf317d7fb86ec4ee030118fe65fdd39337"
         },
         {
           "Path": "package-lock.json",
-          "Size": 57093,
-          "Sha256": "0d813f6f05b195c1053b35cb58306afbeb4fab294c9824d0cab6bad5e5687a98"
+          "Size": 55444,
+          "Sha256": "8709c86894e79120d125b9b18e44ff4aa37410ef14668e23f00f36ef2a28deb0"
         },
         {
           "Path": "package.json",
-          "Size": 671,
-          "Sha256": "fc41c87dfdbf84fcf8b2c8757a83d73b999f5e2139abe714f839f57bbfb71fe1"
+          "Size": 644,
+          "Sha256": "6225742cf2796e92c7c4cdd512fc8a733bdbdd33a8e181a0757629a874bdd317"
         },
         {
           "Path": "resource-policies.json",
@@ -240,178 +245,223 @@
         },
         {
           "Path": "scripts/build-manifest.mjs",
-          "Size": 6741,
-          "Sha256": "f477399d8ee477bfff6c77ee601db496385d0a3abaa01adac99226418fea5cbe"
+          "Size": 6706,
+          "Sha256": "c9dc49496b213e181f9f6162485054214d50d5b4dd4fb44527d54f758d5d8078"
         },
         {
           "Path": "scripts/group-manifest.mjs",
-          "Size": 5239,
-          "Sha256": "187060c78a0ced1f8486d93bfe6098178320f34ebc8303ae44be77cb3f5fdde4"
+          "Size": 7019,
+          "Sha256": "4f8ad37ad10b0333bbcbf04c8740df3462f4d137d357153cc15e1fc84ce4117f"
         },
         {
           "Path": "scripts/test.mjs",
-          "Size": 718,
-          "Sha256": "1e9b4281b547ea9acbbe2126c255a533a06779e0e10052821234ed953c2f1114"
+          "Size": 708,
+          "Sha256": "ff77378d7437c6f66f143d429880c863cf715a59d72629dc803d06035a200e97"
         },
         {
           "Path": "src/App.vue",
-          "Size": 7434,
-          "Sha256": "039757863a15e37b40d54ea2bf44f7f24bd609cec075dd74a60ae21a7501a086"
+          "Size": 7935,
+          "Sha256": "6a591fcb77862ee26d9af763dd12c2578feda5d3c5041671e13483abc45869b4"
         },
         {
           "Path": "src/auth.ts",
-          "Size": 4185,
-          "Sha256": "b5a45698f13a093c05cb74a1ac799bee1ec7b75910e2b7c9d7d827e5c4b7467e"
+          "Size": 4082,
+          "Sha256": "37b8d62e2acf20335ffcc4742e876e10edaf2f1f081515f72110c97f0e03ccb5"
         },
         {
           "Path": "src/components/TaskComposer.vue",
-          "Size": 3180,
-          "Sha256": "abf608969dbb16fa4d74b62b5cf7e443b8a4c1adc589dd99c5390822d44131cd"
+          "Size": 3151,
+          "Sha256": "381921c1b40dcb46b8751b4f20acaf71d75d85fea48b9de39ecbaba7c98f4634"
         },
         {
           "Path": "src/components/TaskDetail.vue",
-          "Size": 5091,
-          "Sha256": "167064ada19699d51b210f67e0883af49b563d261a2b69cf80748ea3f450a5b7"
+          "Size": 5058,
+          "Sha256": "3f46ba6df66906379366524177d08e65f854f93ea7d73f15b6839d4d1371dba5"
         },
         {
           "Path": "src/components/TaskList.vue",
-          "Size": 1376,
-          "Sha256": "602eea42031cdbc6850c9a2442b337a0ec441a7ef1be91e18273efad3f87c2df"
+          "Size": 1364,
+          "Sha256": "7b6ecfc49ee03a2ae6828b26779ee37674979bc71b081221341fa25a9e871562"
         },
         {
           "Path": "src/env.d.ts",
-          "Size": 399,
-          "Sha256": "061a6e354523df3ed9ebdb0682ce3592c73ca5bf0ccf9a35fef4181a709fc99c"
+          "Size": 387,
+          "Sha256": "e439dc9fdc58ff5d5092f490e5c1f9ca49110d8d11b5735950f9771ac7ac1cd9"
         },
         {
           "Path": "src/groups.ts",
-          "Size": 5819,
-          "Sha256": "a433a6554fe686d2123f1164d49d714c7fc3af969a4b53b9e62a8d7aed744678"
+          "Size": 5846,
+          "Sha256": "d5257e2b92d122afdd2839b05136dcddb5ed8bc13c6f1e7b13be2b32d1457ea6"
+        },
+        {
+          "Path": "src/host-route-ledger.js",
+          "Size": 865,
+          "Sha256": "450d9ec33c946cbb6f4ca236e5609712808a788e20c1f9186abc06d6fbf4bc29"
         },
         {
           "Path": "src/main.ts",
-          "Size": 235,
-          "Sha256": "0d83945878ea01f2580c798e620149a3187e5509f376bd4a591959bdd193d601"
+          "Size": 226,
+          "Sha256": "4fcb9b7fd9f7ba5351e887fa49d28061a0ea3d5114dfdce287c8e329c33e37c1"
         },
         {
           "Path": "src/microi.ts",
-          "Size": 3919,
-          "Sha256": "f1818623fbcb7a01a3bed12bf7c1416841630245021d09c3e6797887b6e645bb"
+          "Size": 3830,
+          "Sha256": "cdfb776045c198b481d31c12048bf4f5efec2e35e7814734f23272b7edb5030a"
         },
         {
           "Path": "src/pages/EmployeesPage.vue",
-          "Size": 2903,
-          "Sha256": "b352ddeea4a3ece4d4f792887143674c5aefaeac68e8ad2249b6d57f7a1be2e3"
+          "Size": 2888,
+          "Sha256": "4fb82845d6fbb41959b4e757e14b1f436bc1cd186d04b57bcee219fa5adc2cd5"
         },
         {
           "Path": "src/pages/GoalsPage.vue",
-          "Size": 4655,
-          "Sha256": "73625a88a9ec42cb441b411df03679545abd5ad4f9448138cccd532f2cc61976"
+          "Size": 4630,
+          "Sha256": "781486b8d8d21e724bf3c2afba60d433ffd28b86942439f91089c3f00f14ecf1"
         },
         {
           "Path": "src/pages/GroupsPage.vue",
-          "Size": 10470,
-          "Sha256": "cb6db1ed4ce95847b8de774e57ba17600ada87f832591df578afc360b39c84ce"
+          "Size": 15992,
+          "Sha256": "c5963d303ba5ab44a1ec4b98011fb563b62624cbe390ca6d9bacd24ce95c2b8f"
         },
         {
           "Path": "src/pages/NodesPage.vue",
-          "Size": 1659,
-          "Sha256": "e22fe505f3d87b5855af3d132f6acba250f6fe9f16ee3f8b8597a149e5ff1b24"
+          "Size": 1654,
+          "Sha256": "8c31e4ed58e933ee9e6cc0b945a9a99e81d1c507c5dd98adf7cb0c5e39a81e0e"
         },
         {
           "Path": "src/pages/OverviewPage.vue",
-          "Size": 2432,
-          "Sha256": "1a70fc519475f365abff9918416bddc75a0e74067eb42df6e7fbb2b7875b297c"
+          "Size": 2416,
+          "Sha256": "5eb2352d97c0a89893b4603ad3123121bfbf7ff24ee70b7cee9230d7f3b254a6"
         },
         {
           "Path": "src/pages/ReviewsPage.vue",
-          "Size": 828,
-          "Sha256": "814789727dd4c2c859e75c038518f366d07a97411a6977998fd82583de043ac4"
+          "Size": 823,
+          "Sha256": "e6b9aef3d9c71ab94fa8eb6e4403ee04e60fad1160a2b24297f7008bf8b3c4f4"
         },
         {
           "Path": "src/pages/TasksPage.vue",
-          "Size": 1231,
-          "Sha256": "3798e82cd97228a230c813f9f5424932d782004f519f5565e7f21054f3de714d"
+          "Size": 1222,
+          "Sha256": "55faee57e2ddfb924cf56c8509ef7dc02cdea563a3f9d5d33b90779702ac98b5"
         },
         {
           "Path": "src/routes.ts",
-          "Size": 1773,
-          "Sha256": "a1c37f0c42de10ae71c0beffe79d5f1b93ce0c165220dfd8ec7a5096ff62b53d"
+          "Size": 1737,
+          "Sha256": "2cbec00a8fd47007287e23ced9f215344c9ed9a296d0c00ddf55dd4877b63f96"
         },
         {
           "Path": "src/style.css",
-          "Size": 14997,
-          "Sha256": "4172455527243be1701fb992d62d7329d4244a71d8ba23590bb3d6ca308078d1"
+          "Size": 14983,
+          "Sha256": "a0e957b9361baf881ee19d0a1c25a92957816da885a98946d9e9fdeaa358b66e"
         },
         {
           "Path": "src/team.ts",
-          "Size": 5071,
-          "Sha256": "2f6fcac43dbf3c169ab2a74100baaf4baacaca87b036d0d22ec6d8e1e948b3e4"
+          "Size": 5019,
+          "Sha256": "7c344ee5eec3b2f3bc97a5ce972d736e2de5950f24a537cd2811765b2892a4fa"
         },
         {
           "Path": "src/utils/microi.v8.js",
-          "Size": 74537,
-          "Sha256": "89ab7a2e3dcb8e4312e95febcbffdf82b5b714d32f50c986eab6ce730173d174"
+          "Size": 72616,
+          "Sha256": "fe1007cf608437208a871c83981ef49ae7dd900464d1e54c6eae75da8dbb387a"
         },
         {
           "Path": "tests/context.test.cjs",
-          "Size": 1580,
-          "Sha256": "29e08eb77ad79c45e6d8ceb5b5d4b6b4c4a96c8b34f2143b63603a54d94db679"
+          "Size": 1569,
+          "Sha256": "357a487c0fb7ed50b128f969c85b188467e3b260c5fff4d7d08a1405227ed82b"
         },
         {
           "Path": "tests/draft.test.cjs",
-          "Size": 2646,
-          "Sha256": "54f001a23ca88955bb4362d9dc77fd78aa065190b15a19a6c9061d8a710e20d5"
+          "Size": 2627,
+          "Sha256": "60fe4429fd049fc27d3303cfdca475fe5a4c8d33d1ff79f55e1bef983859517a"
         },
         {
           "Path": "tests/gateway.test.cjs",
-          "Size": 12827,
-          "Sha256": "d9d673d82a805c8dbc4663cbed151c17c0de6ce5c68b5b1d221eb73a108fe39c"
+          "Size": 12709,
+          "Sha256": "e676e1ca91d637d100fbd4093813fe5baa6bca9191d381b736017b9323cd08fa"
         },
         {
           "Path": "tests/group-chat-fixture.cjs",
-          "Size": 10069,
-          "Sha256": "ec02f7f5418f0b32568d5c8895ce0ae5e57a588448d8a134d7e1db7e11006506"
+          "Size": 12590,
+          "Sha256": "082711ecec433eccec3a1a4b90f84531f6f5a7b8e685d343995558a0a17c8c5f"
         },
         {
           "Path": "tests/group-chat-history.test.cjs",
-          "Size": 8124,
-          "Sha256": "61117249f9ed9d9a8251cd3eaeb9cc08a8d60e7ae148960a28d6b8ca9e6fb741"
+          "Size": 8091,
+          "Sha256": "285436e618026d5ce185d7c160b29d510208338f435ab847cab6fb923ea19fa4"
         },
         {
           "Path": "tests/group-chat-live.mjs",
-          "Size": 8144,
-          "Sha256": "f073390e384c76b903496f88c0612e0b08e1a059609d338986e788d2dea9acef"
+          "Size": 8061,
+          "Sha256": "78e685ca498868d5555e3b720d21ebbf46ec92d237d3d9a7b60e5d76d7c88b02"
         },
         {
           "Path": "tests/group-chat.test.cjs",
-          "Size": 10256,
-          "Sha256": "2489dabbd1c30a07d4187c124b20add5c9a66c3142d6ffceee1791d67f827337"
+          "Size": 10403,
+          "Sha256": "a3790fd82bd7013e6f029fb088311ab8eda54104a27ef7c28b7a7b92ee958871"
+        },
+        {
+          "Path": "tests/group-host-metadata.test.cjs",
+          "Size": 6075,
+          "Sha256": "6bc4335966b4aa6d3fcc4afbf37b2b01e9d959801c2629b0daa64baa25ea8cc3"
+        },
+        {
+          "Path": "tests/group-preferences-models.test.cjs",
+          "Size": 7019,
+          "Sha256": "16c3a77c9d74bc857175c5574a4c4e471fcf165e6d06b9619edb07b11e155a0e"
         },
         {
           "Path": "tests/group-realtime.test.cjs",
-          "Size": 4911,
-          "Sha256": "84dc9040df7ba3e80057b6d88b340c79ed08fb50831c3e9219a247fe35ac2b68"
+          "Size": 4869,
+          "Sha256": "413820e5d7947aba7391d43f89c9d9541aef33999a887fcec134db1295fd1860"
+        },
+        {
+          "Path": "tests/group-send-concurrent-ack.test.cjs",
+          "Size": 10780,
+          "Sha256": "7f8b474e2e604ee5762f242635893986f901a4c58db52a5e14e759f3eae08cf8"
+        },
+        {
+          "Path": "tests/group-send-reliability.test.cjs",
+          "Size": 6467,
+          "Sha256": "e7da2308e09c07a754a7c8ed96e0d36e04ce4fa94830b98a2a6a84120960b67e"
         },
         {
           "Path": "tests/group-storage-attachments.test.cjs",
-          "Size": 14919,
-          "Sha256": "30b21f182e73237a2b3d1854700b617808a9ab95962561a346ed27defb572edd"
+          "Size": 15269,
+          "Sha256": "7f404a535e3f174d3a745e4ff66df2bb662bc547899115fb28b4f86cda37d7a1"
         },
         {
           "Path": "tests/group-storage-empty-page.test.cjs",
-          "Size": 6633,
-          "Sha256": "b5beadc7acff162226139ad68a0bcc05e8de360fa88b60650d0769f7f019893e"
+          "Size": 6863,
+          "Sha256": "404a18af51c123ce519b891ff6656e94850b6617d5b2493b497203f0515d75f1"
+        },
+        {
+          "Path": "tests/group-storage-partitions.test.cjs",
+          "Size": 9658,
+          "Sha256": "249943784880e71bbf2dcd365986659636b1d137654bc44b2adae0356d8f44d5"
         },
         {
           "Path": "tests/group-storage.test.cjs",
-          "Size": 15355,
-          "Sha256": "612a7b056e81d6bb2d9d9dd878ba6c0bc3213c0301cef379daf1b5639ca4bf50"
+          "Size": 15722,
+          "Sha256": "25a05792aeafa38c71077b967d50bf6544d8aaebfb591a0a97d9f0f033c74732"
+        },
+        {
+          "Path": "tests/group-workflow-order.test.cjs",
+          "Size": 3845,
+          "Sha256": "4560595a5799592909ecb4a5b0d9428587c9d582eaeecfd5f0e607244e55e4d2"
+        },
+        {
+          "Path": "tests/group-workflow.test.cjs",
+          "Size": 9421,
+          "Sha256": "596540d1573b824d86ef9ec20419322206734fc441f694a3ef6fc32cf1ae9f45"
         },
         {
           "Path": "tests/groups-page.test.cjs",
-          "Size": 6112,
-          "Sha256": "3bf0446d79ed9de37f5f73188ba59170705cdfa522e9b564ceb6713636d9a042"
+          "Size": 7038,
+          "Sha256": "62b3a26e6ab986a6b8106dd8cb5419bbeec6ecc97571771ebd722078c836ef70"
+        },
+        {
+          "Path": "tests/host-route-ledger.test.mjs",
+          "Size": 2959,
+          "Sha256": "6ff9e0ece035b255560ebbf06b6956db44e01185413fde90b317c02675bbd817"
         },
         {
           "Path": "tests/jint-storage/.gitignore",
@@ -430,8 +480,8 @@
         },
         {
           "Path": "tests/jint-storage/packages.lock.json",
-          "Size": 1093,
-          "Sha256": "a2245c8505ce21975193408f36d10a0181088c55b2a74cc0c5d4bdbdde9591b2"
+          "Size": 1061,
+          "Sha256": "a532080e7373b570e22fd79fbf6bf64e5e18283fc52709c29c051f1557beb10d"
         },
         {
           "Path": "tests/jint-storage/Program.cs",
@@ -450,44 +500,43 @@
         },
         {
           "Path": "tests/manifest.test.cjs",
-          "Size": 2387,
-          "Sha256": "70fbd2a39d863c92bb31e0787425143587e7f0d2d46071f0cc8ad91d46c8aa2c"
+          "Size": 2828,
+          "Sha256": "845cb8943db0fb0480ff5ac881e56e1a4f842f6c5c3c1814cbb52e2e5843abd5"
         },
         {
           "Path": "tsconfig.json",
-          "Size": 653,
-          "Sha256": "3401e11ddb2c554011206975f8f2126fb4be8ec6ef363bbc40f772ce03608ccd"
+          "Size": 621,
+          "Sha256": "1a0a388253edcdc1c86f0bfc071f71fe02ab522c4094d10bfbaf48876d44f51a"
         },
         {
           "Path": "vite.config.ts",
-          "Size": 283,
-          "Sha256": "c1cfc51858fb00c2609da9ae4893be59cf94c28af82dd0284de2b0a50bd189da"
+          "Size": 269,
+          "Sha256": "37d2ebfba794e5d1a4d93c1d1d7d684d74dd7e53c4a298858986eaacb6908cac"
         }
       ],
       "OfficialSourceReadback": {
-        "ApiBase": "https://api.itdos.com",
+        "ApiBase": "https://api.microi.net",
         "OsClient": "iTdos",
         "AppId": "01M3F2GZ388EZWSFX43K6AX6FP",
         "AppKey": "ai-employee-center",
-        "At": "2026-10-09T10:04:03.451Z",
-        "SourceManifestHash": "f662366490a2523c8d05d1e02b707b79c07b86f0fed359bee0775b7f52d10175",
-        "ContextReceiptSha256": "55a541150358c44272c29b7ac2765aa3bf01dd7b85e0cb959ab196fdb8a54195"
+        "At": "2026-12-09T11:53:55.509Z",
+        "SourceManifestHash": "a20882910589b75c4bf3a2decad62eb5ee1e66bb3eaf7ac000fe0ba987df0e16",
+        "ContextReceiptSha256": "7ea74aa9f21d8f399a2a286373bb4fdcc31ea51dff270381c486f582bdd4d007"
       },
       "SourceReleaseLog": {
-        "ReadAt": "2026-10-16T09:58:12.093Z",
-        "ReadProtocol": "microi_list_applications + paged microi_get_application_context(includeContents=true,detail=full) + exact microi_get_application_file(detail=full)",
-        "ApiBase": "https://api.itdos.com",
+        "ReadAt": "2026-12-09T11:53:55.509Z",
+        "ReadProtocol": "microi_get_application_context (manifest and paged text) + microi_get_application_file (full byte readback)",
+        "ApiBase": "https://api.microi.net",
         "OsClient": "iTdos",
         "AppId": "01M3F2GZ388EZWSFX43K6AX6FP",
-        "Version": "v1.1.9",
-        "PrivateSourcePath": "/itdos/ai-app-source-staged/01M3F2GZ388EZWSFX43K6AX6FP/src-da5f02316e2c99ccf5aefdcf654ebe5aae51836ea826c3",
-        "FileCount": 60,
-        "SourceBytes": 593382,
-        "SourceManifestHash": "f0dce4f1c61ee5020b181209e00f0bc9658363358b03490cce90ebc44bdb4482",
-        "ContextSha256": "84c90c20d7da517efc149b11c83aee5e3151933215e9cce85a0cc776d86424ec",
-        "PreviousVersion": "v1.0.0",
-        "PreviousSourceManifestHash": "f662366490a2523c8d05d1e02b707b79c07b86f0fed359bee0775b7f52d10175",
-        "Reason": "Official source advanced to v1.1.9; replace the obsolete v1.0.0 source contract from a complete authoritative byte read, without changing verification assertions."
+        "Version": "v1.2.7",
+        "FileCount": 70,
+        "SourceBytes": 722107,
+        "SourceManifestHash": "a20882910589b75c4bf3a2decad62eb5ee1e66bb3eaf7ac000fe0ba987df0e16",
+        "ContextSha256": "7ea74aa9f21d8f399a2a286373bb4fdcc31ea51dff270381c486f582bdd4d007",
+        "PreviousVersion": "v1.1.9",
+        "PreviousSourceManifestHash": "f0dce4f1c61ee5020b181209e00f0bc9658363358b03490cce90ebc44bdb4482",
+        "Reason": "Refresh the offline canonical source fixture to the active official application and independently verify all source bytes."
       }
     },
     {

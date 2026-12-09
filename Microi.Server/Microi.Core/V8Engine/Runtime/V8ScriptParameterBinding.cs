@@ -61,7 +61,8 @@ namespace Microi.net
                 {
                     // 只在读取时展开子树；读取一个命名参数不应物化同请求中的整批明细。
                     var property = member.Value is JObject or JArray
-                        ? new ProjectedProperty(new ValueSlot(this, member.Value), PropertyFlag.ConfigurableEnumerableWritable)
+                        ? PropertyDescriptor.CreateLazy((Projection: this, Input: member.Value),
+                            static state => state.Projection.ToValue(state.Input))
                         : new PropertyDescriptor(ToValue(member.Value), writable: true, enumerable: true, configurable: true);
                     target.FastSetProperty(member.Name, property);
                 }

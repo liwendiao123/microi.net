@@ -219,13 +219,14 @@ function listPageMethod(name, nextName, deps) {
   const source = readFileSync(new URL('../src/pages/business/list.vue', import.meta.url), 'utf8')
   const start = source.indexOf(`    async ${name}(`)
   const end = source.indexOf(`    ${nextName}(`, start)
+  assert.ok(start >= 0 && end > start, `页面方法边界缺失：${name} → ${nextName}`)
   const method = source.slice(start, end).trim().replace(/^async /, 'async function ').replace(/,\s*$/, '')
   return Function(...Object.keys(deps), `return (${method})`)(...Object.values(deps))
 }
 
 test('卡片授权失效清空旧数据，先前在途响应不能重新填充列表', async () => {
   let completeRows
-  const loadData = listPageMethod('loadData', 'search', {
+  const loadData = listPageMethod('loadData', 'async loadCustomerContractAmounts', {
     // 使用页面真实导入的状态协调策略，避免请求开始前因测试沙箱缺依赖而中断。
     reconcileStatusSelection,
     loadModuleRows: () => new Promise(resolve => { completeRows = resolve })

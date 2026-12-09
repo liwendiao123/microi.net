@@ -1,4 +1,7 @@
+using System.Data;
 using System.Reflection;
+using Dos.ORM;
+using Microsoft.Data.Sqlite;
 using Microi.net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -7,6 +10,149 @@ namespace Microi.Tests.Common;
 
 public sealed class DiyLangBackgroundTaskTests
 {
+    [Theory]
+    [InlineData("NULL", "loctek", true)]
+    [InlineData("0", "loctek", true)]
+    [InlineData("1", "loctek", false)]
+    [InlineData("0", "other", false)]
+    public void ChangedRowsUpdate_RequiresTheCurrentAuthorizedTarget(
+        string currentDeleteState, string currentOwner, bool expected)
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE diy_lang (Id text primary key, IsDeleted int null, Owner text, vi text);
+            INSERT INTO diy_lang VALUES ('row', NULL, 'loctek', 'Số lượng');
+            """;
+        command.ExecuteNonQuery();
+        command.CommandText = "SELECT vi FROM diy_lang WHERE Id='row' AND Owner='loctek' AND (IsDeleted <> 1 OR IsDeleted IS NULL)";
+        Assert.Equal("Số lượng", command.ExecuteScalar());
+        command.CommandText = "UPDATE diy_lang SET IsDeleted=@deleted, Owner=@owner WHERE Id='row'";
+        command.Parameters.AddWithValue("@deleted", currentDeleteState == "NULL" ? DBNull.Value : (object)int.Parse(currentDeleteState));
+        command.Parameters.AddWithValue("@owner", currentOwner);
+        command.ExecuteNonQuery();
+        command.Parameters.Clear();
+
+        var db = new DbSession(new Database(new DiyLangSqliteProvider()));
+        var inner = connection.BeginTransaction();
+        using var transaction = new SqliteDiyLangTransaction(inner, db);
+        command.Transaction = inner;
+        var where = "Id=@id AND Owner=@scope AND " + FormEngineExtend.BuildDiyLangDeleteStatePredicate("IsDeleted");
+        var updateCalls = 0;
+        var affectedRows = FormEngineExtend.ExecuteDiyLangRowUpdate(transaction, "diy_lang", where,
+            sql => sql.AddInParameter("id", DbType.String, 36, "row")
+                .AddInParameter("scope", DbType.String, 36, "loctek"),
+            () =>
+            {
+                updateCalls++;
+                // SQLite counts matching rows. The extra comparison models MySQL changed-row reporting
+                // while the unmodified production lock predicate executes against this real SQL table.
+                return transaction.FromSql($"UPDATE diy_lang SET vi=@vi WHERE {where} AND vi<>@vi")
+                    .AddInParameter("id", DbType.String, 36, "row")
+                    .AddInParameter("scope", DbType.String, 36, "loctek")
+                    .AddInParameter("vi", DbType.String, 60, expected ? "Số lượng" : "Không được ghi")
+                    .ExecuteNonQuery();
+            });
+        Assert.Equal($"SELECT 1 FROM diy_lang WHERE {where} FOR UPDATE", transaction.LockSql);
+        Assert.Equal(expected ? 0 : (int?)null, affectedRows);
+        Assert.Equal(expected ? 1 : 0, updateCalls);
+        command.CommandText = "SELECT vi FROM diy_lang WHERE Id='row'";
+        Assert.Equal("Số lượng", command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void MatchedRowsUpdate_DoesNotProbeOrAcceptANonMatch()
+    {
+        Assert.Equal(1, FormEngineExtend.ExecuteDiyLangRowUpdate(null, "unused", "unused",
+            _ => throw new InvalidOperationException("Unexpected row probe."), () => 1));
+        Assert.Null(FormEngineExtend.ExecuteDiyLangRowUpdate(null, "unused", "unused",
+            _ => throw new InvalidOperationException("Unexpected row probe."), () => 0));
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public void ChangedRowsDetection_UsesTheActiveDriver(bool lightweight, bool changedRows, bool expected)
+    {
+        var connection = $"Server=localhost;Database=fixture;Use Affected Rows={changedRows}";
+        var db = lightweight
+            ? Dos.ORM.MySql.MySqlProvider.CreatePlatformSession(connection)
+            : new DbSession(DatabaseType.MySql, connection);
+        Assert.Equal(expected, FormEngineExtend.UsesDiyLangMySqlChangedRows(db));
+    }
+
+    private sealed class SqliteDiyLangTransaction(SqliteTransaction inner, DbSession db) : DbTrans(inner, db)
+    {
+        internal string? LockSql { get; private set; }
+
+        public override SqlSection FromSql(string sql)
+        {
+            const string lockClause = " FOR UPDATE";
+            if (sql.EndsWith(lockClause, StringComparison.Ordinal))
+            {
+                LockSql = sql;
+                sql = sql[..^lockClause.Length];
+            }
+            return base.FromSql(sql);
+        }
+    }
+
+    private sealed class DiyLangSqliteProvider() : DbProvider("Data Source=:memory:", SqliteFactory.Instance, '"', '"', '@')
+    {
+        public override string RowAutoID => "SELECT last_insert_rowid()";
+        public override bool SupportBatch => true;
+    }
+
+    [Fact]
+    public void LegacyDeleteState_AllowsActiveReadsAndGuardsPrimaryKeyUpdates()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE diy_lang (Id text primary key, IsDeleted int null, vi text);
+            INSERT INTO diy_lang VALUES ('legacy', NULL, ''), ('normal', 0, ''), ('trash', 1, '');
+            """;
+        command.ExecuteNonQuery();
+
+        var active = FormEngineExtend.BuildDiyLangDeleteStatePredicate("A.IsDeleted");
+        command.CommandText = $"SELECT COUNT(*) FROM diy_lang A WHERE {active}";
+        Assert.Equal(2L, command.ExecuteScalar());
+        command.CommandText = "SELECT COUNT(*) FROM diy_lang A WHERE "
+            + FormEngineExtend.BuildDiyLangDeleteStatePredicate("A.IsDeleted", 0);
+        Assert.Equal(2L, command.ExecuteScalar());
+        command.CommandText = "SELECT Id FROM diy_lang A WHERE "
+            + FormEngineExtend.BuildDiyLangDeleteStatePredicate("A.IsDeleted", 1);
+        Assert.Equal("trash", command.ExecuteScalar());
+
+        command.Parameters.AddWithValue("@id", "legacy");
+        command.Parameters.AddWithValue("@translation", "Số lượng");
+        command.CommandText = $"UPDATE diy_lang AS A SET vi=@translation WHERE Id=@id AND {active}";
+        Assert.Equal(1, command.ExecuteNonQuery());
+        // 预读成功后若另一请求软删，带状态保护的同一保存不能再改该行。
+        command.CommandText = "UPDATE diy_lang SET IsDeleted=1 WHERE Id=@id";
+        Assert.Equal(1, command.ExecuteNonQuery());
+        command.Parameters["@translation"].Value = "Không được ghi";
+        command.CommandText = $"UPDATE diy_lang AS A SET vi=@translation WHERE Id=@id AND {active}";
+        Assert.Equal(0, command.ExecuteNonQuery());
+        command.CommandText = "SELECT vi FROM diy_lang WHERE Id=@id";
+        Assert.Equal("Số lượng", command.ExecuteScalar());
+    }
+
+    [Fact]
+    public void NativeDiyLangInsert_UsesExplicitActiveState()
+    {
+        var row = JObject.Parse("""{"Key":"Msg.Test","ZhCN":"测试"}""");
+        var now = new DateTime(2026, 12, 8, 14, 0, 0);
+        FormEngineExtend.PrepareNativeDiyLangInsert(row, now);
+        Assert.Equal("Msg.Test", row.Value<string>("Key"));
+        Assert.Equal(0, row.Value<int>("IsDeleted"));
+        Assert.Equal(now, row.Value<DateTime>("CreateTime"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

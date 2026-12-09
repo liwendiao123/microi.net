@@ -18,7 +18,8 @@ public sealed class TenantFrontendIngress(OpsOptions options, NginxService nginx
     {
         var settings = options.Deployment.TenantFrontendIngress
             ?? throw new OpsException("部署尚未登记 SaaS 前端反代站点。", 503);
-        if (!Regex.IsMatch(request.TenantKey ?? "", @"\A[A-Za-z][A-Za-z0-9_-]{0,49}\z", RegexOptions.CultureInvariant))
+        var tenantKey = request.TenantKey ?? "";
+        if (!Regex.IsMatch(tenantKey, @"\A[A-Za-z][A-Za-z0-9_-]{0,49}\z", RegexOptions.CultureInvariant))
             throw new OpsException("租户标识无效。");
 
         var resource = nginx.Resource(settings.ResourceId);
@@ -29,7 +30,7 @@ public sealed class TenantFrontendIngress(OpsOptions options, NginxService nginx
             return new { state = "Configured", revision = resource.ConfigRevision };
 
         // 针对同一个租户、访问地址和源修订复用任务，丢失响应后重试不会重复修改配置。
-        var operationKey = $"{resource.Id}\0{resource.ConfigRevision}\0{request.TenantKey.ToLowerInvariant()}\0{request.Authority.ToLowerInvariant()}";
+        var operationKey = $"{resource.Id}\0{resource.ConfigRevision}\0{tenantKey.ToLowerInvariant()}\0{request.Authority.ToLowerInvariant()}";
         var requestId = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(operationKey)).AsSpan(0, 16)).ToString("D");
         var task = nginx.Publish(resource.Id,
             new NginxPublishRequest(requestId, resource.Id, resource.ConfigRevision, clone),

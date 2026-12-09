@@ -169,6 +169,7 @@ namespace Microi.net.Api
         [PlatformAdminOnly]
         public async Task<JsonResult> Issue([FromBody] LicenseIssueRequest request)
         {
+            if (!await LicenseIssuerOperations.IsManagementRequestAsync()) return Json(new DosResult(0, null, "仅签发站主租户管理员可签发"));
             // 验证管理员权限（权限检查保留在Controller层）
             var currentUser = await DiyToken.GetCurrentUser();
             if (currentUser == null)
@@ -238,7 +239,7 @@ namespace Microi.net.Api
         /// </summary>
         [HttpGet, HttpPost]
         [PlatformAdminOnly]
-        public async Task<JsonResult> GetManagementState()
+        public async Task<JsonResult> GetManagementState(bool checkIssuer = false)
         {
             var scope = await GetTenantScopeAsync();
             if (scope.Error != null)
@@ -246,7 +247,12 @@ namespace Microi.net.Api
                 return Json(scope.Error);
             }
 
-            return Json(new DosResult(1, BuildManagementState(scope), "获取授权状态成功"));
+            var confirmed = !checkIssuer || await MicroiLicense.ReconcileAsync();
+            var state = BuildManagementState(scope);
+            state["Issuer"] = MicroiLicense.GetLicenseServerUrl();
+            if (checkIssuer) state["IssuerConfirmed"] = confirmed;
+            Response.Headers["Cache-Control"] = "no-store";
+            return Json(new DosResult(1, state, "获取授权状态成功"));
         }
 
         /// <summary>
@@ -264,9 +270,8 @@ namespace Microi.net.Api
 
             try
             {
-                MicroiLicense.Reset();
-                MicroiLicense.Initialize();
-                return Json(new DosResult(1, BuildManagementState(scope), "License已重新验证"));
+                MicroiLicense.Refresh();
+                return Json(new DosResult(1, BuildManagementState(scope), MicroiLicense.GetValidationMessage()));
             }
             catch (Exception ex)
             {
@@ -553,6 +558,41 @@ namespace Microi.net.Api
             };
         }
 
+        [HttpPost, AllowAnonymous, RequestSizeLimit(4096)]
+        public async Task<JsonResult> RuntimeStatus([FromBody] LicenseRuntimeRequest request)
+        {
+            Response.Headers["Cache-Control"] = "no-store";
+            try { return Json(await LicenseIssuerOperations.RuntimeStatusAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString())); }
+            catch { return Json(new DosResult(0,null,"签发服务暂时不能确认授权状态")); }
+        }
+
+        [HttpGet("{**asset}"), AllowAnonymous]
+        public IActionResult IssuerConsole(string asset)
+        {
+            var stream = LicenseIssuerOperations.OpenConsoleAsset(asset);
+            if (stream == null) return NotFound();
+            Response.Headers["Cache-Control"] = "no-cache";
+            Response.Headers["X-Content-Type-Options"] = "nosniff";
+            return File(stream, asset.EndsWith(".js",StringComparison.Ordinal) ? "text/javascript" :
+                asset.EndsWith(".css",StringComparison.Ordinal) ? "text/css" : "text/html; charset=utf-8");
+        }
+
+        [HttpPost, PlatformAdminOnly]
+        public async Task<JsonResult> IssuerOverview([FromBody] LicenseOverviewQuery request)
+        {
+            Response.Headers["Cache-Control"] = "no-store";
+            try { return Json(await LicenseIssuerOperations.OverviewAsync(request)); }
+            catch { return Json(new DosResult(0,null,"读取签发站授权统计失败")); }
+        }
+
+        [HttpPost, PlatformAdminOnly]
+        public async Task<JsonResult> ChangeGrant([FromBody] LicenseChangeRequest request)
+        {
+            Response.Headers["Cache-Control"] = "no-store";
+            try { return Json(await LicenseIssuerOperations.ChangeAsync(request)); }
+            catch { return Json(new DosResult(0,null,"未能确认授权修改结果，请刷新后核对")); }
+        }
+
         /// <summary>
         /// 作废或恢复License（仅超级管理员可操作）
         /// 仅在License服务器（有私钥）上可用
@@ -561,6 +601,7 @@ namespace Microi.net.Api
         [PlatformAdminOnly]
         public async Task<JsonResult> Revoke([FromBody] LicenseRevokeRequest request)
         {
+            if (!await LicenseIssuerOperations.IsManagementRequestAsync()) return Json(new DosResult(0, null, "仅签发站主租户管理员可变更授权"));
             // 验证管理员权限（权限检查保留在Controller层）
             var currentUser = await DiyToken.GetCurrentUser();
             if (currentUser == null)
@@ -589,6 +630,7 @@ namespace Microi.net.Api
         [PlatformAdminOnly]
         public async Task<JsonResult> Approve([FromBody] LicenseCheckRequest request)
         {
+            if (!await LicenseIssuerOperations.IsManagementRequestAsync()) return Json(new DosResult(0, null, "仅签发站主租户管理员可审核"));
             var currentUser = await DiyToken.GetCurrentUser();
             if (currentUser == null)
                 return Json(new DosResult(0, null, "请先登录"));
@@ -616,6 +658,7 @@ namespace Microi.net.Api
         [PlatformAdminOnly]
         public async Task<JsonResult> Reject([FromBody] LicenseRejectRequest request)
         {
+            if (!await LicenseIssuerOperations.IsManagementRequestAsync()) return Json(new DosResult(0, null, "仅签发站主租户管理员可审核"));
             var currentUser = await DiyToken.GetCurrentUser();
             if (currentUser == null)
                 return Json(new DosResult(0, null, "请先登录"));

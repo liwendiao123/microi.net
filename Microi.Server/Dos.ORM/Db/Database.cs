@@ -48,7 +48,6 @@ namespace Dos.ORM
         private static bool MySqlHostCacheAutoRepairEnabled => ConfigHelper.GetRuntimeConfigurationBool("OrmLimits:MySqlHostCacheAutoRepairEnabled", true);
         private static int MySqlHostCacheRepairCooldownSeconds => ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MySqlHostCacheRepairCooldownSeconds", 300);
         private static string MySqlHostCacheRepairConnectionString => null;
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> ConnectionOpenSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
         private static readonly ConcurrentDictionary<string, DateTime> MySqlHostCacheRepairCooldownUntil = new ConcurrentDictionary<string, DateTime>();
 
         // 保存实际建连失败的来源，供宿主区分连接失败与后续查询错误。
@@ -398,11 +397,12 @@ namespace Dos.ORM
             }
         }
 
-        private SemaphoreSlim GetConnectionOpenSemaphore(string guardKey, PoolRuntime runtime)
+        private static SemaphoreSlim GetConnectionOpenSemaphore(PoolRuntime runtime)
         {
             // 未单独配置建连并发时，MySQL 跟随真实池容量；显式 SaaS 限值只约束 Open 阶段。
             var limit = ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", runtime.Admission?.Limit ?? 64);
-            return ConnectionOpenSemaphores.GetOrAdd($"{guardKey}:limit:{limit}", _ => new SemaphoreSlim(limit, limit));
+            // 池身份已用于选择 runtime。按额度复用同一槽位组，额度恢复时仍与正在归还的连接使用同一组。
+            return runtime.OpenSlots.GetOrAdd(limit, static capacity => new SemaphoreSlim(capacity, capacity));
         }
 
         private static TimeSpan RemainingOpenWait(Stopwatch stopwatch, TimeSpan wait)
@@ -434,7 +434,7 @@ namespace Dos.ORM
             runtime.Circuit.CheckAvailable(DateTime.UtcNow);
             var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
             var stopwatch = Stopwatch.StartNew();
-            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var semaphore = GetConnectionOpenSemaphore(runtime);
             var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
             var ownsSlot = false;
             var opened = false;
@@ -505,7 +505,7 @@ namespace Dos.ORM
             runtime.Circuit.CheckAvailable(DateTime.UtcNow);
             var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
             var stopwatch = Stopwatch.StartNew();
-            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var semaphore = GetConnectionOpenSemaphore(runtime);
             var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
             var ownsSlot = false;
             var opened = false;
@@ -626,7 +626,7 @@ namespace Dos.ORM
                 return 0;
             }
             WriteLog(command);
-            return await DdlExecutionObservation.ExecuteAsync(command, () => command.ExecuteNonQueryAsync()).ConfigureAwait(false);
+            return await DdlExecutionObservation.ExecuteAsync(command).ConfigureAwait(false);
         }
 
         private async Task<DbDataReader> DoExecuteReaderAsync(DbCommand command, CommandBehavior cmdBehavior)
@@ -880,10 +880,7 @@ namespace Dos.ORM
         /// <summary>
         /// 异步创建并打开连接
         /// </summary>
-        public async Task<DbConnection> CreateConnectionAsync()
-        {
-            return await CreateConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-        }
+        public Task<DbConnection> CreateConnectionAsync() => CreateConnectionAsync(CancellationToken.None);
 
         public async Task<DbConnection> CreateConnectionAsync(CancellationToken cancellationToken)
         {

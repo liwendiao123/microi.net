@@ -64,6 +64,7 @@ namespace Dos.ORM
             internal readonly object Gate = new object();
             internal readonly DatabaseConnectionCircuit Circuit = new DatabaseConnectionCircuit();
             internal readonly DatabaseConnectionAdmission Admission;
+            internal readonly ConcurrentDictionary<int, SemaphoreSlim> OpenSlots = new ConcurrentDictionary<int, SemaphoreSlim>();
             internal int Opening;
             internal int OpenedByOrm;
             internal long PressureFailures;

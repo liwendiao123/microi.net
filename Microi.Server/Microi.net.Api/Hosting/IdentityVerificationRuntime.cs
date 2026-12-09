@@ -205,7 +205,8 @@ namespace Microi.net.Api
                 }
             }
             catch { }
-            var externalProviders = ExternalLoginProviderCatalog.Resolve(osClient)
+            var externalProviders = ExternalLoginProviderCatalog.Resolve(
+                    osClient, out var externalLoginEnabled, includeDisabledByTenant: true)
                 .OrderBy(item => item.Sort)
                 .Select(item => new
                 {
@@ -214,14 +215,15 @@ namespace Microi.net.Api
                     item.Description,
                     item.Kind,
                     item.Icon,
-                    item.Enabled,
-                    Configured = item.Configured,
-                    Available = item.Configured
+                    Enabled = externalLoginEnabled && item.Enabled,
+                    Configured = externalLoginEnabled && item.Configured,
+                    Available = externalLoginEnabled && item.Configured
                 })
                 .ToArray();
             return Json(new DosResult(1, new
             {
                 Enabled = options.Enabled,
+                ExternalLoginEnabled = externalLoginEnabled,
                 PasskeyEnabled = options.Enabled && options.PasskeyEnabled,
                 TotpEnabled = options.Enabled && options.TotpEnabled,
                 FaceEnabled = options.Enabled && options.FaceEnabled && !options.FaceApiBase.DosIsNullOrWhiteSpace(),

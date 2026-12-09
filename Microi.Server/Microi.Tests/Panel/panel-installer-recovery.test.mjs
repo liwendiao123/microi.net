@@ -12,6 +12,8 @@ assert(bash,'Bash is required');
 const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
 const shellPath=path=>path.replaceAll('\\','/');
 function fn(name){const value=source.match(new RegExp('^'+name+'\\(\\)\\{[\\s\\S]*?^\\}','m'))?.[0];assert(value,'Missing '+name);return value;}
+// 与真实入口使用相同的服务、标签和挂载配置，保留只拒绝非安装器格式的断言。
+const installerDefaults=source.split('\n').filter(line=>/^PANEL_(?:SERVICE|AUTH_BIND|DISK_BIND|OPERATION_LABEL)=/.test(line)).join('\n');
 function fixture(action){
  const parent=join(root,'.tmp');mkdirSync(parent,{recursive:true});
  const directory=mkdtempSync(join(parent,'panel-installer-recovery-'));
@@ -21,7 +23,7 @@ function fixture(action){
  }
 }
 // 通过 stdin 传递多函数夹具，避免 Windows argv 长度/引号扩展截断脚本末尾的实际断言动作。
-function run(script){return spawnSync(bash,['-s'],{input:'set -Eeuo pipefail\nfail(){ echo "$*" >&2; exit 1; }\n'+script,encoding:'utf8',windowsHide:true,timeout:20000});}
+function run(script){return spawnSync(bash,['-s'],{input:`set -Eeuo pipefail\n${installerDefaults}\nfail(){ echo "$*" >&2; exit 1; }\n${script}`,encoding:'utf8',windowsHide:true,timeout:20000});}
 const image='sha256:'+'a'.repeat(64), nextImage='sha256:'+'b'.repeat(64), operation='01234567-89ab-cdef-0123-456789abcdef';
 const legacy=`services:\n  microi-panel:\n    image: ${image}\n`;
 const modern=legacy+`    labels:\n      io.microi.panel.installer-operation: "${operation}"\n    volumes:\n      - /run/microi-auth-guard:/run/microi-auth-guard:ro\n`;

@@ -14,8 +14,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -57,8 +57,13 @@ namespace Microi.net
             0,
             4096);
         private static readonly ConcurrentDictionary<string, SemaphoreSlim> V8ExecutionGates = new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConcurrentDictionary<string, Prepared<Script>> PreparedScriptCache = new ConcurrentDictionary<string, Prepared<Script>>(StringComparer.Ordinal);
-        private static readonly ConcurrentQueue<string> PreparedScriptCacheOrder = new ConcurrentQueue<string>();
+        private static readonly string[] TenantExecutionLimitFields = { "PressV8ExecMax", "PressureV8TenantMaxConcurrentExecutions" };
+        private static readonly string[] KeyExecutionLimitFields = { "PressV8KeyExecMax", "PressureV8KeyMaxConcurrentExecutions" };
+        private const int MaxInlinePreparedScriptKeyLength = 8192;
+        private static readonly ConcurrentDictionary<ScriptCacheKey, PreparedV8Script> PreparedScriptCache = new();
+        private static readonly ConcurrentQueue<ScriptCacheKey> PreparedScriptCacheOrder = new();
+        private readonly record struct ScriptCacheKey(string Value, bool Executable, bool IsDigest);
+        private readonly record struct PreparedV8Script(Prepared<Script> Script, int LineOffset);
         private static readonly Regex AwaitKeywordRegex = new Regex(@"\bawait\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -218,41 +223,49 @@ namespace Microi.net
         {
             var lease = new V8ExecutionLease();
             var cancellationToken = param?.ExternalCancellationToken ?? CancellationToken.None;
-            if (!isNestedExecution
-                && !await lease.TryAcquire("v8:global", MaxConcurrentV8Executions, V8ExecutionWaitMilliseconds, cancellationToken))
+            var ready = false;
+            try
             {
-                return null;
+                if (!isNestedExecution
+                    && !await lease.TryAcquire("v8:global", MaxConcurrentV8Executions, V8ExecutionWaitMilliseconds, cancellationToken))
+                {
+                    return null;
+                }
+
+                var osClient = string.IsNullOrWhiteSpace(param?.OsClient) ? "__unknown__" : param.OsClient.Trim();
+                var tenantMaxConcurrent = ReadTenantLimit(osClient, TenantMaxConcurrentV8Executions, TenantExecutionLimitFields);
+                var keyMaxConcurrent = ReadTenantLimit(osClient, KeyMaxConcurrentV8Executions, KeyExecutionLimitFields);
+
+                if (!isNestedExecution
+                    && !await lease.TryAcquire($"v8:tenant:{osClient}", tenantMaxConcurrent, V8ExecutionWaitMilliseconds, cancellationToken))
+                {
+                    return null;
+                }
+
+                var key = !string.IsNullOrWhiteSpace(param?.ApiEngineKey)
+                    ? param.ApiEngineKey.Trim()
+                    : (!string.IsNullOrWhiteSpace(param?.EventName) ? param.EventName.Trim() : "");
+                var isReentrantKey = isNestedExecution && MicroiV8ExecutionScope.ContainsEngineKey(osClient, key);
+                if (!string.IsNullOrWhiteSpace(key)
+                    && !isReentrantKey
+                    && !await lease.TryAcquire($"v8:key:{osClient}:{key}", keyMaxConcurrent, V8ExecutionWaitMilliseconds, cancellationToken))
+                {
+                    return null;
+                }
+
+                ready = true;
+                return lease;
             }
-
-            var osClient = string.IsNullOrWhiteSpace(param?.OsClient) ? "__unknown__" : param.OsClient.Trim();
-            var tenantMaxConcurrent = ReadTenantLimit(osClient, TenantMaxConcurrentV8Executions, "PressV8ExecMax", "PressureV8TenantMaxConcurrentExecutions");
-            var keyMaxConcurrent = ReadTenantLimit(osClient, KeyMaxConcurrentV8Executions, "PressV8KeyExecMax", "PressureV8KeyMaxConcurrentExecutions");
-
-            if (!isNestedExecution
-                && !await lease.TryAcquire($"v8:tenant:{osClient}", tenantMaxConcurrent, V8ExecutionWaitMilliseconds, cancellationToken))
+            finally
             {
-                lease.Dispose();
-                return null;
+                // 等租户或接口配额时，请求取消也需要归还已经占用的上层槽位。
+                if (!ready) lease.Dispose();
             }
-
-            var key = !string.IsNullOrWhiteSpace(param?.ApiEngineKey)
-                ? param.ApiEngineKey.Trim()
-                : (!string.IsNullOrWhiteSpace(param?.EventName) ? param.EventName.Trim() : "");
-            var isReentrantKey = isNestedExecution && MicroiV8ExecutionScope.ContainsEngineKey(osClient, key);
-            if (!string.IsNullOrWhiteSpace(key)
-                && !isReentrantKey
-                && !await lease.TryAcquire($"v8:key:{osClient}:{key}", keyMaxConcurrent, V8ExecutionWaitMilliseconds, cancellationToken))
-            {
-                lease.Dispose();
-                return null;
-            }
-
-            return lease;
         }
 
         private sealed class V8ExecutionLease : IDisposable
         {
-            private readonly List<SemaphoreSlim> _acquired = new List<SemaphoreSlim>();
+            private readonly List<SemaphoreSlim> _acquired = new List<SemaphoreSlim>(3);
 
             public async Task<bool> TryAcquire(string key, int limit, int waitMilliseconds, CancellationToken cancellationToken)
             {
@@ -261,7 +274,8 @@ namespace Microi.net
                     return true;
                 }
 
-                var gate = V8ExecutionGates.GetOrAdd($"{key}:limit:{limit}", _ => new SemaphoreSlim(limit, limit));
+                var gate = V8ExecutionGates.GetOrAdd($"{key}:limit:{limit}",
+                    static (_, capacity) => new SemaphoreSlim(capacity, capacity), limit);
                 if (!await gate.WaitAsync(TimeSpan.FromMilliseconds(waitMilliseconds), cancellationToken).ConfigureAwait(false))
                 {
                     return false;
@@ -304,6 +318,8 @@ namespace Microi.net
                     || value?.GetType().FullName == "Microi.net.Api.V8McpAuthorizationFilter";
             }
         }
+        private static readonly DdlDiagnosticsObjectConverter DdlDiagnosticsConverter = new();
+        private static readonly V8ExternalDatabaseDiagnostics.TaskRejectionConverter TaskRejectionConverter = new();
 
         #endregion
 
@@ -372,8 +388,8 @@ namespace Microi.net
                 // 阻止 V8 脚本通过 System.IO / System.Diagnostics.Process / System.Reflection
                 // 等危险命名空间访问宿主机能力（防 RCE / 沙箱逃逸）。
                 options.SetTypeResolver(_safeTypeResolver);
-                options.AddObjectConverter(new DdlDiagnosticsObjectConverter());
-                options.AddObjectConverter(new V8ExternalDatabaseDiagnostics.TaskRejectionConverter());
+                options.AddObjectConverter(DdlDiagnosticsConverter);
+                options.AddObjectConverter(TaskRejectionConverter);
 
                 // 2026-05-01 安全加固：禁止 GetType()、Activator、反射相关 API，
                 // 防止用户脚本通过 obj.GetType().Assembly.GetTypes() 绕过黑名单。
@@ -492,37 +508,38 @@ namespace Microi.net
 
         #region Run方法（性能优化版本）
 
-        private static Prepared<Script> GetPreparedScript(string code)
+        private static PreparedV8Script GetPreparedScript(string code, bool executable)
         {
             code ??= string.Empty;
             var cacheSize = PreparedScriptCacheSize;
             if (cacheSize <= 0)
             {
-                return Engine.PrepareScript(code, V8ExternalDatabaseDiagnostics.ScriptSource);
+                return PrepareScript(code, executable);
             }
 
-            string hash;
-            using (var sha256 = SHA256.Create())
-            {
-                hash = BitConverter.ToString(sha256.ComputeHash(Encoding.UTF8.GetBytes(code))).Replace("-", string.Empty);
-            }
-            if (PreparedScriptCache.TryGetValue(hash, out var cached))
+            // 热路径直接查找短源码。长脚本仍以摘要作为键，限制缓存为键额外保留的文本量。
+            var isDigest = code.Length > MaxInlinePreparedScriptKeyLength;
+            var key = new ScriptCacheKey(
+                isDigest ? Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(code.AsSpan()))) : code,
+                executable, isDigest);
+            if (PreparedScriptCache.TryGetValue(key, out var cached))
             {
                 return cached;
             }
 
-            // Prepared<Script> 由 Jint 官方保证可跨 Engine、跨线程复用。
-            var prepared = Engine.PrepareScript(code, V8ExternalDatabaseDiagnostics.ScriptSource);
-            if (!PreparedScriptCache.TryAdd(hash, prepared))
+            // 只缓存 Prepared AST 和行偏移。顶层 await 后续直接命中，
+            // 全局同步脚本使用独立键，保留它原有的解析规则。
+            var prepared = PrepareScript(code, executable);
+            if (!PreparedScriptCache.TryAdd(key, prepared))
             {
-                return PreparedScriptCache[hash];
+                return prepared;
             }
 
-            PreparedScriptCacheOrder.Enqueue(hash);
+            PreparedScriptCacheOrder.Enqueue(key);
             while (PreparedScriptCache.Count > cacheSize
-                   && PreparedScriptCacheOrder.TryDequeue(out var oldestHash))
+                   && PreparedScriptCacheOrder.TryDequeue(out var oldest))
             {
-                PreparedScriptCache.TryRemove(oldestHash, out _);
+                PreparedScriptCache.TryRemove(oldest, out _);
             }
             return prepared;
         }
@@ -530,20 +547,26 @@ namespace Microi.net
         internal static Prepared<Script> PrepareExecutableScript(string code)
             => PrepareExecutableScript(code, out _);
 
-        internal static Prepared<Script> PrepareExecutableScript(string code, out int lineOffset)
+        private static PreparedV8Script PrepareScript(string code, bool executable)
         {
-            lineOffset = 0;
             try
             {
-                return GetPreparedScript(code);
+                return new PreparedV8Script(Engine.PrepareScript(code, V8ExternalDatabaseDiagnostics.ScriptSource), 0);
             }
-            catch (ScriptPreparationException) when (AwaitKeywordRegex.IsMatch(code ?? string.Empty))
+            catch (ScriptPreparationException) when (executable && AwaitKeywordRegex.IsMatch(code))
             {
                 // 顶层 await 不是普通 Script 语法；仅在原脚本无法解析且确实含 await 时包装，
                 // 避免旧版仅靠 Contains("async ") 导致注释/字符串误判。
-                lineOffset = 1;
-                return GetPreparedScript(string.Concat("(async function() {\n", code, "\n})()"));
+                var wrapped = string.Concat("(async function() {\n", code, "\n})()");
+                return new PreparedV8Script(Engine.PrepareScript(wrapped, V8ExternalDatabaseDiagnostics.ScriptSource), 1);
             }
+        }
+
+        internal static Prepared<Script> PrepareExecutableScript(string code, out int lineOffset)
+        {
+            var prepared = GetPreparedScript(code, executable: true);
+            lineOffset = prepared.LineOffset;
+            return prepared.Script;
         }
 
         private static void ApplySyncEvaluationResult(V8EngineParam param, JsValue engineResult)
@@ -886,7 +909,7 @@ namespace Microi.net
                 // 同步执行路径
                 if (param.SyncRun == true)
                 {
-                    var prepared = GetPreparedScript(param.V8Code);
+                    var prepared = GetPreparedScript(param.V8Code, executable: false).Script;
                     executingScript = prepared.Program;
                     var engineResult = engine.Evaluate(prepared);
                     if (param.V8Code.Contains("return "))

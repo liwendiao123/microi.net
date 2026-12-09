@@ -752,7 +752,7 @@ export default {
                 return;
             }
 
-            self.writeLicenseContent(self.checkResult.LicenseContent, "已签发的 License");
+            self.writeLicenseContent(self.checkResult.LicenseContent);
         },
 
         async uploadLicenseFile(event) {
@@ -764,18 +764,18 @@ export default {
                 const fileName = this.isCsWork && /^microi\.net\.lic(?:ense)?$/i.test(file.name) ? this.licenseFileName : file.name;
                 await this.writeLicenseContent(content, fileName);
             } catch (error) {
-                ElMessage.error(error.message || "读取 License 文件失败");
+                ElMessage.error(this.formatLicenseMessage(error.message) || "读取 License 文件失败");
             } finally {
                 input.value = "";
             }
         },
 
-        async writeLicenseContent(content, fileName) {
+        async writeLicenseContent(content) {
             const self = this;
             if (self.deploying || !self.ensureMainTenant()) return;
             try {
                 await ElMessageBox.confirm(
-                `即将把「${fileName}」部署到当前服务器（HID：${self.hid}），替换现有授权并自动验证。确定继续？`,
+                `即将把授权文件部署到当前服务器（HID：${self.hid}），替换现有授权并自动验证。确定继续？`,
                 "部署确认",
                 { type: "info", confirmButtonText: "确定部署", cancelButtonText: "取消" }
                 );
@@ -794,7 +794,7 @@ export default {
                 self.loadVerify(() => self.loadLicenseServers());
             } catch (error) {
                 if (error !== "cancel" && error !== "close") {
-                    ElMessage.error(error.message || "部署失败，请刷新授权状态核对结果");
+                    ElMessage.error(self.formatLicenseMessage(error.message) || "部署失败，请刷新授权状态核对结果");
                     self.loadVerify();
                 }
             } finally {

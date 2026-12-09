@@ -14,7 +14,9 @@ public sealed class HostDiskMaintenanceClient : IDisposable
         ConnectCallback = async (_, ct) =>
         {
             var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-            try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(SocketPath), ct); return new NetworkStream(socket, true); }
+            var socketPath = Environment.GetEnvironmentVariable("PowerBy") == "cswork"
+                ? "/run/cswork-disk-guard/control.sock" : SocketPath;
+            try { await socket.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), ct); return new NetworkStream(socket, true); }
             catch { socket.Dispose(); throw; }
         }, UseProxy = false, AllowAutoRedirect = false
     }) { }
