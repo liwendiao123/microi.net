@@ -23,6 +23,7 @@
             :FormData="FormData"
             :FormMode="FormMode"
             :LoadMode="LoadMode"
+            v-bind="microAppFormContext"
             :ReadonlyFields="ReadonlyFields"
             :FieldReadonly="FieldReadonly"
             :ApiReplace="ApiReplace"
@@ -102,6 +103,18 @@ const props = defineProps({
         type: String,
         default: ""
     },
+    SysMenuId: {
+        type: String,
+        default: ""
+    },
+    DiyTableModel: {
+        type: Object,
+        default: null
+    },
+    TableChildAuth: {
+        type: Object,
+        default: null
+    },
     FormDiyTableModel: {
         type: Object,
         default: () => ({})
@@ -171,6 +184,17 @@ const renderSourceType = computed(() => {
         Path: props.field?.Config?.DevComponentPath
     });
 });
+const microAppFormContext = computed(() => renderSourceType.value === "microservice" ? {
+    componentResolutionContext: {
+        sysMenuId: props.SysMenuId,
+        tableId: props.TableId || props.DiyTableModel?.Id || props.field.TableId,
+        fieldId: props.field.Id,
+        recordId: props.TableRowId,
+        formMode: props.FormMode,
+        loadMode: props.LoadMode,
+        tableChildAuth: props.TableChildAuth
+    }
+} : {});
 
 // 配置弹窗相关
 const configDialogVisible = ref(false);
