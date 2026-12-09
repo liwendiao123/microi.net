@@ -8,20 +8,20 @@ const product = authorizationFields.find(field => field.Name === 'LicenseProduct
 const expiry = authorizationFields.find(field => field.Name === 'LicenseExpirationDate');
 const saasTable = saasPackage.DiyTables.find(table => table.Name === 'sys_osclients');
 
-test('子租户版本可清空，表单提示清楚说明开源版及付费到期时间', () => {
+test('授权表单区分默认继承、显式开源版与付费期限', () => {
   assert.equal(product.NotEmpty, 0);
-  assert.equal(product.Placeholder, '可留空');
-  assert.match(product.Description, /空版本按开源版运行/);
-  assert.deepEqual(JSON.parse(product.Data).map(option => option.Key), ['Personal', 'Enterprise']);
+  assert.equal(product.Placeholder, '留空继承主授权');
+  assert.match(product.Description, /留空继承主租户/);
+  assert.deepEqual(JSON.parse(product.Data).map(option => option.Key), ['Personal', 'Enterprise', 'OpenSource']);
   assert.equal(JSON.parse(product.Config).SelectSaveField, 'Key');
   assert.equal(expiry.NotEmpty, 0);
-  assert.match(expiry.Description, /开源版无需填写/);
+  assert.match(expiry.Description, /继承或选择开源版时留空/);
 });
 
-test('清除子租户版本时同时清除到期时间', () => {
+test('恢复继承或显式选择开源版时同时清除到期时间', () => {
   assert.ok(product.V8Code?.trim());
   const onChange = new Function('V8', product.V8Code);
-  for (const value of ['', null, undefined, { Key: '' }]) {
+  for (const value of ['', null, undefined, { Key: '' }, 'OpenSource', { Key: 'OpenSource' }]) {
     const changes = [];
     onChange({ LoadMode: 'View', ThisValue: value, FormSet: (...change) => changes.push(change) });
     assert.deepEqual(changes, [['LicenseExpirationDate', '']]);

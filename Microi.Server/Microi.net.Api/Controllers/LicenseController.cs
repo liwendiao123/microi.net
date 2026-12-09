@@ -449,7 +449,9 @@ namespace Microi.net.Api
 
         private JObject BuildManagementState(LicenseTenantScope scope)
         {
-            var data = JObject.FromObject(LicenseService.Verify());
+            // 兼容入口使用已经通过 DiyToken 核验的租户，避免授权和在线 AI 分别采用请求参数与会话。
+            using var tenant = V8TenantContext.Enter(scope.CurrentOsClient);
+            var data = MicroiEngine.GetService<IPlatformLicenseReader>().ReadVerification();
             var licenseInfo = MicroiLicense.GetLicenseInfo();
             var aiLicense = _microiAi.GetOnlineAiLicenseState();
 

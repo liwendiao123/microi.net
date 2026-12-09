@@ -34,7 +34,7 @@
                     class="readonly-alert"
                 >
                     <template #title>{{ isMainTenant ? '授权管理处于只读模式' : '当前为子租户，授权管理处于只读模式' }}</template>
-                    当前租户 {{ currentOsClient }} 可查看本服务器的授权状态。申请、重新验证和部署授权由主租户管理员操作。
+                    当前租户 {{ currentOsClient }} 可查看生效的授权状态。申请、重新验证和部署授权由主租户管理员操作。
                 </el-alert>
 
                 <!-- ========== 已授权状态 ========== -->
@@ -79,8 +79,11 @@
                             <el-tag type="info" effect="dark" size="large">开源版 OpenSource</el-tag>
                         </div>
                         <p class="status-hint">
-                            当前服务器未检测到有效的License授权，AI相关高级功能受限。
+                            {{ isMainTenant ? '当前服务器没有生效的 License 授权。' : '当前租户按开源版运行。' }}
                             {{ canManageLicense ? '请提交授权申请或部署已签发的 License 文件。' : '请联系主租户管理员处理授权。' }}
+                        </p>
+                        <p v-if="!isMainTenant && licenseInfo.ExpirationDate" class="status-hint">
+                            本租户授权到期时间 {{ formatLicenseExpiration(licenseInfo.ExpirationDate) }}
                         </p>
                     </el-card>
 

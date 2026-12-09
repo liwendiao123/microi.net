@@ -1,4 +1,8 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
 using Microi.License;
+using Microi.net;
 using Newtonsoft.Json.Linq;
 
 namespace Dos.Common.Tests;
@@ -43,21 +47,43 @@ public class TenantLicensePolicyTests
 
     private static readonly DateTime Now = new(2026, 9, 26, 0, 0, 0, DateTimeKind.Utc);
     [Fact]
-    public void MissingChildAuthorizationStaysOpenSourceAndIsNotCopiedFromParent()
+    public void MissingChildAuthorizationInheritsAtRuntimeWithoutCopyingConfiguration()
     {
         Assert.False(Microi.net.TenantConfigurationSecurity.ShouldCopyFromMain("LicenseProductType"));
         Assert.False(Microi.net.TenantConfigurationSecurity.ShouldCopyFromMain("LicenseExpirationDate"));
-        Assert.Equal("OpenSource", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), null, true, Now)["ProductType"]);
-        Assert.Equal("Enterprise", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), null, false, Now)["ProductType"]);
+        var end = Now.AddYears(10);
+        var main = TenantLicensePolicy.Resolve("Enterprise", end, null, false, Now);
+        foreach (var child in new JObject?[] { null, new JObject() })
+        {
+            var value = TenantLicensePolicy.Resolve("Enterprise", end, child, true, Now);
+            Assert.Equal(main, value);
+            Assert.Equal("Enterprise", value.Value<string>("ProductType"));
+            Assert.Equal(end.ToString("o"), value.Value<string>("LicenseExpirationDate"));
+            Assert.False(value.Value<bool>("HasTenantOverride"));
+        }
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" \t ")]
+    public void BlankEditionInheritsEvenWithALeftoverExpiry(string? product)
+    {
+        var parentEnd = Now.AddYears(10);
+        var child = new JObject { ["LicenseProductType"] = product, ["LicenseExpirationDate"] = Now.AddDays(-5).ToString("o") };
+        var value = TenantLicensePolicy.Resolve("Enterprise", parentEnd, child, true, Now);
+
+        Assert.Equal("Enterprise", value.Value<string>("ProductType"));
+        Assert.Equal(parentEnd.ToString("o"), value.Value<string>("LicenseExpirationDate"));
+        Assert.False(value.Value<bool>("HasTenantOverride"));
+        Assert.Null(value.Value<string>("TenantLicenseExpirationDate"));
+        Assert.Null(value.Value<string>("TenantProductType"));
+    }
+
+    [Theory]
     [InlineData("OpenSource")]
     [InlineData(" opensource ")]
-    public void ChildWithoutAPaidEditionHasNoEffectiveExpiry(string product)
+    public void ExplicitOpenSourceOverridesTheParentAndHasNoEffectiveExpiry(string product)
     {
         var parentEnd = Now.AddYears(10);
         var child = new JObject { ["LicenseProductType"] = product, ["LicenseExpirationDate"] = Now.AddDays(5).ToString("o") };
@@ -67,6 +93,7 @@ public class TenantLicensePolicyTests
         Assert.Null(value.Value<string>("LicenseExpirationDate"));
         Assert.Null(value.Value<string>("TenantLicenseExpirationDate"));
         Assert.Equal(parentEnd.ToString("o"), value.Value<string>("SystemLicenseExpirationDate"));
+        Assert.True(value.Value<bool>("HasTenantOverride"));
     }
 
     [Theory]
@@ -75,7 +102,7 @@ public class TenantLicensePolicyTests
     [InlineData(" \t ")]
     [InlineData("OpenSource")]
     [InlineData(" opensource ")]
-    public void OpenSourceCanBeSavedWithoutAParentLicenseOrExpiry(string product)
+    public void InheritanceAndExplicitOpenSourceCanBeSavedWithoutAnExpiry(string? product)
     {
         Assert.Null(TenantLicensePolicy.Validate("OpenSource", null, product, null, Now));
         Assert.Null(TenantLicensePolicy.Validate("Enterprise", Now.AddDays(10), product, "", Now));
@@ -104,6 +131,95 @@ public class TenantLicensePolicyTests
         Assert.Equal("OpenSource", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), child, true, Now)["ProductType"]);
         child["LicenseExpirationDate"] = "bad";
         Assert.Equal("OpenSource", TenantLicensePolicy.Resolve("Enterprise", Now.AddYears(10), child, true, Now)["ProductType"]);
+    }
+
+    [Fact]
+    public void ChildEnterpriseTrialUsesItsOwnTermAndExpiresWithoutRevertingToParent()
+    {
+        var parentEnd = Now.AddYears(10);
+        var trialEnd = Now.AddDays(30);
+        var child = new JObject { ["LicenseProductType"] = "Enterprise", ["LicenseExpirationDate"] = trialEnd.ToString("o") };
+
+        var active = TenantLicensePolicy.Resolve("Enterprise", parentEnd, child, true, Now);
+        Assert.True(active.Value<bool>("HasTenantOverride"));
+        Assert.Equal("Enterprise", active.Value<string>("ProductType"));
+        Assert.Equal(trialEnd.ToString("o"), active.Value<string>("LicenseExpirationDate"));
+        var expired = TenantLicensePolicy.Resolve("Enterprise", parentEnd, child, true, trialEnd);
+        Assert.Equal("OpenSource", expired.Value<string>("ProductType"));
+        Assert.Equal(trialEnd.ToString("o"), expired.Value<string>("LicenseExpirationDate"));
+    }
+
+    [Theory]
+    [InlineData("OpenSource", 30)]
+    [InlineData("Enterprise", -1)]
+    [InlineData("Enterprise", 0)]
+    [InlineData("Enterprise", null)]
+    public void InheritanceAndTenantTrialRequireAValidParent(string edition, int? remainingDays)
+    {
+        var child = new JObject { ["LicenseProductType"] = "Enterprise", ["LicenseExpirationDate"] = Now.AddDays(10).ToString("o") };
+        var end = remainingDays.HasValue ? Now.AddDays(remainingDays.Value) : (DateTime?)null;
+
+        Assert.Equal("OpenSource", TenantLicensePolicy.Resolve(edition, end, new JObject(), true, Now).Value<string>("ProductType"));
+        Assert.Equal("OpenSource", TenantLicensePolicy.Resolve(edition, end, child, true, Now).Value<string>("ProductType"));
+    }
+
+    [Fact]
+    public void LicensePageEditionBadgeAndOnlineAiUseTheCurrentChildGrant()
+    {
+        const string tenant = "license-policy-fixture-child";
+        var mainEnd = DateTime.UtcNow.AddDays(90);
+        var trialEnd = mainEnd.AddDays(-30);
+        var expiredEnd = DateTime.UtcNow.AddDays(-1);
+        var row = new JObject();
+        var db = new Dos.ORM.DbSession(Dos.ORM.DatabaseType.MySql, "Server=127.0.0.1;Database=license_fixture");
+        var client = new OsClientSecret { OsClient = tenant, OsClientModel = row, Db = db, DbRead = db };
+        var signed = new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = mainEnd };
+        var runtime = new Dictionary<string, object>
+        {
+            ["_initialized"] = true,
+            ["_licenseInfo"] = signed,
+            ["_productType"] = "Enterprise",
+            ["_confirmedUntil"] = mainEnd.Ticks,
+            ["_confirmedAtTimestamp"] = Stopwatch.GetTimestamp()
+        };
+        // 只注入组件测试的已验签运行态和租户快照。该路径不连接数据库，也不调用签发站。
+        var flags = BindingFlags.Static | BindingFlags.NonPublic;
+        var fields = runtime.Select(pair => (Field: typeof(MicroiLicense).GetField(pair.Key, flags), pair.Value))
+            .Where(entry => entry.Field != null)
+            .Select(entry => (Field: entry.Field!, Before: entry.Field!.GetValue(null), entry.Value))
+            .ToArray();
+        Assert.True(OsClientExtend.ClientList.TryAdd(tenant, client));
+        try
+        {
+            foreach (var entry in fields) entry.Field.SetValue(null, entry.Value);
+            using var scope = V8TenantContext.Enter(tenant, "license-policy-tests");
+            var reader = new PlatformLicenseReader();
+            var editionProvider = new PlatformProductEditionProvider();
+            var ai = new MicroiFeatureLicense();
+            foreach (var sample in new[]
+            {
+                (Edition: "", End: mainEnd, Product: "Enterprise", Label: "企业版", Licensed: true),
+                (Edition: "Enterprise", End: trialEnd, Product: "Enterprise", Label: "企业版", Licensed: true),
+                (Edition: "Enterprise", End: expiredEnd, Product: "OpenSource", Label: "开源版", Licensed: false)
+            })
+            {
+                row["LicenseProductType"] = sample.Edition;
+                row["LicenseExpirationDate"] = sample.End.ToString("o");
+                var state = reader.ReadVerification();
+                Assert.Equal(sample.Product, state.Value<string>("ProductType"));
+                Assert.Equal(sample.End.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), state.Value<string>("ExpirationDate"));
+                Assert.Equal(sample.Licensed, state.Value<bool>("IsLicensed"));
+                Assert.Equal(sample.Label, editionProvider.GetProductEdition());
+                var aiState = ai.GetOnlineAiLicenseState();
+                Assert.Equal(sample.Product, aiState.ProductType);
+                Assert.Equal(sample.Licensed, aiState.IsLicensed);
+            }
+        }
+        finally
+        {
+            foreach (var entry in fields) entry.Field.SetValue(null, entry.Before);
+            OsClientExtend.ClientList.TryRemove(tenant, out _);
+        }
     }
     [Theory]
     [InlineData("Enterprise", "Personal", 5, true)]

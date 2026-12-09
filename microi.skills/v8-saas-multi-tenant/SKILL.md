@@ -443,7 +443,8 @@ SELECT * FROM Contact WHERE OwnerId = $CurrentUser.Id$ AND Spouse = $CurrentUser
 ## 检查清单
 
 - SaaS 引擎 `v8.8.73` 起，主租户任一分区的配置表单隐藏「租户授权」页签。保存前从请求中移除 `LicenseProductType` 和 `LicenseExpirationDate`，避免完整表单回传触发后端授权拦截。主租户 License 通过「授权管理」部署。复用 `microi_get_event_code` 回读 `sys_osclients` 的 `InFormV8`、`SubmitFormV8`，并从原表单验证普通配置保存和子租户授权编辑。
-- 子租户授权使用官方 SaaS 应用的 `sys_osclients.LicenseProductType` 与 `LicenseExpirationDate`（UTC）字段。配套平台 API 将空版本判为开源版。SaaS 引擎 `v8.8.69` 起，清空版本时表单同步清空到期时间。直接调用保存接口时同时提交两项空值。付费版本仅由主租户超级管理员设置，授权等级和日期受已验签主授权限制。两项不得通过主配置合并复制到子租户。V8 字段事件只负责表单联动，保存权限和运行时版本由可信后端校验。
+- 子租户授权使用官方 SaaS 应用的 `sys_osclients.LicenseProductType` 与 `LicenseExpirationDate`（UTC）字段。配套平台 API 对空版本实时继承主租户有效的版本和期限，存量单独残留的日期不参与计算。需要独立限制时显式保存 `OpenSource`，或由主租户超级管理员设置付费试用版本和期限。后端以已验签主授权限制最高版本和最晚到期时间，显式试用到期后按开源版运行。
+- 恢复继承时同时清空版本和到期时间。配套 SaaS 应用会在清空版本或选择开源版时联动清空期限。保留两项配置的租户隔离，继承在运行时计算。排查授权页、右上角版本、在线 AI 状态不一致时，先确认目标 API 版本，再核对服务器授权及当前分区子租户的覆盖项。复用现有授权状态接口、`microi_get_field_list` 与商城回读工具。
 - 授权到期文案和提前天数在消息通知页设置。官方与主租户策略分别触发，不能因官方已触发或未触发而跳过主租户检查。签发帐号 `sys_user.LicenseExpirationDate` 未设置表示永久有效，但可签发版本及请求日期仍需校验。
 
 - [ ] 缓存只通过 `V8.Cache` 使用逻辑 Key 或当前租户完整 Key
