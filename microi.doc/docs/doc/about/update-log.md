@@ -4287,7 +4287,7 @@ v8.5.10 回执确认 29 个 NuGet 包及 API/PC 镜像渠道完成发行；当�
 
 ## v4.4.2 - (2026-01-10)
 
-- 完善SqlSugar与Dos.ORM的切换、修复SqlSugar应用bug（commit abd82532）
+- 完善当时的 ORM 切换功能并修复适配问题（commit abd82532）
 - 更新前端版本号（commit d063328c）
 - 修改说明（commit d5b4a6a1）
 - 新增L1、L2多级缓存、所有代码格式化、修复bug、去除_CurrentSysUser（只使用_CurrentUser）（commit cd8f3144）
@@ -4305,7 +4305,7 @@ v8.5.10 回执确认 29 个 NuGet 包及 API/PC 镜像渠道完成发行；当�
 - 优化代码（commit 4f62e682）
 - 优化Microi.ORM库（commit bab3ea15）
 - 去除不必要的引用（commit c0963d18）
-- 【重要更新】支持ORM切换了，现在平台支持Dos.ORM与SqlSugar之间的切换了（commit 8076d979）
+- 【重要更新】该版本引入 ORM 切换能力（commit 8076d979）
 
 ## v4.2.0 - (2026-01-08)
 

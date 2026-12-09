@@ -1486,7 +1486,7 @@ var userName = V8.CurrentUser.Name;
 ```
 
 ## 数据库对象 V8.Db
->* 数据库访问对象，支持Dos.ORM、SqlSugar切换
+>* 数据库访问对象，由 Dos.ORM 提供
 >* `FromSql` 只传 SQL 字符串；动态值请使用 `.AddInParameter("@p0", value)` 链式绑定，不要写 `FromSql(sql, value)`。
 
 业务接口引擎禁止执行前端传来的 SQL 正文或片段，包括改名、嵌套、编码后传入的表名、列名、
