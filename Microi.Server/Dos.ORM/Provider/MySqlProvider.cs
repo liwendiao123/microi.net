@@ -209,12 +209,15 @@ namespace Dos.ORM.MySql
         private void ProcessSqlFunctionReplacement(DbCommand cmd)
         {
             // 使用 String.Replace 进行简单替换（大小写敏感）
-            cmd.CommandText = cmd.CommandText
+            var originalSql = cmd.CommandText;
+            var sql = originalSql
                 .Replace("len(", "length(")
                 .Replace("getdate()", "now()")
                 .Replace("datepart(year,", "year(")
                 .Replace("datepart(month,", "month(")
                 .Replace("datepart(day,", "day(");
+            // 保留原替换规则，仅在确实找到需转换的函数时更新驱动命令文本。
+            if (!ReferenceEquals(originalSql, sql)) cmd.CommandText = sql;
         }
 
         /// <summary>

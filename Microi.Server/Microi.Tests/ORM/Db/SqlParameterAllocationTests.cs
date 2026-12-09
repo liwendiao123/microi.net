@@ -86,6 +86,25 @@ public class SqlParameterAllocationTests
     }
 
     [Fact]
+    public void ParameterText_SingleParameterLeavesTheOriginalTextAndAvoidsAnIndexAllocation()
+    {
+        const string sql = "SELECT '@value', @value, @value_other /* @value */";
+        DbParameter[] parameters = [new MySqlConnector.MySqlParameter("@value", 7)];
+        Func<DbParameter, string> name = parameter => parameter.ParameterName;
+        Dos.ORM.SqlParameterText.Rewrite(sql, parameters, name);
+
+        // 单参数查询需要完整扫描 SQL，常规命中只保留数组枚举开销。
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var rewritten = sql;
+        for (var i = 0; i < 256; i++)
+            rewritten = Dos.ORM.SqlParameterText.Rewrite(sql, parameters, name);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Same(sql, rewritten);
+        Assert.True(allocated < 256 * 96, $"Single-parameter scan allocated {allocated:N0} bytes for 256 executions.");
+    }
+
+    [Fact]
     public void ParameterText_RespectsProviderSpecificQuotesAndHashCharacters()
     {
         // Oracle / SQL Server 的反斜杠不是字符串转义；# 也不是它们的行注释。

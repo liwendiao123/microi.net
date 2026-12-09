@@ -14,7 +14,10 @@ namespace Dos.ORM
             Func<DbParameter, string> replacement, int maxLength = 0)
         {
             if (string.IsNullOrEmpty(sql)) return sql;
-            var byName = new Dictionary<string, DbParameter>(StringComparer.Ordinal);
+            DbParameter firstParameter = null;
+            string firstName = null;
+            var firstNameOffset = 0;
+            Dictionary<string, DbParameter> byName = null;
             var mysqlSyntax = false;
             if (parameters != null)
                 foreach (var parameter in parameters)
@@ -27,17 +30,30 @@ namespace Dos.ORM
                     var first = 0;
                     while (first < parameterName.Length && (parameterName[first] == '@'
                         || parameterName[first] == ':' || parameterName[first] == '?')) first++;
-                    if (first < parameterName.Length)
-                        byName.TryAdd(first == 0 ? parameterName : parameterName.Substring(first), parameter);
+                    if (first == parameterName.Length) continue;
+                    if (firstParameter == null)
+                    {
+                        firstParameter = parameter;
+                        firstName = parameterName;
+                        firstNameOffset = first;
+                        continue;
+                    }
+
+                    // 单参数主键查询和删除直接按原名称比较。多个参数仍用字典保留首个同名绑定。
+                    byName ??= new Dictionary<string, DbParameter>(StringComparer.Ordinal)
+                    {
+                        [firstNameOffset == 0 ? firstName : firstName.Substring(firstNameOffset)] = firstParameter
+                    };
+                    byName.TryAdd(first == 0 ? parameterName : parameterName.Substring(first), parameter);
                 }
-            if (byName.Count == 0)
+            if (firstParameter == null)
                 return maxLength > 0 && sql.Length > maxLength ? sql.Substring(0, maxLength) + "..." : sql;
 
             // 大部分命令只校验已规范的参数名。等到首个实际替换时再复制原文。
             StringBuilder output = null;
             var copiedThrough = 0;
 #if NET9_0_OR_GREATER
-            var names = byName.GetAlternateLookup<ReadOnlySpan<char>>();
+            var names = byName == null ? default : byName.GetAlternateLookup<ReadOnlySpan<char>>();
 #endif
 
             for (var i = 0; i < sql.Length;)
@@ -88,24 +104,31 @@ namespace Dos.ORM
                     else
                     {
                         while (i < sql.Length && IsNameCharacter(sql[i])) i++;
-                        if (i > start + 1 &&
+                        if (i == start + 1) continue;
+                        var name = sql.AsSpan(start + 1, i - start - 1);
+                        DbParameter parameter;
+                        if (byName == null)
+                        {
+                            if (!name.SequenceEqual(firstName.AsSpan(firstNameOffset))) continue;
+                            parameter = firstParameter;
+                        }
 #if NET9_0_OR_GREATER
-                            names.TryGetValue(sql.AsSpan(start + 1, i - start - 1), out var parameter))
+                        else if (!names.TryGetValue(name, out parameter))
 #else
-                            byName.TryGetValue(sql.Substring(start + 1, i - start - 1), out var parameter))
+                        else if (!byName.TryGetValue(name.ToString(), out parameter))
 #endif
                         {
-                            var value = replacement(parameter) ?? string.Empty;
-                            if (!sql.AsSpan(start, i - start).SequenceEqual(value.AsSpan()))
-                            {
-                                output ??= new StringBuilder(Math.Min(sql.Length, maxLength > 0 ? maxLength : 4096));
-                                output.Append(sql, copiedThrough, start - copiedThrough);
-                                copiedThrough = i;
-                                if (maxLength > 0 && value.Length > maxLength - output.Length)
-                                    return output.Append(value, 0, maxLength - output.Length).Append("...").ToString();
-                                output.Append(value);
-                            }
+                            continue;
                         }
+
+                        var value = replacement(parameter) ?? string.Empty;
+                        if (sql.AsSpan(start, i - start).SequenceEqual(value.AsSpan())) continue;
+                        output ??= new StringBuilder(Math.Min(sql.Length, maxLength > 0 ? maxLength : 4096));
+                        output.Append(sql, copiedThrough, start - copiedThrough);
+                        copiedThrough = i;
+                        if (maxLength > 0 && value.Length > maxLength - output.Length)
+                            return output.Append(value, 0, maxLength - output.Length).Append("...").ToString();
+                        output.Append(value);
                     }
                 }
             }
