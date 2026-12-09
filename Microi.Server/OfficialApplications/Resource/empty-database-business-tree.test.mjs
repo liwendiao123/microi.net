@@ -64,3 +64,31 @@ test('empty database clears new runtime tables by default without dropping their
   vm.runInNewContext(source.slice(start,end),scope);
   assert.deepEqual([...scope.operationalResidueTableNames].sort(),['mci_aie_chat_message','mci_background_task','new_runtime_table']);
 });
+
+test('空库只按已选中删除的菜单身份移除名称和按钮翻译', () => {
+  const collectMenus = source.indexOf('SELECT DISTINCT m.Id\nFROM sys_menu m');
+  const removeMenus = source.indexOf('DELETE m FROM sys_menu m JOIN temp_app_menu_ids x', collectMenus);
+  assert.ok(collectMenus >= 0 && removeMenus > collectMenus);
+  const menuCleanup = source.slice(collectMenus, removeMenus);
+  assert.match(menuCleanup, /DELETE l FROM diy_lang l\s+JOIN temp_app_menu_ids m ON m\.Id = SUBSTRING_INDEX\(SUBSTRING_INDEX\(l\.\\`Key\\`, ':', 2\), ':', -1\)/);
+  assert.match(menuCleanup, /WHERE LEFT\(l\.\\`Key\\`, 9\) = 'sys_menu:'\s+AND LOCATE\(':', l\.\\`Key\\`, 10\) > 10;/);
+});
+
+test('空库随业务应用删除商城更新日志并兼容缺少日志表的老库', () => {
+  const optional = source.slice(source.indexOf('var optionalPhysicalTableNames'), source.indexOf('var optionalPhysicalTableMap'));
+  assert.ok(optional.includes('"sys_microistore_changelog"'), '记录缺少的可选日志表');
+  const start = source.indexOf('var cleanupStoreChangelogSql');
+  const end = source.indexOf('var cleanupStoreVersionSql', start);
+  assert.ok(start >= 0 && end > start);
+  const generator = source.slice(start, end) + '\ncleanupStoreChangelogSql;';
+  const generate = hasTable => vm.runInNewContext(generator, {
+    optionalSql(tables, sql) {
+      assert.deepEqual([...tables], ['sys_microistore_changelog']);
+      return hasTable ? sql : '';
+    }
+  });
+  assert.equal(generate(false), '');
+  assert.match(generate(true), /DELETE c FROM sys_microistore_changelog c\s+JOIN temp_ai_apps a ON c\.StoreId = a\.Id;/);
+  const cleanup = source.indexOf('${cleanupStoreChangelogSql}', source.indexOf('var sanitizationSql ='));
+  assert.ok(cleanup >= 0 && cleanup < source.indexOf('DELETE s FROM sys_microistore s JOIN temp_ai_apps a'));
+});
