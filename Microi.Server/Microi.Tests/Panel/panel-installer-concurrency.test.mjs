@@ -93,8 +93,14 @@ for(const [title,upgrade,newGuard,oldProtocol,inspectExit,allowed]of[
 });
 test('downgrade protection runs before guard, bootstrap and Compose mutations',()=>{
  const gate=source.indexOf('\npanel_guard_upgrade_compatibility\n');assert(gate>0);
- for(const action of ['\npanel_install_auth_guard\n','  docker run --rm --name "$PANEL_SERVICE-bootstrap"','\npanel_write_image_override "$PANEL_IMAGE_ID"']){
-  assert(source.indexOf(action)>gate,`Install action must follow downgrade protection: ${action.trim()}`);
+ // 固定旧容器名和品牌变量都必须受同一门禁保护，避免把名字迁移误判为绕过降级检查。
+ const actions = [
+  ['guard', /^panel_install_auth_guard$/m],
+  ['bootstrap', /^[ \t]*docker run --rm --name (?:microi-panel-bootstrap|"\$PANEL_SERVICE-bootstrap") --network none\b/m],
+  ['Compose', /^panel_write_image_override "\$PANEL_IMAGE_ID"$/m],
+ ];
+ for (const [action, command] of actions) {
+  assert(source.search(command)>gate, `Install action must follow downgrade protection: ${action}`);
  }
 });
 for(const enabled of [0,1]) test(`image override ${enabled ? 'adds a readonly guard socket' : 'retains legacy mounts'}`,()=>{

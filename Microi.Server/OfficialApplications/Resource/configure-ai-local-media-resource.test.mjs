@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {configureLocalMediaPackages} from './configure-ai-local-media-resource.mjs';
 import {withoutMediaTimeouts,withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
 import {validateGeneratorAiTrialPackage} from './ai-trial-generator-contract.mjs';
+import {comparePackageVersions} from './package-version-monotonic.mjs';
 const read=x=>JSON.parse(readFileSync(new URL(x,import.meta.url),'utf8'));
 const ai=read('./app.microi.ai-engine.json'),saas=read('./app.microi.saas-engine.json');
 const names=new Set(['mci_ai_gpu_slot','mci_ai_local_media_receipt']);
@@ -18,8 +19,9 @@ function exported(){
     SysApiEngines:ai.SysApiEngines.filter(x=>x.ApiEngineKey==='platform-ai-runtime')}};
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
-  // 当前 AI 超时管理需要 9.2.2，历史媒体池和现行 SaaS 各自保持其最低要求。
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.2.2');assert.equal(saas.PackageInfo.ServerMinVersion,'9.3.4');
+  // 媒体能力有自己的最低版本。共享 SaaS 包还须满足同版其它功能的更高要求。
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.2.2');
+  assert.ok(comparePackageVersions(saas.PackageInfo.ServerMinVersion,'9.3.4')>=0);
   for(const name of [...names,'mci_ai_gpu_claim']){
 
     const t=ai.DiyTables.filter(x=>x.Name===name);assert.equal(t.length,1);assert.equal(t[0].ReadPrimary,1);
