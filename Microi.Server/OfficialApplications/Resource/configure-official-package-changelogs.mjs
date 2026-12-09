@@ -7,8 +7,6 @@ const webosIconReleaseTime = '2026-09-02 12:05:00';
 const webosIconTitle = 'WebOS iOS 拟物透明图标升级';
 const webosIconContent = '将 WebOS 菜单图标升级为 320×320 真透明 WebP，按系统、AI、表单、模块等语义分类交付，单图约 23–39KB；菜单默认优先显示图片并保留内置离线兜底，修复图标未居中、暗色底板和主题切换失真。';
 const webosIconDataSetContent = `${webosIconContent} SaaS 基础包新增 99 条 microi_icon Upsert 数据，使其他吾码用户安装或更新平台后获得同一图标目录。`;
-const releaseSourceSyncTime = '2026-12-06 03:16:22';
-const releaseSourceSyncContent = '同步已发布平台服务的运行产物与本版 CDN 后台任务源码清单。';
 
 const mobileRowButtonsReleaseTime = '2026-12-07 16:39:00';
 
@@ -35,13 +33,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.7",
+  "version": "v7.8.8",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
-  "title": "原生表单样式",
+  "title": "表单引擎平台微服务同步",
   "changeType": "Update",
-  "content": "表单属性增加表单样式，可在默认表格式和卡片式之间切换。查看时呈现只读值，编辑时显示录入控件。",
-  "releaseTime": "2026-12-05 22:36:11"
+  "content": "同步平台内置微服务 v2.0.60，表单引擎可独立打开物理表加载页面。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
+  "releaseTime": "2026-12-09 22:14:25"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.15",
@@ -52,22 +50,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.5.5",
+  "version": "v9.5.6",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "保留新旧客户端共用的微服务菜单",
-  "changeType": "Fix",
-  "content": "导入器 v3.2.3 在隐式恢复时保留已正确绑定同一微服务页面的原生组件菜单及其 URL、层级和角色权限。明确声明的旧入口迁移继续照原规则执行。",
-  "releaseTime": "2026-12-08 20:23:04"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.60 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
+  "releaseTime": "2026-12-09 22:14:25"
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v8.8.78",
   "serverMinVersion": "9.5.6",
   "clientMinVersion": "9.5.6",
-  "title": "修复子租户的默认授权继承",
-  "changeType": "Fix",
-  "content": "子租户授权版本和到期时间均为空时，运行时按有效主授权计算。保留子租户显式开源或付费配置，并在 SaaS 管理和授权页面显示授权来源。需配套前后端 9.5.6。",
-  "releaseTime": "2026-12-09 22:01:14"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "重新嵌入平台内置微服务 v2.0.60 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
+  "releaseTime": "2026-12-09 22:14:25"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -95,13 +93,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-07 14:02:10"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.17",
+  "version": "v8.8.18",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
   "title": "通用平台提醒与 SaaS 系统提醒",
   "changeType": "Feature",
-  "content": `${releaseSourceSyncContent} 平台提醒管理继续随包交付。`,
-  "releaseTime": releaseSourceSyncTime
+  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
+  "releaseTime": "2026-12-09 22:14:25"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -112,12 +110,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.20",
+  "version": "v8.8.21",
   "serverMinVersion": "9.3.9",
-  "title": "修复历史 CDN 租约重复写入",
-  "changeType": "Fix",
-  "content": "CDN 后台按唯一业务键复用存量租约。并行创建冲突后回读实际租约，空轮次跳过租约写入。已有待办继续按原租约和回读流程执行。",
-  "releaseTime": "2026-12-06 01:10:00"
+  "title": "平台内置微服务运行时同步",
+  "changeType": "Update",
+  "content": "同步平台内置微服务 v2.0.60 的已校验运行产物与个人外观设置。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
+  "releaseTime": "2026-12-09 22:14:25"
 })
 });
 
