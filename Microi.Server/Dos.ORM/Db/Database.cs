@@ -1,4 +1,4 @@
-﻿#region << 版 本 注 释 >>
+#region << 版 本 注 释 >>
 /****************************************************
 * 文 件 名：
 * Copyright(c) iTdos
@@ -402,7 +402,7 @@ namespace Dos.ORM
             // 未单独配置建连并发时，MySQL 跟随真实池容量；显式 SaaS 限值只约束 Open 阶段。
             var limit = ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", runtime.Admission?.Limit ?? 64);
             // 池身份已用于选择 runtime。按额度复用同一槽位组，额度恢复时仍与正在归还的连接使用同一组。
-            return runtime.OpenSlots.GetOrAdd(limit, static capacity => new SemaphoreSlim(capacity, capacity));
+            return runtime.OpenSlots.GetOrAdd(limit, capacity => new SemaphoreSlim(capacity, capacity));
         }
 
         private static TimeSpan RemainingOpenWait(Stopwatch stopwatch, TimeSpan wait)

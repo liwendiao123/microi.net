@@ -97,6 +97,8 @@ Dispose 幂等，未 Commit 时自动回滚。事务内异步操作串行执行�
 
 ## 验收
 
+- Dos.ORM 修改后先分别编译 `netstandard2.1` 和 `net11.0`。性能程序通常选用 `net11.0`，仍需检查 `netstandard2.1` 的 C# 8 语法与 API。无捕获委托可以使用普通 Lambda，保持两个目标共用实现。
+
 - 强类型读取器在首行迭代前准备映射，零行结果也必须能创建反序列化器。继承非公开属性的解析须使用与首次枚举一致的实例/公开/非公开标志，并保留基类 private setter 的重绑定、Field 别名和只读属性语义；不能把内部保护标记改为 public 来消除空引用。覆盖实际 WFWork/WFFlow 的空/单行 Reader 读取及两种 JSON 绑定器拒绝外部设置原生保护标记。ORM 映射能力不改变 FormEngine 鉴权或外部 JSON 绑定权限。
 
 - Oracle 原生 `TO_CHAR(value, format[, nlsparam])` 必须保留参数顺序；Provider 不得用
