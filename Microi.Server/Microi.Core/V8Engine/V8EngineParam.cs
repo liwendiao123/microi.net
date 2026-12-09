@@ -134,6 +134,9 @@ namespace Microi.net
             get { return _param; }
             set { this._param = value; }
         }
+        // 非对象 JSON 正文单独交给脚本。Param 继续承载 CLR 调用方与宿主读取的命名参数。
+        internal JToken ScriptParameterRoot { get; set; }
+
         private Dictionary<string, string> _header = new Dictionary<string, string>();
         public Dictionary<string, string> Header
         {

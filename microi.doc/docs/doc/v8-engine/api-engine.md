@@ -111,10 +111,14 @@ return result;
 >* 无论您的请求是`form-data`还是`payload-json`，均支持
 
 ## V8.Param
->* 均能接收和访问到`form`、`json`、`url`三种参数
+
+表单、Query 和 JSON 对象中的命名字段用 `V8.Param.字段名` 读取。包含参数兼容修复的后端
+还可直接读取 `application/json` 的数组与标量正文。完整的参数类型和替换示例见
+[后端 V8 参数](./v8-server.md#v8-param)。
+
 ```javascript
-//支持接收3种类型的参数，均使用V8.Param.***访问
-var id = V8.Param.Id;
+const id = V8.Param.Id;
+V8.Param.Detail = [{ id, amount: 12.5 }];
 ```
 
 ## 异步与后台任务
@@ -507,11 +511,12 @@ try{
 >* 这里我们会发布大量的接口引擎实现复杂的功能实战：[接口引擎实战](https://microi.net/doc/v8-engine/apiengine-index.html)
 
 ## 注意事项
->* 若前端传入的某个参数是数组，接口引擎的V8.Param收到参数时，也是数组，能使用数组的所有特性，但唯独无法使用`Array.isArray(V8.Param.ArrayParamName)`来判断为真
+
+包含参数兼容修复的后端会让 `Array.isArray(V8.Param.ArrayParamName)` 对 JSON 数组返回
+`true`。滚动升级期间，旧节点的 CLR 集合仍可能返回 `false`。原来用于旧节点的
+`JSON.parse(JSON.stringify(...))` 转换可在兼容期继续使用。
+
 ```js
-var arrayValue = V8.Param.ArrayParamName;
-var isArray = Array.isArray(arrayValue);  //值为 false
-var isObject = typeof(arrayValue) == 'object';  //值为 true
-var id1 = arrayValue[0].Id;  //可以正常使用
-var hasValue = arrayValue.length > 0;  //可以正常使用
+const arrayValue = V8.Param.ArrayParamName;
+const ids = Array.isArray(arrayValue) ? arrayValue.map(row => row.Id) : [];
 ```
