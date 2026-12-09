@@ -12,37 +12,25 @@ public class TenantLicensePolicyTests
     public void RuntimePolicyReadsDoNotRecollectOrMutateHardwareIdentity()
     {
         // 隔离已验签运行态；旧 Snapshot 会调用诊断 API 重采集 HID，此断言锁定请求热路径边界。
-        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic;
-        var initialized = typeof(MicroiLicense).GetField("_initialized", flags)!;
-        var information = typeof(MicroiLicense).GetField("_licenseInfo", flags)!;
-        var product = typeof(MicroiLicense).GetProperty("ProductType")!;
-        var previousInitialized = initialized.GetValue(null); var previousInformation = information.GetValue(null); var previousProduct = product.GetValue(null);
         var signed = new Microi.License.LicenseInfo { HID = "signed-hardware-id", ProductType = "Enterprise", ExpirationDate = DateTime.UtcNow.AddDays(2) };
-        try
-        {
-            initialized.SetValue(null, true); information.SetValue(null, signed); product.SetValue(null, "Enterprise");
-            for (var i = 0; i < 3; i++) Assert.Equal("Enterprise", TenantLicensePolicy.Snapshot(null)["ProductType"]);
-            Assert.Equal("signed-hardware-id", signed.HID);
-            product.SetValue(null, "");
-            var expired = TenantLicensePolicy.Snapshot(null);
-            Assert.Equal("OpenSource", expired["ProductType"]);
-            Assert.Equal("Enterprise", expired["SystemProductType"]);
-            information.SetValue(null, null);
-            Assert.Equal("OpenSource", TenantLicensePolicy.Snapshot(null)["ProductType"]);
-            Assert.Equal("OpenSource", TenantLicensePolicy.SystemReminderEdition());
-            information.SetValue(null, new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = DateTime.MinValue });
-            var missingExpiry = TenantLicensePolicy.Snapshot(null);
-            Assert.Equal("OpenSource", missingExpiry["SystemProductType"]);
-            Assert.True(string.IsNullOrEmpty(missingExpiry["SystemLicenseExpirationDate"]?.Value<string>()));
-            Assert.Equal("OpenSource", TenantLicensePolicy.SystemReminderEdition());
-            information.SetValue(null, new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = DateTime.UtcNow.AddDays(-2) });
-            Assert.Equal("Enterprise", TenantLicensePolicy.SystemReminderEdition());
-            Assert.NotNull(TenantLicensePolicy.Snapshot(null)["SystemLicenseExpirationDate"]);
-        }
-        finally
-        {
-            initialized.SetValue(null, previousInitialized); information.SetValue(null, previousInformation); product.SetValue(null, previousProduct);
-        }
+        using var fixture = new VerifiedLicenseState(signed);
+        for (var i = 0; i < 3; i++) Assert.Equal("Enterprise", TenantLicensePolicy.Snapshot(null)["ProductType"]);
+        Assert.Equal("signed-hardware-id", signed.HID);
+        fixture.SetEdition("");
+        var expired = TenantLicensePolicy.Snapshot(null);
+        Assert.Equal("OpenSource", expired["ProductType"]);
+        Assert.Equal("Enterprise", expired["SystemProductType"]);
+        fixture.SetInfo(null);
+        Assert.Equal("OpenSource", TenantLicensePolicy.Snapshot(null)["ProductType"]);
+        Assert.Equal("OpenSource", TenantLicensePolicy.SystemReminderEdition());
+        fixture.SetInfo(new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = DateTime.MinValue });
+        var missingExpiry = TenantLicensePolicy.Snapshot(null);
+        Assert.Equal("OpenSource", missingExpiry["SystemProductType"]);
+        Assert.True(string.IsNullOrEmpty(missingExpiry["SystemLicenseExpirationDate"]?.Value<string>()));
+        Assert.Equal("OpenSource", TenantLicensePolicy.SystemReminderEdition());
+        fixture.SetInfo(new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = DateTime.UtcNow.AddDays(-2) });
+        Assert.Equal("Enterprise", TenantLicensePolicy.SystemReminderEdition());
+        Assert.NotNull(TenantLicensePolicy.Snapshot(null)["SystemLicenseExpirationDate"]);
     }
 
     private static readonly DateTime Now = new(2026, 9, 26, 0, 0, 0, DateTimeKind.Utc);
@@ -174,24 +162,11 @@ public class TenantLicensePolicyTests
         var db = new Dos.ORM.DbSession(Dos.ORM.DatabaseType.MySql, "Server=127.0.0.1;Database=license_fixture");
         var client = new OsClientSecret { OsClient = tenant, OsClientModel = row, Db = db, DbRead = db };
         var signed = new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = mainEnd };
-        var runtime = new Dictionary<string, object>
-        {
-            ["_initialized"] = true,
-            ["_licenseInfo"] = signed,
-            ["_productType"] = "Enterprise",
-            ["_confirmedUntil"] = mainEnd.Ticks,
-            ["_confirmedAtTimestamp"] = Stopwatch.GetTimestamp()
-        };
         // 只注入组件测试的已验签运行态和租户快照。该路径不连接数据库，也不调用签发站。
-        var flags = BindingFlags.Static | BindingFlags.NonPublic;
-        var fields = runtime.Select(pair => (Field: typeof(MicroiLicense).GetField(pair.Key, flags), pair.Value))
-            .Where(entry => entry.Field != null)
-            .Select(entry => (Field: entry.Field!, Before: entry.Field!.GetValue(null), entry.Value))
-            .ToArray();
+        using var fixture = new VerifiedLicenseState(signed);
         Assert.True(OsClientExtend.ClientList.TryAdd(tenant, client));
         try
         {
-            foreach (var entry in fields) entry.Field.SetValue(null, entry.Value);
             using var scope = V8TenantContext.Enter(tenant, "license-policy-tests");
             var reader = new PlatformLicenseReader();
             var editionProvider = new PlatformProductEditionProvider();
@@ -217,8 +192,44 @@ public class TenantLicensePolicyTests
         }
         finally
         {
-            foreach (var entry in fields) entry.Field.SetValue(null, entry.Before);
             OsClientExtend.ClientList.TryRemove(tenant, out _);
+        }
+    }
+
+    private sealed class VerifiedLicenseState : IDisposable
+    {
+        private const BindingFlags RuntimeFields = BindingFlags.Static | BindingFlags.NonPublic;
+        private static readonly PropertyInfo Edition = typeof(MicroiLicense).GetProperty(nameof(MicroiLicense.ProductType))!;
+        private static readonly FieldInfo Info = typeof(MicroiLicense).GetField("_licenseInfo", RuntimeFields)!;
+        private static readonly FieldInfo Initialized = typeof(MicroiLicense).GetField("_initialized", RuntimeFields)!;
+        private readonly object? _previousEdition = Edition.GetValue(null);
+        private readonly List<(FieldInfo Field, object? Previous)> _backup = new();
+
+        public VerifiedLicenseState(Microi.License.LicenseInfo signed)
+        {
+            Replace(Initialized, true);
+            Replace(Info, signed);
+            // 签发端确认字段只存在于较新运行时。两个版本均通过属性注入生效版本。
+            Replace(typeof(MicroiLicense).GetField("_confirmedUntil", RuntimeFields), signed.ExpirationDate.Ticks);
+            Replace(typeof(MicroiLicense).GetField("_confirmedAtTimestamp", RuntimeFields), Stopwatch.GetTimestamp());
+            Replace(typeof(MicroiLicense).GetField("_productType", RuntimeFields), signed.ProductType);
+            SetEdition(signed.ProductType);
+        }
+
+        public void SetEdition(string edition) => Edition.SetValue(null, edition);
+        public void SetInfo(Microi.License.LicenseInfo? info) => Info.SetValue(null, info);
+
+        private void Replace(FieldInfo? field, object value)
+        {
+            if (field == null) return;
+            _backup.Add((field, field.GetValue(null)));
+            field.SetValue(null, value);
+        }
+
+        public void Dispose()
+        {
+            Edition.SetValue(null, _previousEdition);
+            foreach (var (field, previous) in _backup) field.SetValue(null, previous);
         }
     }
     [Theory]
