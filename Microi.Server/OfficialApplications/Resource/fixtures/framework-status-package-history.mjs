@@ -42,6 +42,17 @@ export function isReviewedStatusHistorySource(name,raw){
  return matches(raw,readStatusHistoryDelta(name))
   ||name==='app.microi.sys-config.json'&&(matches(raw,laterSysConfig())||matches(raw,sysConfig23()));
 }
+
+export function readReviewedSysConfigHistory(){
+ const name='app.microi.sys-config.json';
+ const live=fs.readFileSync(new URL('../'+name,import.meta.url));
+ if(isReviewedStatusHistorySource(name,live))return live;
+ // 现行包继续演进时，历史回归只从已核验的完整共同基线复原。
+ const baseline=fs.readFileSync(new URL('../.resource-sync-base/'+name,import.meta.url));
+ assert(isReviewedStatusHistorySource(name,baseline),'No exact reviewed SysConfig history input');
+ return baseline;
+}
+
 /** 按已核对的整包字节恢复历史状态部件测试输入。 */
 
 export function reverseStatusHistoryPackage(name,raw){

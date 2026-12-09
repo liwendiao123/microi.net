@@ -61,13 +61,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-08 20:23:04"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.77",
-  "serverMinVersion": "9.3.4",
-  "clientMinVersion": "9.1.18",
-  "title": "旧 HTTPS 服务端握手兼容配置",
-  "changeType": "Feature",
-  "content": "配套新版 API，旧版 TLS 兼容地址留空时，对公网 HTTPS 的指定初始握手错误自动兼容。填写后只对名单中精确匹配的主机及端口兼容，证书和主机名继续校验。",
-  "releaseTime": "2026-12-09 20:16:15"
+  "version": "v8.8.78",
+  "serverMinVersion": "9.5.6",
+  "clientMinVersion": "9.5.6",
+  "title": "修复子租户的默认授权继承",
+  "changeType": "Fix",
+  "content": "子租户授权版本和到期时间均为空时，运行时按有效主授权计算。保留子租户显式开源或付费配置，并在 SaaS 管理和授权页面显示授权来源。需配套前后端 9.5.6。",
+  "releaseTime": "2026-12-09 22:01:14"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
