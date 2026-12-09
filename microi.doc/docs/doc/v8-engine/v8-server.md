@@ -3290,8 +3290,9 @@ return { Code: 1, Data: V8.Param.Detail };
 
 - JSON 对象、表单和 Query 继续按字段合并，同名 Query/Form 字段维持原优先级。
 - `Content-Type: application/json` 的数组、数字、字符串、布尔值或 `null` 正文直接成为
-  `V8.Param`。路由、租户和认证上下文由宿主解析，脚本从 `V8.OsClient`、`V8.CurrentUser`、
-  `V8.Header` 等上下文读取。
+  接口脚本的 `V8.Param`。租户全局 V8 初始化阶段仍使用命名参数对象，便于兼容现有的
+  请求预处理。路由、租户和认证上下文由宿主解析，脚本从 `V8.OsClient`、
+  `V8.CurrentUser`、`V8.Header` 等上下文读取。
 - `V8.ApiEngine.Run('engineKey', value)` 和 `RunAsync` 的显式 Key 入口允许传数组及标量。
   省略第二个参数或传 JavaScript `null` 仍走旧的空参数对象。对象形式的调用继续按命名参数处理。
 - 历史 `V8.Param.GetValue('字段')` 可继续给依赖 `JObject/JToken` 的 CLR 接口传值。普通

@@ -114,12 +114,18 @@ public class ApiEngineHttpBusinessTargetTests
         var v8 = new V8EngineParam
         {
             OsClient = "fixture",
-            Param = ApiEngineScriptParameters.Copy(request),
-            ScriptParameterRoot = root
+            Param = ApiEngineScriptParameters.Copy(request)
         };
         engine.SetValue("V8", V8ScriptParameterBinding.Bind(engine, v8));
         environment.InjectTo(engine);
-        Assert.Equal(body, engine.Evaluate("JSON.stringify(V8.Param)").AsString());
+        engine.Execute("""
+            const initialized = Object.keys(V8.Param).includes('_HttpMethod') && V8.Param.Filter === 'query';
+            V8.Action.readBody = () => JSON.stringify(V8.Param);
+            """);
+        Assert.True(engine.Evaluate("initialized").AsBoolean());
+        v8.ScriptParameterRoot = root;
+        engine.SetValue("V8", V8ScriptParameterBinding.Bind(engine, v8));
+        Assert.Equal(body, engine.Evaluate("V8.Action.readBody()").AsString());
     }
 
     [Fact]
