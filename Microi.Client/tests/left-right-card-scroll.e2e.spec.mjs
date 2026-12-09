@@ -29,7 +29,7 @@ async function mount(page, { mode = 'TopSide', mobile = false, table = false } =
     <div class="forklift-management left-right-page"><div class="main-container left-right-layout role-tree-layout">
      <aside class="left-right-col left-tree-col" style="width:180px"><div class="box-card left-tree-card"><div class="el-card__body">组织树</div></div></aside>
      <section class="left-right-col right-table-col"><div class="products-card right-content-card"><div class="el-card__body"><div class="right-content-body"><div class="left-right-table-host">
-      <div class="diy-table left-right-diy-table"><div class="table-rowlist-tabs"><div class="el-tabs__content"></div><div class="box-card-table-row-list"><div class="el-card__body">
+      <div class="diy-table left-right-diy-table"><div class="table-list-shell"><div class="box-card-table-row-list"><div class="el-card__body">
        <div class="toolbar">搜索和操作</div>${table ? '<div class="el-table" style="overflow-y:auto"><div style="height:1800px">表格行</div></div>' : `<div class="table-card-el-row">${cards}</div>`}
        <footer class="el-pagination">分页，第 1 页，共 18 条</footer>
       </div></div></div></div>

@@ -2,6 +2,83 @@ import { getLoginIdentityName } from "./helpers/login-identity.mjs";
 import { expect, test } from "@playwright/test";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { readFileSync } from "node:fs";
+import { compileStyle, parse } from "@vue/compiler-sfc";
+import { compileString } from "sass";
+
+const clientSource = (relative) => readFileSync(new URL(`../${relative}`, import.meta.url), "utf8");
+const scopeId = "data-v-list-header-fixture";
+
+function headerFixtureStyles() {
+    const tableStyles = clientSource("src/views/form-engine/styles/diy-table-rowlist.scss");
+    const compiled = compileString(tableStyles.replace('@import "@/styles/diy-table.scss";', clientSource("src/styles/diy-table.scss")), {
+        logger: { warn() {}, debug() {} }
+    });
+    const scoped = compileStyle({ source: compiled.css, id: scopeId, scoped: true });
+    if (scoped.errors.length) throw scoped.errors[0];
+    const design = clientSource("src/styles/mci-design.scss");
+    const tabStyles = design.slice(design.indexOf("\n.mci-tabs {"), design.indexOf("\n.mci-tab-badge {"));
+    return clientSource("node_modules/element-plus/dist/index.css")
+        + compileString(tabStyles, { logger: { warn() {}, debug() {} } }).css + scoped.code;
+}
+
+test("standard list puts category tabs next to the table and collapses absent header blocks", async ({ page }) => {
+    const table = parse(clientSource("src/views/form-engine/diy-table.vue")).descriptor.template.content;
+    const controls = [
+        ["toolbar", 'class="keyword-search table-list-toolbar"'],
+        ["filters", 'class="search-outside"'],
+        ["tabs", 'id="table-rowlist-tabs"'],
+        ["table", 'class="diy-table-batch-drag-host"']
+    ];
+    for (const [, anchor] of controls) expect(table.includes(anchor)).toBe(true);
+    expect(table).toMatch(/<el-tabs\s+v-if="IsPageTabs\(\)"\s+id="table-rowlist-tabs"/);
+    expect(table).toMatch(/class="search-outside"\s+v-if="_HasSearchFieldsOut/);
+    expect(table).toMatch(/v-else-if="HasModuleHero && !diyStore\.IsPhoneView"/);
+
+    const sections = {
+        toolbar: '<div class="keyword-search table-list-toolbar"><div class="search-action-group"><button class="el-button">新增</button></div></div>',
+        emptyToolbar: '<div class="keyword-search table-list-toolbar"><div class="search-action-group"><!-- missing controls --></div></div>',
+        filters: '<div class="search-outside"><input aria-label="名称"></div>',
+        tabs: '<div class="table-rowlist-tabs el-tabs mci-tabs mci-tabs--module"><div class="el-tabs__header"><div class="el-tabs__nav-wrap"><div class="el-tabs__item is-active">全部接口</div></div></div><div class="el-tabs__content"></div></div>',
+        table: '<div class="diy-table-batch-drag-host">列表数据</div>'
+    };
+    const styles = headerFixtureStyles();
+    const controlOrder = controls.toSorted((a, b) => table.indexOf(a[1]) - table.indexOf(b[1])).map(([key]) => key);
+    expect(controlOrder).toEqual(["toolbar", "filters", "tabs", "table"]);
+    await page.setViewportSize({ width: 1440, height: 860 });
+    for (const [hasBanner, hasFilters, hasTabs, hasToolbar] of [
+        [true, true, true, true],
+        [true, false, true, true],
+        [false, true, false, true],
+        [false, false, true, false],
+        [false, false, false, false]
+    ]) {
+        const items = controlOrder.map(key => {
+            if (key === "toolbar" && !hasToolbar) return sections.emptyToolbar;
+            if (key === "filters" && !hasFilters || key === "tabs" && !hasTabs) return "";
+            return sections[key];
+        });
+        const banner = hasBanner ? '<section class="module-presentation-header module-presentation-header--desktop">接口引擎</section>' : "";
+        await page.setContent(`<!doctype html><style>${styles}body{margin:0}.module-presentation-header{animation:none!important}</style>
+            <main class="diy-table">${banner}<div class="table-list-shell"><div class="box-card-table-row-list el-card"><div class="el-card__body">${items.join("")}</div></div></div></main>`);
+        const geometry = await page.locator(".diy-table").evaluate((root, scope) => {
+            [root, ...root.querySelectorAll("*")].forEach(node => node.setAttribute(scope, ""));
+            const blocks = [...root.querySelectorAll(".module-presentation-header, .table-list-toolbar, .search-outside, .table-rowlist-tabs, .diy-table-batch-drag-host")]
+                .filter(node => !!node.getClientRects().length)
+                .map(node => node.getBoundingClientRect());
+            return {
+                count: blocks.length,
+                firstTop: blocks[0].top - root.getBoundingClientRect().top,
+                gaps: blocks.slice(1).map((box, i) => box.top - blocks[i].bottom),
+                tabPanelHidden: !root.querySelector(".el-tabs__content") || getComputedStyle(root.querySelector(".el-tabs__content")).display === "none"
+            };
+        }, scopeId);
+        expect(geometry.count).toBe(1 + [hasBanner, hasFilters, hasTabs, hasToolbar].filter(Boolean).length);
+        expect(geometry.firstTop, JSON.stringify(geometry)).toBeCloseTo(0, 1);
+        expect(geometry.gaps.every(gap => Math.abs(gap - 4) < 0.2), JSON.stringify(geometry)).toBe(true);
+        expect(geometry.tabPanelHidden).toBe(true);
+    }
+});
 
 const OS_CLIENT = process.env.PW_OS_CLIENT || process.env.MICROI_TEST_OSCLIENT || "";
 const API_BASE = process.env.PW_API_BASE || process.env.MICROI_TEST_API_BASE || "https://localhost:61501";

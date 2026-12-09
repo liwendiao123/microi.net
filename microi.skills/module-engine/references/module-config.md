@@ -163,7 +163,7 @@ Hero 必须在 PageTabs 上方渲染。PC 无指标/含指标头部分别为 `44
 | `MoreBtns` | 行操作 |
 | `FormBtns` | 表单底部 |
 | `BatchSelectMoreBtns` | 批量勾选后 |
-| `PageTabs` | 页面顶部 Tab，固定在模块 Hero 下方 |
+| `PageTabs` | 列表分类，位于查询和操作区下方、数据列表上方 |
 | `PageBtns` | 页面级 |
 | `ExportMoreBtns` | 导出扩展 |
 
@@ -211,11 +211,11 @@ PC 普通模块可在 `ViewSchema.ListQueryOption` 配置单选计算条件。[�
 
 PageTabs 可以通过 `BadgeApiEngineKey` 显示数字角标。接口按 `ButtonKeys` 一次返回所有 Tab 数量到 `Data.Buttons`，`BadgeValuePath` 可显式指定 `Data.Buttons.{TabId}`；失败只隐藏角标，不能阻断页签切换。
 
-PageTabs 只表达当前模块的数据类别/状态，不能取代模块 Hero，也不能渲染到 Hero 上方。
+PageTabs 表达当前模块的数据类别或状态。模块设计器拖动行后保存 `PageTabs` 数组顺序，桌面列表按同一顺序渲染和确定默认可见页签。`?Tab=...` 继续定位有权查看的页签。
 
 跨表 Tab 由入口模块统一配置一组 PageTabs，目标菜单只保留各自的模块设计、表绑定和角色权限，不复制 PageTabs。隐藏目标菜单统一设置 `ParentId=入口菜单Id、Display=0、AppDisplay=0、HasChild=0、PageTabs=[]`，入口菜单继续保持 `HasChild=0` 作为可直接点击的业务入口。模块设计器用【关联模块】可搜索菜单树展示名称、保存 `TargetSysMenuId`。切换只更新当前 URL 的 `Tab` 查询参数；路由、面包屑、顶部访问标签和入口模块 Hero 保持稳定，表格上下文在原实例中切换。实现时必须取消旧请求、丢弃迟到响应并在失败时回滚，禁止按菜单名或业务表名写死。
 
-首屏和跨模块切换应为 Hero 标题/统计、PageTabs、工具栏和列表提供与最终几何尺寸一致的主题化骨架屏；根据模块元数据判断是否预留指标区和 PageTabs，并支持 `prefers-reduced-motion: reduce`。
+首屏和跨模块切换按实际配置展示骨架，顺序沿用 Banner、工具栏、PageTabs、列表。关闭 Banner 时连标题和指标骨架一起收起。没有外部筛选条件或可见页签时跳过相应区块。
 
 ## URL 参数
 

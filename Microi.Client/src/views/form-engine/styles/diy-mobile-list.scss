@@ -24,7 +24,7 @@
             padding: var(--status-bar-height, var(--mci-safe-top, 0px)) 8px 0;
         }
         .mobile-header .mobile-title { font-size: 15px; }
-        &:not(.diy-child-table):has(.mobile-header) > .table-rowlist-tabs {
+        &:not(.diy-child-table) > .table-list-shell.has-mobile-header {
             padding-top: calc(44px + var(--status-bar-height, var(--mci-safe-top, 0px))) !important;
         }
         .table-rowlist-tabs > :deep(.el-tabs__header) {

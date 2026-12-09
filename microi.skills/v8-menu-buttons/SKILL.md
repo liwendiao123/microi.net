@@ -18,7 +18,7 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 ---
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=v8-menu-buttons-000 sha256=0e37e9810eaf9508d3a6e01025745c036caccbf945e6a54a64877ff36ae4ff59 -->
+<!-- microi-progressive:chunk id=v8-menu-buttons-000 sha256=74f45fc83e3dd31053b5459d940d7a4f9e63a1c7a13b38b28ab4992638df8a02 -->
 ## 1. 字段总览
 
 | 字段 | 渲染位置 | 必填项 |
@@ -26,7 +26,7 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 | `MoreBtns` | 列表行操作和“更多”下拉项 | `Id, Name, V8Code`；`ShowRow:true/1` 行内显示，`false/0` 收进“更多” |
 | `FormBtns` | 表单右上角 / 移动端 FAB | `Id, Name, V8Code` |
 | `BatchSelectMoreBtns` | 列表勾选多行后顶部出现 | `Id, Name, V8Code`，按钮里用 `V8.TableRowSelected` 取选中行 |
-| `PageTabs` | 列表页模块 Hero 下方的页签切换 | `Id, Name`，当前模块筛选用 `V8Code`；跨模块切换用 `TargetSysMenuId` |
+| `PageTabs` | 操作与搜索下方的列表分类，按数组顺序显示 | `Id, Name`，当前模块筛选用 `V8Code`；跨模块切换用 `TargetSysMenuId` |
 | `ExportMoreBtns` | 列表"导出"下拉的扩展 | `Id, Name, V8Code` |
 | `PageBtns` | 页面级顶部按钮 | `Id, Name, V8Code` |
 

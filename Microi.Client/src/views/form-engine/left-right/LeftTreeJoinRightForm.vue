@@ -440,20 +440,12 @@ export default {
     overflow: hidden;
 }
 
-:deep(.left-right-diy-table .table-rowlist-tabs),
-:deep(.left-right-diy-table .el-tabs__content),
-:deep(.left-right-diy-table .box-card-table-row-list) {
+:deep(.left-right-diy-table > .table-list-shell),
+:deep(.left-right-diy-table > .table-list-shell > .box-card-table-row-list) {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-}
-
-:deep(.left-right-diy-table .el-tabs__content > .el-tab-pane) {
-    flex: 0 0 0;
-    height: 0;
-    min-height: 0;
     overflow: hidden;
 }
 
@@ -611,8 +603,7 @@ export default {
     .right-content-body,
     .left-right-table-host,
     :deep(.left-right-diy-table),
-    :deep(.left-right-diy-table .table-rowlist-tabs),
-    :deep(.left-right-diy-table .el-tabs__content),
+    :deep(.left-right-diy-table .table-list-shell),
     :deep(.left-right-diy-table .box-card-table-row-list),
     :deep(.left-right-diy-table .box-card-table-row-list > .el-card__body) {
         height: auto;

@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=v8-menu-buttons-004 sha256=05163deb173db359dc91703c98f17afd125e4c56491ebdb12ff30ac5b02352b1 -->
+<!-- microi-progressive:chunk id=v8-menu-buttons-004 sha256=ea95a29cb2ad3efb5813b65003bf59c8e8182675e96debd06863538d5fd73842 -->
 ## 2. 按钮对象 Schema
 
 ```jsonc
@@ -72,7 +72,7 @@ return {
 
 ### PageTabs 关联模块
 
-- 列表页固定顺序为“模块 Hero（标题/副标题/动态指标）→ PageTabs → 查询与表格”；PageTabs 不能渲染到 Hero 上方，也不能重复承担模块标题。
+- 标准桌面列表依次展示模块 Banner、操作与搜索、PageTabs、数据列表。按 `PageTabs` 数组顺序显示有权限的页签，拖动设计器中的行可调整顺序。
 - `TargetSysMenuId` 为空时，页签仍在当前模块执行 `V8Code` 和重新查询。
 - `TargetSysMenuId` 指向其它模块时，点击会在当前 `diy-table` 实例内加载目标模块自己的表单引擎、字段、查询接口替换、按钮和分页配置；入口路由、面包屑、顶部访问标签和宿主 Hero 不变，URL 只更新 `Tab` 查询参数。
 - 目标模块可以设置 `Display=0、AppDisplay=0` 隐藏左侧菜单，但必须给使用角色分配菜单权限，否则动态路由中找不到目标模块。
