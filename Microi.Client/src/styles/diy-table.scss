@@ -1382,26 +1382,6 @@
         padding-top: 0 !important; // 头部高度 + 安全区域
     }
 }
-.table-rowlist-tabs{
-    @media screen and (max-width: 768px) {
-        padding-top: calc(46px + var(--status-bar-height, 0px)) !important; // 头部高度 + 安全区域
-    }
-}
-.table-rowlist-tabs.mini-program{
-    @media screen and (max-width: 768px) {
-        padding-top: calc(10px + var(--status-bar-height, 0px)) !important; // 头部高度 + 安全区域
-    }
-}
-.diy-child-table,
-.el-dialog{
-    .table-rowlist-tabs{
-    @media screen and (max-width: 768px) {
-            padding-top: 0px !important; // 子表不需要额外间距
-        }
-    }
-}
-
-
 .table-card-el-row {
     margin-left: 0 !important;
     margin-right: 0 !important;
@@ -3678,16 +3658,6 @@
         color: var(--mci-text-tertiary, var(--el-text-color-secondary, #909399));
         font-size: 11px;
         font-variant-numeric: tabular-nums;
-    }
-
-    .table-rowlist-tabs {
-        padding-top: calc(52px + var(--status-bar-height, var(--mci-safe-top, 0px))) !important;
-    }
-
-    .table-rowlist-tabs.mini-program,
-    .diy-child-table .table-rowlist-tabs,
-    .el-dialog .table-rowlist-tabs {
-        padding-top: 0 !important;
     }
 
     .module-presentation-mobile-metrics {

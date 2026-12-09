@@ -127,13 +127,29 @@ namespace Microi.net.Api
                                      || trimmedBody.StartsWith("{", StringComparison.Ordinal);
                         if (isJson)
                         {
-                            var bodyParam = JObject.Parse(body);
-                            foreach (var property in bodyParam.Properties())
+                            // 继续按历史方式读取命名对象。新支持的 JSON 根值保留原始字符串，
+                            // 例如 ISO 日期正文不应被解析器自动变成 Date。
+                            using var jsonReader = new JsonTextReader(new StringReader(body))
                             {
-                                if (param.Property(property.Name) == null)
+                                DateParseHandling = trimmedBody.StartsWith("{", StringComparison.Ordinal)
+                                    ? DateParseHandling.DateTime
+                                    : DateParseHandling.None
+                            };
+                            var bodyValue = JToken.ReadFrom(jsonReader);
+                            while (jsonReader.Read()) { } // 与 JObject.Parse 一致，拒绝额外 JSON 正文。
+                            if (bodyValue is JObject bodyParam)
+                            {
+                                foreach (var property in bodyParam.Properties())
                                 {
-                                    param[property.Name] = property.Value.DeepClone();
+                                    if (param.Property(property.Name) == null)
+                                    {
+                                        param[property.Name] = property.Value.DeepClone();
+                                    }
                                 }
+                            }
+                            else
+                            {
+                                ApiEngineScriptParameters.SetRootInput(param, bodyValue);
                             }
                         }
                         else if (trimmedBody.StartsWith("<", StringComparison.Ordinal))
@@ -881,14 +897,16 @@ namespace Microi.net.Api
         /// <summary>
         /// Content-Type:application/json
         /// </summary>
-        /// <param name="param"></param>
+        /// <param name="body">JSON 正文，支持对象、数组和标量。</param>
         ///// <returns></returns>
         [HttpGet, HttpPost, HttpDelete, HttpPut, HttpPatch]
         [Consumes("application/json", "multipart/form-data")]
         [AllowAnonymous]
-        public async Task<IActionResult> Run([FromBody] JObject param)
+        public async Task<IActionResult> Run([FromBody] JToken body)
         {
-            param = await DefaultParam(param);
+            var param = await DefaultParam(body as JObject);
+            if (ApiEngineScriptParameters.GetRootInput(param) == null)
+                ApiEngineScriptParameters.SetRootInput(param, body);
             var apiPath = HttpContext.Request.Path.Value;
             // 正则表达式模
             string osClientPattern = @"--OsClient--(.*?)--$";

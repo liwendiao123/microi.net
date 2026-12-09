@@ -22,6 +22,14 @@
 | `V8.Stream` | 仅 `ResponseType=Stream` 的接口引擎可用；SSE/NDJSON 暂态分片写入器 |
 | `V8.Action` | 服务器全局 V8 自定义方法 |
 
+包含参数兼容修复的后端中，`V8.Param` 可整体替换，JSON 对象和数组在嵌套属性中可直接
+读写，支持 `Array.isArray` 和箭头回调。HTTP JSON 对象沿用命名参数合并，非对象根值
+在接口脚本中成为 `V8.Param`。租户全局初始化继续使用命名参数对象。显式 Key 的
+`V8.ApiEngine.Run/RunAsync` 同样接受数组和标量，
+省略值和 JavaScript `null` 继续使用旧空参数。可信租户、用户和事务从各自的 V8 上下文读取。
+旧节点可能把参数数组作为 CLR 集合暴露；涉及混合版本时先验目标运行时。
+历史 `V8.Param.GetValue` 可作为需要 `JObject/JToken` 的 CLR 调用入口。
+
 ## 调用、数据与异步
 
 | API | 说明 |

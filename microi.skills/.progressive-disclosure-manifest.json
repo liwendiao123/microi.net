@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-08T08:14:23.834Z",
+  "generatedAt": "2026-12-09T09:15:53.403Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2650,7 +2650,7 @@
       ]
     },
     "v8-menu-buttons": {
-      "originalSha256": "7dcdda4511d34db146beb6f783fb0fdcfce4fb5051f47a99a08970eec11f447b",
+      "originalSha256": "a367d2a6ae7329d64446f7bdf4e32f514bacd993e7bc432fc511ba2839a3f82a",
       "originalLines": 694,
       "prefixSha256": "bb03c273058fd9cbcadf0d80094d49f0fca92967f99562a2bc62e572bde9d0fe",
       "prefixBytes": 1989,
@@ -2660,7 +2660,7 @@
           "id": "v8-menu-buttons-000",
           "ordinal": 0,
           "destination": "v8-menu-buttons/SKILL.md",
-          "sha256": "0e37e9810eaf9508d3a6e01025745c036caccbf945e6a54a64877ff36ae4ff59",
+          "sha256": "74f45fc83e3dd31053b5459d940d7a4f9e63a1c7a13b38b28ab4992638df8a02",
           "lines": 16,
           "heading": "1. 字段总览"
         },
@@ -2692,7 +2692,7 @@
           "id": "v8-menu-buttons-004",
           "ordinal": 1,
           "destination": "v8-menu-buttons/references/progressive-01-2-按钮对象-schema.md",
-          "sha256": "05163deb173db359dc91703c98f17afd125e4c56491ebdb12ff30ac5b02352b1",
+          "sha256": "ea95a29cb2ad3efb5813b65003bf59c8e8182675e96debd06863538d5fd73842",
           "lines": 156,
           "heading": "2. 按钮对象 Schema"
         },

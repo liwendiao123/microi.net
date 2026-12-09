@@ -15,7 +15,7 @@
             :ParentV8="ParentV8_Data || ParentV8"
         />
         <template v-else>
-        <!-- 模块门头始终位于 PageTabs 上方：默认紧凑标题，ViewSchema 可追加副标题与动态指标。 -->
+        <!-- 模块 Banner 独立于查询工具栏和列表页签。 -->
         <section
             v-if="ShowModuleHeroSkeleton"
             class="module-presentation-header module-presentation-header--desktop module-shell-skeleton"
@@ -81,18 +81,18 @@
             aria-busy="true"
             aria-label="页面多 Tab 与列表加载中"
         >
-            <div class="module-page-tabs-skeleton__tabs">
-                <span
-                    v-for="tabIndex in ModuleShellSkeletonTabCount"
-                    :key="'page_tab_skeleton_' + tabIndex"
-                    class="module-page-tabs-skeleton__tab"
-                    :class="{ 'is-active': tabIndex === 1 }"
-                ></span>
-            </div>
             <div class="module-page-tabs-skeleton__panel">
                 <div class="module-page-tabs-skeleton__toolbar">
                     <span v-for="buttonIndex in 4" :key="'toolbar_skeleton_' + buttonIndex"></span>
                     <i></i>
+                </div>
+                <div class="module-page-tabs-skeleton__tabs">
+                    <span
+                        v-for="tabIndex in ModuleShellSkeletonTabCount"
+                        :key="'page_tab_skeleton_' + tabIndex"
+                        class="module-page-tabs-skeleton__tab"
+                        :class="{ 'is-active': tabIndex === 1 }"
+                    ></span>
                 </div>
                 <div class="module-page-tabs-skeleton__table-head"></div>
                 <div v-for="rowIndex in 6" :key="'table_row_skeleton_' + rowIndex" class="module-page-tabs-skeleton__row">
@@ -129,45 +129,7 @@
             @run-action="HandleModuleWorkbenchAction"
         />
 
-        <!-- type="border-card" -->
-        <!-- 设备tabs(设备、服务数据) -->
-        <template v-else>
-        <el-tabs
-            id="table-rowlist-tabs"
-            v-model="TableRowListActiveTab"
-            @tab-click="tabClickRowList"
-            :class="(!IsPageTabs() ? 'table-rowlist-tabs tab-pane-hide mci-tabs mci-tabs--module' : 'table-rowlist-tabs box-card-top-tabs mci-tabs mci-tabs--module')
-                + (diyStore.IsMiniProgram ? ' mini-program' : '')"
-        >
-            <!-- 之前是使用GetPageTabs()，使用改成了预渲染  -->
-            <template v-for="(tab, tabIndex) in SysMenuModel.PageTabs" :key="TypeFieldName + 'page_tabs_' + tab.Id + tabIndex">
-                <el-tab-pane v-if="tab.IsVisible" :name="tab.Id" :lazy="true">
-                    <template #label>
-                       <span
-                            class="page-tab-label"
-                            :style="{
-                                color: TableRowListActiveTab !== tab.Id ? ' var(--el-text-color-regular, #606266) !important' : ''
-                            }"
-                        >
-                            <fa-icon
-                                class="mci-tab-icon marginRight5"
-                                :icon="ResolveTabIcon(tab.Icon, tabIndex)"
-                                :style="{
-                                    color: TableRowListActiveTab !== tab.Id ? ' var(--el-text-color-regular, #606266) !important' : ''
-                                }"
-                            />
-                            {{ tab.Name }}
-                            <span
-                                v-if="GetButtonBadge(tab) !== null"
-                                class="button-stat-badge page-tab-stat-badge"
-                                :class="'is-' + GetButtonBadgeTone(tab)"
-                                :style="GetButtonBadgeStyle(tab)"
-                            >{{ GetButtonBadge(tab) }}</span>
-                        </span>
-                    </template>
-                    <!--原先<el-row>是放在这里的，后面移出去了-->
-                </el-tab-pane>
-            </template>
+        <div v-else class="table-list-shell" :class="{ 'has-mobile-header': diyStore.IsPhoneView && !diyStore.IsMiniProgram && !PropsEmbedded && ShowAddByRoute }">
             <!--DIY子表-->
             <el-card :class="'box-card box-card-table-row-list' + ((diyStore.IsPhoneView || TableDisplayMode == 'Card') ? ' mobile-box-card' : '')">
 
@@ -194,7 +156,7 @@
                 <!--  把 全选，批量分享，批量删除的条件加上，不然整个当数据都为空时列表上方会出现一个空的大方框-->
                 <!--移动端隐藏此工具栏，改用右下角FAB浮动按钮展示-->
                 <el-config-provider size="small">
-                    <div class="keyword-search" style="margin-bottom: 5px;">
+                    <div class="keyword-search table-list-toolbar">
                     <div class="search-action-group">
                         <!-- 工作流菜单（OpenType=='WorkFlow' && FlowDesignId 存在）：发起申请按钮，替代普通新增 -->
                         <el-button
@@ -363,8 +325,7 @@
                     <div class="search-input-group"
                         v-if="IsPermission('NoSearch')
                             && SysMenuModel
-                            && SysMenuModel.GeneralSeaarch !== 1"
-                        style="display: flex;align-items: center;gap: 10px;justify-content: center;">
+                            && SysMenuModel.GeneralSeaarch !== 1">
                         <el-input class="keyword-input" v-model="Keyword" @input="InputGetDiyTableRow({ _PageIndex: 1 })" @keyup.enter="GetDiyTableRow({ _PageIndex: 1 })" :placeholder="$t('Msg.Search')" aria-label="搜索当前列表">
                             <template v-if="!diyStore.IsPhoneView || Keyword" #prepend><el-button :icon="RefreshLeft" aria-label="重置搜索" @click="InitSearch();GetDiyTableRow({ _PageIndex: 1 });"></el-button></template>
                             <template #append><el-button :icon="Search" aria-label="执行搜索" @click="GetDiyTableRow({ _PageIndex: 1 })"></el-button></template>
@@ -405,9 +366,9 @@
                         </el-button>
                     </div> -->
 
-                    <div class="search-more-group" v-if="!diyStore.IsPhoneView && (_HasSearchFields || ListQueryOption) && IsPermission('NoSearch')">
+                    <div class="search-more-group" v-if="!diyStore.IsPhoneView && (_HasSearchFieldsIn || ListQueryOption) && IsPermission('NoSearch')">
                         <!-- 更多搜索 弹出层  【内部】搜索-->
-                        <el-popover placement="bottom" width="auto" trigger="click" popper-class="diy-search-popover search-in" v-if="_HasSearchFieldsIn || ListQueryOption">
+                        <el-popover placement="bottom" width="auto" trigger="click" popper-class="diy-search-popover search-in">
                             <div v-if="ListQueryOption" style="display: flex; align-items: center; gap: 10px; margin: 6px 0;">
                                 <el-tag type="info"><el-icon><Search /></el-icon> {{ ListQueryOption.Label }}</el-tag>
                                 <el-select
@@ -620,7 +581,7 @@
                 </div>
 
                 <!--DIY搜索  【外部】搜索-->
-                <div class="search-outside" v-if="SearchFieldIds.length > 0 && DiyFieldList.length > 0 && !diyStore.IsPhoneView">
+                <div class="search-outside" v-if="_HasSearchFieldsOut && !diyStore.IsPhoneView && IsPermission('NoSearch')">
                     <DiySearch
                         :ref="'refDiySearch3'"
                         :key="'refDiySearch3'"
@@ -634,6 +595,30 @@
                         @CallbackSetDiyTableMaxHeight="SetDiyTableMaxHeight"
                     ></DiySearch>
                 </div>
+                <el-tabs
+                    v-if="IsPageTabs()"
+                    id="table-rowlist-tabs"
+                    v-model="TableRowListActiveTab"
+                    class="table-rowlist-tabs mci-tabs mci-tabs--module"
+                    @tab-click="tabClickRowList"
+                >
+                    <template v-for="(tab, tabIndex) in SysMenuModel.PageTabs" :key="TypeFieldName + 'page_tabs_' + tab.Id">
+                        <el-tab-pane v-if="tab.IsVisible" :name="tab.Id" :lazy="true">
+                            <template #label>
+                                <span class="page-tab-label">
+                                    <fa-icon class="mci-tab-icon marginRight5" :icon="ResolveTabIcon(tab.Icon, tabIndex)" />
+                                    {{ tab.Name }}
+                                    <span
+                                        v-if="GetButtonBadge(tab) !== null"
+                                        class="button-stat-badge page-tab-stat-badge"
+                                        :class="'is-' + GetButtonBadgeTone(tab)"
+                                        :style="GetButtonBadgeStyle(tab)"
+                                    >{{ GetButtonBadge(tab) }}</span>
+                                </span>
+                            </template>
+                        </el-tab-pane>
+                    </template>
+                </el-tabs>
                 <!--DIY表格-->
                 <div
                     v-if="TableDisplayMode == 'Table'"
@@ -1634,8 +1619,7 @@
                     <span>已加载全部 {{ DiyTableRowCount }} 条数据</span>
                 </div>
             </el-card>
-        </el-tabs>
-        </template>
+        </div>
 
         <!-- 性能优化V3：全局共享的更多操作菜单，只实例化一次 -->
         <teleport to="body">
@@ -2424,7 +2408,8 @@ export default {
             return !this.HideTableTopBanner && this.IsTopLevelModuleShell && this.moduleShellLoading === true;
         },
         HideTableTopBanner() {
-            const value = this.SysMenuModel?.HideTableBanner ?? this.ModuleChromeMenu?.HideTableBanner;
+            const value = this.ModuleChromeMenu?.HideTableBanner
+                ?? (this.IsTopLevelModuleContext ? this.$route?.meta?.HideTableBanner : undefined);
             return isModuleBannerHidden(value);
         },
         ModuleShellSkeletonHasMetrics() {
@@ -2435,10 +2420,9 @@ export default {
             return true;
         },
         ShowPageTabsSkeleton() {
-            if (!this.ShowModuleHeroSkeleton) return false;
+            if (!this.IsTopLevelModuleShell || !this.moduleShellLoading) return false;
             return this.PageTabHostTabs.length > 0
-                || this.$route?.meta?.HasPageTabs === true
-                || Boolean(this.$route?.query?.Tab);
+                || this.$route?.meta?.HasPageTabs === true;
         },
         ModuleShellSkeletonTabCount() {
             const visibleCount = (this.PageTabHostTabs || []).filter((tab) => tab && tab.IsVisible == true).length;

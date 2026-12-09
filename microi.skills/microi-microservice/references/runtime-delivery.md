@@ -149,9 +149,13 @@ V8.OpenAppDialog({
 
 需要把复杂区域固定嵌入表单时，字段使用 `Component=DevComponent`，并让
 `Config.DevComponentPath` 匹配目标页面 `RouteMetaJson.LegacyComponentPaths`。主前端能找到
-同路径 Vue 文件时仍加载本地组件；找不到时才查询启用的 `sys_microiservice_page` 并由
-`micro-app/dev-component.vue` 加载该页面 `RoutePath`。新项目应使用不会与 `/src/views` 真实文件
-冲突的虚拟路径。
+同路径 Vue 文件时仍加载本地组件。支持按表单解析组件的版本由宿主携带当前菜单、字段
+和表单上下文，API 在原权限内解析该字段对应的单个已发布页面，再由
+`micro-app/dev-component.vue` 加载。新项目应使用不会与 `/src/views` 真实文件冲突的虚拟路径。
+
+旧版宿主通过通用 FormEngine 列举页面目录，可能将查阅权限拒绝显示为“组件未找到”。
+管理员预览通过后，仍要用有权的普通账号从原菜单打开真实记录，检查嵌入、数据读取和编辑模式。
+修复目录查询应升级支持按表单解析的前端和 API，沿用原表单及业务接口权限。
 
 组件宿主下发 `componentMode=true`、`componentData`、`microRoute`、当前 Token/OsClient 和
 `permissionContext`。`componentData` 仅包含可序列化表单上下文，不传函数、Vue 实例、循环引用或

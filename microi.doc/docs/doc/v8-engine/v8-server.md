@@ -70,13 +70,10 @@ Content-Type: application/json
 
 两种入口都会把 JSON Body 恢复到 `V8.Param`；同名 Query/Form 参数保持既有优先级。接口层只负责 HTTP 路由、参数绑定和可信上下文恢复，不承载 AI、模型路由等业务逻辑。客户端提交的 `_CurrentUser`、`_InvokeType:'Server'` 或 `_TrustedServerInvocation` 不能建立服务端信任，身份和调用类型始终由认证中间件及接口层决定。
 
-嵌套 JSON 的 `JObject/JArray` 在 Jint 中可能仍是宿主对象，直接调用 `Array.isArray(V8.Param.rows)` 会与普通 JavaScript 数组不同。需要严格结构校验的业务入口，可先规范化有界业务参数，再执行字段白名单、真实数组、布尔、条数、权限与状态检查：
-
-动态参数的缺失字段可能返回 `null`，同名属性读取也可能命中 CLR 宿主成员，
-例如 `values`。因此，`V8.Param[name] !== undefined` 或 `!= null` 都不足以证明
-调用方提交了该字段。应在规范化后的纯 JSON 上检查自有键，再分别处理缺失、
-显式 `null`、`0`、`false` 与非法类型；不要调用可能被输入覆盖的
-`input.hasOwnProperty()`。
+包含参数兼容修复的后端会把 `V8.Param` 的 JSON 对象和数组投影为 JavaScript 值。
+旧节点的数组可能表现为 CLR 集合，缺失字段可能返回 `null`，同名字段也可能命中 CLR 成员。
+跨版本运行的业务可以保留有界 JSON 规范化，然后用 `Object.prototype.hasOwnProperty.call`
+验证自有键，分别处理缺失、显式 `null`、`0`、`false` 与非法类型。
 
 严格业务白名单需要先区分宿主传输元数据。真实 HTTP 入口会重建 `ApiEngineKey / ApiAddress`、`_InvokeType`、`_DeviceId`、`_RouteValues` 和 `_HttpMethod / _RequestPath / _RequestScheme / _RequestHost / _RequestPathBase / _ContentType / _RawBody`；固定业务入口可逐项排除其确实支持的传输字段，并校验固定路由归属。不要整体允许所有下划线字段，不要重新解析 `_RawBody` 改写业务动作，也不要据这些值授权。已有历史调试器追加的 `TestParam1` 仅兼容 null/undefined、最多 200 字符的字符串、有限数字或布尔值，并立即丢弃；对象、数组、超长值和其它未知字段仍拒绝。实际 HTTP 验收须同时覆盖普通岗位、管理员、未知字段与越权输入，不能把离线干净参数等同于宿主实际请求。
 
@@ -3278,10 +3275,34 @@ WFNodeStart：流程节点开始V8事件
 
 
 ## V8.Param
->* 用于访问前端传入的参数，能访问到url参数、form-data参数、payload-json参数
+
+包含参数兼容修复的后端支持读取和替换整个 `V8.Param`，也支持在任意嵌套层级读写
+对象、数组、整数、小数、字符串、布尔值与 `null`。普通属性读取可以直接使用
+`Array.isArray`、`map`、`filter` 和数组下标。数字按 JavaScript `Number` 精度处理。
+请求大小、JSON 解析深度和脚本执行预算仍按各自入口生效。
+
+```javascript
+const rows = V8.Param.Rows || [];
+V8.Param.Master = { id: V8.Param.Id };
+V8.Param.Detail = rows.map(row => ({ amount: row.amount }));
+return { Code: 1, Data: V8.Param.Detail };
+```
+
+- JSON 对象、表单和 Query 继续按字段合并，同名 Query/Form 字段维持原优先级。
+- `Content-Type: application/json` 的数组、数字、字符串、布尔值或 `null` 正文直接成为
+  接口脚本的 `V8.Param`。租户全局 V8 初始化阶段仍使用命名参数对象，便于兼容现有的
+  请求预处理。路由、租户和认证上下文由宿主解析，脚本从 `V8.OsClient`、
+  `V8.CurrentUser`、`V8.Header` 等上下文读取。
+- `V8.ApiEngine.Run('engineKey', value)` 和 `RunAsync` 的显式 Key 入口允许传数组及标量。
+  省略第二个参数或传 JavaScript `null` 仍走旧的空参数对象。对象形式的调用继续按命名参数处理。
+- 历史 `V8.Param.GetValue('字段')` 可继续给依赖 `JObject/JToken` 的 CLR 接口传值。普通
+  JavaScript 运算直接读取 `V8.Param.字段`。
 
 ## V8.Action
->* 用于访问在全局服务器V8代码处自定义的方法
+
+用于访问服务器全局 V8 自定义的方法。接口引擎和后端事件均可使用箭头函数，
+包括 `map(row => ...)`、闭包和异步箭头函数。箭头函数沿用定义处的 `this`。
+需要从调用方动态绑定 `this` 的回调使用普通 `function`。
 
 ## V8.InvokeType
 >* 访问当前调用类型，可能的值：`Server`、`Client`，当访问到的V8.InvokeType为空时，则默认`Server`

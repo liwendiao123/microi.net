@@ -307,6 +307,7 @@ function buildMeta(item, extra = {}) {
         FlowDesignId: item.FlowDesignId,
         HasPageTabs: hasConfiguredPageTabs(item.PageTabs),
         HasModuleMetrics: hasConfiguredModuleMetrics(item.ViewSchema),
+        HideTableBanner: item.HideTableBanner,
         Display: item.Display,
         AppDisplay : item.AppDisplay,
         MenuBadgeConfig: Object.assign({}, menuBadgeOptions, {

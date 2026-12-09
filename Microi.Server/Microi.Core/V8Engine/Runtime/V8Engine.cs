@@ -863,7 +863,7 @@ namespace Microi.net
                     callTreeMemoryConstraint,
                     param.ExternalCancellationToken);
 
-                engine.SetValue("V8", param);
+                engine.SetValue("V8", V8ScriptParameterBinding.Bind(engine, param));
                 var tenantExecution = V8TenantContext.Current;
                 tenantExecution.ExternalDatabases = diagnosticDatabases;
                 tenantExecution.ScriptEngine = engine;

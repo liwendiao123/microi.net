@@ -340,8 +340,8 @@ export default {
         _HasSearchFieldsIn() {
             return this._SearchFieldListCheckboxIn.length > 0 || this._SearchFieldListTextIn.length > 0;
         },
-        _HasSearchFields() {
-            return this._SearchFieldListAll.length > 0;
+        _HasSearchFieldsOut() {
+            return this._SearchFieldListAll.some(({ id }) => matchesSearchFieldArea(id, "Out"));
         },
         GetActionWidth: function () {
             var self = this;

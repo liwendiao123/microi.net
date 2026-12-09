@@ -771,10 +771,12 @@ export default {
             );
             if (usePageTabHost) {
                 result.Data.PageTabs = self.PageTabHostTabs;
+            } else {
+                // 模块设计器拖拽后保存 JSON 数组顺序，历史 Sort 不参与页签排序。
+                result.Data.PageTabs = Array.isArray(result.Data.PageTabs)
+                    ? result.Data.PageTabs.filter((tab) => tab && typeof tab === "object" && !Array.isArray(tab))
+                    : [];
             }
-            result.Data.PageTabs = Array.isArray(result.Data.PageTabs)
-                ? result.Data.PageTabs.sort((a, b) => a.Sort - b.Sort)
-                : [];
             // 入口模块已经完成 PageTabs 的按钮权限判断。目标模块复用同一组
             // 运行态对象，不能再按隐藏目标菜单的按钮权限重复过滤。
             if (!usePageTabHost) self.HandlerBtns(result.Data.PageTabs);
@@ -822,12 +824,7 @@ export default {
                 // return self.SysMenuModel.PageTabs;
             } else {
                 self.TableRowListActiveTab = "none";
-                result.Data.PageTabs = [
-                    {
-                        Id: "none",
-                        Name: ""
-                    }
-                ];
+                self.CurrentTableRowListActiveTab = {};
             }
             //-----
             self.SysMenuModel = result.Data;

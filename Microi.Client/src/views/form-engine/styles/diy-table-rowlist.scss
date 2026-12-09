@@ -1,4 +1,88 @@
 @import "@/styles/diy-table.scss";
+
+.table-list-shell {
+    min-width: 0;
+}
+
+.table-list-toolbar > .search-action-group:not(:has(> *)),
+.table-list-toolbar:not(:has(.search-action-group > *, > :not(.search-action-group))) {
+    display: none;
+}
+
+.table-rowlist-tabs > :deep(.el-tabs__content) {
+    display: none;
+}
+
+@media (min-width: 769px) {
+    .diy-table {
+        --mci-list-section-gap: var(--mci-space-1, 4px);
+    }
+
+    // Banner 与正常列表/骨架之间只留一个间距，隐藏 Banner 后内容自然上移。
+    .diy-table > .module-presentation-header--desktop {
+        margin-block: 0 var(--mci-list-section-gap);
+        margin-inline: 8px;
+    }
+
+    .table-list-shell > .box-card-table-row-list > :deep(.el-card__body) {
+        padding-block-start: 0 !important;
+    }
+
+    .diy-table .table-list-toolbar,
+    .search-outside,
+    .table-report-panel,
+    .table-rowlist-tabs {
+        margin-block: 0 var(--mci-list-section-gap) !important;
+    }
+
+    .diy-table .table-list-toolbar,
+    .search-outside {
+        padding-block: 0;
+    }
+
+    .diy-table .mobile-box-card .search-outside {
+        padding-block: 0;
+    }
+
+    .diy-table .table-list-toolbar {
+        min-height: 0;
+    }
+
+    .table-rowlist-tabs.mci-tabs--module > :deep(.el-tabs__header .el-tabs__nav-wrap) {
+        padding-block: 0;
+    }
+
+    .table-rowlist-tabs.mci-tabs--module > :deep(.el-tabs__header) {
+        margin-block: 0;
+    }
+
+    .diy-table > .module-page-tabs-skeleton {
+        margin-inline: 8px;
+
+        .module-page-tabs-skeleton__panel {
+            padding: 0;
+            border: 0;
+            background: transparent;
+        }
+
+        .module-page-tabs-skeleton__toolbar,
+        .module-page-tabs-skeleton__tabs {
+            margin-block-end: var(--mci-list-section-gap);
+        }
+
+        .module-page-tabs-skeleton__tabs {
+            align-items: center;
+            height: var(--mci-ui-tab-height, 34px);
+            padding: 0;
+            border: 0;
+        }
+
+        .module-page-tabs-skeleton__tab {
+            margin-block-end: 0;
+        }
+    }
+}
+
 .diy-table-batch-drag-host {
   position: relative;
 }
