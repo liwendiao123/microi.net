@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text;
+using Jint;
 using Microi.net;
 using Microi.net.Api;
 using Microsoft.AspNetCore.Http;
@@ -76,6 +77,70 @@ public class ApiEngineHttpBusinessTargetTests
         Assert.Equal(mounted ? "mounted-user" : null, result["_CurrentUser"]?["Id"]?.ToString());
         if (mounted)
             Assert.NotSame(targetUser, result["_CurrentUser"]);
+    }
+
+    [Theory]
+    [InlineData("[{\"rows\":[1,2.25,false,null]}]")]
+    [InlineData("42")]
+    [InlineData("-0.125")]
+    [InlineData("\"吾码\"")]
+    [InlineData("\"2026-12-09T00:00:00Z\"")]
+    [InlineData("false")]
+    [InlineData("null")]
+    public async Task JsonRootReachesV8SeparatelyFromHttpControlFields(string body)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.Path = "/apiengine/probe";
+        http.Request.QueryString = new QueryString("?OsClient=fixture&Filter=query");
+        http.Request.ContentType = "application/json";
+        http.Items[DynamicRoute.ResolvedApiEngineKeyItem] = "probe";
+        using var bodyStream = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        http.Request.Body = bodyStream;
+        http.Request.ContentLength = bodyStream.Length;
+        using var scope = new HttpAccessorScope(new HttpContextAccessor { HttpContext = http });
+
+        var request = await (Task<JObject>)Normalize.Invoke(null, new object[] { new JObject() })!;
+        var root = ApiEngineScriptParameters.GetRootInput(request);
+        Assert.NotNull(root);
+        Assert.Equal("fixture", request.Value<string>("OsClient"));
+        Assert.Equal("probe", request.Value<string>("ApiEngineKey"));
+        Assert.Equal("query", request.Value<string>("Filter"));
+        Assert.Equal("Client", request.Value<string>("_InvokeType"));
+        Assert.Equal(body, request.Value<string>("_RawBody"));
+
+        using var engine = new V8Engine().CreateEngine();
+        using var environment = new JintHostEnvironment();
+        var v8 = new V8EngineParam
+        {
+            OsClient = "fixture",
+            Param = ApiEngineScriptParameters.Copy(request),
+            ScriptParameterRoot = root
+        };
+        engine.SetValue("V8", V8ScriptParameterBinding.Bind(engine, v8));
+        environment.InjectTo(engine);
+        Assert.Equal(body, engine.Evaluate("JSON.stringify(V8.Param)").AsString());
+    }
+
+    [Fact]
+    public async Task NamedJsonAndQueryKeepTheirPrecedenceAndARegularObjectRoot()
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Method = "POST";
+        http.Request.ContentType = "application/json";
+        http.Request.QueryString = new QueryString("?Filter=query");
+        using var bodyStream = new MemoryStream(Encoding.UTF8.GetBytes("""
+            {"Filter":"json","Order":{"items":[1,2.25]},"_CurrentUser":{"Id":"untrusted"}}
+            """));
+        http.Request.Body = bodyStream;
+        http.Request.ContentLength = bodyStream.Length;
+        using var scope = new HttpAccessorScope(new HttpContextAccessor { HttpContext = http });
+
+        var request = await (Task<JObject>)Normalize.Invoke(null, new object[] { new JObject() })!;
+        Assert.Null(ApiEngineScriptParameters.GetRootInput(request));
+        Assert.Equal("query", request.Value<string>("Filter"));
+        Assert.Equal(2.25, request["Order"]!["items"]![1]!.Value<double>());
+        Assert.Null(request["_CurrentUser"]);
     }
 
     [Theory]
