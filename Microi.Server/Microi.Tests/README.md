@@ -231,6 +231,9 @@ JSON 传输，但不会伪造不存在的 DosResult 断言。
 `V8Engine.Run` 共用驱动、连接池、SQL 和事务，读取订单及明细、核对状态和版本、更新订单并写审计。
 测试创建独占 InnoDB 表，结束后清理。回读验证全部订单和审计记录，报告实际并发、吞吐、
 P50/P95/P99、CPU 及每请求分配。接口引擎保留生效的租户和单 Key 并发限制。
+默认对照保留两个入口的原始配额。可额外设置 `MICROI_TEST_V8_APPROVAL_MATCH_NATIVE_CAP=1`，
+使 C# 对照入口使用与夹具 V8 相同的 16 个执行槽，观察相同排队条件下的差距。
+结果中的 `matchNativeConcurrency` 标明本轮是否使用同一配额。
 
 从私有测试配置注入 `MICROI_TEST_V8_APPROVAL_MYSQL_CONNECTION` 和
 `MICROI_TEST_V8_APPROVAL_MYSQL_OWNER`。后者须与验收库 `_ui_full_owner` 的唯一 `TaskId` 一致。

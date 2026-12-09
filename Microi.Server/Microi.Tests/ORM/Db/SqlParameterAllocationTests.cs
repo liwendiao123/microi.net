@@ -104,6 +104,23 @@ public class SqlParameterAllocationTests
         Assert.True(allocated < 256 * 96, $"Single-parameter scan allocated {allocated:N0} bytes for 256 executions.");
     }
 
+    [Theory]
+    [InlineData("@order.Id", "?order_Id", ":order_Id")]
+    [InlineData(":id", "?id", ":id")]
+    [InlineData("?id", "?id", ":id")]
+    [InlineData("id", "?id", ":id")]
+    [InlineData(" ", " ", " ")]
+    public void ParameterNames_KeepProviderPrefixAndLegacyPropertyNormalization(
+        string input, string mysqlName, string oracleName)
+    {
+        var mysql = new Dos.ORM.MySql.MySqlProvider("Server=localhost;Database=unused;");
+        var oracle = new OracleProvider("Data Source=unused;User Id=unused;Password=unused;");
+        Assert.Equal(mysqlName, mysql.BuildParameterName(input));
+        Assert.Equal(oracleName, oracle.BuildParameterName(input));
+        Assert.Equal("?order_Id", mysql.BuildParameterName("`@order.Id`"));
+        Assert.Equal(":order_Id", oracle.BuildParameterName("\"@order.Id\""));
+    }
+
     [Fact]
     public void ParameterText_RespectsProviderSpecificQuotesAndHashCharacters()
     {

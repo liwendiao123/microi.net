@@ -233,20 +233,21 @@ namespace Dos.ORM
             {
                 return name;
             }
-            string nameStr = name.Trim(leftToken, rightToken);
-            if (nameStr[0] != paramPrefixToken)
+            var nameStr = leftToken == rightToken ? name.Trim(leftToken) : name.Trim(leftToken, rightToken);
+            var first = nameStr[0];
+            if (first != paramPrefixToken)
             {
-                if ("@?:".Contains(nameStr[0].ToString()))
-                {
-                    nameStr = nameStr.Substring(1).Insert(0, new string(paramPrefixToken, 1));
-                }
-                else
-                {
-                    nameStr = nameStr.Insert(0, new string(paramPrefixToken, 1));
-                }
+                var offset = first == '@' || first == '?' || first == ':' ? 1 : 0;
+                // 用一次分配替换或补齐前缀，保留各提供商对已引用名称和点号的处理。
+                nameStr = string.Create(nameStr.Length + 1 - offset,
+                    (Name: nameStr, Offset: offset, Prefix: paramPrefixToken),
+                    (target, state) =>
+                    {
+                        target[0] = state.Prefix;
+                        state.Name.AsSpan(state.Offset).CopyTo(target.Slice(1));
+                    });
             }
-            //剔除参数中的“.” 2016-04-08 added
-            return nameStr.Replace(".", "_");
+            return nameStr.Replace('.', '_');
         }
 
         /// <summary>

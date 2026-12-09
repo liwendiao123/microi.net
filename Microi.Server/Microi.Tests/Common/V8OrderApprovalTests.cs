@@ -65,7 +65,10 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         using var runtime = new RuntimeFixture();
         using var database = ApprovalDatabase.OpenMySqlFixture();
         var cancellation = TestContext.Current.CancellationToken;
-        await using var app = await StartHttpAsync(database, cancellation);
+        // 同时保留生产默认配额对比与同配额对比。后者只限制 C# 对照入口，便于定位执行器开销。
+        var matchNativeConcurrency = Environment.GetEnvironmentVariable("MICROI_TEST_V8_APPROVAL_MATCH_NATIVE_CAP") == "1";
+        using var nativeGate = matchNativeConcurrency ? new SemaphoreSlim(16, 16) : null;
+        await using var app = await StartHttpAsync(database, cancellation, nativeGate);
         using var handler = new SocketsHttpHandler { MaxConnectionsPerServer = 64 };
         using var client = new HttpClient(handler) { BaseAddress = GetAddress(app) };
         var routes = new[] { "/native", "/apiengine/approve-order" };
@@ -80,7 +83,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                 foreach (var route in round % 2 == 0 ? routes : routes.Reverse())
                 {
                     var result = await RunWaveAsync(client, database, route, concurrency, rows, count, cancellation);
-                    output.WriteLine("V8_ORDER_APPROVAL " + JsonSerializer.Serialize(new { version, round, route, concurrency, rows, count, result }));
+                    output.WriteLine("V8_ORDER_APPROVAL " + JsonSerializer.Serialize(new { version, round, route, concurrency, rows, count, matchNativeConcurrency, result }));
                 }
             }
         }
@@ -122,7 +125,8 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         }
     }
 
-    private static async Task<WebApplication> StartHttpAsync(ApprovalDatabase database, CancellationToken cancellation)
+    private static async Task<WebApplication> StartHttpAsync(ApprovalDatabase database, CancellationToken cancellation,
+        SemaphoreSlim? nativeGate = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -130,7 +134,13 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.PropertyNamingPolicy = null);
         var app = builder.Build();
         app.MapPost("/native", (ApprovalRequest request, HttpContext http) =>
-            database.ExecuteAsync(request.Id, transaction => RunNativeAsync(transaction, request, http.RequestAborted), http.RequestAborted));
+            database.ExecuteAsync(request.Id, async transaction =>
+            {
+                if (nativeGate is null) return await RunNativeAsync(transaction, request, http.RequestAborted);
+                await nativeGate.WaitAsync(http.RequestAborted);
+                try { return await RunNativeAsync(transaction, request, http.RequestAborted); }
+                finally { nativeGate.Release(); }
+            }, http.RequestAborted));
         app.MapPost("/apiengine/approve-order", (ApprovalRequest request, HttpContext http) =>
             database.ExecuteAsync(request.Id, async transaction =>
             {
