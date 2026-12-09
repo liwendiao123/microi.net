@@ -27,14 +27,18 @@
 <script>
 import { DiyCommon } from "@/utils/diy.common";
 import { buildMicroAppEntryUrl } from "@/utils/microAppEntryUrl.js";
+import { useDiyStore } from "@/pinia";
 import MicroAppLoadingSkeleton from "./loading-skeleton.vue";
 import { applyMicroAppToken } from "./token-sync";
 import {
-    findLegacyMicroAppPage,
     buildMicroAppComponentSourceInfo,
     serializeMicroAppComponentData
 } from "@/utils/microAppDevComponentResolver.js";
-import { loadMicroAppComponentPages, loadMicroAppComponentSourceInfo } from "@/utils/microAppComponentSource.js";
+import {
+    getMicroAppComponentScope,
+    loadMicroAppComponentSourceInfo,
+    resolveMicroAppComponent
+} from "@/utils/microAppComponentSource.js";
 import { subscribeMicroAppTheme } from "@/utils/micro-app-appearance.js";
 
 function normalizeName(value) {
@@ -58,6 +62,10 @@ export default {
         legacyComponentPath: {
             type: String,
             required: true
+        },
+        componentResolutionContext: {
+            type: Object,
+            default: null
         }
     },
     data() {
@@ -69,10 +77,17 @@ export default {
             frameHeight: 120,
             themePayload: {},
             stopThemeSubscription: null,
+            resolutionController: null,
             instanceId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
         };
     },
     computed: {
+        resolutionScope() {
+            // These reactive fields notify the host when its session or endpoint changes.
+            const { ApiBase, OsClient, Token, GetCurrentUser } = useDiyStore();
+            return JSON.stringify([ApiBase, OsClient, Token && getMicroAppComponentScope(),
+                GetCurrentUser?.Id, GetCurrentUser?.Level, GetCurrentUser?.RoleIds]);
+        },
         routePath() {
             return normalizeRoute(this.page?.RoutePath || "/");
         },
@@ -86,17 +101,18 @@ export default {
             return serializeMicroAppComponentData(this.$attrs);
         },
         microAppData() {
+            const { GetCurrentUser } = useDiyStore();
             const permissionContext = {
-                sysMenuId: this.$attrs.SysMenuId || this.$attrs.sysMenuId || this.$route?.meta?.Id || "",
+                sysMenuId: this.componentResolutionContext?.sysMenuId || this.$attrs.SysMenuId || this.$attrs.sysMenuId || this.$route?.meta?.Id || "",
                 moduleEngineKey: this.$attrs.ModuleEngineKey || this.$attrs.moduleEngineKey || this.$route?.meta?.ModuleEngineKey || "",
-                diyTableId: this.$attrs.DiyTableId || this.$attrs.diyTableId || this.$route?.meta?.DiyTableId || ""
+                diyTableId: this.componentResolutionContext?.tableId || this.$attrs.DiyTableId || this.$attrs.diyTableId || this.$route?.meta?.DiyTableId || ""
             };
             return {
                 ...this.themePayload,
                 apiBase: DiyCommon.GetApiBase(),
                 osClient: DiyCommon.GetOsClient(),
                 token: DiyCommon.getToken(),
-                currentUser: DiyCommon.GetCurrentUser?.() || {},
+                currentUser: GetCurrentUser || {},
                 menuId: permissionContext.sysMenuId,
                 moduleEngineKey: permissionContext.moduleEngineKey,
                 diyTableId: permissionContext.diyTableId,
@@ -114,6 +130,11 @@ export default {
             };
         }
     },
+    watch: {
+        legacyComponentPath: "resolvePage",
+        componentResolutionContext: { handler: "resolvePage", deep: true },
+        resolutionScope: "resolvePage"
+    },
     created() {
         this.resolvePage();
     },
@@ -122,53 +143,57 @@ export default {
             this.themePayload = theme;
         });
     },
-    beforeUnmount() { this.stopThemeSubscription?.(); },
+    beforeUnmount() {
+        this.resolutionController?.abort();
+        this.stopThemeSubscription?.();
+    },
     methods: {
         async resolvePage() {
+            this.resolutionController?.abort();
+            const controller = new AbortController();
+            this.resolutionController = controller;
             this.loading = true;
             this.error = "";
+            this.page = null;
+            this.entryUrl = "";
+            this.frameHeight = 120;
+            const componentPath = this.legacyComponentPath;
+            const apiBase = DiyCommon.GetApiBase();
+            const osClient = DiyCommon.GetOsClient();
+            const scope = getMicroAppComponentScope();
+            const formContext = this.componentResolutionContext;
+            const isCurrent = () => !controller.signal.aborted && scope === getMicroAppComponentScope()
+                && this.legacyComponentPath === componentPath && this.componentResolutionContext === formContext;
             try {
-                const result = await loadMicroAppComponentPages();
-                const page = findLegacyMicroAppPage(result, this.legacyComponentPath);
-                if (!page || !page.MicroServiceKey) {
-                    throw new Error(`组件未找到: ${this.legacyComponentPath}`);
-                }
+                const resolution = await resolveMicroAppComponent({
+                    ...formContext,
+                    componentPath,
+                    osClient,
+                    signal: controller.signal
+                }, isCurrent);
+                if (!resolution || !isCurrent()) return;
+                const { page, legacy } = resolution;
                 this.page = page;
-                let version = String(page.BuildVersion || "").trim();
-                if (!version) {
-                    const serviceResult = await DiyCommon.FormEngine.GetTableData("sys_microiservice", {
-                        _Where: [["MsKey", "=", page.MicroServiceKey]],
-                        _SelectFields: ["Id", "MsKey", "BuildVersion", "IsEnable"],
-                        _PageIndex: 1,
-                        _PageSize: 1
-                    });
-                    const rows = Array.isArray(serviceResult?.Data) ? serviceResult.Data : [];
-                    const service = rows[0];
-                    if (!service || Number(service.IsEnable) === 0) {
-                        throw new Error(`微服务未发布或已停用: ${page.MicroServiceKey}`);
-                    }
-                    version = service.BuildVersion || "";
-                    this.page.BuildVersion = version;
-                }
                 this.entryUrl = buildMicroAppEntryUrl({
-                    apiBase: DiyCommon.GetApiBase(),
-                    osClient: DiyCommon.GetOsClient(),
+                    apiBase,
+                    osClient,
                     appKey: page.MicroServiceKey,
-                    version
+                    version: page.BuildVersion
                 });
-                const componentPath = this.legacyComponentPath;
-                const sourceContext = { componentPath, entryUrl: this.entryUrl, apiBase: DiyCommon.GetApiBase(), osClient: DiyCommon.GetOsClient() };
+                const sourceContext = { componentPath, entryUrl: this.entryUrl, apiBase, osClient };
                 this.$emit("render-source-resolved", buildMicroAppComponentSourceInfo(this.page, {}, sourceContext));
-                // Do not delay the business component for optional source details.
-                loadMicroAppComponentSourceInfo(this.page, componentPath).then(sourceInfo => {
-                    if (this.page?.Id === page.Id && this.legacyComponentPath === componentPath) {
-                        this.$emit("render-source-resolved", { ...sourceInfo, entryUrl: this.entryUrl });
-                    }
-                }).catch(() => {});
+                if (legacy) {
+                    // Keep the optional source badge in the old catalog path only.
+                    loadMicroAppComponentSourceInfo(this.page, componentPath).then(sourceInfo => {
+                        if (isCurrent()) {
+                            this.$emit("render-source-resolved", { ...sourceInfo, entryUrl: this.entryUrl });
+                        }
+                    }).catch(() => {});
+                }
             } catch (error) {
-                this.error = error?.message || String(error);
+                if (isCurrent()) this.error = error?.response?.data?.Msg || error?.message || String(error);
             } finally {
-                this.loading = false;
+                if (!controller.signal.aborted) this.loading = false;
             }
         },
         handleDataChange(event) {

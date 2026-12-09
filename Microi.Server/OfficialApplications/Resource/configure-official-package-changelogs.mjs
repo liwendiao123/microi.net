@@ -61,13 +61,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-08 20:23:04"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.73",
+  "version": "v8.8.75",
   "serverMinVersion": "9.3.4",
   "clientMinVersion": "9.1.18",
-  "title": "修复主租户 SaaS 配置保存",
-  "changeType": "Fix",
-  "content": "编辑主租户时隐藏子租户授权页签，保存数据库、存储等配置时仅提交适用于主租户的字段。主租户 License 仍在授权管理部署，子租户授权继续由 SaaS 引擎维护。",
-  "releaseTime": "2026-12-08 17:49:02"
+  "title": "空库业务资源依赖清理",
+  "changeType": "Update",
+  "content": "官方空库按完整菜单 ID 清理已移除菜单的名称和按钮词条，并按 StoreId 清理业务应用的商城更新日志，兼容历史库缺少日志表。",
+  "releaseTime": "2026-12-09 16:32:20"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

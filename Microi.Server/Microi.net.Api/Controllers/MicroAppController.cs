@@ -24,7 +24,7 @@ namespace Microi.net.Api
     [Route("api/[controller]/[action]")]
     [EnableCors("any")]
     [ServiceFilter(typeof(DiyFilter<dynamic>))]
-    public class MicroAppController : Controller
+    public partial class MicroAppController : Controller
     {
         public override void OnActionExecuting(ActionExecutingContext context)
         {
@@ -751,6 +751,10 @@ namespace Microi.net.Api
             includePageMetadata = includePageMetadata || param?["IncludePageMetadata"].Val<bool?>() == true;
 
             var token = await DiyToken.GetCurrentToken(false);
+            if (param?.Property("LegacyComponentPath", StringComparison.OrdinalIgnoreCase) != null)
+            {
+                return Ok(await ResolveFormComponentAsync(token, osClient, param));
+            }
             var tokenOsClient = Convert.ToString(token?.OsClient);
             var publicTrial = SaasPromotionSecurity.IsPublicTrialRoute(osClient, appKey, routePath, OsClientDefault.OsClient)
                 && SaasPromotionSecurity.IsPublicTrialEnabled(osClient);
@@ -794,13 +798,6 @@ namespace Microi.net.Api
                 return Ok(new DosResult(0, new { ReasonCode = "MICRO_APP_VERSION_MISMATCH" }, "Requested version is not current."));
             }
 
-            var resolvedEntryPath = ResolveEntryPath(service);
-            var entryUrl = IsManagedStorage(service)
-                ? $"/micro-app/{Uri.EscapeDataString(osClient)}/{Uri.EscapeDataString(appKey)}/index.html"
-                : service["MsUrl"].Val<string>();
-            var versionedEntryUrl = IsManagedStorage(service)
-                ? BuildAssetUrl(osClient, appKey, resolvedVersion, resolvedEntryPath)
-                : entryUrl;
             JObject page = null;
             // Only the generic friendly route requires a page record. Existing
             // sys_menu integrations must not touch this optional table at all:
@@ -859,20 +856,31 @@ namespace Microi.net.Api
                     ["RouteMetaJson"] = "{\"Anonymous\":true}" };
             }
 
-            return Ok(new DosResult(1, new
+            return Ok(BuildResolveResult(osClient, appKey, service, page));
+        }
+
+        private static DosResult BuildResolveResult(string osClient, string appKey, JObject service, JObject? page)
+        {
+            var version = ResolveVersion(service);
+            var entryPath = ResolveEntryPath(service);
+            var managed = IsManagedStorage(service);
+            var entryUrl = managed
+                ? $"/micro-app/{Uri.EscapeDataString(osClient)}/{Uri.EscapeDataString(appKey)}/index.html"
+                : service["MsUrl"].Val<string>();
+            return new DosResult(1, new
             {
                 OsClient = osClient,
                 AppKey = appKey,
-                Version = resolvedVersion,
+                Version = version,
                 EntryUrl = entryUrl,
-                VersionedEntryUrl = versionedEntryUrl,
-                EntryPath = resolvedEntryPath,
+                VersionedEntryUrl = managed ? BuildAssetUrl(osClient, appKey, version, entryPath) : entryUrl,
+                EntryPath = entryPath,
                 PublishStatus = "Published",
                 AssetSource = IsDbStorage(service) ? "database-inline" : IsFileStorage(service) ? "tenant-managed-file" : "external",
                 StorageMode = service["StorageMode"].Val<string>(),
                 Runtime = service["Runtime"].Val<string>(),
                 Page = page
-            }));
+            });
         }
 
         private static string NormalizeRoutePath(string routePath)
