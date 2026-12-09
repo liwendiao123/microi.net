@@ -694,45 +694,35 @@ export async function runTaskAction(action, task, values = {}) {
 export async function saveTaskDevice(id, values, context = {}) {
   const { KehuSB_Lat: latitude, KehuSB_Lng: longitude, _LocationUpdated, Beizhu } = values
   const fields = ['ChuliJG', 'AnzhuangWZ', 'ShipinSC', ...TASK_PHOTO_FIELDS.map(({ name }) => name)]
-  const row = { Id: id }
-  const serviceDetails = {}
+  const row = {}
+  const taskDevice = {
+    Id: id,
+    TaskId: context.taskId,
+    Values: row,
+    TableChildAuth: context.tableChildAuth,
+    SysMenuId: context.sysMenuId
+  }
   for (const field of fields) {
     if (values[field] !== undefined) row[field] = values[field]
   }
-  if (Beizhu !== undefined) serviceDetails.Remark = String(Beizhu ?? '')
-  if (_LocationUpdated === true) serviceDetails.LocationUpdated = true
+  if (Beizhu !== undefined) taskDevice.Remark = String(Beizhu ?? '')
+  if (_LocationUpdated === true) taskDevice.LocationUpdated = true
   if (String(latitude ?? '').trim() && String(longitude ?? '').trim() && validCoordinatePair(latitude, longitude)) {
     row.AnzhuangWZ_Lat = Number(latitude)
     row.AnzhuangWZ_Lng = Number(longitude)
   }
 
-  // 保留外部 FormEngine 的表单和附件校验，由提交前事件统一处理相关写入。
-  const scope = {
-    ...(context.sysMenuId ? { _SysMenuId: context.sysMenuId } : {}),
-    ...(context.tableChildAuth ? { _TableChildAuth: context.tableChildAuth } : {})
-  }
-  const result = await V8.FormEngine.UptFormData({
-    FormEngineKey: 'diy_shouhousp',
-    Id: id,
-    ...scope,
-    _InvokeType: 'Client',
-    _RowAction: `xjy-complete-task-device:${JSON.stringify(serviceDetails)}`,
-    _FormData: row
-  })
-  const alreadySubmitted = result && Number(result.Code) !== 1 && result.Msg === '这台设备已提交，已保留原处理结果'
-  if (!alreadySubmitted) {
-    ensureSuccess(result, '设备处理结果保存失败')
-    const saved = ensureSuccess(await V8.FormEngine.GetFormData('diy_shouhousp', {
-      Id: id,
-      ...scope,
-      _SelectFields: ['Id', 'FuwuZT', 'FuwuZTZ']
-    }), '设备完成状态读取失败')
-    if (String(saved.Data?.FuwuZTZ ?? '') !== '1' && saved.Data?.FuwuZT !== '已完成') {
-      throw new Error('尚未确认设备完成，请保留草稿并联系管理员')
-    }
+  const receipt = ensureSuccess(await V8.ApiEngine.Run('DevicePic', {
+    Action: 'CompleteTaskDevice',
+    TaskDevice: taskDevice
+  }), '设备处理结果保存失败').Data
+  // 普通保存回包不足以确认完成。只接受当前工单当前设备的事务回执。
+  if (!receipt || receipt.Id !== id || receipt.ShouhouDDID !== taskDevice.TaskId ||
+    receipt.FuwuZT !== '已完成' || String(receipt.FuwuZTZ) !== '1') {
+    throw new Error('尚未确认设备完成，请保留草稿并联系管理员')
   }
   removeCachePrefix('task:')
-  return { alreadySubmitted: Boolean(alreadySubmitted) }
+  return { alreadySubmitted: receipt.AlreadySubmitted === true }
 }
 
 export async function addTaskDevices(taskId, devices) {

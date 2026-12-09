@@ -8,6 +8,8 @@ import { CUSTOMER_DEVICE_SELECT_FIELDS } from '../src/tenants/xjy/task-device-re
 const pageSource = fs.readFileSync(new URL('../src/pages/task/device.vue', import.meta.url), 'utf8')
 const taskSource = fs.readFileSync(new URL('../src/utils/xjy-task.js', import.meta.url), 'utf8')
 const functionSource = (name, next) => taskSource.slice(taskSource.indexOf(`export async function ${name}`), taskSource.indexOf(`export async function ${next}`)).replace('export ', '')
+const completedReceipt = { Id: 'task-device', ShouhouDDID: 'task', FuwuZT: '已完成', FuwuZTZ: '1' }
+const taskScope = { taskId: 'task', sysMenuId: 'child-menu', tableChildAuth: { ParentRowId: 'task' } }
 
 function loadPage(deps = {}) {
   const script = parse(pageSource).descriptor.script.content
@@ -25,7 +27,7 @@ function taskRuntime(overrides = {}) {
     resolveCustomerDevice: async () => null,
     removeCachePrefix() {},
     callApiEngine: async () => ({ Code: 1, Data: {} }),
-    V8: { FormEngine: { GetFormData: async () => ({ Code: 1, Data: { FuwuZTZ: '1' } }), UptFormData: async () => ({ Code: 1 }) } },
+    V8: { FormEngine: { GetFormData: async () => ({ Code: 2 }) } },
     ...overrides
   }
 }
@@ -54,11 +56,12 @@ test('安装任务提交不提示补结果照片，维修任务仍可取消无�
         showLoading() {}, hideLoading() { feedback.push('hide') },
         showToast({ title }) { feedback.push(title) }, $emit() {}
       },
-      saveTaskDevice: async () => { saves++ }, removeTaskDraft() {}, setTimeout() {}
+      saveTaskDevice: async (id, values, scope) => { assert.equal(scope.taskId, 'task'); saves++ },
+      removeTaskDraft() {}, setTimeout() {}
     })
     await page.methods.submit.call({
       isInstall: install, isCompleted: false, submitting: false, locating: false,
-      form: { JieguoTP: '[]', Beizhu: '安装完成' }, parseUpload: () => [], device: {},
+      form: { JieguoTP: '[]', Beizhu: '安装完成' }, parseUpload: () => [], device: { ShouhouDDID: 'task' },
       photoFileContext: () => ({}),
       saveDraft() { throw new Error('不应保存失败草稿') }
     })
@@ -118,46 +121,46 @@ test('备注随草稿恢复，已完成任务只读并忽略未提交草稿', as
 })
 
 test('没有服务端完成回执时保留草稿', async () => {
-  const context = taskRuntime()
-  context.V8.FormEngine.GetFormData = async () => ({ Code: 1, Data: { FuwuZTZ: '0' } })
-  const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  await assert.rejects(save('task-device', { Beizhu: '现场备注' }), /尚未确认设备完成/)
+  for (const Data of [null, { ...completedReceipt, FuwuZTZ: '0' }, { ...completedReceipt, ShouhouDDID: 'different-task' }]) {
+    const context = taskRuntime({ V8: { ApiEngine: { Run: async () => ({ Code: 1, Data }) } } })
+    const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
+    await assert.rejects(save('task-device', { Beizhu: '现场备注' }, taskScope), /尚未确认设备完成/)
+  }
 })
 
 for (const note of ['售后现场备注', '', undefined]) test(`一次提交保留备注的写入、清空及省略语义：${JSON.stringify(note)}`, async () => {
   const writes = []
-  const context = taskRuntime()
-  context.V8.FormEngine.UptFormData = async (request) => { writes.push(request); return { Code: 1 } }
+  const context = taskRuntime({
+    V8: { ApiEngine: { Run: async (key, request) => { writes.push({ key, request }); return { Code: 1, Data: completedReceipt } } } }
+  })
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
   const values = { AnzhuangWZ: '一楼', DingdanID: 'ignored', FuwuZTZ: 'ignored' }
   if (note !== undefined) values.Beizhu = note
-  await save('task-device', values, { sysMenuId: 'child-menu', tableChildAuth: { ParentRowId: 'task' } })
+  await save('task-device', values, taskScope)
   assert.equal(writes.length, 1)
-  assert.equal(writes[0].FormEngineKey, 'diy_shouhousp')
-  const actionPrefix = 'xjy-complete-task-device:'
-  assert.ok(writes[0]._RowAction.startsWith(actionPrefix))
-  const details = JSON.parse(writes[0]._RowAction.slice(actionPrefix.length))
-  assert.equal(writes[0]._SysMenuId, 'child-menu')
-  assert.equal(writes[0]._TableChildAuth.ParentRowId, 'task')
+  assert.equal(writes[0].key, 'DevicePic')
+  assert.equal(writes[0].request.Action, 'CompleteTaskDevice')
+  const details = writes[0].request.TaskDevice
+  assert.equal(details.TaskId, 'task')
+  assert.equal(details.SysMenuId, 'child-menu')
+  assert.equal(details.TableChildAuth.ParentRowId, 'task')
   assert.equal(details.Remark, note)
   assert.equal(Object.hasOwn(details, 'Remark'), note !== undefined)
-  assert.equal(Object.hasOwn(writes[0]._FormData, 'Beizhu'), false)
-  assert.equal(Object.hasOwn(writes[0]._FormData, 'DingdanID'), false)
-  assert.equal(Object.hasOwn(writes[0]._FormData, 'FuwuZTZ'), false)
+  assert.equal(Object.hasOwn(details.Values, 'Beizhu'), false)
+  assert.equal(Object.hasOwn(details.Values, 'DingdanID'), false)
+  assert.equal(Object.hasOwn(details.Values, 'FuwuZTZ'), false)
 })
 
 test('客户设备备注保存失败时不能完成任务', async () => {
-  const context = taskRuntime()
-  context.V8.FormEngine.UptFormData = async () => ({ Code: 0, Msg: '设备备注保存失败' })
-  context.V8.FormEngine.GetFormData = async () => assert.fail('设备保存失败不能验证成功状态')
+  const context = taskRuntime({ V8: { ApiEngine: { Run: async () => ({ Code: 0, Msg: '设备备注保存失败' }) } } })
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  await assert.rejects(save('task-device', { Beizhu: '备注' }), /设备备注保存失败/)
+  await assert.rejects(save('task-device', { Beizhu: '备注' }, taskScope), /设备备注保存失败/)
 })
 
 test('已提交回执按成功处理且不再次写入', async () => {
-  const context = taskRuntime()
-  context.V8.FormEngine.UptFormData = async () => ({ Code: 0, Msg: '这台设备已提交，已保留原处理结果' })
-  context.V8.FormEngine.GetFormData = async () => assert.fail('已提交回执无需另行查询')
+  const context = taskRuntime({
+    V8: { ApiEngine: { Run: async () => ({ Code: 1, Data: { ...completedReceipt, AlreadySubmitted: true } }) } }
+  })
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  assert.equal((await save('task-device', { ChuliJG: '未写入的重试结果' })).alreadySubmitted, true)
+  assert.equal((await save('task-device', { ChuliJG: '未写入的重试结果' }, taskScope)).alreadySubmitted, true)
 })
