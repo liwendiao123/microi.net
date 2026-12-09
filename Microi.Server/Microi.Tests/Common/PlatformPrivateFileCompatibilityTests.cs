@@ -7,6 +7,51 @@ namespace Dos.Common.Tests;
 
 public sealed class PlatformPrivateFileCompatibilityTests
 {
+    [Theory]
+    [InlineData(true, false, false, "private-fixture.oss-cn-hangzhou.aliyuncs.com")]
+    [InlineData(true, false, true, "private-fixture.oss-cn-hangzhou.aliyuncs.com")]
+    [InlineData(true, null, true, "private-download.example.org")]
+    [InlineData(false, false, false, "public-download.example.org")]
+    public async Task AliyunSignsTheOriginForPrivateAuditAndKeepsDirectDownloadDomains(
+        bool privateBucket, bool? useInternet, bool batch, string expectedHost)
+    {
+        var storage = new MicroiHDFSAliyun();
+        var result = await storage.GetPrivateFileUrl(new HDFSParam
+        {
+            ClientModel = new OsClientSecret
+            {
+                OsClient = "test-storage",
+                OsClientModel = new JObject
+                {
+                    ["AliOssPrivateBucketName"] = "private-fixture",
+                    ["AliOssPrivateEndpoint"] = "https://oss-cn-hangzhou.aliyuncs.com",
+                    ["AliOssPrivateAccessKeyId"] = "fixture-signing-id",
+                    ["AliOssPrivateAccessKeySecret"] = "fixture-unused-on-network",
+                    ["AliOssPrivateDomain"] = "https://private-download.example.org",
+                    ["AliOssPublicBucketName"] = "public-fixture",
+                    ["AliOssPublicEndpoint"] = "https://oss-cn-hangzhou.aliyuncs.com",
+                    ["AliOssPublicAccessKeyId"] = "fixture-signing-id",
+                    ["AliOssPublicAccessKeySecret"] = "fixture-unused-on-network",
+                    ["AliOssPublicDomain"] = "https://public-download.example.org"
+                }
+            },
+            Limit = privateBucket,
+            NetworkIsInternet = useInternet,
+            FileFullPath = batch ? null : "/test-storage/approval.csv",
+            FileFullPaths = batch ? ["/test-storage/approval.csv", "/test-storage/approval-2.csv"] : null
+        });
+        Assert.Equal(1, result.Code);
+        var signedUrls = batch ? Assert.IsType<List<string>>(result.Data) : [Assert.IsType<string>(result.Data)];
+        Assert.Equal(batch ? 2 : 1, signedUrls.Count);
+        Assert.All(signedUrls, signed =>
+        {
+            var uri = new Uri(signed);
+            Assert.Equal(expectedHost, uri.Host);
+            Assert.StartsWith("/test-storage/", uri.AbsolutePath, StringComparison.Ordinal);
+            Assert.Contains("Signature=", uri.Query, StringComparison.Ordinal);
+        });
+    }
+
     [Fact]
     public async Task ManagedCompatibilityBridge_StripsSpoofedRoutingAndFailsClosed()
     {

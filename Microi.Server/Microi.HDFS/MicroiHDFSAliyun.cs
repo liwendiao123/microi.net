@@ -706,15 +706,7 @@ namespace Microi.net
                         ossClient = new OssClient(endpoint, accessKeyId, accessKeySecret, config);
                         // 生成签名URL。
                         var req = new GeneratePresignedUriRequest(bucketName, param.FileFullPath.DosTrimStart('/'), SignHttpMethod.Get);
-                        var uri = ossClient.GeneratePresignedUri(req);
-                        //当OsClientNetwork=Internal时，使用的是局域网的oss地址AliOssPrivateEndpoint，返回的也是局域网临时url，因此要做替换。应该还有更好的解决方案，暂时不研究了。
-                        //2024-07-24:支持https绑定域名访问私有桶
-                        //var url = uri.AbsoluteUri.Replace("-internal.aliyuncs.com", ".aliyuncs.com");
-                        var domain = usePrivateBucket
-                            ? clientModel.OsClientModel["AliOssPrivateDomain"].Val<string>()
-                            : clientModel.OsClientModel["AliOssPublicDomain"].Val<string>();
-                        var url = domain + uri.PathAndQuery;
-                        return new DosResult(1, url);
+                        return new DosResult(1, GetDownloadAddress(ossClient.GeneratePresignedUri(req)));
                     }
                 }
                 else
@@ -726,15 +718,7 @@ namespace Microi.net
                     {
                         // 生成签名URL。
                         var req = new GeneratePresignedUriRequest(bucketName, fileFullPath.DosTrimStart('/'), SignHttpMethod.Get);
-                        var uri = ossClient.GeneratePresignedUri(req);
-                        //当OsClientNetwork=Internal时，使用的是局域网的oss地址AliOssPrivateEndpoint，返回的也是局域网临时url，因此要做替换。应该还有更好的解决方案，暂时不研究了。
-                        //2024-07-24:支持https绑定域名访问私有桶
-                        //var url = uri.AbsoluteUri.Replace("-internal.aliyuncs.com", ".aliyuncs.com");
-                        var domain = usePrivateBucket
-                            ? clientModel.OsClientModel["AliOssPrivateDomain"].Val<string>()
-                            : clientModel.OsClientModel["AliOssPublicDomain"].Val<string>();
-                        var url = domain + uri.PathAndQuery;
-                        listResult.Add(url);
+                        listResult.Add(GetDownloadAddress(ossClient.GeneratePresignedUri(req)));
                     }
                     return new DosResult(1, listResult);
                 }
@@ -749,6 +733,14 @@ namespace Microi.net
                 //    OsClient = param.OsClient
                 //});
                 return new DosResult(0, null, e.Message);
+            }
+
+            string GetDownloadAddress(Uri signedUri)
+            {
+                // 审计代理在服务端读取签名源地址。自定义域名仍用于直接下载链接。
+                if (usePrivateBucket && param.NetworkIsInternet == false) return signedUri.AbsoluteUri;
+                var domainField = usePrivateBucket ? "AliOssPrivateDomain" : "AliOssPublicDomain";
+                return clientModel.OsClientModel[domainField].Val<string>() + signedUri.PathAndQuery;
             }
         }
 
