@@ -48,7 +48,6 @@ namespace Dos.ORM
         private static bool MySqlHostCacheAutoRepairEnabled => ConfigHelper.GetRuntimeConfigurationBool("OrmLimits:MySqlHostCacheAutoRepairEnabled", true);
         private static int MySqlHostCacheRepairCooldownSeconds => ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MySqlHostCacheRepairCooldownSeconds", 300);
         private static string MySqlHostCacheRepairConnectionString => null;
-        private static readonly ConcurrentDictionary<string, SemaphoreSlim> ConnectionOpenSemaphores = new ConcurrentDictionary<string, SemaphoreSlim>();
         private static readonly ConcurrentDictionary<string, DateTime> MySqlHostCacheRepairCooldownUntil = new ConcurrentDictionary<string, DateTime>();
 
         // 保存实际建连失败的来源，供宿主区分连接失败与后续查询错误。
@@ -398,16 +397,20 @@ namespace Dos.ORM
             }
         }
 
-        private SemaphoreSlim GetConnectionOpenSemaphore(string guardKey, PoolRuntime runtime)
+        private static SemaphoreSlim GetConnectionOpenSemaphore(PoolRuntime runtime)
         {
             // 未单独配置建连并发时，MySQL 跟随真实池容量；显式 SaaS 限值只约束 Open 阶段。
             var limit = ConfigHelper.GetRuntimeConfigurationInt("OrmLimits:MaxConcurrentConnectionOpens", runtime.Admission?.Limit ?? 64);
-            return ConnectionOpenSemaphores.GetOrAdd($"{guardKey}:limit:{limit}", _ => new SemaphoreSlim(limit, limit));
+            // 池身份已用于选择 runtime。按额度复用同一槽位组，额度恢复时仍与正在归还的连接使用同一组。
+            return runtime.OpenSlots.GetOrAdd(limit, capacity => new SemaphoreSlim(capacity, capacity));
         }
 
-        private static TimeSpan RemainingOpenWait(Stopwatch stopwatch, TimeSpan wait)
+        private static TimeSpan TimeSince(long timestamp) =>
+            TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - timestamp) / (double)Stopwatch.Frequency);
+
+        private static TimeSpan RemainingOpenWait(long timestamp, TimeSpan wait)
         {
-            var remaining = wait - stopwatch.Elapsed;
+            var remaining = wait - TimeSince(timestamp);
             return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
         }
 
@@ -433,19 +436,19 @@ namespace Dos.ORM
             var runtime = GetPoolRuntime(guardKey);
             runtime.Circuit.CheckAvailable(DateTime.UtcNow);
             var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
-            var stopwatch = Stopwatch.StartNew();
-            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
+            var queuedAt = Stopwatch.GetTimestamp();
+            var semaphore = GetConnectionOpenSemaphore(runtime);
             var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
             var ownsSlot = false;
             var opened = false;
             try
             {
-                if (!semaphore.Wait(RemainingOpenWait(stopwatch, wait)))
+                if (!semaphore.Wait(RemainingOpenWait(queuedAt, wait)))
                     throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
                 ownsSlot = true;
                 Interlocked.Increment(ref runtime.Opening);
                 var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
-                stopwatch.Restart();
+                var openStarted = Stopwatch.GetTimestamp();
                 try
                 {
                     lease?.Bind(connection);
@@ -454,7 +457,7 @@ namespace Dos.ORM
                 }
                 catch (Exception error)
                 {
-                    RecordOpenFailure(guardKey, runtime, attempt, error, stopwatch.Elapsed);
+                    RecordOpenFailure(guardKey, runtime, attempt, error, TimeSince(openStarted));
                     throw;
                 }
                 var now = DateTime.UtcNow;
@@ -475,7 +478,56 @@ namespace Dos.ORM
         {
             try
             {
-                await OpenConnectionAsync(connection, cancellationToken).ConfigureAwait(false);
+                // 观测、连接准入和失败凭据使用同一异步状态机，热路径避免重复包装驱动任务。
+                using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
+                Check.Require(connection, "connection", Check.NotNull);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (IsolatedConnections.Value)
+                {
+                    await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                var guardKey = GetConnectionGuardKey();
+                var runtime = GetPoolRuntime(guardKey);
+                runtime.Circuit.CheckAvailable(DateTime.UtcNow);
+                var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
+                var queuedAt = Stopwatch.GetTimestamp();
+                var semaphore = GetConnectionOpenSemaphore(runtime);
+                var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
+                var ownsSlot = false;
+                var opened = false;
+                try
+                {
+                    if (!await semaphore.WaitAsync(RemainingOpenWait(queuedAt, wait), cancellationToken).ConfigureAwait(false))
+                        throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
+                    ownsSlot = true;
+                    Interlocked.Increment(ref runtime.Opening);
+                    var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
+                    var openStarted = Stopwatch.GetTimestamp();
+                    try
+                    {
+                        lease?.Bind(connection);
+                        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
+                        opened = true;
+                    }
+                    catch (Exception error)
+                    {
+                        if (cancellationToken.IsCancellationRequested) runtime.Circuit.Cancel(attempt);
+                        else RecordOpenFailure(guardKey, runtime, attempt, error, TimeSince(openStarted));
+                        throw;
+                    }
+                    runtime.Circuit.Complete(attempt, DateTime.UtcNow);
+                }
+                finally
+                {
+                    if (!opened) lease?.Release();
+                    if (ownsSlot)
+                    {
+                        Interlocked.Decrement(ref runtime.Opening);
+                        semaphore.Release();
+                    }
+                }
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested
                 && !(error is OperationCanceledException) && !(error is OutOfMemoryException))
@@ -493,55 +545,6 @@ namespace Dos.ORM
                 && ReferenceEquals(database, this)
                 ? DatabaseConnectionFailureEvidence.FromException(error, DateTime.UtcNow, TimeSpan.Zero)
                 : null;
-
-        private async Task OpenConnectionAsync(DbConnection connection, CancellationToken cancellationToken)
-        {
-            using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseOpen);
-            Check.Require(connection, "connection", Check.NotNull);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (IsolatedConnections.Value) { await connection.OpenAsync(cancellationToken).ConfigureAwait(false); return; }
-            var guardKey = GetConnectionGuardKey();
-            var runtime = GetPoolRuntime(guardKey);
-            runtime.Circuit.CheckAvailable(DateTime.UtcNow);
-            var wait = TimeSpan.FromSeconds(ConnectionOpenWaitSeconds);
-            var stopwatch = Stopwatch.StartNew();
-            var semaphore = GetConnectionOpenSemaphore(guardKey, runtime);
-            var lease = runtime.Admission?.ReserveMaintenance(Volatile.Read(ref runtime.OpenedByOrm), Volatile.Read(ref runtime.Opening));
-            var ownsSlot = false;
-            var opened = false;
-            try
-            {
-                if (!await semaphore.WaitAsync(RemainingOpenWait(stopwatch, wait), cancellationToken).ConfigureAwait(false))
-                    throw new TimeoutException("Database connection open is throttled because too many requests are opening connections. [ErrorCode=DatabasePoolExhausted]");
-                ownsSlot = true;
-                Interlocked.Increment(ref runtime.Opening);
-                var attempt = runtime.Circuit.Begin(DateTime.UtcNow);
-                stopwatch.Restart();
-                try
-                {
-                    lease?.Bind(connection);
-                    await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-                    opened = true;
-                }
-                catch (Exception error)
-                {
-                    if (cancellationToken.IsCancellationRequested) runtime.Circuit.Cancel(attempt);
-                    else RecordOpenFailure(guardKey, runtime, attempt, error, stopwatch.Elapsed);
-                    throw;
-                }
-                var now = DateTime.UtcNow;
-                runtime.Circuit.Complete(attempt, now);
-            }
-            finally
-            {
-                if (!opened) lease?.Release();
-                if (ownsSlot)
-                {
-                    Interlocked.Decrement(ref runtime.Opening);
-                    semaphore.Release();
-                }
-            }
-        }
 
         private void DoLoadDataSet(DbCommand command, DataSet dataSet, string[] tableNames)
         {
@@ -626,7 +629,7 @@ namespace Dos.ORM
                 return 0;
             }
             WriteLog(command);
-            return await DdlExecutionObservation.ExecuteAsync(command, () => command.ExecuteNonQueryAsync()).ConfigureAwait(false);
+            return await DdlExecutionObservation.ExecuteAsync(command).ConfigureAwait(false);
         }
 
         private async Task<DbDataReader> DoExecuteReaderAsync(DbCommand command, CommandBehavior cmdBehavior)
@@ -880,10 +883,7 @@ namespace Dos.ORM
         /// <summary>
         /// 异步创建并打开连接
         /// </summary>
-        public async Task<DbConnection> CreateConnectionAsync()
-        {
-            return await CreateConnectionAsync(CancellationToken.None).ConfigureAwait(false);
-        }
+        public Task<DbConnection> CreateConnectionAsync() => CreateConnectionAsync(CancellationToken.None);
 
         public async Task<DbConnection> CreateConnectionAsync(CancellationToken cancellationToken)
         {
@@ -1524,6 +1524,24 @@ namespace Dos.ORM
             {
                 // Open 成功不等于 BeginTransaction 成功；后者异常时尚无 DbTrans 能代为释放。
                 if (!IsBatchConnection) CloseConnection(connection);
+                throw;
+            }
+        }
+
+        internal async Task<DbTransaction> BeginOwnedTransactionAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsBatchConnection) return BeginOwnedTransaction(null);
+
+            var connection = await CreateConnectionAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 在 DbTrans 接管之前，取消或驱动故障由当前方法归还连接。
+                CloseConnection(connection);
                 throw;
             }
         }

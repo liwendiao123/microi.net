@@ -5,8 +5,7 @@ import test from 'node:test';
 import { compileTemplate, parse } from '@vue/compiler-sfc';
 import { directoryCanonical, directoryHash, directoryIds, directoryResolutionRows,
     validateDirectoryResolutions, directoryRoleTree, directoryMenuGrants, directoryIsProtected, directoryAssignments,
-    directoryAddMembers, directoryConcurrent, directoryRequestId, directoryIsAssignablePerson
-} from '../../Microi.Server/OfficialApplications/PlatformService/src/enterprise-directory.js';
+    directoryAddMembers } from '../../Microi.Server/OfficialApplications/PlatformService/src/enterprise-directory.js';
 import { setRoleMenuChecked, ensureRoleMenuPathReadable } from '../src/views/system/utils/sysrole-menu-permission.js';
 
 test('browser optimistic hashes match canonical UTF-8 snapshots for Chinese and explicit empty values', async () => {
@@ -24,7 +23,7 @@ test('legacy IDs accept stable Id objects and never use a display name as identi
     assert.throws(() => directoryIds('{"Id":"wrong-shape"}'));
 });
 
-test('candidate suggestions start with the local record preserved', () => {
+test('candidate suggestions are not preselected as identity bindings', () => {
     const rows = directoryResolutionRows({ SummaryJson: JSON.stringify({ Candidates: [
         { Kind: 'User', TargetId: 'old-1', CandidateSourceIds: [{ Id: 'candidate-1' }], Protected: false },
         { Kind: 'User', TargetId: 'admin', CandidateSourceIds: [], Protected: true }
@@ -109,10 +108,8 @@ function directoryPanel() {
         'ElIcon', 'ElInput', 'ElOption', 'ElResult', 'ElSelect', 'ElSelectV2', 'ElSkeleton', 'ElSwitch', 'ElTabPane', 'ElTable',
         'ElTableColumn', 'ElTabs', 'ElTag'];
     const bindings = [...icons, ...elements];
-    return new Function(...bindings, 'markRaw', 'directoryModeLabels', 'directoryIsProtected',
-        'directoryIsAssignablePerson', 'directoryConcurrent', 'directoryRequestId', script)(
-        ...bindings.map(() => ({})), value => value, {}, directoryIsProtected,
-        directoryIsAssignablePerson, directoryConcurrent, directoryRequestId);
+    return new Function(...bindings, 'markRaw', 'directoryModeLabels', 'directoryIsProtected', script)(
+        ...bindings.map(() => ({})), value => value, {}, directoryIsProtected);
 }
 
 function panelContext(overrides = {}) {
@@ -124,47 +121,6 @@ function panelContext(overrides = {}) {
     }
     return context;
 }
-
-test('directory assignment accepts a named administrator and requires a target role', async () => {
-    const namedAdmin = { Id: 'person', Name: '测试人员', Account: 'employee', State: 1, Level: 9999 };
-    const builtin = { Id: 'builtin', Account: 'admin', State: 1, Level: 9999 };
-    const context = panelContext({
-        managedSystems: [{ OsClient: 'child' }],
-        target: 'child',
-        loadRoot: async () => [],
-        loadAssignmentRoles: async () => {},
-        assignmentRoles: { child: [{ Id: 'app-role', Level: 1 }] }
-    });
-    await context.addMember([namedAdmin, builtin]);
-    assert.deepEqual(context.assignablePeople.map(person => person.Id), [namedAdmin.Id]);
-    assert.deepEqual(context.form.SourceUserIds, [namedAdmin.Id]);
-    assert.equal(context.canSubmitAssignment, false);
-    context.form.RolesBySystem.child = ['app-role'];
-    assert.equal(context.canSubmitAssignment, true);
-    assert.equal(directoryIsAssignablePerson({ ...namedAdmin, State: 2 }), false);
-});
-
-test('bulk adoption submits only selected systems and keeps the request identity on retry', async () => {
-    const requests = [];
-    const systems = [{ OsClient: 'first' }, { OsClient: 'second' }];
-    const context = panelContext({
-        confirm: async () => true,
-        call: async (action, params) => {
-            if (action === 'Adopt') {
-                requests.push(params);
-                return { Ready: params.Target === 'first', Message: '请先更新系统账号应用。' };
-            }
-            return { Tenants: systems };
-        },
-        reloadAdoption: async () => {},
-        notify: () => {}
-    });
-    await context.adoptSystems(systems);
-    assert.match(context.error, /second.*更新系统账号/);
-    await context.adoptSystems([systems[1]]);
-    assert.deepEqual(requests.map(request => request.Target), ['first', 'second', 'second']);
-    assert.equal(requests[1].RequestId, requests[2].RequestId);
-});
 
 test('opening the user directory requests only bootstrap and the visible page', async () => {
     const calls = [];

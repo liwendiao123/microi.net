@@ -233,20 +233,21 @@ namespace Dos.ORM
             {
                 return name;
             }
-            string nameStr = name.Trim(leftToken, rightToken);
-            if (nameStr[0] != paramPrefixToken)
+            var nameStr = leftToken == rightToken ? name.Trim(leftToken) : name.Trim(leftToken, rightToken);
+            var first = nameStr[0];
+            if (first != paramPrefixToken)
             {
-                if ("@?:".Contains(nameStr[0].ToString()))
-                {
-                    nameStr = nameStr.Substring(1).Insert(0, new string(paramPrefixToken, 1));
-                }
-                else
-                {
-                    nameStr = nameStr.Insert(0, new string(paramPrefixToken, 1));
-                }
+                var offset = first == '@' || first == '?' || first == ':' ? 1 : 0;
+                // 用一次分配替换或补齐前缀，保留各提供商对已引用名称和点号的处理。
+                nameStr = string.Create(nameStr.Length + 1 - offset,
+                    (Name: nameStr, Offset: offset, Prefix: paramPrefixToken),
+                    (target, state) =>
+                    {
+                        target[0] = state.Prefix;
+                        state.Name.AsSpan(state.Offset).CopyTo(target.Slice(1));
+                    });
             }
-            //剔除参数中的“.” 2016-04-08 added
-            return nameStr.Replace(".", "_");
+            return nameStr.Replace('.', '_');
         }
 
         /// <summary>
@@ -415,13 +416,16 @@ namespace Dos.ORM
             bool isStoredProcedure = (cmd.CommandType == CommandType.StoredProcedure);
             if (!isStoredProcedure)
             {
-                cmd.CommandText = DataUtils.FormatSQL(
-                    cmd.CommandText,
+                var originalSql = cmd.CommandText;
+                var sql = DataUtils.FormatSQL(
+                    originalSql,
                     leftToken,
                     rightToken,
                     DatabaseType);
-                cmd.CommandText = SqlParameterText.Rewrite(cmd.CommandText,
-                    cmd.Parameters.Cast<DbParameter>(), parameter => parameter.ParameterName);
+                if (cmd.Parameters.Count != 0)
+                    sql = SqlParameterText.NormalizeCommandParameters(sql, cmd.Parameters);
+                // SQL 未变化时不重设命令，避免驱动重复更新命令文本和绑定状态。
+                if (!ReferenceEquals(originalSql, sql)) cmd.CommandText = sql;
             }
 
             foreach (DbParameter p in cmd.Parameters)

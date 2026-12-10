@@ -181,7 +181,7 @@ export const V8ServerApiDefinitions = {
                 label: "Db",
                 kind: "Module",
                 documentation:
-                    '数据库访问对象\n\n支持Dos.ORM、SqlSugar切换\n\n示例:\nvar list = V8.Db.FromSql("select * from table")\n  .ToArray(); // 返回数组\n  .ExecuteNonQuery(); // 返回受影响行数\n  .First(); // 返回单条数据\n  .ToScalar(); // 返回单个字段值',
+                    '数据库访问对象，由 Dos.ORM 提供\n\n示例:\nvar list = V8.Db.FromSql("select * from table")\n  .ToArray(); // 返回数组\n  .ExecuteNonQuery(); // 返回受影响行数\n  .First(); // 返回单条数据\n  .ToScalar(); // 返回单个字段值',
                 insertText: "Db",
                 methods: {
                     FromSql: {

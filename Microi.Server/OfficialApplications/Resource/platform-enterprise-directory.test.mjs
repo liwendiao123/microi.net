@@ -522,6 +522,22 @@ test('explicit source update propagates to the seven authorized systems and keep
     for (const target of 'HIJ') assert.equal(api.directories.get(target).User[0].Name, '张三');
 });
 
+test('scheduled reconciliation covers linked users and departments while preserving local records in the same managed system', () => {
+    const api = fixture();
+    adopt(api, 'A');
+    const localAccount = { ...api.directories.get('A').User[0], Id: 'local-account', Account: 'local-only', Name: '本地帐号' };
+    api.directories.get('A').User.push(localAccount);
+    api.directories.get('main').User[0].Name = '统一姓名';
+    api.directories.get('main').Department[0].Name = '统一采购部';
+    api.actor.BackgroundTaskId = 'directory-test-worker';
+    const result = api.request('Sweep');
+    assert.equal(result.Code, 1, result.Msg);
+    assert.equal(result.Data.Results[0].Result.Failed, 0);
+    assert.equal(api.directories.get('A').User.find(user => user.Id === 'same-local-user-id').Name, '统一姓名');
+    assert.equal(api.directories.get('A').Department[0].Name, '统一采购部');
+    assert.deepEqual(api.directories.get('A').User.find(user => user.Id === localAccount.Id), localAccount);
+});
+
 test('unchanged synchronization does not write rows or repeatedly revoke sessions', () => {
     const api = fixture();
     adopt(api, 'A');
@@ -554,7 +570,16 @@ test('target drift fails visibly and preserves both the local row and recoverabl
     assert.equal(result.Data.Failed, 1);
     assert.equal(result.Data.Conflicts, 1);
     assert.equal(api.directories.get('A').User[0].Name, '未经同步的本地修改');
-    assert.ok([...api.stores.get('change').values()].some(change => change.Status === 'Conflict'));
+    const conflict = [...api.stores.get('change').values()].find(change => change.Status === 'Conflict');
+    assert.ok(conflict);
+    const preview = api.request('ConflictPreview', { Id: conflict.Id });
+    assert.equal(preview.Code, 1, preview.Msg);
+    const confirmed = api.request('RetryConflict', {
+        Id: conflict.Id, ExpectedRevision: conflict.Revision, ExpectedHash: preview.Data.Hash
+    });
+    assert.equal(confirmed.Code, 1, confirmed.Msg);
+    assert.equal(api.request('RunSync', { Target: 'A' }).Data.Failed, 0);
+    assert.equal(api.directories.get('A').User[0].Name, api.directories.get('main').User[0].Name);
 });
 
 test('unexpired running tasks are not stolen by another worker', () => {

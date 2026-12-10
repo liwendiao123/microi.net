@@ -77,6 +77,8 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
   持久化时移除；新文件须携带当前记录/字段上下文上传。历史公有附件需重新私有上传后才能设置角色。
   完整配置、继承与 MCP 流程见 `../microi-form-engine/SKILL.md`。
 
+启用私有文件审计代理时，OSS 的单文件和批量授权链接由 API 节点按 SaaS 配置的桶端点回源。浏览器收到审计票据链接。`AliOssPrivateDomain` 用于直接签名链接，域名切换时分别验证直接访问的证书、回源和签名参数，以及审计代理返回的文件字节与 Range。
+
 ### 旧上传返回与接口引擎扩展
 
 - 系统设置 `CompatiblePlatformOldVersion` 默认关闭，空值/缺字段也关闭；开启时旧 HTTP 上传

@@ -39,19 +39,23 @@ public sealed class DatabasePoolRecoveryPressureTests
         var apiKey = "isolation-" + Guid.NewGuid().ToString("N");
         var path = "/apiengine/" + apiKey;
         var options = new RequestPressureGuardOptions();
+        var nextKey = apiKey + "-next";
+        var nextPath = "/apiengine/" + nextKey;
         var registry = (ConcurrentDictionary<string, SemaphoreSlim>)typeof(RequestPressureGuardService)
             .GetField("Gates", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
         var ownKeys = new[]
         {
             $"apiengine:{tenant}:{apiKey}:limit:{options.ApiEngineMaxConcurrentRequests}",
+            $"apiengine:{tenant}:{nextKey}:limit:{options.ApiEngineMaxConcurrentRequests}",
             $"v8:tenant:{tenant}:limit:{options.V8TenantMaxConcurrentRequests}",
             $"tenant:{tenant}:limit:{options.TenantMaxConcurrentRequests}",
-            $"route:apiengine/{apiKey}:limit:{options.RouteMaxConcurrentRequests}"
+            $"route:apiengine/{apiKey}:limit:{options.RouteMaxConcurrentRequests}",
+            $"route:apiengine/{nextKey}:limit:{options.RouteMaxConcurrentRequests}"
         };
         var limits = new[]
         {
-            options.ApiEngineMaxConcurrentRequests, options.V8TenantMaxConcurrentRequests,
-            options.TenantMaxConcurrentRequests, options.RouteMaxConcurrentRequests
+            options.ApiEngineMaxConcurrentRequests, options.ApiEngineMaxConcurrentRequests, options.V8TenantMaxConcurrentRequests,
+            options.TenantMaxConcurrentRequests, options.RouteMaxConcurrentRequests, options.RouteMaxConcurrentRequests
         };
         var leases = new List<RequestPressureLease>();
         Assert.True(OsClientExtend.ClientList.TryAdd(tenant, new OsClientSecret { OsClient = tenant }));
@@ -68,7 +72,10 @@ public sealed class DatabasePoolRecoveryPressureTests
 
             for (var i = 0; i < options.V8TenantMaxConcurrentRequests; i++)
             {
-                var lease = await RequestPressureGuardService.TryEnterAsync(path, tenant, options, CancellationToken.None);
+                // 节点规格较大时，单接口配额小于租户配额。用两个 Key 填满租户槽，避免卡在接口队列。
+                var activePath = i % 2 == 0 ? path : nextPath;
+                var lease = await RequestPressureGuardService.TryEnterAsync(
+                    activePath, tenant, options, TestContext.Current.CancellationToken);
                 Assert.True(lease.IsEntered);
                 leases.Add(lease);
             }

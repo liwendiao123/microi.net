@@ -10,7 +10,17 @@ namespace Microi.net
 {
     public partial class FormEngineExtend
     {
-        private const string DiyLangTableName = "diy_lang";
+        internal const string DiyLangTableName = "diy_lang";
+
+        // 历史原生词条的删除标志可能为空。按服务端已解析的词条表使用此条件，
+        // 普通读取和更新仍排除回收站，显式回收站操作只读取已删除行。
+        internal static string BuildDiyLangDeleteStatePredicate(string quotedColumn, int? isDeleted = null)
+        {
+            if (isDeleted == 1)
+                return $"{quotedColumn} = 1";
+            var active = isDeleted.HasValue ? "= 0" : "<> 1";
+            return $"({quotedColumn} {active} OR {quotedColumn} IS NULL)";
+        }
 
         // 历史基础包把缓存更新写成表单事件。只识别官方原文（包括历史编码），
         // 让原生提交后逻辑接管。其它租户脚本照常执行并保留原有回滚行为。

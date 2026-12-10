@@ -489,8 +489,8 @@ namespace Microi.net
         public int TenantMaxConcurrentRequests { get; private set; } = 600;
         public int RouteMaxConcurrentRequests { get; private set; } = 400;
         public int ApiEngineMaxConcurrentRequests { get; private set; } = 80;
-        public int V8GlobalMaxConcurrentRequests { get; private set; } = 128;
-        public int V8TenantMaxConcurrentRequests { get; private set; } = 32;
+        public int V8GlobalMaxConcurrentRequests { get; private set; } = V8ConcurrencyDefaults.Current.Global;
+        public int V8TenantMaxConcurrentRequests { get; private set; } = V8ConcurrencyDefaults.Current.Tenant;
         public int WaitMilliseconds { get; private set; } = 10000;
         public int LongRunningWaitMilliseconds { get; private set; } = 1800000;
         public int RetryAfterSeconds { get; private set; } = 3;
@@ -504,8 +504,8 @@ namespace Microi.net
                 TenantMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:TenantMaxConcurrentRequests", 600),
                 RouteMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:RouteMaxConcurrentRequests", 400),
                 ApiEngineMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:ApiEngineMaxConcurrentRequests", 80),
-                V8GlobalMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:V8GlobalMaxConcurrentRequests", 128),
-                V8TenantMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:V8TenantMaxConcurrentRequests", 32),
+                V8GlobalMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:V8GlobalMaxConcurrentRequests", V8ConcurrencyDefaults.Current.Global),
+                V8TenantMaxConcurrentRequests = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:V8TenantMaxConcurrentRequests", V8ConcurrencyDefaults.Current.Tenant),
                 WaitMilliseconds = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:WaitMilliseconds", 10000),
                 LongRunningWaitMilliseconds = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:LongRunningWaitMilliseconds", 1800000),
                 RetryAfterSeconds = ConfigHelper.GetRuntimeConfigurationInt("PressureGuard:RetryAfterSeconds", 3)

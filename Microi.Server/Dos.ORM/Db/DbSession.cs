@@ -893,6 +893,13 @@ namespace Dos.ORM
             return new DbTrans(db.BeginTransaction(), this);
         }
 
+        /// <summary>异步借用连接并开启使用驱动默认隔离级别的事务，由返回的 DbTrans 管理连接寿命。</summary>
+        public async Task<DbTrans> BeginTransactionAsync(System.Threading.CancellationToken cancellationToken = default)
+        {
+            var transaction = await db.BeginOwnedTransactionAsync(cancellationToken).ConfigureAwait(false);
+            return new DbTrans(transaction, this);
+        }
+
         /// <summary>
         /// Begins the transaction.
         /// </summary>

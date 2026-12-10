@@ -112,6 +112,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 为隔离候选准备依赖时，从 `platform-service-release.json` 读取内置微服务 `SourceRoot`，按其锁文件在实际候选目录完成 `npm ci --offline`，缺少缓存时按同一锁文件安装。前移验证 PC 能导入 `@babel/parser`、Vite 和 Vue，内置微服务能导入 Vue、`@vue/compiler-sfc`、`js-sha256` 和 `tldts`，并执行其 `platform-service-source.test.mjs`。已有自有依赖复制进程时先核对退出码和安装清单，再做导入验证。目录已出现或清单哈希一致时仍可能有包尚未复制完成。优先按锁文件在候选目录复用包管理器缓存，避免跨盘复制整个 PC 依赖树。
 
+控件目录预检从候选的 `microi.mcp` 加载 TypeScript。隔离候选准备完依赖后，先在候选根执行 `node microi.mcp/scripts/generate-form-component-catalog.mjs --check`。遇到 `ERR_MODULE_NOT_FOUND` 先恢复该项目锁定的依赖，再检查生成清单与当前源码的指纹。
+
 隔离候选使用 `MICROI_UPGRADE_RESOURCE_MCP_CONFIG` 指向主工作区已授权的 MCP 配置，必要时通过 `MICROI_UPGRADE_RESOURCE_MCP_NAME` 唯一选择官方 iTdos 连接。启动前用 `findItDosMcpServer` 校验租户、官方 API 和实际启动入口。配置与认证留在主工作区。若失败发生在正式会话创建前，使用原起点和版本重新启动。已有会话时按原 JSON 续发。
 
 完整发行会在整套编译前运行 `mcp-library-boundary.test.mjs` 和 `home-header.test.mjs`。隔离工作树缺少 `Microi.Anderson.sln` 时，从同一主工作区核对并取用实际内部解决方案，保留公开根仓隔离。为 `microi.uniapp` 验证安装清单及 Vue 导入。复用已有目录联接时先核对候选 `package.json` 和锁文件，避免通过联接运行安装命令。
@@ -123,6 +125,8 @@ Windows 隔离候选的发布准备进程也要使用其自身端口。按私有
 未改动、没有已封存测试/构建或已接受上传后，保留旧候选和原始 TRX/TAP，归档候选
 指纹到同一会话历史，再以原版本、渠道和累计起点重新冻结并执行完整门禁。
 此开关不能复用失败测试，也不能重写已有成功阶段；默认续发仍严格拒绝源码漂移。
+若会话在首次冻结前中断，JSON 中还没有 `candidate` 且 `stages` 为空，直接使用原 `--resume`。
+重新冻结开关要求已有旧候选，其拒绝信息 `Original candidate evidence changed` 也可能表示从未冻结。
 
 最终产物冒烟失败、必须修复源码，而原会话只有 `tests/client/backend` 内部成功阶段且
 从未接受任何外部渠道时，使用独立显式入口

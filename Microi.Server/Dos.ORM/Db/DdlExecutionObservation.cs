@@ -50,12 +50,18 @@ namespace Dos.ORM
             try { var result = run(); scope?.Finish(record, true); return result; }
             catch { scope?.Finish(record, false); throw; }
         }
-        internal static async Task<int> ExecuteAsync(DbCommand command, Func<Task<int>> run)
+        internal static Task<int> ExecuteAsync(DbCommand command)
         {
             var scope = Current.Value;
             var record = scope?.Start(command);
-            try { var result = await run().ConfigureAwait(false); scope?.Finish(record, true); return result; }
-            catch { scope?.Finish(record, false); throw; }
+            // 常规写入直接沿用驱动的任务。只有存在已提交的 DDL 观测事件才跟随异步完成结果。
+            return record == null ? command.ExecuteNonQueryAsync() : scope.CompleteAsync(command, record);
+        }
+
+        private async Task<int> CompleteAsync(DbCommand command, DdlExecutionEvent record)
+        {
+            try { var result = await command.ExecuteNonQueryAsync().ConfigureAwait(false); Finish(record, true); return result; }
+            catch { Finish(record, false); throw; }
         }
 
         internal static string Project(string sql)

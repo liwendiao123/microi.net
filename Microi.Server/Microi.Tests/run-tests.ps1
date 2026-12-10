@@ -80,6 +80,10 @@ if ($Mode -eq 'PlatformRelease' -and ($IsWindows -or $PSVersionTable.PSEdition -
     }
     & $ffmpeg -version | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'The real FFmpeg test executable did not report its version.' }
+    # 音频窗口回归沿用历史变量名。未指定时使用本轮已验证的同一编解码器。
+    if ([string]::IsNullOrWhiteSpace($env:MICROI_TEST_FFMPEG)) {
+        $env:MICROI_TEST_FFMPEG = $ffmpeg
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($ResultsDirectory)) {

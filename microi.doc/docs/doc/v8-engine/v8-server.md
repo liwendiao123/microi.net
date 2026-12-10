@@ -561,6 +561,10 @@ SignalR 是低延迟提示，不是事实源：通知可能丢失、重复或乱
 
 ### 接口嵌套与 Jint 资源预算
 
+后端运行时使用 Jint 4.18.2。接口引擎和后端 V8 事件继续使用各自的运行限制和租户并发配置。
+服务端跨请求复用脚本解析结果。每个请求拥有独立的 Jint 实例与租户上下文，接口的全局初始化
+和业务脚本继续在同一个实例中运行。
+
 `V8.ApiEngine.Run` 嵌套调用是平台支持的正常编排方式。新版默认允许 32 层、节点硬上限默认 64 层；实际业务可以有 5、10 甚至更多层，但仍应避免循环调用，并让每层保持单一职责。这里的“接口嵌套深度”与 JavaScript 函数递归深度不是同一个概念。
 
 Jint 的 `LimitMemory` 统计当前执行线程自约束重置后的**累计托管分配字节数**，不是当前仍存活的对象、进程工作集，也不会预留 2GB 物理内存。因此，一个接口触发“2GB累计分配上限”不等于服务器当时真实占用了 2GB；100 个并发接口也不能据此直接推算为 200GB 实时内存。大量临时对象、重复 JSON 序列化/反序列化、整表加载和数组复制都会快速累加，即使对象随后已被 GC 回收。
@@ -1482,7 +1486,7 @@ var userName = V8.CurrentUser.Name;
 ```
 
 ## 数据库对象 V8.Db
->* 数据库访问对象，支持Dos.ORM、SqlSugar切换
+>* 数据库访问对象，由 Dos.ORM 提供
 >* `FromSql` 只传 SQL 字符串；动态值请使用 `.AddInParameter("@p0", value)` 链式绑定，不要写 `FromSql(sql, value)`。
 
 业务接口引擎禁止执行前端传来的 SQL 正文或片段，包括改名、嵌套、编码后传入的表名、列名、
@@ -1884,6 +1888,15 @@ var uploadText = V8.Http.Post({
 接口引擎中必须使用对象参数格式，例如 `V8.Http.Get({ Url: url })`。不要使用 `V8.Http.Get(url)`；旧的 .NET 同名异步重载可能被 Jint 解析为 Promise。
 
 后端 `V8.Http` 的严格 SSRF 防护默认关闭，未配置时完全保留历史行为：不限制协议、URL 内嵌凭据、`localhost`、私网、链路本地或云元数据地址，并继续自动处理重定向。只有在 SaaS 引擎主租户启用 `SsrfProtectionEnabled` 后，才只允许 HTTP(S)，拒绝 URL 内嵌凭据、回环、私网、链路本地、云元数据和其它特殊地址，同时禁止自动跟随 3xx；受控目标可通过 `SsrfAllowedHosts` 精确放行。白名单匹配主机，不匹配 URL 子串；严格模式下需要跳转时，先用 `GetResponse/PostResponse/PatchResponse` 检查状态码和 `Location`，再显式发起下一次请求。租户配置方法见 [平台安全总览](../more/security.md)。
+
+#### 旧 HTTPS 服务端握手兼容
+
+后端先使用标准 TLS。对端初始握手报 `unsafe legacy renegotiation disabled` 时，后端 `V8.Http` 会按 **SaaS 引擎 → 对应租户 → 后端运行配置 → 旧版 TLS 兼容地址** 确定能否自动兼容。
+
+- `HttpLegacyTlsOrigins` 留空或未创建时，所有符合出站条件的公网 HTTPS 地址均可自动兼容。
+- 填写该字段后，只有名单中的源站可以自动兼容。每行填写一个 HTTPS 源站，例如 `https://partner.example.com` 或 `https://partner.example.com:8443`。按主机与端口精确匹配。清空名单恢复默认规则。
+
+兼容连接使用 TLS 1.2 或更新版本，仍验证证书链和主机名，并连接已校验的公网地址。它适用于 `Get`、`Post`、`Patch` 及相应异步、完整响应方法。HTTP 响应及发送后的错误沿用原有行为，只有指定初始握手失败会触发兼容。兼容传输的请求和响应正文分别限 32 MiB。标准 API 镜像已包含 Node.js 运行时。Windows 源码部署使用支持 `--use-system-ca` 的 Node.js 22。
 
 ### 从后端 V8 调用 Microi.AI
 

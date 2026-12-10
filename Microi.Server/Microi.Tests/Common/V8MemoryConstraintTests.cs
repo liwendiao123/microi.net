@@ -7,14 +7,14 @@ namespace Microi.Tests.Common;
 public class V8MemoryConstraintTests
 {
     [Fact]
-    public void JintPackage_IsAtLeast414()
+    public void JintPackage_IsAtLeast4182()
     {
         var actual = typeof(Engine).Assembly.GetName().Version;
 
         Assert.NotNull(actual);
         Assert.True(
-            actual >= new Version(4, 14, 0),
-            $"Expected Jint >= 4.14.0, actual assembly version was {actual}.");
+            actual >= new Version(4, 18, 2),
+            $"Expected Jint >= 4.18.2, actual assembly version was {actual}.");
     }
 
     [Fact]
@@ -383,5 +383,25 @@ public class V8MemoryConstraintTests
         await host.DrainTimersAsync(engine, TestContext.Current.CancellationToken);
 
         Assert.Equal(0D, engine.Evaluate("timerResult").AsNumber());
+    }
+
+    [Fact]
+    public void TimerGlobals_PreserveTheOriginalDelegateDescriptors()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        using var host = new JintHostEnvironment();
+        engine.SetValue("originalTimer", new Action<int>(_ => { }));
+        host.InjectTo(engine);
+
+        Assert.True(engine.Evaluate("""
+            ['setTimeout', 'clearTimeout'].every(name => {
+                const original = Object.getOwnPropertyDescriptor(globalThis, 'originalTimer');
+                const timer = Object.getOwnPropertyDescriptor(globalThis, name);
+                return typeof timer.value === 'function' &&
+                    timer.enumerable === original.enumerable &&
+                    timer.configurable === original.configurable &&
+                    timer.writable === original.writable;
+            })
+            """).AsBoolean());
     }
 }

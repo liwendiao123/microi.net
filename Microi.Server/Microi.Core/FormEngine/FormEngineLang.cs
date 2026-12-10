@@ -2967,7 +2967,7 @@ namespace Microi.net
                 var quotedId = QuoteDiyLangColumns(provider, physicalColumns, new[] { "Id" }).Single();
                 var quotedIsDeleted = QuoteDiyLangColumns(provider, physicalColumns, new[] { "IsDeleted" }).SingleOrDefault();
                 var activeRowPredicate = quotedIsDeleted != null
-                    ? $"({quotedIsDeleted} <> 1 OR {quotedIsDeleted} IS NULL)"
+                    ? BuildDiyLangDeleteStatePredicate(quotedIsDeleted)
                     : "";
                 var sourceRowCount = await RunDiyLangDbOperationAsync(osClient, () =>
                 {
@@ -3702,17 +3702,15 @@ namespace Microi.net
                 }
                 row["OsClient"] = osClient;
                 row["UpdateTime"] = now;
-                if (isNew)
-                {
-                    row["CreateTime"] = now;
-                }
-
                 var physicalColumns = GetPhysicalColumnNames(db, osClient, "diy_lang");
+                if (isNew)
+                    PrepareNativeDiyLangInsert(row, now);
+
                 var hasKeyHashColumn = ApplyDiyLangKeyHashForPhysicalColumns(row, physicalColumns);
 
                 var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "Id", "Key", "Code", "Name", "ParentId", "OsClient", "CreateTime", "UpdateTime", "ZhCN"
+                    "Id", "Key", "Code", "Name", "ParentId", "OsClient", "CreateTime", "UpdateTime", "ZhCN", "IsDeleted"
                 };
                 if (hasKeyHashColumn)
                 {
@@ -3738,9 +3736,13 @@ namespace Microi.net
 
                 var updateValues = values
                     .Where(prop => !string.Equals(prop.Name, "Id", StringComparison.OrdinalIgnoreCase)
-                                   && !string.Equals(prop.Name, "CreateTime", StringComparison.OrdinalIgnoreCase))
+                                   && !string.Equals(prop.Name, "CreateTime", StringComparison.OrdinalIgnoreCase)
+                                   && !string.Equals(prop.Name, "IsDeleted", StringComparison.OrdinalIgnoreCase))
                     .ToList();
-                Func<string, int> updateById = id =>
+                var activePredicate = physicalColumns == null || physicalColumns.Contains("IsDeleted")
+                    ? $" AND {BuildDiyLangDeleteStatePredicate("`IsDeleted`")}"
+                    : "";
+                bool UpdateById(string id)
                 {
                     if (IsBlank(id))
                     {
@@ -3748,18 +3750,32 @@ namespace Microi.net
                     }
                     if (updateValues.Count == 0)
                     {
-                        return 0;
+                        return false;
                     }
-                    ThrowIfDiyLangSyncOwnershipLost();
+                    var idParameter = $"p{updateValues.Count}";
+                    var updateWhere = $"`Id` = @{idParameter}{activePredicate}";
                     var setters = updateValues.Select((prop, index) => $"`{prop.Name}` = @p{index}").ToList();
-                    var updateCommand = db.FromSql($"UPDATE `diy_lang` SET {string.Join(",", setters)} WHERE `Id` = @p{updateValues.Count}");
-                    for (var i = 0; i < updateValues.Count; i++)
+                    ThrowIfDiyLangSyncOwnershipLost();
+                    using var transaction = UsesDiyLangMySqlChangedRows(db) ? db.BeginTransaction() : null;
+                    int ExecuteUpdate()
                     {
-                        AddDiyLangValueParameter(updateCommand, $"p{i}", updateValues[i].Name, updateValues[i].Value);
+                        // 等待行锁期间后台任务可能已失去租约，写入前重新核对。
+                        ThrowIfDiyLangSyncOwnershipLost();
+                        var sql = $"UPDATE `diy_lang` SET {string.Join(",", setters)} WHERE {updateWhere}";
+                        var updateCommand = transaction != null ? transaction.FromSql(sql) : db.FromSql(sql);
+                        for (var i = 0; i < updateValues.Count; i++)
+                        {
+                            AddDiyLangValueParameter(updateCommand, $"p{i}", updateValues[i].Name, updateValues[i].Value);
+                        }
+                        return updateCommand.AddInParameter(idParameter, id).ExecuteNonQuery();
                     }
-                    updateCommand.AddInParameter($"p{updateValues.Count}", id);
-                    return updateCommand.ExecuteNonQuery();
-                };
+                    var affectedRows = ExecuteDiyLangRowUpdate(transaction, "`diy_lang`", updateWhere,
+                        command => command.AddInParameter(idParameter, id), ExecuteUpdate);
+                    if (!affectedRows.HasValue)
+                        return false;
+                    transaction?.Commit();
+                    return true;
+                }
 
                 if (isNew)
                 {
@@ -3782,14 +3798,14 @@ namespace Microi.net
                         // unique index) and converge by update instead of creating a duplicate.
                         ThrowIfDiyLangSyncOwnershipLost();
                         var existingSql = hasKeyHashColumn
-                            ? @"SELECT `Id`
+                            ? $@"SELECT `Id`
                                 FROM `diy_lang`
-                                WHERE `Id` = @p0 OR `KeyHash` = @p1 OR `Key` = @p2
+                                WHERE (`Id` = @p0 OR `KeyHash` = @p1 OR `Key` = @p2){activePredicate}
                                 ORDER BY CASE WHEN `Id` = @p0 THEN 0 WHEN `KeyHash` = @p1 THEN 1 ELSE 2 END
                                 LIMIT 1"
-                            : @"SELECT `Id`
+                            : $@"SELECT `Id`
                                 FROM `diy_lang`
-                                WHERE `Id` = @p0 OR `Key` = @p1
+                                WHERE (`Id` = @p0 OR `Key` = @p1){activePredicate}
                                 ORDER BY CASE WHEN `Id` = @p0 THEN 0 ELSE 1 END
                                 LIMIT 1";
                         var existingCommand = db.FromSql(existingSql)
@@ -3809,12 +3825,10 @@ namespace Microi.net
                             .Select(ToJObjectSafe)
                             .FirstOrDefault();
                         var existingId = TokenString(existing, "Id");
-                        if (IsBlank(existingId))
-                        {
-                            throw;
-                        }
+                        // 状态变化或遇到软删的原键时停止，不能把本次候选发布到运行时缓存。
+                        if (IsBlank(existingId) || !UpdateById(existingId))
+                            return Task.FromResult(new DosResult(0, null, "多语言词条状态已变化，本次同步未保存。"));
                         row["Id"] = existingId;
-                        updateById(existingId);
                     }
                 }
                 else
@@ -3824,10 +3838,48 @@ namespace Microi.net
                     {
                         return Task.FromResult(new DosResult(0, row, "diy_lang row Id is required for update."));
                     }
-                    updateById(id);
+                    if (!UpdateById(id))
+                        return Task.FromResult(new DosResult(0, null, "多语言词条状态已变化，本次同步未保存。"));
                 }
                 return Task.FromResult(new DosResult(1, row, isNew ? "Added." : "Updated."));
             });
+        }
+
+        internal static bool UsesDiyLangMySqlChangedRows(DbSession db)
+        {
+            var database = db.Db;
+            return database.DbProviderFactory switch
+            {
+                MySqlConnector.MySqlConnectorFactory =>
+                    new MySqlConnector.MySqlConnectionStringBuilder(database.ConnectionString).UseAffectedRows,
+                MySql.Data.MySqlClient.MySqlClientFactory =>
+                    new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(database.ConnectionString).UseAffectedRows,
+                _ => false
+            };
+        }
+
+        internal static int? ExecuteDiyLangRowUpdate(DbTrans changedRowsTransaction, string tableName,
+            string updateWhere, Action<SqlSection> bindWhere, Func<int> executeUpdate)
+        {
+            if (changedRowsTransaction != null)
+            {
+                // MySQL 的 changed-rows 协议用 0 同时表示未匹配和同值更新。
+                // 按原写入条件做当前读并持锁，避免旧事务快照接受已经被软删的词条。
+                var target = changedRowsTransaction.FromSql($"SELECT 1 FROM {tableName} WHERE {updateWhere} FOR UPDATE");
+                bindWhere(target);
+                if (!target.Exists())
+                    return null;
+            }
+
+            var affectedRows = executeUpdate();
+            return affectedRows == 0 && changedRowsTransaction == null ? (int?)null : affectedRows;
+        }
+
+        internal static void PrepareNativeDiyLangInsert(JObject row, DateTime now)
+        {
+            row["CreateTime"] = now;
+            // 原生词条直接写物理表，明确初始化删除状态。
+            row["IsDeleted"] = 0;
         }
 
         private static void AddDiyLangValueParameter(

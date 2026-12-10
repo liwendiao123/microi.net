@@ -2136,10 +2136,10 @@ export default {
             const metadataContext = param.UseListFormMetadata
                 ? standardFormMetadataContext(self, self.FieldFormSelectFields)
                 : null;
-
             const startContext = isOpenWorkFlowForm === true && formMode === "Add" && wfParam?.WorkType === "StartWork"
                 ? workflowStartMetadataContext(metadataContext, wfParam.FlowDesignId)
                 : null;
+
             self.$nextTick(async function () {
                 if (self._isDestroyed || initRequestToken !== self._formFullInitRequestToken) { return; }
                 var menuIdentity = self.GetSysMenuModelIdentity();

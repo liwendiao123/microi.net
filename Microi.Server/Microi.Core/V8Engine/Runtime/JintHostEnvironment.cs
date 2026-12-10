@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Acornima.Ast;
 using Jint;
 using Jint.Native;
 using Newtonsoft.Json;
@@ -51,7 +52,19 @@ namespace Microi.net
 
     public sealed class JintHostEnvironment : IDisposable
     {
-        private readonly ConcurrentDictionary<int, TimerRegistration> _timers = new ConcurrentDictionary<int, TimerRegistration>();
+        private static readonly Prepared<Script> StringifyBootstrap = Engine.PrepareScript(
+            "JSON.stringify = function(obj) { return __safeStringify(obj); };");
+        private static readonly Func<object, string> Stringify = SafeJsonStringify;
+        private static readonly JsonSerializerSettings StringifySettings = new()
+        {
+            ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
+            NullValueHandling = NullValueHandling.Include,
+            Formatting = Formatting.None,
+            Converters = new List<JsonConverter> { new IntegerDoubleConverter() }
+        };
+
+        // 普通同步请求和只等待 Promise 的脚本不需要计时器集合。
+        private ConcurrentDictionary<int, TimerRegistration> _timers;
         private int _nextTimerId;
         private bool _disposed;
 
@@ -74,7 +87,7 @@ namespace Microi.net
             }
         }
 
-        private static dynamic CreateConsoleObject(V8EngineParam param)
+        private static object CreateConsoleObject(V8EngineParam param)
         {
             return new
             {
@@ -122,14 +135,7 @@ namespace Microi.net
             {
                 // 直接使用 Newtonsoft.Json 序列化，它能正确处理所有 JToken 类型
                 // 并且通过 IntegerDoubleConverter 保持整数格式（不会转为浮点）
-                return JsonConvert.SerializeObject(obj, new JsonSerializerSettings
-                {
-                    ReferenceLoopHandling = ReferenceLoopHandling.Ignore,
-                    NullValueHandling = NullValueHandling.Include,
-                    Formatting = Formatting.None,
-                    // 使用自定义转换器，确保整数值的 double 序列化为整数格式
-                    Converters = new List<JsonConverter> { new IntegerDoubleConverter() }
-                });
+                return JsonConvert.SerializeObject(obj, StringifySettings);
             }
             catch (Exception ex)
             {
@@ -139,15 +145,16 @@ namespace Microi.net
         }
         public void InjectTo(Engine engine, V8EngineParam param = null)
         {
-            // 注入console
-            engine.SetValue("console", CreateConsoleObject(param));
+            // 继续以普通可写全局属性暴露 console。大多数脚本不记录日志，无需提前包装四个委托。
+            engine.Advanced.AddLazyGlobal("console", param,
+                static (current, context) => JsValue.FromObject(current, CreateConsoleObject(context)));
 
             // ========== 只覆盖 JSON.stringify，parse 保持原生 ==========
             // 注入 C# 的 stringify 实现（能处理 JToken 类型）
-            engine.SetValue("__safeStringify", new Func<object, string>(SafeJsonStringify));
+            engine.SetValue("__safeStringify", Stringify);
 
-            // 覆盖 JSON.stringify，parse 保持 Jint 原生实现
-            engine.Execute("JSON.stringify = function(obj) { return __safeStringify(obj); };");
+            // 共享固定脚本的解析结果。函数及 CLR 绑定仍由当前 Engine 创建。
+            engine.Execute(StringifyBootstrap);
 
             // 1. 注入 setTimeout - 回调参数类型为 JsValue
             engine.SetValue("setTimeout", new Func<JsValue, int, int>((callback, delay) =>
@@ -160,14 +167,15 @@ namespace Microi.net
                 {
                     throw new ArgumentException("setTimeout 的第一个参数必须是可调用函数。", nameof(callback));
                 }
-                if (_timers.Count >= 256)
+                var timers = LazyInitializer.EnsureInitialized(ref _timers);
+                if (timers.Count >= 256)
                 {
                     throw new InvalidOperationException("单次 V8 执行最多允许创建 256 个定时器。");
                 }
 
                 delay = Math.Max(0, delay);
                 var timerId = Interlocked.Increment(ref _nextTimerId);
-                _timers[timerId] = new TimerRegistration(callback, delay);
+                timers[timerId] = new TimerRegistration(callback, delay);
 
                 return timerId;
             }));
@@ -175,7 +183,7 @@ namespace Microi.net
             // 2. 注入 clearTimeout
             engine.SetValue("clearTimeout", new Action<int>(timerId =>
             {
-                if (_timers.TryRemove(timerId, out var registration))
+                if (_timers?.TryRemove(timerId, out var registration) == true)
                 {
                     registration.Cancellation.Cancel();
                     registration.Dispose();
@@ -191,10 +199,12 @@ namespace Microi.net
         /// </summary>
         public async Task DrainTimersAsync(Engine engine, CancellationToken cancellationToken = default)
         {
-            while (!_timers.IsEmpty)
+            var timers = _timers;
+            if (timers == null) return;
+            while (!timers.IsEmpty)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var registrations = _timers.ToArray();
+                var registrations = timers.ToArray();
                 if (registrations.Length == 0) return;
 
                 var pendingTasks = new Task[registrations.Length];
@@ -221,7 +231,7 @@ namespace Microi.net
                 {
                     var registration = item.Value;
                     if (!registration.DelayTask.IsCompleted
-                        || !_timers.TryRemove(item.Key, out registration))
+                        || !timers.TryRemove(item.Key, out registration))
                     {
                         continue;
                     }
@@ -249,9 +259,11 @@ namespace Microi.net
         {
             if (_disposed) return;
             _disposed = true;
-            foreach (var item in _timers.ToArray())
+            var timers = _timers;
+            if (timers == null) return;
+            foreach (var item in timers.ToArray())
             {
-                if (_timers.TryRemove(item.Key, out var registration))
+                if (timers.TryRemove(item.Key, out var registration))
                 {
                     registration.Cancellation.Cancel();
                     registration.Dispose();

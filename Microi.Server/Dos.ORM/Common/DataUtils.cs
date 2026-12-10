@@ -76,11 +76,12 @@ namespace Dos.ORM
             {
                 return string.Empty;
             }
+            if (sql.IndexOf('{') < 0) return sql;
             var left = leftToken.ToString();
             var right = rightToken.ToString();
             var preserveQuotedIdentifiers = databaseType == DatabaseType.PostgreSql
                                             || databaseType == DatabaseType.KingBase;
-            if (leftToken.ToString() == "\"" && !preserveQuotedIdentifiers)
+            if (leftToken == '"' && !preserveQuotedIdentifiers)
             {
                 left = "";
                 right = "";

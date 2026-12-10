@@ -726,48 +726,64 @@ namespace Microi.net
             return new JObject { ["Ready"] = pending.Count == 0, ["Pending"] = pending };
         }
 
-        private static DosResult StageEnterpriseIndependentCredential(string target, JObject request)
+        internal static DosResult StageEnterpriseIndependentCredential(string target, JObject request)
         {
-            using var admission = EnterpriseDirectoryStore.Master.BeginTransaction(IsolationLevel.Serializable);
-            var lockedPolicy = admission.FromSql("SELECT Mode FROM " + EnterpriseDirectoryStore.Prefix
-                + "tenant WHERE TargetOsClient=@target AND RuntimeType=@type AND RuntimeNetwork=@network AND IsDeleted=0")
-                .AddInParameter("target", target).AddInParameter("type", OsClientDefault.OsClientType)
-                .AddInParameter("network", OsClientDefault.OsClientNetwork).SetCommandTimeout(5).First<dynamic>();
-            if (lockedPolicy == null || JObject.FromObject((object)lockedPolicy).Value<string>("Mode") != "Managed")
-                throw new InvalidOperationException("目标纳管状态已变化。");
-            var policy = EnterpriseDirectoryRuntime.Policy(target);
-            if (policy?.Value<string>("Mode") != "Managed") throw new InvalidOperationException("目标系统当前不允许准备独立登录。");
-            var member = EnterpriseDirectoryStore.Read("membership", request.Value<string>("MemberId"));
-            if (!EnterpriseDirectoryRuntime.IsLinkedMember(member) || member.Value<string>("TargetOsClient") != target
-                || member.Value<long>("Revision") != request.Value<long>("ExpectedRevision"))
-                throw new InvalidOperationException("成员关系已变化，请刷新后重试。");
-            var userId = member.Value<string>("TargetUserId");
-            var current = ReadEnterpriseDirectoryRow(target, "User", userId);
-            if (current == null || EnterpriseDirectoryPolicy.IsProtectedAccount(current)
-                || EnterpriseDirectoryPolicy.Hash(current) != request.Value<string>("ExpectedHash"))
-                throw new InvalidOperationException("目标账号已变化或受系统保护。");
+            var id = EnterpriseDirectoryPolicy.Identifier(request.Value<string>("MemberId"), "成员");
+            var expectedRevision = request.Value<long>("ExpectedRevision");
             var password = request.Value<string>("Password");
             var validation = TenantPasswordPolicyRuntime.Validate(target, password);
             if (!string.IsNullOrEmpty(validation)) throw new ArgumentException(validation);
+
+            var policyId = EnterpriseDirectoryRuntime.Policy(target)?.Value<string>("Id");
+            if (policyId == null) throw new InvalidOperationException("目标系统当前不允许预设退出密码。");
+            using var admission = EnterpriseDirectoryStore.Master.BeginTransaction(IsolationLevel.Serializable);
+            ReadLockedEnterprisePolicy(admission, target, new JObject { ["PolicyId"] = policyId }, "Managed");
+            var rawMember = EnterpriseControlQuery(admission, "SELECT * FROM " + EnterpriseDirectoryStore.Prefix
+                + "membership WHERE Id=@id AND " + EnterpriseTargetScope, target).AddInParameter("id", id).First<dynamic>();
+            var member = rawMember == null ? null : JObject.FromObject((object)rawMember);
+            if (!EnterpriseDirectoryRuntime.IsLinkedMember(member) || !EnterpriseDirectoryRuntime.MemberIsCurrent(member)
+                || member.Value<long>("Revision") != expectedRevision)
+                throw new InvalidOperationException("成员关系已变化，请刷新后重试。");
+
+            var userId = member.Value<string>("TargetUserId");
             var database = OsClientExtend.GetClient(target).Db;
             if (!database.ColumnExists("sys_user", "PwdRevision") || !database.ColumnExists("sys_user", "PwdChangeRequired"))
                 throw new InvalidOperationException("请先更新目标系统的成对密码状态字段。");
+            var readFields = EnterpriseDirectoryReadFields("User", database);
+            using var transaction = database.BeginTransaction(IsolationLevel.Serializable);
+            var rawUser = transaction.FromSql("SELECT " + string.Join(",", readFields) + " FROM sys_user WHERE Id=@id")
+                .AddInParameter("id", userId).First<dynamic>();
+            var current = rawUser == null ? null : JObject.FromObject((object)rawUser);
+            var currentHash = EnterpriseDirectoryPolicy.Hash(current);
+            if (!PasswordResetSecurity.IsResettable(current) || EnterpriseDirectoryPolicy.IsProtectedAccount(current)
+                || currentHash != request.Value<string>("ExpectedHash"))
+                throw new InvalidOperationException("目标账号已变化、停用或受系统保护。");
+
             var prepared = PasswordHashSecurity.HashPassword(password);
-            using (var transaction = database.BeginTransaction(IsolationLevel.Serializable))
-            {
-                transaction.FromSql("UPDATE sys_user SET Pwd=@pwd,PwdEncode=@encoding WHERE Id=@id")
-                    .AddSensitiveInParameter("pwd", prepared).AddInParameter("encoding", PasswordHashSecurity.EncodingName)
-                    .AddInParameter("id", userId).ExecuteNonQuery();
-                PasswordCredentialMutation.Record(transaction, target, userId, prepared, PasswordMutationKind.AdministratorReset);
-                PasswordCredentialMutation.RevokeAroundCommit(transaction, target, userId);
-                transaction.Commit();
-            }
-            var updated = ReadEnterpriseDirectoryRow(target, "User", userId);
-            var stored = EnterpriseDirectoryStore.Cas("membership", member.Value<string>("Id"), member.Value<long>("Revision"),
-                new JObject { ["IndependentCredentialRevision"] = updated["PwdRevision"]?.DeepClone() ?? new JValue(0) });
+            var changed = transaction.FromSql("UPDATE sys_user SET Pwd=@pwd,PwdEncode=@encoding WHERE Id=@id")
+                .AddSensitiveInParameter("pwd", prepared).AddInParameter("encoding", PasswordHashSecurity.EncodingName)
+                .AddInParameter("id", userId).ExecuteNonQuery();
+            if (changed != 1) throw new InvalidOperationException("预设密码未写入目标账号。");
+            PasswordCredentialMutation.Record(transaction, target, userId, prepared, PasswordMutationKind.AdministratorReset);
+            PasswordCredentialMutation.RevokeAroundCommit(transaction, target, userId);
+            var credentialRevision = transaction.FromSql("SELECT PwdRevision FROM sys_user WHERE Id=@id")
+                .AddInParameter("id", userId).ToScalar<int>();
+            current["PwdRevision"] = credentialRevision;
+            EnterpriseControlQuery(admission, "UPDATE " + EnterpriseDirectoryStore.Prefix
+                + "link SET TargetHash=@next,Revision=Revision+1 WHERE Kind='User' AND State='Active' "
+                + "AND TargetId=@user AND TargetHash=@previous AND " + EnterpriseTargetScope, target)
+                .AddInParameter("user", userId).AddInParameter("previous", currentHash)
+                .AddInParameter("next", EnterpriseDirectoryPolicy.Hash(current)).ExecuteNonQuery();
+
+            changed = EnterpriseControlQuery(admission, "UPDATE " + EnterpriseDirectoryStore.Prefix
+                + "membership SET IndependentCredentialRevision=@credential,Revision=Revision+1,UpdateTime=@now "
+                + "WHERE Id=@id AND Revision=@revision AND " + EnterpriseTargetScope, target)
+                .AddInParameter("id", id).AddInParameter("revision", expectedRevision)
+                .AddInParameter("credential", credentialRevision).AddInParameter("now", DateTime.UtcNow).ExecuteNonQuery();
+            if (changed != 1) throw new InvalidOperationException("成员关系已变化，请刷新后重试。");
+            transaction.Commit();
             admission.Commit();
-            return new DosResult(1, new { MemberId = stored.Value<string>("Id"), Revision = stored.Value<long>("Revision"),
-                IndependentCredentialReady = true });
+            return new DosResult(1, new { MemberId = id, Revision = expectedRevision + 1, IndependentCredentialReady = true });
         }
     }
 }

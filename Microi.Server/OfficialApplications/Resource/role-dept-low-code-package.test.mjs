@@ -23,6 +23,7 @@ test("SaaS engine declares every changed legacy managed-engine baseline", () => 
       current: {
         "v1.6.17": "79b0acf2eda7685ce99235f7b296cc64bd430545baeaa8434cdf4d0ab98be365",
         "v1.7.0": "5db8ed77540453b7bd9702d99d361d683aa4db55202acd915daf6bc786372ade",
+        "v1.7.1": "9e8c3841d2f60e44cb2bd1f95fa08aa8fa8b5c83a397315ca4617d5f4bafe5f7",
       },
       base: "e4a57b281874338cea6cf7f324f4eaac766040f9f42ee56ea998f21d23d9471a",
       compatible: [

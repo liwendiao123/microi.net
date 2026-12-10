@@ -217,6 +217,34 @@ public sealed class V8ScriptParameterBindingTests
         Assert.True(allocated < 128 * 1024, $"Single-field access allocated {allocated:N0} bytes.");
     }
 
+    [Fact]
+    public void LazyHostAndNestedValuesKeepOrdinaryPropertySemantics()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        using var host = new JintHostEnvironment();
+        var input = JObject.Parse("""{"read":{"children":[4]},"replace":[1],"remove":{"unused":true}}""");
+        Bind(engine, new V8EngineParam { Param = input });
+        host.InjectTo(engine);
+
+        Assert.True(engine.Evaluate("""
+            (() => {
+                const p = V8.Param;
+                if (!Object.keys(globalThis).includes('console') ||
+                    typeof console.log !== 'function' || typeof console.warn !== 'function') return false;
+                console = { value: 7 };
+                if (console.value !== 7) return false;
+                const descriptor = Object.getOwnPropertyDescriptor(p, 'read');
+                if (!descriptor.writable || !descriptor.enumerable || !descriptor.configurable ||
+                    descriptor.value !== p.read || descriptor.value.children[0] !== 4) return false;
+                p.replace = 'new';
+                delete p.remove;
+                return JSON.stringify({ ...p }) === '{"read":{"children":[4]},"replace":"new"}';
+            })()
+            """).AsBoolean());
+        Assert.IsType<JArray>(input["replace"]);
+        Assert.NotNull(input["remove"]);
+    }
+
     private static void Bind(Engine engine, V8EngineParam context)
         => engine.SetValue("V8", V8ScriptParameterBinding.Bind(engine, context));
 }

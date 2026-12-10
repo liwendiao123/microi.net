@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {configurePackageModel,packageDefinitions,aiLocalMediaTableNames} from './configure-v8-first-platform-packages.mjs';
-import {configureOfficialPackageChangeLogs} from './configure-official-package-changelogs.mjs';
+import {configureOfficialPackageChangeLogs,officialPackageChangeLogDefinitions} from './configure-official-package-changelogs.mjs';
 import {withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
 const load=name=>JSON.parse(fs.readFileSync(new URL(name,import.meta.url),'utf8'));
 const definition=packageDefinitions.find(row=>row.file==='app.microi.ai-engine.json');
@@ -132,9 +132,9 @@ test('AI and SaaS central release logs regenerate exact current package bytes an
       configureOfficialPackageChangeLogs(directory,{fileNames:names});
       for(const name of names) {
         assert.equal(fs.readFileSync(path.join(directory,name),'utf8'),fs.readFileSync(new URL(name,import.meta.url),'utf8'));
+        // 当前最低版本由实际发行定义负责，历史媒体包仍由上面的重建用例锁定。
         assert.equal(JSON.parse(fs.readFileSync(path.join(directory,name),'utf8')).PackageInfo.ServerMinVersion,
-          name==='app.microi.ai-engine.json'?'9.2.2':'9.3.4');
-
+          officialPackageChangeLogDefinitions[name].serverMinVersion);
       }
     }
   } finally {fs.rmSync(directory,{recursive:true});}

@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Threading;
 using SocketFailure = System.Net.Sockets.SocketError;
 
 namespace Dos.ORM
@@ -175,6 +176,8 @@ namespace Dos.ORM
 
         private readonly object gate = new object();
         private long revision;
+        // 非负值标识已发布的健康代次。只有进入退避的连接池才需要在借用时持锁。
+        private long availableRevision;
         private int consecutiveFailures;
         private bool probing;
         private DateTime nextAttemptUtc;
@@ -185,11 +188,14 @@ namespace Dos.ORM
 
         internal void CheckAvailable(DateTime now)
         {
+            if (Volatile.Read(ref availableRevision) >= 0) return;
             lock (gate) ThrowIfBlocked(now);
         }
 
         internal Attempt Begin(DateTime now)
         {
+            var healthy = Volatile.Read(ref availableRevision);
+            if (healthy >= 0) return new Attempt(healthy, false);
             lock (gate)
             {
                 ThrowIfBlocked(now);
@@ -236,6 +242,8 @@ namespace Dos.ORM
                 // 认证拒绝按精确驱动池冷却，改密产生的新池可立即使用；不计入连接压力。
                 if ((failure.IsTransient || unknownProbeFailure || credentialsRejected || failure.Reason == "SqlServerOpenFailed") && maximumBackoffSeconds > 0)
                 {
+                    // 从这一刻起并发调用走旧的锁内检查。较早已取得代次的请求不能延长新退避。
+                    Volatile.Write(ref availableRevision, -1);
                     consecutiveFailures = Math.Min(8, consecutiveFailures + 1);
                     var ceiling = Math.Min(120, maximumBackoffSeconds);
                     var baseDelay = credentialsRejected ? 30 << (Math.Min(consecutiveFailures, 3) - 1) : 1 << consecutiveFailures;
@@ -248,6 +256,7 @@ namespace Dos.ORM
                 {
                     consecutiveFailures = 0;
                     nextAttemptUtc = default;
+                    Volatile.Write(ref availableRevision, revision);
                 }
                 return true;
             }
@@ -264,6 +273,7 @@ namespace Dos.ORM
                 nextAttemptUtc = default;
                 recoveredAtUtc = now;
                 revision++;
+                Volatile.Write(ref availableRevision, revision);
             }
         }
 
@@ -284,6 +294,7 @@ namespace Dos.ORM
                 consecutiveFailures = 0;
                 nextAttemptUtc = default;
                 revision++;
+                Volatile.Write(ref availableRevision, revision);
             }
         }
 

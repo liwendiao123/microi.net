@@ -9,6 +9,7 @@ using Acornima;
 using Acornima.Ast;
 using Dos.ORM;
 using Jint;
+using Jint.Native;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -33,8 +34,13 @@ namespace Microi.net
         private static readonly Lazy<Dictionary<string, string>> BuiltinDefinitions = new Lazy<Dictionary<string, string>>(() =>
             new Parser().ParseScript(DateFunctionSource).Body.OfType<FunctionDeclaration>()
                 .ToDictionary(fn => fn.Id.Name, fn => DateFunctionSource.Substring(fn.Range.Start, fn.Range.End - fn.Range.Start)));
-        private static readonly Lazy<Dictionary<string, Prepared<Script>>> BuiltinScripts = new Lazy<Dictionary<string, Prepared<Script>>>(() =>
-            BuiltinDefinitions.Value.ToDictionary(item => item.Key, item => Engine.PrepareScript("(" + item.Value + ")", "<microi-date-functions>")));
+        private static readonly Lazy<(Prepared<Script> Script, string[] Names)> BuiltinBootstrap = new(() =>
+        {
+            var definitions = BuiltinDefinitions.Value;
+            var expressions = definitions.Values.Select(code => $"({code})");
+            return (Engine.PrepareScript($"[{string.Join(",\n", expressions)}]", "<microi-date-functions>"),
+                definitions.Keys.ToArray());
+        });
         public static string DateFunctionSource => BuiltinSource.Value;
 
         /// <summary>复用 Prepared AST，不共享函数对象、租户变量或 Engine。</summary>
@@ -47,7 +53,11 @@ namespace Microi.net
             try
             {
                 if (statements != null) statements.MaxStatements = int.MaxValue;
-                foreach (var item in BuiltinScripts.Value) engine.SetValue(item.Key, engine.Evaluate(item.Value));
+                // 一次进入解释器创建当前 Engine 的全部函数，仍以原有全局属性方式安装。
+                var bootstrap = BuiltinBootstrap.Value;
+                var functions = (JsArray)engine.Evaluate(bootstrap.Script);
+                for (var i = 0; i < bootstrap.Names.Length; i++)
+                    engine.SetValue(bootstrap.Names[i], functions.Get(i));
             }
             finally
             {

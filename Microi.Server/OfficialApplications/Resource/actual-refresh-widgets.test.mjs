@@ -6,7 +6,7 @@ import {validatePaymentMetadataContract} from './configure-payment-channel-metad
 import {validateOfficialLeftTreeOptionsPackage} from './configure-official-left-tree-resource.mjs';
 import {validateGeneratorAiTrialPackage} from './ai-trial-generator-contract.mjs';
 import {getEmbeddedEngineSource} from './application-store-replica-sync.mjs';
-import {readStatusHistoryDelta,reverseStatusHistoryPackage,isReviewedStatusHistorySource} from './fixtures/framework-status-package-history.mjs';
+import {readReviewedSysConfigHistory,readStatusHistoryDelta,reverseStatusHistoryPackage,isReviewedStatusHistorySource} from './fixtures/framework-status-package-history.mjs';
 import {officialPackageChangeLogDefinitions} from './configure-official-package-changelogs.mjs';
 import {validateEnterpriseDirectoryContract} from './enterprise-directory-package-contract.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.dirname(here),file=process.env.WIDGETS_REFRESH_SOURCE||path.join(here,'refresh-resources.mjs'),source=fs.readFileSync(file,'utf8'),start=source.indexOf('function validateReleaseCandidate(name, content) {'),end=source.indexOf('\nfunction normalizeDownloadedResource(',start);assert.ok(start>=0&&end>start);
@@ -70,7 +70,7 @@ function decodeHistoricalSaas(raw){
  return bytes;
 }
 function historicalInput(name){
- if(name!==saas)return fs.readFileSync(path.join(here,name));
+ if(name===owner)return readReviewedSysConfigHistory();
  return decodeHistoricalSaas(fs.readFileSync(path.join(here,'fixtures','app.microi.saas-engine.v8.8.31.history.json.br')));
 }
 function historicalPackage(name,current,raw=serialized(current)){
@@ -126,7 +126,7 @@ test('historical reverse deltas stay bounded and preserve exact old hashes acros
   assert.doesNotMatch(text,/[A-Za-z0-9+/]{4096,}={0,2}/,'historical delta contains no large encoded runtime');
  }
  const fixture=JSON.parse(fs.readFileSync(path.join(here,'fixtures',owner.replace('.json','.historical-reverse-delta.json')),'utf8'));
- const current=reverseStatusHistoryPackage(owner,fs.readFileSync(path.join(here,owner))),history=current.PackageInfo.ChangeHistory.replace(/^(?:\d{4}-\d{2}-\d{2} v8\.6\.(?:18|19|20) [^\n]*\n)+/,'');
+ const current=reverseStatusHistoryPackage(owner,historicalInput(owner)),history=current.PackageInfo.ChangeHistory.replace(/^(?:\d{4}-\d{2}-\d{2} v8\.6\.(?:18|19|20) [^\n]*\n)+/,'');
  for(const version of [18,19,20]){
   const candidate=structuredClone(current);
   candidate.PackageInfo.Version='v8.6.'+version;candidate.PackageInfo.ChangeLog.Version=candidate.PackageInfo.Version;

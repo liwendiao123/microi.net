@@ -96,6 +96,9 @@ namespace Microi.net
                 + " AND State IN ('Active','Prepared')", target).ExecuteNonQuery();
             EnterpriseControlQuery(control, "UPDATE " + EnterpriseDirectoryStore.Prefix
                 + "job_grant SET Enabled=0,Revision=Revision+1 WHERE " + EnterpriseTargetScope + " AND Enabled=1", target).ExecuteNonQuery();
+            EnterpriseControlQuery(control, "UPDATE " + EnterpriseDirectoryStore.Prefix
+                + "change SET Status='Superseded',Revision=Revision+1,LeaseOwner='',LeaseUntil=NULL "
+                + "WHERE Status IN ('Pending','Running','Failed','Conflict') AND " + EnterpriseTargetScope, target).ExecuteNonQuery();
             var finalized = EnterpriseControlQuery(control, "UPDATE " + EnterpriseDirectoryStore.Prefix
                 + "tenant SET Mode='Independent',PolicyEpoch=PolicyEpoch+1,Revision=Revision+1,LastError='',"
                 + "PolicyJson=@json,MappingJson='[]',UpdateTime=@now WHERE Id=@policy AND Revision=@revision AND " + EnterpriseTargetScope, target)
@@ -155,7 +158,10 @@ namespace Microi.net
 
             var eligible = !remove && EnterpriseDirectoryRuntime.MemberIsCurrent(member)
                 && EnterpriseDirectoryRuntime.MatchesMemberAuthorization(target, member, source, local);
-            var credential = eligible ? ResolveIndependentCredential(member, source, local, current) : null;
+            if (eligible && HasPreparedIndependentCredential(member, local, current))
+                return (EnterpriseDirectoryRuntime.ExitPreparedMember, current.Revision);
+
+            var credential = eligible ? ResolveIndependentCredential(source) : null;
             var enabled = credential != null;
             // 凭据仅在可信宿主中移交。无法安全移交时轮换旧口令并停用，防止旧口令在退出后复活。
             credential ??= PasswordHashSecurity.HashPassword(OpaqueTokenSecurity.NewOpaqueValue());
@@ -163,20 +169,19 @@ namespace Microi.net
                 .AddSensitiveInParameter("pwd", credential).AddInParameter("state", enabled ? 1 : 2)
                 .AddInParameter("now", DateTime.UtcNow).AddInParameter("id", userId).ExecuteNonQuery();
             if (changed != 1) throw new InvalidOperationException("本地帐号已变化，请刷新后继续。");
-            PasswordCredentialMutation.Record(transaction, target, userId, credential,
-                member.Value<int?>("IndependentCredentialRevision") == current.Revision && enabled
-                    ? PasswordMutationKind.EncodingRepair : PasswordMutationKind.AdministratorReset);
+            PasswordCredentialMutation.Record(transaction, target, userId, credential, PasswordMutationKind.AdministratorReset);
             PasswordCredentialMutation.RevokeAroundCommit(transaction, target, userId);
             transaction.Commit();
             return (enabled ? EnterpriseDirectoryRuntime.ExitPreparedMember : eligible ? ExitResetMember : ExitInactiveMember, current.NextRevision());
         }
 
-        internal static string ResolveIndependentCredential(JObject member, JObject source, JObject local, PasswordCredentialState current)
+        private static bool HasPreparedIndependentCredential(JObject member, JObject local, PasswordCredentialState current) =>
+            current.Revision > (member.Value<int?>("AdoptedCredentialRevision") ?? 0)
+            && current.Revision == member.Value<int?>("IndependentCredentialRevision")
+            && PasswordHashSecurity.IsUsableHash(local.Value<string>("Pwd"));
+
+        private static string ResolveIndependentCredential(JObject source)
         {
-            if (current.Revision > (member.Value<int?>("AdoptedCredentialRevision") ?? 0)
-                && current.Revision == member.Value<int?>("IndependentCredentialRevision")
-                && PasswordHashSecurity.IsUsableHash(local.Value<string>("Pwd")))
-                return local.Value<string>("Pwd");
             var enterprise = PasswordCredentialState.Read(source);
             var shared = source.Value<string>("Pwd");
             var neverInitialized = source.Value<int?>("EnterpriseDirectoryOnly") == 1 && enterprise.Revision <= 1;

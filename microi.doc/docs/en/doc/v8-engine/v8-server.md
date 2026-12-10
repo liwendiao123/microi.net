@@ -517,7 +517,7 @@ var userName = V8.CurrentUser.Name;
 ```
 
 ## Database Objects V8.Db
-> * Database access object, support Dos.ORM, SqlSugar switching
+> * Database access object provided by Dos.ORM
 ```csharp
 //用例：
 var list = V8.Db.FromSql("select * from table")//也可以使用V8.DbTrans.FromSql()

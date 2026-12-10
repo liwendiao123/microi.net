@@ -70,6 +70,79 @@ public class SqlParameterAllocationTests
     }
 
     [Fact]
+    public void ParameterText_ReusesIdenticalSqlAndTruncatesAtTheProjectedBoundary()
+    {
+        const string sql = "SELECT @value /* unchanged */, @value";
+        DbParameter[] parameters = [new MySqlConnector.MySqlParameter("@value", 7)];
+        Assert.Same(sql, Dos.ORM.SqlParameterText.Rewrite(sql, parameters, parameter => parameter.ParameterName));
+
+        var rendered = Render(sql, parameters);
+        Assert.Equal("SELECT 7 /* unchanged */, 7", rendered);
+        for (var limit = 1; limit <= rendered.Length; limit++)
+        {
+            var expected = limit == rendered.Length ? rendered : rendered[..limit] + "...";
+            Assert.Equal(expected, Render(sql, parameters, limit));
+        }
+    }
+
+    [Fact]
+    public void ParameterText_SingleParameterLeavesTheOriginalTextAndAvoidsAnIndexAllocation()
+    {
+        const string sql = "SELECT '@value', @value, @value_other /* @value */";
+        DbParameter[] parameters = [new MySqlConnector.MySqlParameter("@value", 7)];
+        Func<DbParameter, string> name = parameter => parameter.ParameterName;
+        Dos.ORM.SqlParameterText.Rewrite(sql, parameters, name);
+
+        // 单参数查询需要完整扫描 SQL，常规命中只保留数组枚举开销。
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var rewritten = sql;
+        for (var i = 0; i < 256; i++)
+            rewritten = Dos.ORM.SqlParameterText.Rewrite(sql, parameters, name);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Same(sql, rewritten);
+        Assert.True(allocated < 256 * 96, $"Single-parameter scan allocated {allocated:N0} bytes for 256 executions.");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(9)]
+    public void PrepareMySqlCommand_PreservesLegacyPlaceholderRulesOnBothSidesOfSmallCommandLimit(int count)
+    {
+        const string sql = "SELECT @p0, :p0, ?p0, @p4, @p8, @p10, '@p0', `@p0`, @@p0 # @p0\nFROM T";
+        using var command = new MySqlConnector.MySqlCommand(sql);
+        for (var i = 0; i < count; i++)
+            command.Parameters.Add(new MySqlConnector.MySqlParameter("?p" + i, i));
+
+        var expected = Dos.ORM.SqlParameterText.Rewrite(sql, command.Parameters.Cast<DbParameter>(),
+            parameter => parameter.ParameterName);
+        var provider = new Dos.ORM.MySql.MySqlProvider("Server=localhost;Database=unused;");
+        provider.PrepareCommand(command);
+
+        Assert.Equal(expected, command.CommandText);
+        Assert.StartsWith("SELECT ?p0, ?p0, ?p0,", command.CommandText);
+        Assert.Contains("'@p0', `@p0`, @@p0 # @p0", command.CommandText);
+    }
+
+    [Theory]
+    [InlineData("@order.Id", "?order_Id", ":order_Id")]
+    [InlineData(":id", "?id", ":id")]
+    [InlineData("?id", "?id", ":id")]
+    [InlineData("id", "?id", ":id")]
+    [InlineData(" ", " ", " ")]
+    public void ParameterNames_KeepProviderPrefixAndLegacyPropertyNormalization(
+        string input, string mysqlName, string oracleName)
+    {
+        var mysql = new Dos.ORM.MySql.MySqlProvider("Server=localhost;Database=unused;");
+        var oracle = new OracleProvider("Data Source=unused;User Id=unused;Password=unused;");
+        Assert.Equal(mysqlName, mysql.BuildParameterName(input));
+        Assert.Equal(oracleName, oracle.BuildParameterName(input));
+        Assert.Equal("?order_Id", mysql.BuildParameterName("`@order.Id`"));
+        Assert.Equal(":order_Id", oracle.BuildParameterName("\"@order.Id\""));
+    }
+
+    [Fact]
     public void ParameterText_RespectsProviderSpecificQuotesAndHashCharacters()
     {
         // Oracle / SQL Server 的反斜杠不是字符串转义；# 也不是它们的行注释。

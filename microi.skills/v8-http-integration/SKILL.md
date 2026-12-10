@@ -14,7 +14,7 @@ description: Microi V8 HTTP 集成指南。用于通过 V8.Http.Get/Post/Patch�
 文档维护时，前端用法更新现有 `microi.doc/docs/doc/v8-engine/v8-client.md`，后端用法更新现有 `microi.doc/docs/doc/v8-engine/v8-server.md`；不要新建重复的 V8.Http 文档页面或路由。只维护中文 `docs/doc/`，英文 `docs/en/` 由官网统一翻译生成。
 
 <!-- microi-progressive:begin -->
-<!-- microi-progressive:chunk id=v8-http-integration-000 sha256=87c42439055059080e765dc466c015267021eb78a7f7c67efd49c00a30fd17af -->
+<!-- microi-progressive:chunk id=v8-http-integration-000 sha256=039da16175d55ad6cf956dc5477d8d3db4d7e0d4e892b88143d276085c505159 -->
 ## V8.Http API
 
 | 方法 | 说明 | 返回值 |
@@ -69,6 +69,8 @@ if (resp.StatusCode < 200 || resp.StatusCode >= 300) {
 | `FilesByteBase64` / `FilesByteString` | 文件字段对象，键同时作为字段名和文件名。 |
 
 `GetResponse/PostResponse/PatchResponse` 返回 `Content`、`Headers`、`RawBytes`、`StatusCode`、`ErrorMessage`。后端 `RawBytes` 是 `.NET byte[]`，前端是 `Uint8Array`。
+
+遇到 `StatusCode: 0` 与 `unsafe legacy renegotiation disabled` 时，先使用相同域名和 SNI 核验对端握手。新版后端先尝试标准 TLS，并在此初始握手错误时自动兼容。SaaS 引擎 **后端运行配置** 的 `sys_osclients.HttpLegacyTlsOrigins` 留空即允许全部符合出站条件的公网 HTTPS 地址。填写后只允许名单匹配项兼容，每行一个 HTTPS 源站，按主机与端口精确匹配。兼容传输仍验证 TLS 1.2+、主机名和证书链，请求与响应正文分别限 32 MiB。用 `microi_get_field_list` 回读字段，在 SaaS 正常保存入口回读配置与缓存刷新，最后验证真实业务回执。
 
 <!-- /microi-progressive:chunk -->
 <!-- microi-progressive:chunk id=v8-http-integration-001 sha256=4cbbdd385e24d19413b7534665333c07f2516067e9f34aa40e6adabe9e0506f4 -->

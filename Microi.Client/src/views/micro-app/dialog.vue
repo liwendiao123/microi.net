@@ -117,6 +117,7 @@ export default {
                 fileServer: this.diyStore.SysConfig?.FileServer || "",
                 isOfficialPlatform: this.diyStore.SysConfig?.IsOfficialPlatform === true
                     || Number(this.diyStore.SysConfig?.IsOfficialPlatform || 0) === 1,
+                lang: DiyCommon.GetCurrentLang(),
                 formMaskBlur,
                 disableFormMaskBlur: !formMaskBlur,
                 currentUser: {

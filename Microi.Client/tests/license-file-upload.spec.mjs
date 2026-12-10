@@ -38,12 +38,20 @@ test("signed file validation accepts branded download names and shows the expect
 
 test("upload remains available for licensed servers and uses the protected deployment boundary", async () => {
     const source = await readFile(new URL("../src/views/system/license.vue", import.meta.url), "utf8");
-    assert.match(source, /v-if="canManageLicense" class="[^"]*license-upload-card/);
-    assert.match(source, /accept="\.lic,\.json"/);
+    const upload = source.match(/<el-card v-if="canManageLicense" class="[^"]*\blicense-upload-card\b[^"]*"[^>]*>[\s\S]*?<\/el-card>/)?.[0];
+    assert.ok(upload, "The file upload must remain available for users who can manage licenses");
+    assert.match(upload, /accept="\.lic,\.json"/);
+    assert.match(upload, /:href="licenseWebsiteUrl"/);
+    assert.doesNotMatch(upload, /(?<!:)href\s*=\s*["']https?:\/\//i);
     assert.match(source, /async uploadLicenseFile/);
     assert.match(source, /readLicenseFile\(file, this\.licenseFileName\)/);
     assert.match(source, /writeLicenseContent\(content/);
     assert.match(source, /WriteLicenseFile/);
+    const summary = await readFile(new URL("../src/views/system/components/license-summary.vue", import.meta.url), "utf8");
+    // 授权页可按部署品牌显示名称，但签发服务的地址由运行配置提供。
+    for (const component of [source, summary]) {
+        assert.doesNotMatch(component.split("<script")[0], /\bapi\.(?:chongstech\.com|microi\.net)\b/i);
+    }
 });
 
 async function deploymentFixture({ main = true, confirmation = "confirm", response = { Code: 1 }, powerBy, stateResponse, nodesResponse } = {}) {
@@ -204,12 +212,19 @@ test("license issuer follows the exact deployment brand and the password stays o
 });
 
 test("confirmed deployment sends the exact signed file through the existing protected endpoint", async () => {
-    const fixture = await deploymentFixture();
-    await fixture.instance.writeLicenseContent("signed-file", "microi.net.lic");
-    assert.deepEqual(fixture.requests, [{ url: "/api/License/WriteLicenseFile", body: { LicenseContent: "signed-file" } }]);
-    assert.equal(fixture.instance.checkResult, null);
-    assert.equal(fixture.instance.deploying, false);
-    assert.equal(fixture.refreshes(), 1);
+    const content = JSON.stringify({ LicenseData: '{"HID":"customer-hid"}', Signature: "c2lnbmF0dXJl" });
+    for (const powerBy of [undefined, "cswork"]) {
+        for (const name of ["cswork.lic", "microi.net.lic"]) {
+            const fixture = await deploymentFixture({ powerBy });
+            const input = { value: name, files: [{ name, size: content.length, text: async () => content }] };
+            await fixture.instance.uploadLicenseFile({ target: input });
+            assert.deepEqual(fixture.requests, [{ url: "/api/License/WriteLicenseFile", body: { LicenseContent: content } }]);
+            assert.equal(input.value, "");
+            assert.equal(fixture.instance.checkResult, null);
+            assert.equal(fixture.instance.deploying, false);
+            assert.equal(fixture.refreshes(), 1);
+        }
+    }
 });
 
 test("child tenants and cancelled confirmation never submit a file", async () => {

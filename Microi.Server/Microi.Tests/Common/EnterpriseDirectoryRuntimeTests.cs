@@ -40,6 +40,8 @@ public sealed class EnterpriseDirectoryRuntimeTests
             ["target"] = Child.Tenant, ["type"] = OsClientDefault.OsClientType, ["network"] = OsClientDefault.OsClientNetwork
         };
         internal JObject Local() => PasswordCredentialStateRuntime.ReadPrimary(Child.Tenant, "user");
+        internal JObject LocalEdit() => V8Method.ReadEnterpriseDirectoryEdit(Child.Tenant, Child.Tenant,
+            new JObject { ["Kind"] = "User", ["Id"] = "user" });
         internal List<Claim> Claims() => new()
         {
             new(PasswordCredentialState.RevisionClaim, "5"),
@@ -331,6 +333,67 @@ public sealed class EnterpriseDirectoryRuntimeTests
         Assert.Equal("6", scope.Child.Value("PwdRevision"));
     }
 
+    [Fact]
+    public void Local_account_keeps_its_password_and_roles_while_its_system_is_managed()
+    {
+        using var scope = new DirectoryScope();
+        scope.Master.Run("DELETE FROM mci_enterprise_directory_membership");
+        var local = scope.Local();
+        Assert.Null(EnterpriseDirectoryRuntime.VerifyManagedPassword(scope.Child.Tenant, local,
+            "OldLocal78", null, local.Value<string>("Pwd")));
+        Assert.True(PasswordHashSecurity.VerifyPassword("OldLocal78", local.Value<string>("Pwd")));
+        Assert.True(EnterpriseDirectoryRuntime.IsLocallyOwned(scope.Child.Tenant, "User", "user"));
+        Assert.True(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", new[] {
+            new Claim(PasswordCredentialState.RevisionClaim, "5")
+        }));
+        Assert.Equal("[\"role-child\"]", scope.Child.Value("RoleIds"));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Preset_password_survives_exit_and_its_replay_without_overriding_the_unified_login_early(int forceFirstChange)
+    {
+        using var scope = new DirectoryScope();
+        scope.Child.Run("UPDATE sys_config SET PwdForceFirstChange=@required", new() { ["required"] = forceFirstChange });
+        var expectedHash = scope.LocalEdit().Value<string>("Hash");
+        scope.Master.Run("INSERT INTO mci_enterprise_directory_link (Id,Revision,IsDeleted,TargetOsClient,RuntimeType,RuntimeNetwork,"
+            + "Kind,SourceId,TargetId,State,TargetHash) VALUES('person-link',1,0,@target,@type,@network,'User','user','user','Active',@hash)",
+            new() { ["target"] = scope.Child.Tenant, ["type"] = OsClientDefault.OsClientType,
+                ["network"] = OsClientDefault.OsClientNetwork, ["hash"] = expectedHash });
+        var stage = new JObject {
+            ["MemberId"] = "member", ["ExpectedRevision"] = 1, ["ExpectedHash"] = expectedHash, ["Password"] = "PreparedLocal78!"
+        };
+        Assert.Equal(1, V8Method.StageEnterpriseIndependentCredential(scope.Child.Tenant, stage).Code);
+        Assert.Equal("6", scope.Child.Value("PwdRevision"));
+        Assert.Equal(scope.LocalEdit().Value<string>("Hash"), EnterpriseDirectoryStore.Read("link", "person-link").Value<string>("TargetHash"));
+        Assert.Throws<InvalidOperationException>(() => V8Method.StageEnterpriseIndependentCredential(scope.Child.Tenant, stage));
+        Assert.True(EnterpriseDirectoryRuntime.VerifyManagedPassword(scope.Child.Tenant, scope.Local(),
+            "SharedPassword78", null, scope.Child.Value("Pwd")).IsPass);
+        Assert.False(EnterpriseDirectoryRuntime.VerifyManagedPassword(scope.Child.Tenant, scope.Local(),
+            "PreparedLocal78!", null, scope.Child.Value("Pwd")).IsPass);
+        var managedClaims = new[] { new Claim(PasswordCredentialState.RevisionClaim, "6"),
+            EnterpriseDirectoryRuntime.SessionClaim(scope.Child.Tenant, "user"),
+            EnterpriseDirectoryRuntime.AuthorizationSessionClaim(scope.Child.Tenant, scope.Local()) };
+        Assert.True(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", managedClaims));
+
+        EnterpriseDirectoryStore.Cas("tenant", "policy", 1,
+            new JObject { ["Mode"] = "Detaching", ["PolicyEpoch"] = 2, ["ExitPlanHash"] = "frozen" });
+        var detach = new JObject { ["PolicyId"] = "policy", ["ExpectedHash"] = "frozen" };
+        Assert.True(V8Method.ProcessEnterpriseExitBatch(scope.Child.Tenant, detach).Value<bool>("Completed"));
+        Assert.True(V8Method.ProcessEnterpriseExitBatch(scope.Child.Tenant, detach).Value<bool>("Completed"));
+        Assert.Equal("6", scope.Child.Value("PwdRevision"));
+        Assert.True(PasswordHashSecurity.VerifyPassword("PreparedLocal78!", scope.Child.Value("Pwd")));
+        Assert.False(PasswordHashSecurity.VerifyPassword("SharedPassword78", scope.Child.Value("Pwd")));
+        Assert.Null(EnterpriseDirectoryRuntime.VerifyManagedPassword(scope.Child.Tenant, scope.Local(),
+            "PreparedLocal78!", null, scope.Child.Value("Pwd")));
+        Assert.Equal(forceFirstChange == 1, PasswordCredentialState.Read(scope.Local()).ChangeRequired);
+        Assert.Equal(forceFirstChange == 0,
+            PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", new[] { managedClaims[0] }));
+        Assert.False(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", managedClaims));
+        Assert.Equal("[\"role-child\"]", scope.Child.Value("RoleIds"));
+    }
+
     [Theory]
     [InlineData(false, false, "ExitPrepared", "1")]
     [InlineData(true, false, "ExitReset", "2")]
@@ -339,6 +402,9 @@ public sealed class EnterpriseDirectoryRuntimeTests
     {
         using var scope = new DirectoryScope();
         var claims = scope.Claims();
+        scope.Master.Run("INSERT INTO mci_enterprise_directory_change (Id,Revision,IsDeleted,TargetOsClient,RuntimeType,RuntimeNetwork,"
+            + "Kind,TargetId,Status) VALUES('pending-exit',1,0,@target,@type,@network,'User','user','Running')",
+            new() { ["target"] = scope.Child.Tenant, ["type"] = OsClientDefault.OsClientType, ["network"] = OsClientDefault.OsClientNetwork });
         if (legacy) scope.Master.Run("UPDATE sys_user SET Pwd='legacy-unavailable'");
         if (elevated) scope.Child.Run("UPDATE sys_user SET Level=9999");
         EnterpriseDirectoryStore.Cas("tenant", "policy", 1,
@@ -352,6 +418,7 @@ public sealed class EnterpriseDirectoryRuntimeTests
         Assert.Equal(state, scope.Child.Value("State"));
         Assert.Equal("Independent", EnterpriseDirectoryRuntime.Policy(scope.Child.Tenant).Value<string>("Mode"));
         Assert.Equal(EnterpriseDirectoryRuntime.ReleasedMember, EnterpriseDirectoryStore.Read("membership", "member").Value<string>("AuthorizationSource"));
+        Assert.Equal("Superseded", EnterpriseDirectoryStore.Read("change", "pending-exit").Value<string>("Status"));
         Assert.Equal(!legacy && !elevated, PasswordHashSecurity.VerifyPassword("SharedPassword78", scope.Child.Value("Pwd")));
         Assert.False(PasswordHashSecurity.VerifyPassword("OldLocal78", scope.Child.Value("Pwd")));
         Assert.False(PasswordCredentialStateRuntime.AllowsSession(scope.Child.Tenant, "user", claims));

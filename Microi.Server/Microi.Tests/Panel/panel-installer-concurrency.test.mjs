@@ -14,12 +14,17 @@ function fn(name) {
   assert(body, 'Missing installer safety function: ' + name);
   return body;
 }
+// 摘取函数用于隔离 Docker。品牌拆分后的函数仍需入口初始化的默认服务、挂载与标签。
+const installerDefaults = source.split('\n').filter(line =>
+  /^PANEL_(?:SERVICE|DISPLAY|DATA_DIR|AUTH_BIND|DISK_BIND|OPERATION_LABEL)=/.test(line)
+).join('\n');
 const quote = text => "'" + text.replaceAll("'", "'\\''") + "'";
 const newId = 'b'.repeat(64), externalId = 'c'.repeat(64);
 const image = 'sha256:' + 'd'.repeat(64), otherImage = 'sha256:' + 'e'.repeat(64);
 const mounts = '/etc/microi-panel=/microi/panel/config:false;/microi/ops/data=/microi/panel/data:true;';
 function inspectCase({id=newId, observedImage=image, owner='true', operation='owned-operation', observedMounts=mounts, dockerExit=0}={}, expectedId=newId) {
   const script = `set -Eeuo pipefail\nPANEL_ROOT=/microi/panel\nfail(){ printf '%s\\n' "$*" >&2; exit 1; }\n`
+    + installerDefaults + '\n'
     + `docker(){ printf '%s\\n' ${quote([id,observedImage,owner,operation,observedMounts].join('|'))}; return ${dockerExit}; }\n`
     + fn('panel_inspect_target') + '\n' + fn('panel_assert_target') + '\n'
     + `panel_assert_target ${quote(image)} ${quote(expectedId)} owned-operation ${quote(mounts)}\nprintf VERIFIED`;
@@ -88,14 +93,20 @@ for(const [title,upgrade,newGuard,oldProtocol,inspectExit,allowed]of[
 });
 test('downgrade protection runs before guard, bootstrap and Compose mutations',()=>{
  const gate=source.indexOf('\npanel_guard_upgrade_compatibility\n');assert(gate>0);
- assert(gate<source.indexOf('\npanel_install_auth_guard\n'));
- assert(gate<source.indexOf('  docker run --rm --name microi-panel-bootstrap'));
- assert(gate<source.indexOf('\npanel_write_image_override "$PANEL_IMAGE_ID"'));
+ // 固定旧容器名和品牌变量都必须受同一门禁保护，避免把名字迁移误判为绕过降级检查。
+ const actions = [
+  ['guard', /^panel_install_auth_guard$/m],
+  ['bootstrap', /^[ \t]*docker run --rm --name (?:microi-panel-bootstrap|"\$PANEL_SERVICE-bootstrap") --network none\b/m],
+  ['Compose', /^panel_write_image_override "\$PANEL_IMAGE_ID"$/m],
+ ];
+ for (const [action, command] of actions) {
+  assert(source.search(command)>gate, `Install action must follow downgrade protection: ${action}`);
+ }
 });
 for(const enabled of [0,1]) test(`image override ${enabled ? 'adds a readonly guard socket' : 'retains legacy mounts'}`,()=>{
   // 渲染函数只输出Compose；写入与并发回读另由恢复行为测试覆盖。
   const write=fn('panel_render_image_override');
-  const script=`set -Eeuo pipefail\nPANEL_HAS_AUTH_GUARD=${enabled}\nPANEL_HAS_DISK_GUARD=1\nPANEL_OPERATION_ID=owned-operation\n${write}\npanel_render_image_override ${quote(image)}`;
+  const script=`set -Eeuo pipefail\n${installerDefaults}\nPANEL_HAS_AUTH_GUARD=${enabled}\nPANEL_HAS_DISK_GUARD=1\nPANEL_OPERATION_ID=owned-operation\n${write}\npanel_render_image_override ${quote(image)}`;
   const result=spawnSync(bash,['-c',script],{encoding:'utf8',windowsHide:true});
   assert.equal(result.status,0,result.stderr); assert.match(result.stdout,new RegExp('image: '+image));
   assert.match(result.stdout,/installer-operation: "owned-operation"/);
@@ -158,7 +169,7 @@ test('release help requires protected 2.0.2 and preserves the explicit legacy op
  assert.doesNotMatch(source,/PANEL_STABLE_DEFAULT/);
 });
 for(const [guard,legacy,allowed]of[[1,0,true],[0,1,true],[0,0,false]])test(`completion is truthful for guard=${guard}, explicitLegacy=${legacy}`,()=>{
- const script=`set -Eeuo pipefail\nfail(){ echo "$*" >&2; exit 1; }\nPANEL_HAS_AUTH_GUARD=${guard}\nPANEL_LEGACY_PANEL_ONLY=${legacy}\nPANEL_URL=https://example.test:61890\nPANEL_ROOT=/fixture/panel\nPANEL_PORT=61890\n${fn('panel_report_completion')}\npanel_report_completion`;
+ const script=`set -Eeuo pipefail\n${installerDefaults}\nfail(){ echo "$*" >&2; exit 1; }\nPANEL_HAS_AUTH_GUARD=${guard}\nPANEL_LEGACY_PANEL_ONLY=${legacy}\nPANEL_URL=https://example.test:61890\nPANEL_ROOT=/fixture/panel\nPANEL_PORT=61890\n${fn('panel_report_completion')}\npanel_report_completion`;
  const result=spawnSync(bash,['-c',script],{encoding:'utf8',windowsHide:true});
  if(!allowed){assert.notEqual(result.status,0);assert.doesNotMatch(result.stdout,/安装完成/);return;}
  assert.equal(result.status,0,result.stderr);

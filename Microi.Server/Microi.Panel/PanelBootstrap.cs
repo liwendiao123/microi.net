@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace Microi.Panel;
 
 /// <summary>独立面板安装计划。只生成本面板文件，不依赖 API/Web，也不接管现有第三方面板。</summary>
-public sealed record PanelBootstrapPlan(string Root,string PublicUrl,int Port,string Image,string BindAddress,string? WorkloadHttpsUrl=null);
+public sealed record PanelBootstrapPlan(string Root,string PublicUrl,int Port,string Image,string BindAddress,string? WorkloadHttpsUrl=null,bool IsCswork=false);
 public sealed record PanelBootstrapFiles(string Environment,string Compose,byte[] Certificate,string CertificatePassword,string Fingerprint);
 public static class PanelBootstrap
 {
@@ -21,9 +21,16 @@ public static class PanelBootstrap
         var workloadUrl=string.IsNullOrWhiteSpace(plan.WorkloadHttpsUrl)?null:Panel.WorkloadHttpsListener.ParseOrigin(plan.WorkloadHttpsUrl);
         if(workloadUrl?.Port==plan.Port)throw new OpsException("工作负载 HTTPS 端口必须与面板管理端口区分。");
         if(!System.Text.RegularExpressions.Regex.IsMatch(plan.Image,"^[a-z0-9][a-z0-9./:_@-]{1,220}$"))throw new OpsException("面板镜像引用格式无效。");
+        var serviceName=plan.IsCswork?"cswork-panel":"microi-panel";
+        var panelName=plan.IsCswork?"CSWork Panel":"Microi.Panel";
+        var configRoot="/etc/"+serviceName;
+        var dataRoot=plan.IsCswork?"/cswork/panel/data":"/microi/ops/data";
+        var logRoot=plan.IsCswork?"/cswork/panel/logs":"/microi/logs/ops";
+        var authMount=plan.IsCswork?"/cswork/host/auth-guard:/run/cswork-auth-guard:ro":"/run/microi-auth-guard:/run/microi-auth-guard:ro";
+        var diskMount=plan.IsCswork?"/cswork/host/disk-guard:/run/cswork-disk-guard:ro":"/run/microi-disk-guard:/run/microi-disk-guard:ro";
         var certificatePassword=Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         using var key=ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var certificateRequest=new CertificateRequest("CN=Microi.Panel bootstrap",key,HashAlgorithmName.SHA256);
+        var certificateRequest=new CertificateRequest($"CN={panelName} bootstrap",key,HashAlgorithmName.SHA256);
         var san=new SubjectAlternativeNameBuilder();
         if(IPAddress.TryParse(url.Host.Trim('[',']'),out var hostIp))san.AddIpAddress(hostIp);else san.AddDnsName(url.IdnHost);
         san.AddDnsName("localhost");san.AddIpAddress(IPAddress.Loopback);
@@ -32,11 +39,12 @@ public static class PanelBootstrap
         certificateRequest.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature,true));
         var usages=new OidCollection{new("1.3.6.1.5.5.7.3.1")};certificateRequest.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(usages,true));
         using var certificate=certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5),DateTimeOffset.UtcNow.AddYears(2));
-        var environment="OPS_ADMIN_USERNAME=paneladmin\nOPS_ADMIN_PASSWORD_FILE=/etc/microi-panel/admin-password\nOPS_PUBLIC_URL="+url.GetLeftPart(UriPartial.Authority)
-            +"\nOPS_DEPLOYMENT_FILE=/etc/microi-panel/deployment.json\nOPS_TLS_CERTIFICATE_FILE=/etc/microi-panel/panel.pfx\nOPS_TLS_PASSWORD_FILE=/etc/microi-panel/tls-password\n";
+        var environment=$"OPS_ADMIN_USERNAME=paneladmin\nOPS_ADMIN_PASSWORD_FILE={configRoot}/admin-password\nOPS_PUBLIC_URL={url.GetLeftPart(UriPartial.Authority)}"
+            +$"\nOPS_DEPLOYMENT_FILE={configRoot}/deployment.json\nOPS_TLS_CERTIFICATE_FILE={configRoot}/panel.pfx\nOPS_TLS_PASSWORD_FILE={configRoot}/tls-password\n";
+        if(plan.IsCswork)environment+=$"PowerBy=cswork\nOPS_DATA_DIR={dataRoot}\nOPS_LOG_DIR={logRoot}\n";
         // 自带 TLS 监听，不依赖待管理的 Nginx/宝塔/1Panel，避免更新入口的循环依赖。
-        var service=new JsonObject{["image"]=plan.Image,["container_name"]="microi-panel",["restart"]="unless-stopped",["env_file"]=new JsonArray(plan.Root+"/config/panel.env"),
-            ["ports"]=new JsonArray(plan.BindAddress+":"+plan.Port+":8443"),["volumes"]=new JsonArray("/var/run/docker.sock:/var/run/docker.sock",plan.Root+"/config:/etc/microi-panel:ro",plan.Root+"/data:/microi/ops/data",plan.Root+"/logs:/microi/logs/ops","/run/microi-auth-guard:/run/microi-auth-guard:ro","/run/microi-disk-guard:/run/microi-disk-guard:ro"),
+        var service=new JsonObject{["image"]=plan.Image,["container_name"]=serviceName,["restart"]="unless-stopped",["env_file"]=new JsonArray(plan.Root+"/config/panel.env"),
+            ["ports"]=new JsonArray(plan.BindAddress+":"+plan.Port+":8443"),["volumes"]=new JsonArray("/var/run/docker.sock:/var/run/docker.sock",$"{plan.Root}/config:{configRoot}:ro",$"{plan.Root}/data:{dataRoot}",$"{plan.Root}/logs:{logRoot}",authMount,diskMount),
             ["mem_limit"]="512m",["cpus"]=1.0,["security_opt"]=new JsonArray("no-new-privileges:true"),["stop_grace_period"]="30s",
             ["logging"]=new JsonObject{["driver"]="json-file",["options"]=new JsonObject{["max-size"]="10m",["max-file"]="3"}}};
         if(workloadUrl!=null)
@@ -44,15 +52,17 @@ public static class PanelBootstrap
             environment+="OPS_WORKLOAD_HTTPS_URL="+workloadUrl.GetLeftPart(UriPartial.Authority)+"\n";
             service["ports"]!.AsArray().Add($"{plan.BindAddress}:{workloadUrl.Port}:{Panel.WorkloadHttpsListener.Port}");
         }
-        var compose=new JsonObject{["name"]="microi-panel",["services"]=new JsonObject{["microi-panel"]=service}};
+        var compose=new JsonObject{["name"]=serviceName,["services"]=new JsonObject{[serviceName]=service}};
         return new(environment,compose.ToJsonString(new(){WriteIndented=true}),certificate.Export(X509ContentType.Pfx,certificatePassword),certificatePassword,certificate.GetCertHashString(HashAlgorithmName.SHA256));
     }
     public static void Initialize()
     {
         static string Env(string name,string fallback="")=>Environment.GetEnvironmentVariable(name)?.Trim()??fallback;
-        var root=Env("PANEL_INSTALL_ROOT","/microi/panel");
+        var isCswork=Environment.GetEnvironmentVariable("PowerBy")=="cswork";
+        var root=Env("PANEL_INSTALL_ROOT",isCswork?"/cswork/panel":"/microi/panel");
         if(!int.TryParse(Env("PANEL_INSTALL_PORT","61890"),out var port))throw new OpsException("面板端口无效。");
-        var plan=Build(new(root,Env("PANEL_INSTALL_URL","https://localhost:"+port),port,Env("PANEL_INSTALL_IMAGE",DefaultImage),Env("PANEL_INSTALL_BIND","0.0.0.0"),Env("PANEL_INSTALL_WORKLOAD_HTTPS_URL")));
+        var defaultImage=isCswork?"registry.cn-beijing.aliyuncs.com/itdos/cswork-panel:v2.0.4":DefaultImage;
+        var plan=Build(new(root,Env("PANEL_INSTALL_URL","https://localhost:"+port),port,Env("PANEL_INSTALL_IMAGE",defaultImage),Env("PANEL_INSTALL_BIND","0.0.0.0"),Env("PANEL_INSTALL_WORKLOAD_HTTPS_URL"),isCswork));
         var paths=new[]{"config/panel.env","config/admin-password","config/tls-password","config/panel.pfx","config/deployment.json","docker-compose.yml"};
         if(paths.Any(x=>File.Exists(Path.Combine(root,x)))||Directory.Exists(Path.Combine(root,"data"))&&Directory.EnumerateFileSystemEntries(Path.Combine(root,"data")).Any())
             throw new OpsException("面板已有账号、证书或数据，拒绝覆盖。请使用原编排升级，或从原安装目录继续。",409);
@@ -62,14 +72,14 @@ public static class PanelBootstrap
             if(!OperatingSystem.IsWindows())File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);
         }
         var files=new Dictionary<string,byte[]>{["config/panel.env"]=System.Text.Encoding.UTF8.GetBytes(plan.Environment),["config/admin-password"]=System.Text.Encoding.UTF8.GetBytes(Convert.ToHexString(RandomNumberGenerator.GetBytes(24))),
-            ["config/tls-password"]=System.Text.Encoding.UTF8.GetBytes(plan.CertificatePassword),["config/panel.pfx"]=plan.Certificate,["config/deployment.json"]=System.Text.Encoding.UTF8.GetBytes("{}"),["docker-compose.yml"]=System.Text.Encoding.UTF8.GetBytes(plan.Compose)};
+            ["config/tls-password"]=System.Text.Encoding.UTF8.GetBytes(plan.CertificatePassword),["config/panel.pfx"]=plan.Certificate,["config/deployment.json"]=System.Text.Encoding.UTF8.GetBytes(isCswork?"{\"id\":\"cswork\",\"name\":\"CSWork 平台\"}":"{}"),["docker-compose.yml"]=System.Text.Encoding.UTF8.GetBytes(plan.Compose)};
         // CreateNew 防止重复引导覆盖凭据；若中断留下部分文件，保留现场而非重置账号。
         foreach(var (relative,bytes) in files)
         {
             var path=Path.Combine(root,relative);using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(bytes);stream.Flush(true);}
             if(!OperatingSystem.IsWindows())File.SetUnixFileMode(path,UnixFileMode.UserRead|UnixFileMode.UserWrite);
         }
-        Console.WriteLine("吾码服务器运维面板配置已生成："+root);
+        Console.WriteLine((isCswork?"CSWork":"吾码")+"服务器运维面板配置已生成："+root);
         Console.WriteLine("独立账号：paneladmin；随机密码保存在 "+root+"/config/admin-password，不写入安装日志。");
         Console.WriteLine("初始 HTTPS 证书 SHA-256："+plan.Fingerprint);
         Console.WriteLine("初始证书为本次生成的自签证书；请核对指纹，并在正式对外访问时换成已信任证书。");
