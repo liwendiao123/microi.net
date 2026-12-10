@@ -208,7 +208,9 @@ public sealed class V8ScriptParameterBindingTests
             request.Query?.Value<string>("GetValue") == "business"
             && request.Body is JArray body && body[1]!.Value<double>() == 2.25));
         Assert.True(engine.Evaluate("""
+            const legacy = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(V8.Param), 'GetValue');
             Array.isArray(V8.Param.values) &&
+            legacy.value === V8.Param.GetValue && legacy.writable && legacy.configurable && !legacy.enumerable &&
             V8.Param.GetValue('missing') === null &&
             V8.Param.Null === null && V8.Param.Flag === false &&
             V8.Param.Id === '001' && V8.Param.Nested.GetValue === 'business' &&
@@ -286,6 +288,31 @@ public sealed class V8ScriptParameterBindingTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(17, result);
         Assert.True(allocated < 128 * 1024, $"Single-field access allocated {allocated:N0} bytes.");
+    }
+
+    [Fact]
+    public void BulkParameterArraysRemainMutableAndHonorTheEngineCapacity()
+    {
+        var items = new JArray(Enumerable.Range(0, 64).Select(i => new JValue(i)));
+        items[16] = JValue.CreateNull();
+        var context = new V8EngineParam { Param = new JObject { ["items"] = items } };
+        using var engine = new Engine(options => options.Constraints.MaxArraySize = 64);
+        Bind(engine, context);
+        Assert.True(engine.Evaluate("""
+            (() => {
+                const rows = V8.Param.items;
+                if (!Array.isArray(rows) || rows.Count !== 64 || rows[16] !== null) return false;
+                rows.pop();
+                rows[0] = { id: 1 };
+                return rows.Count === 63 && rows[0].id === 1 && rows[62] === 62;
+            })()
+            """).AsBoolean());
+        Assert.Equal(64, items.Count);
+        Assert.Equal(0, items[0]!.Value<int>());
+
+        using var limited = new Engine(options => options.Constraints.MaxArraySize = 63);
+        Bind(limited, context);
+        Assert.Throws<Jint.Runtime.MemoryLimitExceededException>(() => limited.Evaluate("V8.Param.items"));
     }
 
     [Fact]

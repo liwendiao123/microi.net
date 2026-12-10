@@ -57,12 +57,16 @@ namespace Microi.net
                 throw new ArgumentNullException(nameof(options));
             }
 
-            var acquired = new List<SemaphoreSlim>();
-            var observation = RequestWaitObservation.Enter("Admission", NormalizeKnownTenant(osClient), ExtractApiEngineKey(NormalizeRequestPath(path)));
+            var normalizedPath = NormalizeRequestPath(path);
+            var tenant = NormalizeKnownTenant(osClient);
+            var apiEngineKey = ExtractApiEngineKey(normalizedPath);
+            var acquired = new List<SemaphoreSlim>(6);
+            var observation = RequestWaitObservation.Enter("Admission", tenant, apiEngineKey);
             try
             {
-            foreach (var item in BuildGateRequests(path, osClient, options))
+            foreach (var item in BuildGateRequests(normalizedPath, tenant, apiEngineKey, options))
             {
+                if (item.Limit <= 0) continue;
                 observation.Stage("Gate:" + item.Type);
                 var gate = GetOrCreateGate(item);
                 var entered = false;
@@ -129,27 +133,43 @@ namespace Microi.net
             }
         }
 
-        private static IEnumerable<RequestPressureGate> BuildGateRequests(
+        private static List<RequestPressureGate> BuildGateRequests(
             string path,
             string osClient,
+            string apiEngineKey,
             RequestPressureGuardOptions options)
         {
-            path = NormalizeRequestPath(path);
-            osClient = NormalizeKnownTenant(osClient);
-            var apiEngineKey = ExtractApiEngineKey(path);
             var category = ResolveCategory(path);
+            var usesV8 = category == "apiengine" || category == "v8";
+            var knownTenant = osClient.Length != 0;
             var routeKey = NormalizeRouteKey(path, category);
             var tenantOptions = GetTenantPressureOptions(osClient);
             var waitMilliseconds = IsLongRunningRequest(path, category)
                 ? LowerPositive(options.LongRunningWaitMilliseconds, tenantOptions.LongRunningWaitMilliseconds)
                 : LowerPositive(options.WaitMilliseconds, tenantOptions.WaitMilliseconds);
 
-            var result = new List<RequestPressureGate>
+            // 直接按原顺序构造配额，先排单接口和租户，最后取得节点共享槽。
+            var result = new List<RequestPressureGate>(usesV8 ? 6 : 3);
+            if (!string.IsNullOrWhiteSpace(apiEngineKey))
             {
-                new RequestPressureGate("global", options.GlobalMaxConcurrentRequests, "Global", "系统当前请求较多，正在排队处理，请稍后重试。")
-            };
+                var key = knownTenant ? $"{osClient}:{apiEngineKey}" : apiEngineKey;
+                result.Add(new RequestPressureGate(
+                    $"apiengine:{key}",
+                    LowerPositive(options.ApiEngineMaxConcurrentRequests, tenantOptions.ApiEngineMaxConcurrentRequests),
+                    "ApiEngine",
+                    $"接口引擎[{apiEngineKey}]当前执行较多，正在排队处理，请稍后重试。"));
+            }
 
-            if (!string.IsNullOrWhiteSpace(osClient))
+            if (usesV8 && knownTenant)
+            {
+                result.Add(new RequestPressureGate(
+                    $"v8:tenant:{osClient}",
+                    LowerPositive(options.V8TenantMaxConcurrentRequests, tenantOptions.V8TenantMaxConcurrentRequests),
+                    "V8Tenant",
+                    "当前租户 V8 引擎执行较多，正在排队处理，请稍后重试。"));
+            }
+
+            if (knownTenant)
             {
                 result.Add(new RequestPressureGate(
                     $"tenant:{osClient}",
@@ -167,57 +187,23 @@ namespace Microi.net
                     "当前功能请求较多，正在排队处理，请稍后重试。"));
             }
 
-            if (category == "apiengine" || category == "v8")
+            if (usesV8)
             {
                 result.Add(new RequestPressureGate(
                     "v8:global",
                     options.V8GlobalMaxConcurrentRequests,
                     "V8Global",
                     "V8 引擎当前执行较多，正在排队处理，请稍后重试。"));
-                if (!string.IsNullOrWhiteSpace(osClient))
-                {
-                    result.Add(new RequestPressureGate(
-                        $"v8:tenant:{osClient}",
-                        LowerPositive(options.V8TenantMaxConcurrentRequests, tenantOptions.V8TenantMaxConcurrentRequests),
-                        "V8Tenant",
-                        "当前租户 V8 引擎执行较多，正在排队处理，请稍后重试。"));
-                }
             }
-
-            if (!string.IsNullOrWhiteSpace(apiEngineKey))
-            {
-                var key = string.IsNullOrWhiteSpace(osClient) ? apiEngineKey : $"{osClient}:{apiEngineKey}";
-                result.Add(new RequestPressureGate(
-                    $"apiengine:{key}",
-                    LowerPositive(options.ApiEngineMaxConcurrentRequests, tenantOptions.ApiEngineMaxConcurrentRequests),
-                    "ApiEngine",
-                    $"接口引擎[{apiEngineKey}]当前执行较多，正在排队处理，请稍后重试。"));
-            }
+            result.Add(new RequestPressureGate("global", options.GlobalMaxConcurrentRequests,
+                "Global", "系统当前请求较多，正在排队处理，请稍后重试。"));
 
             foreach (var item in result)
             {
                 item.WaitMilliseconds = waitMilliseconds;
             }
 
-            // 先等待单接口/单租户容量，再占共享容量。若先占 V8Global，
-            // 某租户达到 V8Tenant 上限后的排队请求仍会耗尽全局槽，拖慢其它租户。
-            // 所有请求采用同一顺序获取租约，释放时按逆序进行。
-            result.Sort((left, right) => GatePriority(left.Type).CompareTo(GatePriority(right.Type)));
-            return result.Where(item => item.Limit > 0);
-        }
-
-        private static int GatePriority(string type)
-        {
-            switch (type)
-            {
-                case "ApiEngine": return 0;
-                case "V8Tenant": return 1;
-                case "Tenant": return 2;
-                case "Route": return 3;
-                case "V8Global": return 4;
-                case "Global": return 5;
-                default: return 6;
-            }
+            return result;
         }
 
         private static string NormalizeKnownTenant(string osClient)
@@ -404,7 +390,7 @@ namespace Microi.net
             return dashIndex > 0 ? action.Substring(0, dashIndex) : action;
         }
 
-        private sealed class TenantPressureOptions
+        private struct TenantPressureOptions
         {
             public int TenantMaxConcurrentRequests { get; set; }
             public int RouteMaxConcurrentRequests { get; set; }

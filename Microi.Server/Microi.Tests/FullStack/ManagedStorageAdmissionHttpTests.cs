@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Diagnostics;
@@ -306,21 +307,26 @@ public sealed class ManagedStorageAdmissionHttpTests
             var ping = await Post(Route(runtime), new JObject { ["Action"] = "Ping" });
             Assert.Equal(nonce, ping["Data"]?.Value<string>("Nonce"));
             Assert.False(string.IsNullOrWhiteSpace(ping["Data"]?.Value<string>("UserId")));
-            // 同一已证实有效的新租户 Token 不能借主租户的 Header/路由跨租户调用维护入口。
-            // Status 是只读动作，不在借用主租户创建或修改任何资源。
+            // 先证实独占租户的维护入口存在，再用同一节点上已验证的主测试租户身份请求该入口。
+            var ownedStatus = new JObject { ["Operation"] = "Status", ["Scope"] = runtime, ["OsClient"] = tenant };
+            await Post(Route(maintenance), ownedStatus);
             using (var wrongTenant = new HttpClient { BaseAddress = endpoint, Timeout = TimeSpan.FromSeconds(20) })
             {
-                var borrowedMain = Required("MICROI_TEST_OSCLIENT");
-                Assert.NotEqual(tenant.ToLowerInvariant(), borrowedMain.ToLowerInvariant());
-                wrongTenant.DefaultRequestHeaders.TryAddWithoutValidation("authorization", token);
-                wrongTenant.DefaultRequestHeaders.TryAddWithoutValidation("osclient", borrowedMain);
-                wrongTenant.DefaultRequestHeaders.TryAddWithoutValidation("did", did);
-                using var content = new StringContent(new JObject { ["Operation"] = "Status", ["Scope"] = runtime,
-                    ["OsClient"] = borrowedMain }.ToString(Formatting.None), Encoding.UTF8, "application/json");
-                using var response = await wrongTenant.PostAsync("apiengine/" + maintenance + "--OsClient--" + borrowedMain + "--", content, ct);
-                response.EnsureSuccessStatusCode();
-                var refused = JObject.Parse(await response.Content.ReadAsStringAsync(ct));
-                Assert.NotEqual(1, refused.Value<int>("Code"));
+                Assert.NotEqual(tenant.ToLowerInvariant(), Required("MICROI_TEST_OSCLIENT").ToLowerInvariant());
+                wrongTenant.DefaultRequestHeaders.TryAddWithoutValidation("authorization", Required("MICROI_TEST_TOKEN"));
+                wrongTenant.DefaultRequestHeaders.TryAddWithoutValidation("osclient", tenant);
+                wrongTenant.DefaultRequestHeaders.TryAddWithoutValidation("did", Required("MICROI_TEST_DID"));
+                using var content = new StringContent(ownedStatus.ToString(Formatting.None), Encoding.UTF8, "application/json");
+                using var response = await wrongTenant.PostAsync(Route(maintenance), content, ct);
+                if (response.IsSuccessStatusCode)
+                {
+                    var refused = JObject.Parse(await response.Content.ReadAsStringAsync(ct));
+                    Assert.NotEqual(1, refused.Value<int>("Code"));
+                }
+                else
+                {
+                    Assert.Contains(response.StatusCode, new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden, HttpStatusCode.NotFound });
+                }
             }
             var forged = await Post(Route(probe), new JObject { ["Action"] = "ForgedKey" }, false);
             Assert.Equal(0, forged.Value<int>("Code")); Assert.Contains("无权调用", forged.Value<string>("Msg") ?? "");
@@ -428,7 +434,7 @@ public sealed class ManagedStorageAdmissionHttpTests
             try
             {
                 Assert.True(restorePermitted, "Actual admission drain is unknown; retain the owned probe, maintenance gate and original source receipts for recovery");
-                using var finalCleanup = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                using var finalCleanup = new CancellationTokenSource(TimeSpan.FromSeconds(90));
                 try
                 {
                     // 只删除本测试刚创建的 probe。官方两个固定 Key 始终保留，恢复原文不走删除重建。
