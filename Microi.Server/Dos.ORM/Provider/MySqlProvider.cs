@@ -189,6 +189,10 @@ namespace Dos.ORM.MySql
                 }
             }
 
+            // 每个旧函数替换都包含左括号。普通更新和删除可直接保留已归一化的 SQL。
+            if (cmd.CommandText.IndexOf('(') < 0)
+                return;
+
             // 处理SQL函数替换
             ProcessSqlFunctionReplacement(cmd);
 

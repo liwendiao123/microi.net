@@ -9,6 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using StackExchange.Redis;
+#if !FIRST_PASSWORD_STANDALONE
+using Microi.Tests.Common;
+#endif
 
 namespace Microi.Tests.FullStack;
 
@@ -35,8 +38,17 @@ public sealed class FirstPasswordLiveDependencyTests
         Require(System.Text.RegularExpressions.Regex.IsMatch(selectedEnvironment, "^[A-Za-z0-9_-]+$")
             && settingsPath.Equals(Path.GetFullPath(Path.Combine(apiDirectory, "appsettings." + selectedEnvironment + ".json")), StringComparison.OrdinalIgnoreCase), "FirstPasswordLiveSettingsMismatch");
         var settings = JObject.Parse(File.ReadAllText(settingsPath))["AppSettings"]!;
-        Require(settings.Value<string>("OsClient")?.Equals("iTdos", StringComparison.OrdinalIgnoreCase) == true, "FirstPasswordLiveTenantMismatch");
         var db = MicroiORMExtensions.CreateDbSession(settings.Value<string>("OsClientDbConn")!, DatabaseType.MySql);
+        var mainTenant = settings.Value<string>("OsClient");
+        Require(!string.IsNullOrWhiteSpace(mainTenant), "FirstPasswordLiveTenantMismatch");
+        if (!string.Equals(mainTenant, "iTdos", StringComparison.OrdinalIgnoreCase))
+        {
+#if FIRST_PASSWORD_STANDALONE
+            Require(false, "FirstPasswordLiveTenantMismatch");
+#else
+            MySqlFixtureGuard.VerifyDedicatedFullSettings(settingsPath, db);
+#endif
+        }
         var suffix = Guid.NewGuid().ToString("N");
         var tenant = "firstpwd-live-" + suffix;
         var userId = Guid.NewGuid().ToString();

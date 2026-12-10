@@ -17,6 +17,49 @@ const plans=section('DOCKER_PLANS=(', '# 【前端 package.json');
 const gitExec=process.platform==='win32'?execFileSync('git',['--exec-path'],{encoding:'utf8'}).trim():'';
 const bash=process.platform==='win32'?path.resolve(gitExec,'../../..','bin/bash.exe'):'bash';
 
+test('a change to release coordination stops the candidate before build preparation', () => {
+ const marker = '# 测试期间同批任务可能恢复开发或加入修复。';
+ const checkCoordination = section(marker, '# 发布只清理所选范围的开发服务');
+ assert.ok(source.indexOf('release_stage_seal tests') < source.indexOf(marker));
+ const result = spawnSync(bash, ['--noprofile', '--norc', '-s'], {
+  cwd: root, encoding: 'utf8', timeout: 15000, input: `
+verify_release_coordination() { return 1; }
+print_fail() { printf 'STOP=%s\\n' "$1"; exit 21; }
+${checkCoordination}
+printf 'BUILD_PREPARATION\\n'
+`,
+ });
+ assert.ifError(result.error);
+ assert.equal(result.status, 21, result.stderr);
+ assert.match(result.stdout, /STOP=.*发布协作记录发生变化/u);
+ assert.doesNotMatch(result.stdout, /BUILD_PREPARATION/u);
+});
+
+test('website entry reports an inaccessible secondary registry before building or pushing', () => {
+ const preflight = section('    _doc_targets=(', '    run_release_command node microi.doc/scripts/check-account-portal.mjs --require-committed');
+ const result = spawnSync(bash, ['--noprofile', '--norc', '-s'], {
+  cwd: root, encoding: 'utf8', timeout: 15000, input: `
+set -e
+DOCKER_REGION=hangzhou
+probes=()
+docker() { :; }
+run_with_timeout() { probes+=("$5"); return 1; }
+print_step() { :; }
+print_warning() { printf 'WARNING=%s\\n' "$1"; }
+${preflight}
+printf 'PROBE=%s\\n' "\${probes[*]}"
+printf 'CONTINUED\\n'
+`,
+ });
+ assert.ifError(result.error);
+ assert.equal(result.status, 0, result.stderr);
+ assert.match(result.stdout, /PROBE=registry\.cn-beijing\.aliyuncs\.com\/itdos\/microi\.doc:latest\r?\n/);
+ assert.match(result.stdout, /WARNING=.*registry\.cn-beijing\.aliyuncs\.com\/itdos\/microi\.doc:latest/);
+ assert.match(result.stdout, /CONTINUED/);
+ assert.match(section('# 官方网站文档镜像仓库登录', 'print_success "官方网站文档发布成功"'),
+  /docker manifest inspect "\$_doc_target"[\s\S]+?print_fail "官方网站文档仓库读取失败/);
+});
+
 // 回放真正的 Bash 参数解析与测试 argv，防止“完整渠道”又隐式追加扩展浏览器验收。
 for(const scenario of [
  {name:'default complete publication keeps basic tests',args:'--platform-release',complete:true,expected:0},

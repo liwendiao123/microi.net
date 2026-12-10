@@ -156,7 +156,7 @@ namespace Microi.net
             // 共享固定脚本的解析结果。函数及 CLR 绑定仍由当前 Engine 创建。
             engine.Execute(StringifyBootstrap);
 
-            // 1. 注入 setTimeout - 回调参数类型为 JsValue
+            // 计时器保持 CLR 委托全局属性，让旧脚本读取属性描述符时也能立即取得函数。
             engine.SetValue("setTimeout", new Func<JsValue, int, int>((callback, delay) =>
             {
                 if (_disposed)

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-10T04:17:06.241Z",
+  "generatedAt": "2026-12-10T08:43:07.248Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,8 +766,8 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "c44f5f763f373d16149f6be18a5eefcd5a292f68b3ccfeb0bd9c3401c8d7412c",
-      "originalLines": 754,
+      "originalSha256": "8c12852b143b0042a7b02e9fe2afc2dc38515bcb48300b6c7c483ce43cf935aa",
+      "originalLines": 755,
       "prefixSha256": "d3ce6670723ab2f8385fbc72019a06d1bc97a7ea27a38b4090254c007be2eea9",
       "prefixBytes": 10655,
       "entryLines": 140,
@@ -824,8 +824,8 @@
           "id": "microi-system-delivery-006",
           "ordinal": 4,
           "destination": "microi-system-delivery/references/progressive-02-自动化测试必须覆盖的坑.md",
-          "sha256": "79f17a9948a969a6032b59b7a32737cdd7cd53489a9d00046901d6f8321d6b23",
-          "lines": 164,
+          "sha256": "7112ac0da945712f663242781590503fc6ffc2bd7ef61c991a108d4671078aae",
+          "lines": 165,
           "heading": "自动化测试必须覆盖的坑"
         },
         {

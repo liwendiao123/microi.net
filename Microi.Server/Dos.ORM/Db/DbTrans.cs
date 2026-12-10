@@ -21,6 +21,7 @@ using System.Data;
 using System.Data.Common;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Threading.Tasks;
 using Dos.Common;
 using Dos;
 using Dos.ORM;
@@ -124,26 +125,56 @@ namespace Dos.ORM
         public virtual void Commit()
         {
             if (isClose || IsCommitOrRollback) throw new InvalidOperationException("事务已经结束。");
-            Action[] callbacks = Array.Empty<Action>();
+            Action[] callbacks;
             try
             {
                 // 提交可能已在数据库成功、但客户端丢失确认；补偿回滚成功也不能消除此不确定性。
                 commitOutcomeUncertain = true;
                 trans.Commit();
-                commitOutcomeUncertain = false;
-                completion = DbTransactionCompletion.Committed;
-                IsCommitOrRollback = true;
-                lock (afterCommitLock)
-                {
-                    callbacks = afterCommitCallbacks.ToArray();
-                    afterCommitCallbacks.Clear();
-                }
+                callbacks = ConfirmCommit();
             }
             finally
             {
                 // 提交异常也必须释放；提交后外部通知不能继续占用数据库连接。
                 Close();
             }
+            RunAfterCommitCallbacks(callbacks);
+        }
+
+        // 接口引擎只在自行创建的事务上调用。提交保持原有的确认、连接归还及通知顺序，
+        // 客户端断开也不会取消已开始的提交。内部方法不会成为脚本可调用的事务入口。
+        internal async Task CommitFromHostAsync()
+        {
+            if (isClose || IsCommitOrRollback) throw new InvalidOperationException("事务已经结束。");
+            Action[] callbacks;
+            try
+            {
+                commitOutcomeUncertain = true;
+                await trans.CommitAsync().ConfigureAwait(false);
+                callbacks = ConfirmCommit();
+            }
+            finally
+            {
+                Close();
+            }
+            RunAfterCommitCallbacks(callbacks);
+        }
+
+        private Action[] ConfirmCommit()
+        {
+            commitOutcomeUncertain = false;
+            completion = DbTransactionCompletion.Committed;
+            IsCommitOrRollback = true;
+            lock (afterCommitLock)
+            {
+                var callbacks = afterCommitCallbacks.ToArray();
+                afterCommitCallbacks.Clear();
+                return callbacks;
+            }
+        }
+
+        private static void RunAfterCommitCallbacks(Action[] callbacks)
+        {
             foreach (var callback in callbacks)
             {
                 try { callback(); }

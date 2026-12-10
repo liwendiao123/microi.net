@@ -1454,7 +1454,17 @@ if [ -n "$MICROI_RELEASE_RESUME" ]; then
 fi
 
 if [ "$PUBLISH_DOC" = true ]; then
+    _doc_targets=(registry.cn-beijing.aliyuncs.com/itdos/microi.doc:latest registry.cn-hangzhou.aliyuncs.com/microios/microi-doc:latest)
     print_step "预检官方网站候选..."
+    # 另一地域沿用现有凭据，提前发现仓库访问问题。官网阶段继续执行完整的权限及摘要校验。
+    if command -v docker >/dev/null 2>&1; then
+        for _doc_target in "${_doc_targets[@]}"; do
+            if [ "${_doc_target%%/*}" = "registry.cn-${DOCKER_REGION:-}.aliyuncs.com" ]; then continue; fi
+            if ! run_with_timeout 15 docker manifest inspect "$_doc_target" >/dev/null 2>&1; then
+                print_warning "预检未能读取官网镜像 $_doc_target。请核对该地域凭据与仓库权限，官网上传前会再次核验。"
+            fi
+        done
+    fi
     run_release_command node microi.doc/scripts/check-account-portal.mjs --require-committed
     # 链接错误应在测试、编译和渠道上传前发现，避免推送 API/PC 后才返工官网。
     (cd microi.doc && run_release_command node scripts/check-open-source-links.mjs)
@@ -1682,6 +1692,9 @@ if [ "$MICROI_FULL_ONLY" = true ]; then
     print_success "完整 Full 及候选一致性验收完成；未升版、未改写发行目录、未上传 NuGet/Docker/官网或官方应用。"
     exit 0
 fi
+
+# 测试期间同批任务可能恢复开发或加入修复。先复核本地合入证明，再占用编译和加密资源。
+verify_release_coordination || print_fail "回归期间发布协作记录发生变化，请先核对任务及合入证明。"
 
 # 发布只清理所选范围的开发服务：API 对应后端与 Release DLL，PC 对应 Vite。
 # 官网不会停止 API/PC；身份核验及禁止按进程名全杀的规则保持不变。
@@ -2709,7 +2722,6 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_fail "官方网站文档配置所属 Docker 镜像仓库登录失败"
     fi
     # 两个地域可属于不同账号。禁止用一个地域的凭据覆盖另一个地域的有效登录。
-    _doc_targets=(registry.cn-beijing.aliyuncs.com/itdos/microi.doc:latest registry.cn-hangzhou.aliyuncs.com/microios/microi-doc:latest)
     _doc_remote_plans=()
     for _doc_target in "${_doc_targets[@]}"; do
         if ! release_stage_needed "docker:$_doc_target"; then _doc_remote_plans+=(""); continue; fi

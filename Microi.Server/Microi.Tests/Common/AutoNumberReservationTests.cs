@@ -129,6 +129,41 @@ public sealed class AutoNumberReservationTests
         Assert.Single(store.Rows[key]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HostCommitAwaitsTheDriverBeforeReturningTheConnectionAndNotifying(bool acknowledgementLost)
+    {
+        var connection = new FixtureConnection();
+        var confirmation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var raw = new FixtureTransaction(connection, unknown: false) { PendingCommit = confirmation.Task };
+        using var tx = new DbTrans(raw, null);
+        var events = new List<string>();
+        tx.RegisterAfterCompletion(result => events.Add($"{result}:{connection.Closed}"));
+        tx.RegisterAfterCommit(() => events.Add($"AfterCommit:{connection.Closed}"));
+
+        var commit = tx.CommitFromHostAsync();
+        Assert.False(commit.IsCompleted);
+        Assert.False(connection.Closed);
+        Assert.Empty(events);
+
+        if (acknowledgementLost)
+        {
+            confirmation.SetException(new InvalidOperationException("Commit acknowledgement lost"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => commit);
+            Assert.Equal(new[] { "Unknown:True" }, events);
+        }
+        else
+        {
+            confirmation.SetResult();
+            await commit;
+            Assert.Equal(new[] { "Committed:True", "AfterCommit:True" }, events);
+        }
+
+        tx.Dispose();
+        Assert.Equal(acknowledgementLost ? 1 : 2, events.Count);
+    }
+
     [Fact]
     public void PendingIdentity_UsesPhysicalColumn_AndConservativelyFoldsIdentifierCase()
     {
@@ -298,20 +333,24 @@ public sealed class AutoNumberReservationTests
     }
     private sealed class FixtureTransaction(DbConnection connection, bool unknown, bool rollbackSucceeds = false) : DbTransaction
     {
+        public Task? PendingCommit { get; init; }
         public override IsolationLevel IsolationLevel => IsolationLevel.ReadCommitted;
         protected override DbConnection DbConnection => connection;
         public override void Commit() { if (unknown) throw new InvalidOperationException("Unknown commit"); }
+        public override Task CommitAsync(CancellationToken cancellationToken = default) =>
+            PendingCommit ?? base.CommitAsync(cancellationToken);
         public override void Rollback() { if (unknown && !rollbackSucceeds) throw new InvalidOperationException("Unknown rollback"); }
     }
     private sealed class FixtureConnection : DbConnection
     {
+        public bool Closed { get; private set; }
         public override string ConnectionString { get; set; } = "";
         public override string Database => "fixture";
         public override string DataSource => "fixture";
         public override string ServerVersion => "fixture";
         public override ConnectionState State => ConnectionState.Open;
         public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
-        public override void Close() { }
+        public override void Close() => Closed = true;
         public override void Open() { }
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
         protected override DbCommand CreateDbCommand() => throw new NotSupportedException();

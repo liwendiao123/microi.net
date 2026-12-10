@@ -1,4 +1,7 @@
 using System;
+#if NET8_0_OR_GREATER
+using System.Buffers;
+#endif
 using System.Collections.Generic;
 using System.Data.Common;
 using System.Text;
@@ -10,6 +13,10 @@ namespace Dos.ORM
     /// </summary>
     public static class SqlParameterText
     {
+#if NET8_0_OR_GREATER
+        private static readonly SearchValues<char> SqlBoundaries = SearchValues.Create("'\"`[-/#@?:");
+#endif
+
         internal static string NormalizeCommandParameters(string sql, DbParameterCollection parameters)
         {
             if (string.IsNullOrEmpty(sql) || parameters.Count == 0) return sql;
@@ -77,6 +84,16 @@ namespace Dos.ORM
 
             for (var i = 0; i < sql.Length;)
             {
+#if NET8_0_OR_GREATER
+                // 普通 SQL 词段无需逐字符判断；在原规则处理引号、注释和参数前跳过这部分正文。
+                // 截断预览仍逐字符推进，避免越过原预算边界后才处理一个参数。
+                if (maxLength == 0)
+                {
+                    var next = sql.AsSpan(i).IndexOfAny(SqlBoundaries);
+                    if (next < 0) break;
+                    i += next;
+                }
+#endif
                 var start = i;
                 // 保留脱敏预览的截断契约。已经写满时，后续参数不需要求值。
                 if (maxLength > 0 && (output?.Length ?? 0) + (start - copiedThrough) > maxLength)

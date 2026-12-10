@@ -63,7 +63,7 @@ if (-not [string]::IsNullOrWhiteSpace($SqlServerExemptionReceipt) -or -not [stri
     throw 'SQL Server skip exemptions are retired. Full requires a frozen dependency matrix with selected providers and zero skips.'
 }
 
-if ($Mode -eq 'PlatformRelease' -and ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') -and
+if ($Mode -in @('PlatformRelease', 'Full') -and ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') -and
     (Test-Path -LiteralPath (Join-Path $serverRoot 'Microi.AI/Microi.AI.Tests/RealFfmpegFixture.cs'))) {
     # 发布工作树可建在其它盘。沿实际 Git 主工作树复用编解码器，在长时间编译前检查真实依赖。
     if ([string]::IsNullOrWhiteSpace($env:MICROI_TEST_FFMPEG_EXECUTABLE)) {
@@ -76,7 +76,7 @@ if ($Mode -eq 'PlatformRelease' -and ($IsWindows -or $PSVersionTable.PSEdition -
     }
     $ffmpeg = $env:MICROI_TEST_FFMPEG_EXECUTABLE
     if (-not [IO.Path]::IsPathRooted($ffmpeg) -or -not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)) {
-        throw 'PlatformRelease requires the real FFmpeg test executable at an absolute path. See the deployment Skill.'
+        throw "$Mode requires the real FFmpeg test executable at an absolute path. See the deployment Skill."
     }
     & $ffmpeg -version | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'The real FFmpeg test executable did not report its version.' }
@@ -196,6 +196,21 @@ if ($Mode -eq "Full" -or $AllPlatformTests) {
     }
     if ([Environment]::GetEnvironmentVariable("MICROI_TEST_ALLOW_WRITES") -ne "YES") {
         throw "Full release gate writes and cleans test rows. Set MICROI_TEST_ALLOW_WRITES=YES only for an isolated test tenant/table."
+    }
+    if ($Mode -eq 'Full') {
+        # 视频 Full 用例会分别启动解码器和探测器。提前核验实际入口，避免到编译后才发现只配了 FFmpeg。
+        if ([string]::IsNullOrWhiteSpace($env:MICROI_TEST_FFMPEG_PATH)) {
+            $env:MICROI_TEST_FFMPEG_PATH = $env:MICROI_TEST_FFMPEG
+        }
+        foreach ($variable in @('MICROI_TEST_FFMPEG_PATH', 'MICROI_TEST_FFPROBE_PATH')) {
+            $toolPath = [Environment]::GetEnvironmentVariable($variable)
+            if ([string]::IsNullOrWhiteSpace($toolPath) -or -not [IO.Path]::IsPathRooted($toolPath) -or
+                -not (Test-Path -LiteralPath $toolPath -PathType Leaf)) {
+                throw "Full video regression requires $variable to point to a real executable at an absolute path."
+            }
+            & $toolPath -version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "The executable selected by $variable did not report its version." }
+        }
     }
 }
 
