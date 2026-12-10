@@ -472,6 +472,8 @@ public class TenantConfigurationSecurityTests
             ["BusinessTheme"] = "tenant-owned-theme",
             ["EnableCaptcha"] = true,
             ["PublicSettings"] = new JObject { ["Legacy"] = true },
+            ["publicSettings"] = new JObject { ["Legacy"] = false },
+            ["serverPrivateSettings"] = new JObject(),
             ["ServerPrivateSettings"] = new JObject { ["MustBeReloaded"] = "secret" }
         };
 
@@ -484,7 +486,10 @@ public class TenantConfigurationSecurityTests
         Assert.Equal("tenant-owned-theme", projection["BusinessTheme"]?.ToString());
         Assert.True(projection["EnableCaptcha"]?.Value<bool>());
         Assert.Null(projection["PublicSettings"]);
+        Assert.Null(projection["publicSettings"]);
+        Assert.Null(projection["serverPrivateSettings"]);
         Assert.Null(projection["ServerPrivateSettings"]);
+        Assert.NotNull(historicalTenant["serverPrivateSettings"]);
 
         projection["BusinessTheme"] = "changed";
         Assert.Equal("tenant-owned-theme", historicalTenant["BusinessTheme"]?.ToString());

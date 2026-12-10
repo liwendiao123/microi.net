@@ -141,9 +141,11 @@ namespace Dos.ORM
             RunAfterCommitCallbacks(callbacks);
         }
 
-        // 接口引擎只在自行创建的事务上调用。提交保持原有的确认、连接归还及通知顺序，
-        // 客户端断开也不会取消已开始的提交。内部方法不会成为脚本可调用的事务入口。
-        internal async Task CommitFromHostAsync()
+        /// <summary>
+        /// 异步等待驱动确认提交，保持连接归还及回调的原有顺序。
+        /// 框架管理事务的安全代理继续阻止脚本直接提交。
+        /// </summary>
+        public virtual async Task CommitAsync()
         {
             if (isClose || IsCommitOrRollback) throw new InvalidOperationException("事务已经结束。");
             Action[] callbacks;

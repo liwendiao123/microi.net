@@ -447,7 +447,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                 Assert.Equal(1, await transaction.FromSql(sql).AddInParameter("@id", 1)
                     .AddInParameter("@amount", 7).ExecuteNonQueryAsync());
                 if (commit == 0) transaction.Rollback();
-                else await transaction.CommitFromHostAsync();
+                else await transaction.CommitAsync();
                 Assert.Equal((0, commit, 0L, commit * 7L), ReadBack());
             }
         }

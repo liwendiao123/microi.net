@@ -609,8 +609,7 @@ namespace Microi.net
         public static JObject CreateV8SysConfigProjection(object source, string osClient = null)
         {
             var projection = ToIndependentJObject(source);
-            RemovePropertyIgnoreCase(projection, "PublicSettings");
-            RemovePropertyIgnoreCase(projection, ServerPrivateSettingsProperty);
+            RemoveLegacySettings(projection);
             if (!string.IsNullOrWhiteSpace(osClient))
             {
                 projection[ServerPrivateSettingsProperty] =
@@ -627,8 +626,7 @@ namespace Microi.net
         public static JObject CreatePublicSysConfigProjection(object source, string osClient = null)
         {
             var projection = ToIndependentJObject(source);
-            RemovePropertyIgnoreCase(projection, "PublicSettings");
-            RemovePropertyIgnoreCase(projection, ServerPrivateSettingsProperty);
+            RemoveLegacySettings(projection);
             foreach (var property in projection.Properties().ToList())
             {
                 if (string.Equals(property.Name, "GlobalV8Code", StringComparison.OrdinalIgnoreCase))
@@ -659,13 +657,19 @@ namespace Microi.net
                        StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void RemovePropertyIgnoreCase(JObject target, string propertyName)
+        private static void RemoveLegacySettings(JObject target)
         {
-            if (target == null || string.IsNullOrWhiteSpace(propertyName)) return;
-            foreach (var property in target.Properties().Where(item =>
-                         string.Equals(item.Name, propertyName, StringComparison.OrdinalIgnoreCase)).ToList())
+            // 每次执行 V8 都会创建独立的配置快照。在快照上一次移除旧设置，省去重复扫描和中间集合。
+            for (var member = target.First; member != null;)
             {
-                property.Remove();
+                var next = member.Next;
+                if (member is JProperty property &&
+                    (string.Equals(property.Name, "PublicSettings", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(property.Name, ServerPrivateSettingsProperty, StringComparison.OrdinalIgnoreCase)))
+                {
+                    property.Remove();
+                }
+                member = next;
             }
         }
 

@@ -67,10 +67,13 @@ public sealed class AutoNumberReservationTests
     }
 
     [Fact]
-    public void SafeProxy_RegistersOnTheActualOuterTransaction()
+    public async Task SafeProxy_RegistersOnTheActualOuterTransaction()
     {
         using var inner = Transaction(); var proxy = new SafeTransactionProxy(inner);
         var calls = new List<DbTransactionCompletion>(); proxy.RegisterAfterCompletion(calls.Add);
+        await proxy.CommitAsync();
+        Assert.False(inner.IsCommitOrRollback);
+        Assert.Empty(calls);
         inner.Commit(); proxy.Dispose();
         Assert.Equal(DbTransactionCompletion.Committed, Assert.Single(calls));
     }
@@ -142,7 +145,7 @@ public sealed class AutoNumberReservationTests
         tx.RegisterAfterCompletion(result => events.Add($"{result}:{connection.Closed}"));
         tx.RegisterAfterCommit(() => events.Add($"AfterCommit:{connection.Closed}"));
 
-        var commit = tx.CommitFromHostAsync();
+        var commit = tx.CommitAsync();
         Assert.False(commit.IsCompleted);
         Assert.False(connection.Closed);
         Assert.Empty(events);
