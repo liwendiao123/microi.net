@@ -110,6 +110,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 复用已有 Windows 发行工作树时，在整套回归前检查 `microi.doc/node_modules` 的目录联接目标和 `.modules.yaml` 的 `virtualStoreDir`。pnpm 若提示清空共享依赖，停止本轮安装，核对联接和主目录后仅移开工作树的联接。按官网锁定的 pnpm 版本在工作树实体目录执行 `install --offline --frozen-lockfile`，本机 store 缺包时再按同一锁文件联网安装。回读主目录清单及新虚拟存储路径后继续原会话。
 
+只发 API/PC 镜像时，`PlatformRelease` 也会执行官网培训搜索和快捷键测试。提交候选后、启动 C# 全套编译前，在候选 `microi.doc` 解析 `typescript`，并运行 `Microi.Server/Microi.Tests/Common/training-navigation.test.mjs`。复用已有只读依赖时先比对 `microi.doc/package.json` 和 `pnpm-lock.yaml` 的摘要。补齐依赖后复跑原失败用例，再用同版和原累计起点执行发布门禁。
+
 为隔离候选准备依赖时，从 `platform-service-release.json` 读取内置微服务 `SourceRoot`，按其锁文件在实际候选目录完成 `npm ci --offline`，缺少缓存时按同一锁文件安装。前移验证 PC 能导入 `@babel/parser`、Vite 和 Vue，内置微服务能导入 Vue、`@vue/compiler-sfc`、`js-sha256` 和 `tldts`，并执行其 `platform-service-source.test.mjs`。已有自有依赖复制进程时先核对退出码和安装清单，再做导入验证。目录已出现或清单哈希一致时仍可能有包尚未复制完成。优先按锁文件在候选目录复用包管理器缓存，避免跨盘复制整个 PC 依赖树。
 
 控件目录预检从候选的 `microi.mcp` 加载 TypeScript。隔离候选准备完依赖后，先在候选根执行 `node microi.mcp/scripts/generate-form-component-catalog.mjs --check`。遇到 `ERR_MODULE_NOT_FOUND` 先恢复该项目锁定的依赖，再检查生成清单与当前源码的指纹。
