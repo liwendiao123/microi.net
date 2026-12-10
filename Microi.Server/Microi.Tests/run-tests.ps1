@@ -537,6 +537,42 @@ if ($Mode -eq "Full") {
     dotnet restore $solution --disable-parallel --force-evaluate -m:1 -nr:false -p:BuildInParallel=false -v:minimal
     if ($LASTEXITCODE -ne 0) { throw "Solution restore failed with exit code $LASTEXITCODE." }
 
+    Write-Host "Auditing NuGet vulnerabilities before the Full runtime build..."
+    $vulnerabilityJson = dotnet list $solution package `
+        --vulnerable `
+        --include-transitive `
+        --format json `
+        --no-restore
+    if ($LASTEXITCODE -ne 0) { throw "NuGet vulnerability audit failed with exit code $LASTEXITCODE." }
+    $vulnerabilityJson | Set-Content -LiteralPath (Join-Path $ResultsDirectory 'nuget-vulnerability-audit.json') -Encoding utf8
+    $vulnerabilityReport = $vulnerabilityJson | ConvertFrom-Json
+    $vulnerabilities = @(
+        foreach ($auditProject in $vulnerabilityReport.projects) {
+            foreach ($framework in $auditProject.frameworks) {
+                foreach ($kind in @("topLevelPackages", "transitivePackages")) {
+                    foreach ($package in $framework.$kind) {
+                        foreach ($vulnerability in @($package.vulnerabilities)) {
+                            if ($null -ne $vulnerability) {
+                                [pscustomobject]@{
+                                    Project = $auditProject.path
+                                    Package = $package.id
+                                    Version = $package.resolvedVersion
+                                    Severity = $vulnerability.severity
+                                    Advisory = $vulnerability.advisoryUrl
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )
+    if ($vulnerabilities.Count -gt 0) {
+        $vulnerabilities | Format-Table -AutoSize | Out-Host
+        throw "NuGet vulnerability gate found $($vulnerabilities.Count) finding(s)."
+    }
+    Write-Host "NuGet vulnerability gate passed: 0 findings."
+
     # 与一键发布使用同一 Release 重建图，覆盖方案外引用的 Clean/Build 顺序；
     # 保留父配置，不能靠预备 Release 文件或回退 Debug 掩盖引用产物缺失。
     dotnet build $solution `
@@ -644,41 +680,6 @@ if ($Mode -eq "Full") {
             throw 'Search selection label browser release gate requires all selected desktop cases without failures or skips.'
         }
     } finally { Pop-Location }
-
-    Write-Host "Auditing vulnerable and deprecated NuGet dependencies..."
-    $vulnerabilityJson = dotnet list $solution package `
-        --vulnerable `
-        --include-transitive `
-        --format json `
-        --no-restore
-    if ($LASTEXITCODE -ne 0) { throw "NuGet vulnerability audit failed with exit code $LASTEXITCODE." }
-    $vulnerabilityReport = $vulnerabilityJson | ConvertFrom-Json
-    $vulnerabilities = @(
-        foreach ($auditProject in $vulnerabilityReport.projects) {
-            foreach ($framework in $auditProject.frameworks) {
-                foreach ($kind in @("topLevelPackages", "transitivePackages")) {
-                    foreach ($package in $framework.$kind) {
-                        foreach ($vulnerability in @($package.vulnerabilities)) {
-                            if ($null -ne $vulnerability) {
-                                [pscustomobject]@{
-                                    Project = $auditProject.path
-                                    Package = $package.id
-                                    Version = $package.resolvedVersion
-                                    Severity = $vulnerability.severity
-                                    Advisory = $vulnerability.advisoryUrl
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    )
-    if ($vulnerabilities.Count -gt 0) {
-        $vulnerabilities | Format-Table -AutoSize | Out-Host
-        throw "NuGet vulnerability gate found $($vulnerabilities.Count) finding(s)."
-    }
-    Write-Host "NuGet vulnerability gate passed: 0 findings."
 
     # Deprecated packages are reported separately because maintained third-party
     # SDKs may still carry legacy compatibility dependencies. They remain visible
