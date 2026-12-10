@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -8,6 +9,7 @@ namespace Dos.Common.Tests;
 
 public class LicenseRuntimeStatusTests
 {
+    private const string OfficialIssuer = "https://api.microi.net";
     private const string Issuer = "https://api.chongstech.com";
     private const string Hid = "11111111111111111111111111111111";
     private const string Nonce = "22222222222222222222222222222222";
@@ -97,15 +99,131 @@ public class LicenseRuntimeStatusTests
     }
 
     [Theory]
-    [InlineData(null, "https://api.microi.net", true)]
-    [InlineData("", Issuer, false)]
+    [InlineData(null, OfficialIssuer, true)]
+    [InlineData("", Issuer, true)]
     [InlineData(Issuer, Issuer, true)]
-    [InlineData(Issuer, "https://api.microi.net", false)]
-    [InlineData("https://api.microi.net", Issuer, false)]
+    [InlineData(Issuer, OfficialIssuer, false)]
+    [InlineData(OfficialIssuer, Issuer, false)]
     [InlineData("https://invalid.example", "https://invalid.example", false)]
-    public void AGrantHasOneRevocationAuthority(string? signer, string deployment, bool expected)
+    public void ConfiguredAuthorityAcceptsLegacyEvidenceAndRejectsAnExplicitForeignIssuer(
+        string? signer, string deployment, bool expected)
     {
         var method = KernelType("LicenseStatusDecision").GetMethod("IssuedBy", BindingFlags.NonPublic | BindingFlags.Static)!;
         Assert.Equal(expected, (bool)method.Invoke(null, new object?[] { signer, deployment })!);
+    }
+
+    [Theory]
+    [InlineData(OfficialIssuer)]
+    [InlineData(Issuer)]
+    public async Task OlderIssuerCanConfirmItsExistingSignedGrant(string issuer)
+    {
+        var document = LegacyDocument();
+        var request = new LicenseRuntimeRequest { HID = Hid, Challenge = Nonce, GrantId = document.Grant };
+        var paths = new List<string>();
+        using var modern = new HttpClient(new Handler(uri =>
+        {
+            paths.Add(uri.AbsoluteUri);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var legacy = new HttpClient(new Handler(uri =>
+        {
+            paths.Add(uri.AbsoluteUri);
+            return LegacyReply(document.Content);
+        }));
+
+        var result = await QueryIssuer(request, issuer, modern, legacy, content =>
+        {
+            Assert.Equal(document.Content, content);
+            return LicenseValidationResult.Success(new LicenseInfo
+            {
+                HID = Hid, ProductType = "Enterprise", ExpirationDate = DateTime.UtcNow.AddYears(1),
+                UpdateExpirationDate = DateTime.UtcNow.AddDays(30)
+            });
+        });
+
+        Assert.Equal(new[] { issuer + "/api/License/RuntimeStatus", issuer + "/api/License/Check" }, paths);
+        Assert.Equal("Enterprise", result.Value<string>("Edition"));
+    }
+
+    [Theory]
+    [InlineData("different-grant")]
+    [InlineData("foreign-issuer")]
+    [InlineData("other-hardware")]
+    [InlineData("expired")]
+    [InlineData("revoked")]
+    public async Task OlderIssuerDoesNotReactivateAnIneligibleGrant(string rejection)
+    {
+        var document = LegacyDocument();
+        var request = new LicenseRuntimeRequest
+        {
+            HID = Hid, Challenge = Nonce, GrantId = rejection == "different-grant" ? Grant : document.Grant
+        };
+        using var modern = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var legacy = new HttpClient(new Handler(_ => LegacyReply(document.Content, rejection == "revoked")));
+
+        var result = await QueryIssuer(request, Issuer, modern, legacy, _ => LicenseValidationResult.Success(new LicenseInfo
+        {
+            HID = rejection == "other-hardware" ? Nonce : Hid,
+            Issuer = rejection == "foreign-issuer" ? OfficialIssuer : "",
+            ProductType = "Enterprise",
+            ExpirationDate = DateTime.UtcNow.AddDays(rejection == "expired" ? -1 : 30),
+            UpdateExpirationDate = DateTime.UtcNow.AddDays(30)
+        }));
+
+        Assert.Equal("OpenSource", result.Value<string>("Edition"));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, true)]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    public async Task TransportFailureOrMissingLocalGrantCannotTryTheOldProtocol(HttpStatusCode code, bool hasGrant)
+    {
+        var request = new LicenseRuntimeRequest { HID = Hid, Challenge = Nonce, GrantId = hasGrant ? Grant : "" };
+        using var modern = new HttpClient(new Handler(_ => new HttpResponseMessage(code)));
+        using var legacy = new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected legacy request")));
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            QueryIssuer(request, Issuer, modern, legacy, _ => throw new InvalidOperationException()));
+    }
+
+    [Fact]
+    public async Task AuthenticatingTheLegacyReplyStillRequiresItsSignature()
+    {
+        var document = LegacyDocument();
+        var request = new LicenseRuntimeRequest { HID = Hid, Challenge = Nonce, GrantId = document.Grant };
+        using var modern = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var legacy = new HttpClient(new Handler(_ => LegacyReply(document.Content)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            QueryIssuer(request, Issuer, modern, legacy, _ => LicenseValidationResult.Fail("wrong signature")));
+    }
+
+    private static (string Content, string Grant) LegacyDocument()
+    {
+        const string signedData = """{"ProductType":"Enterprise"}""";
+        return (JObject.FromObject(new { LicenseData = signedData, Signature = "fixture-signed-data" }).ToString(),
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signedData))));
+    }
+
+    private static HttpResponseMessage LegacyReply(string content, bool revoked = false) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(JObject.FromObject(new
+        {
+            Code = 1, Data = new { Status = "Issued", Revoked = revoked, LicenseContent = content }
+        }).ToString())
+    };
+
+    private static async Task<JObject> QueryIssuer(LicenseRuntimeRequest request, string issuer, HttpClient modern,
+        HttpClient legacy, Func<string, LicenseValidationResult> verify)
+    {
+        var query = KernelType("LicenseRuntimeClient").GetMethod("QueryIssuerAsync",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        var task = (Task)query.Invoke(null, new object[] { request, issuer, modern, legacy, verify })!;
+        await task;
+        return JObject.FromObject(task.GetType().GetProperty("Result")!.GetValue(task)!);
+    }
+
+    private sealed class Handler(Func<Uri, HttpResponseMessage> response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(response(request.RequestUri!));
     }
 }
