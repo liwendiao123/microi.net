@@ -329,6 +329,9 @@ test('empty frontend version fails before Docker build or upload', () => {
 test('actual website recovery does not prepare, build or republish other products', () => {
   const begin = entrySource.indexOf('# ─── 阶段（条件）: 发布官方网站文档');
   const end = entrySource.indexOf('# ─── 本地产物路径提示', begin);
+  // 官网目标在发布预检阶段声明，单独回放续发阶段也要从正式脚本读取同一份目标。
+  const targets = entrySource.match(/^[ \t]*_doc_targets=\([^\r\n]+\)/m);
+  assert.ok(targets);
   const result = bashRun(shellFakes + String.raw`
 release_stage_needed(){ case "$1" in docs|docker:registry.cn-beijing.aliyuncs.com/*) return 1;; *) return 0;; esac; }
 ensure_docker_running(){ :; }
@@ -339,7 +342,7 @@ START_TIME=1792959990
 VERSION=8.7.3
 PUBLISH_DOC=true
 print_phase(){ :; }
-` + entrySource.slice(begin, end));
+` + targets[0] + '\n' + entrySource.slice(begin, end));
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /install --frozen-lockfile|docs:build|CALL:docker build |microi-api|microi-web|nuget-push/);
   const pushes = result.stdout.split('\n').filter(line => line.startsWith('CALL:docker push '));
