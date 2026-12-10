@@ -129,6 +129,43 @@ public sealed class V8ScriptParameterBindingTests
     }
 
     [Fact]
+    public void ReportDataSourceUsesTheRequestedFilterAndPage()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        var input = JObject.Parse("""
+            {
+              "DataSourceKey": "report-fixture-id",
+              "_PageIndex": 2,
+              "_PageSize": 1,
+              "_SearchEqual": { "Status": "approved" }
+            }
+            """);
+        Bind(engine, new V8EngineParam { Param = input });
+        var incoming = JsonHelper.ToJObject(engine.Evaluate("V8.Param").ToObject());
+        var target = ApiEngineScriptParameters.CreateKeyedRequest("report-fixture", incoming);
+        Bind(engine, new V8EngineParam { Param = ApiEngineScriptParameters.Copy(target) });
+
+        var result = JObject.Parse(engine.Evaluate("""
+            (() => {
+                const rows = [
+                    { Id: 'first', Status: 'approved' },
+                    { Id: 'excluded', Status: 'pending' },
+                    { Id: 'second', Status: 'approved' }
+                ].filter(row => row.Status === V8.Param._SearchEqual.Status);
+                const offset = (V8.Param._PageIndex - 1) * V8.Param._PageSize;
+                return JSON.stringify({
+                    Data: rows.slice(offset, offset + V8.Param._PageSize),
+                    DataCount: rows.length
+                });
+            })()
+            """).AsString());
+
+        Assert.Equal(2, result.Value<int>("DataCount"));
+        var row = Assert.Single(Assert.IsType<JArray>(result["Data"]));
+        Assert.Equal("second", row.Value<string>("Id"));
+    }
+
+    [Fact]
     public void GlobalActionAndMutationsSurviveRebindingForTheSameContext()
     {
         using var engine = new V8Engine().CreateEngine();
