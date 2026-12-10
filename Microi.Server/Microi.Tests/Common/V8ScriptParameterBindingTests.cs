@@ -95,6 +95,40 @@ public sealed class V8ScriptParameterBindingTests
     }
 
     [Fact]
+    public void KeyedGatewayPreservesNamedParametersAcrossV8AndClr()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        var context = new V8EngineParam
+        {
+            Param = JObject.Parse("""
+                {
+                  "Id": "customer-001",
+                  "DataSourceKey": "customer-stats",
+                  "FormEngineKey": "customer-orders",
+                  "ModuleEngineKey": "orders",
+                  "_Where": [["CustomerId", "=", "customer-001"]],
+                  "_TableChildAuth": { "ParentRowId": "customer-001" }
+                }
+                """)
+        };
+        Bind(engine, context);
+        var namedRequest = JsonHelper.ToJObject(engine.Evaluate("V8.Param").ToObject());
+        var forwarded = ApiEngineScriptParameters.CreateKeyedRequest("orders-worker", namedRequest);
+
+        Assert.Null(ApiEngineScriptParameters.GetRootInput(forwarded));
+        Bind(engine, new V8EngineParam { Param = ApiEngineScriptParameters.Copy(forwarded) });
+        Assert.True(engine.Evaluate("""
+            V8.Param.ApiEngineKey === 'orders-worker'
+              && V8.Param.Id === 'customer-001'
+              && V8.Param.DataSourceKey === 'customer-stats'
+              && V8.Param.FormEngineKey === 'customer-orders'
+              && V8.Param.ModuleEngineKey === 'orders'
+              && V8.Param._Where[0][2] === 'customer-001'
+              && V8.Param._TableChildAuth.ParentRowId === 'customer-001'
+            """).AsBoolean());
+    }
+
+    [Fact]
     public void GlobalActionAndMutationsSurviveRebindingForTheSameContext()
     {
         using var engine = new V8Engine().CreateEngine();

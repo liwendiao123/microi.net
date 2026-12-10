@@ -26,7 +26,13 @@ namespace Microi.net
             // 旧式 Run(key) 和 Run(key, null) 继续使用原来的空请求对象。
             value ??= new ApiEngineParam();
             JObject request;
-            if (value is JArray or JValue or IList or string or decimal || value.GetType().IsPrimitive)
+            // JObject 也实现了 IList。模块与数据源网关转发的命名参数必须保留字段，
+            // 否则进入根值分支后会丢失 Id、FormEngineKey 和父子表授权链。
+            if (value is JObject namedRequest)
+            {
+                request = namedRequest;
+            }
+            else if (value is JArray or JValue or IList or string or decimal || value.GetType().IsPrimitive)
             {
                 request = new JObject();
                 SetRootInput(request, value as JToken ?? JToken.FromObject(value));
