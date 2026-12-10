@@ -5,8 +5,10 @@ import vm from 'node:vm'
 
 const source = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/task-device-submit-before.js', import.meta.url), 'utf8')
 const runEvent = new vm.Script(`(function () { ${source}\n })()`)
+const completionSource = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/DevicePic.js', import.meta.url), 'utf8')
+const runCompletion = new Function('V8', completionSource)
 const taskDevice = {
-  Id: 'task-device', KehuSBID: 'device', ShebeiBH: 'number', DingdanSPID: 'product',
+  Id: 'task-device', ShouhouDDID: 'task', KehuSBID: 'device', ShebeiBH: 'number', DingdanSPID: 'product',
   DingdanID: 'order', TaskOrderId: 'order', TenantId: 'merchant', KehuID: 'customer',
   ZhuangtaiZ: 2, Leixing: '维修', LeixingZ: 4, FuwuZT: '未完成', FuwuZTZ: '0'
 }
@@ -147,4 +149,115 @@ test('订单位置写入失败向表单事务返回失败，设备不能标记�
   assert.equal(execution.result.Msg, '模拟写入失败')
   assert.equal(execution.pending.length, 1)
   assert.equal(execution.form.FuwuZT, undefined)
+})
+
+function complete(options = {}) {
+  const initial = {
+    diy_shouhousp: { ...taskDevice, ...options.taskDevice },
+    Diy_KehuSB: { ...customerDevice },
+    diy_shebeiwz: { ...position }
+  }
+  const pending = structuredClone(initial)
+  const writes = []
+  const { Id, ...formValues } = values
+  const user = options.user || { Id: 'engineer' }
+  const transaction = {
+    FromSql(sql) {
+      const params = {}
+      return {
+        AddInParameter(name, value) { params[name] = value; return this },
+        First() {
+          if (sql.includes('SELECT FuwuZT')) {
+            assert.equal(params['@rowId'], Id)
+            assert.equal(params['@taskId'], 'task')
+            return pending.diy_shouhousp
+          }
+          assert.match(sql, /u\.Id=t\.ShouhouRYID AND u\.TenantId=t\.TenantId/)
+          assert.match(sql, /FOR UPDATE/)
+          return params['@userId'] === 'engineer' && params['@taskId'] === 'task' && params['@rowId'] === Id
+            ? pending.diy_shouhousp : null
+        },
+        ToArray() {
+          assert.match(sql, /FOR UPDATE/)
+          assert.equal(params['@tenantId'], 'merchant')
+          assert.equal(params['@customerId'], 'customer')
+          if (sql.includes('FROM Diy_KehuSB')) {
+            assert.equal(params['@deviceId'], 'device')
+            assert.equal(params['@deviceNumber'], 'number')
+            assert.equal(params['@orderId'], 'order')
+            return [pending.Diy_KehuSB]
+          }
+          assert.equal(params['@productId'], 'product')
+          assert.equal(params['@positionId'], 'position')
+          return options.noPosition ? [] : [pending.diy_shebeiwz]
+        }
+      }
+    }
+  }
+  const result = runCompletion({
+    Param: {
+      Action: 'CompleteTaskDevice',
+      TaskDevice: {
+        Id, TaskId: 'task', Values: { ...formValues, ZhengmianZP: '[]' }, ...details,
+        ...options.payload
+      }
+    },
+    CurrentUser: user,
+    DbTrans: transaction,
+    FormEngine: {
+      UptFormData(table, patch, shared) {
+        assert.equal(shared, transaction)
+        writes.push({ table, patch })
+        if (options.failTable === table) return { Code: 0, Msg: '模拟写入失败' }
+        if (options.noWrite !== table) Object.assign(pending[table], patch)
+        return { Code: 1 }
+      }
+    }
+  })
+  return { result, writes, stored: result.Code === 1 ? pending : initial }
+}
+
+for (const [Leixing, LeixingZ] of [['安装', 1], ['换芯+保养', 11], ['维修', 4]]) {
+  test(`明确完成动作把${Leixing}设备的资料、状态和关联记录一起提交`, () => {
+    const execution = complete({ taskDevice: { Leixing, LeixingZ } })
+    assert.equal(execution.result.Code, 1)
+    assert.equal(execution.result.Data.FuwuZT, '已完成')
+    assert.equal(execution.result.Data.ShouhouDDID, 'task')
+    assert.equal(execution.result.Data.AlreadySubmitted, false)
+    assert.deepEqual(execution.writes.map(({ table }) => table), ['diy_shouhousp', 'Diy_KehuSB', 'diy_shebeiwz'])
+    assert.equal(execution.writes[0].patch._InvokeType, 'Client')
+    assert.equal(execution.stored.diy_shouhousp.FuwuZTZ, '1')
+    assert.equal(execution.stored.Diy_KehuSB.JieguoZP, values.JieguoTP)
+    assert.equal(execution.stored.Diy_KehuSB.Beizhu, details.Remark)
+    assert.equal(execution.stored.Diy_KehuSB.ZhengmianZP, Leixing === '安装' ? '[]' : undefined)
+    assert.equal(execution.stored.diy_shebeiwz.AnzhuangWZ, values.AnzhuangWZ)
+  })
+}
+
+test('完成动作拒绝普通更新假成功和关联同步失败，重复提交只读回执', () => {
+  for (const options of [{ noWrite: 'diy_shouhousp' }, { failTable: 'Diy_KehuSB' }, { failTable: 'diy_shebeiwz' }]) {
+    const { result, stored } = complete(options)
+    assert.equal(result.Code, 0)
+    assert.equal(stored.diy_shouhousp.FuwuZTZ, '0')
+    assert.equal(stored.Diy_KehuSB.Beizhu, undefined)
+  }
+  const repeated = complete({ taskDevice: { FuwuZT: '已完成', FuwuZTZ: '1', ZhuangtaiZ: 11 } })
+  assert.equal(repeated.result.Data.AlreadySubmitted, true)
+  assert.equal(repeated.writes.length, 0)
+})
+
+test('完成动作拒绝非负责人、错误工单、只读会话及关联异常，预检不写入', () => {
+  for (const options of [
+    { user: { Id: 'other' } }, { user: { Id: 'engineer', BaseLimit: '["OnlyGet"]' } },
+    { user: { Id: 'engineer', _AccessKeySession: true } },
+    { payload: { TaskId: 'other' } }, { payload: { Values: { TenantId: 'other' } } },
+    { taskDevice: { ZhuangtaiZ: 1 } }, { noPosition: true }
+  ]) {
+    const execution = complete(options)
+    assert.equal(execution.result.Code, 0)
+    assert.equal(execution.writes.length, 0)
+  }
+  const preview = complete({ payload: { DryRun: true } })
+  assert.equal(preview.result.Data.DryRun, true)
+  assert.equal(preview.writes.length, 0)
 })

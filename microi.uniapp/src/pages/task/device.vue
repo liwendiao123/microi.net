@@ -303,7 +303,10 @@ export default {
         const receipt = await saveTaskDevice(this.id, {
           ...this.form,
           _LocationUpdated: this.locationUpdated
-        }, this.photoFileContext('JieguoTP'))
+        }, {
+          ...this.photoFileContext('JieguoTP'),
+          taskId: this.taskId || this.device.ShouhouDDID
+        })
         this.device = { ...this.device, FuwuZT: '已完成', FuwuZTZ: '1' }
         let cleared = true
         try { removeTaskDraft(`device:${this.id}`) } catch (error) { cleared = false }
