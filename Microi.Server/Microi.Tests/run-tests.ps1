@@ -168,6 +168,19 @@ if ($Mode -eq "Full" -or $AllPlatformTests) {
     # 新 HTTP 门禁仅支持已经具备最终 DLL/进程/凭据身份核验的 staged runtime。
     # 预检在所有构建/数据库写入前失败，不把缺夹具变成 Skip。
     if ($Mode -eq 'Full') {
+        # 这三组用例只有收到真实夹具设置才会执行。先检查路径，避免跑完构建后才发现跳过。
+        foreach ($variable in @(
+            'MICROI_EXCLUSIVE_POOL_TEST_SETTINGS',
+            'MICROI_FIRST_PASSWORD_LIVE_SETTINGS',
+            'MICROI_PRIVATE_UPLOAD_LIVE_SETTINGS'
+        )) {
+            $settingsPath = [Environment]::GetEnvironmentVariable($variable)
+            if ([string]::IsNullOrWhiteSpace($settingsPath) -or
+                -not [IO.Path]::IsPathRooted($settingsPath) -or
+                -not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
+                throw "Full physical dependency tests require $variable to point to an existing absolute settings file."
+            }
+        }
         $admissionTool = Join-Path $testRoot 'ReleaseGate/fixtures/admission/runtime.mjs'
         node $admissionTool preflight $ResultsDirectory
         if ($LASTEXITCODE -ne 0) { throw 'Full admission fixture preflight failed. See Microi.Tests/README.md: Admission fixture.' }
