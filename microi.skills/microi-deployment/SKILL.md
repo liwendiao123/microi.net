@@ -112,6 +112,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 只发 API/PC 镜像时，`PlatformRelease` 也会执行官网培训搜索和快捷键测试。提交候选后、启动 C# 全套编译前，在候选 `microi.doc` 解析 `typescript`，并运行 `Microi.Server/Microi.Tests/Common/training-navigation.test.mjs`。复用已有只读依赖时先比对 `microi.doc/package.json` 和 `pnpm-lock.yaml` 的摘要。补齐依赖后复跑原失败用例，再用同版和原累计起点执行发布门禁。
 
+Windows 发布机上的安装器或面板用例返回 `spawnSync … ETIMEDOUT`、子进程状态为空时，保留原始 TAP，并单独复跑相同 Bash 夹具。确认只是宿主调度超时后，测试进程可使用 Windows 专属的有界等待时间。保留安装器资源上限和全部功能断言，检查子进程错误后再解释退出码和配置输出。
+
 为隔离候选准备依赖时，从 `platform-service-release.json` 读取内置微服务 `SourceRoot`，按其锁文件在实际候选目录完成 `npm ci --offline`，缺少缓存时按同一锁文件安装。前移验证 PC 能导入 `@babel/parser`、Vite 和 Vue，内置微服务能导入 Vue、`@vue/compiler-sfc`、`js-sha256` 和 `tldts`，并执行其 `platform-service-source.test.mjs`。已有自有依赖复制进程时先核对退出码和安装清单，再做导入验证。目录已出现或清单哈希一致时仍可能有包尚未复制完成。优先按锁文件在候选目录复用包管理器缓存，避免跨盘复制整个 PC 依赖树。
 
 控件目录预检从候选的 `microi.mcp` 加载 TypeScript。隔离候选准备完依赖后，先在候选根执行 `node microi.mcp/scripts/generate-form-component-catalog.mjs --check`。遇到 `ERR_MODULE_NOT_FOUND` 先恢复该项目锁定的依赖，再检查生成清单与当前源码的指纹。

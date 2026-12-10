@@ -10,6 +10,7 @@ const source = readFileSync(resolve(root, '数据库、案例、文档、资料/
 const bash = process.platform === 'win32'
   ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(existsSync) : 'bash';
 assert(bash);
+const bashTimeoutMs = process.platform === 'win32' ? 60_000 : 10_000;
 function body(name) {
   const match = source.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'));
   assert(match, `Installer must implement ${name}`);
@@ -17,7 +18,7 @@ function body(name) {
 }
 function run(input, env = {}) {
   const result = spawnSync(bash, ['-s'], {input, cwd: root, encoding: 'utf8', windowsHide: true,
-    timeout: 10000, env: {...process.env, ...env}});
+    timeout: bashTimeoutMs, env: {...process.env, ...env}});
   assert(!result.error, String(result.error));
   return result;
 }
@@ -101,10 +102,11 @@ test('low memory exits both real deployment functions before pulling images or i
 });
 test('the actual small-host MySQL generator fits pool within its own leaf budget', () => {
   const result = spawnSync(bash, [resolve(root, '数据库、案例、文档、资料/install-microi.sh').replaceAll('\\', '/')],
-  {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000, env: {...process.env,
+  {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs, env: {...process.env,
     MICROI_INSTALL_MYSQL_CONFIG_ONLY: '1', MICROI_DATABASE_CHOICE: '2',
     MICROI_HOST_MEMORY_MB_OVERRIDE: '3622', MICROI_HOST_LOGICAL_CPUS_OVERRIDE: '2',
     MICROI_HOST_PHYSICAL_CORES_OVERRIDE: '2', MICROI_HOST_DISK_TYPE_OVERRIDE: 'ssd'}});
+  assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   const pool = Number(result.stdout.match(/^innodb_buffer_pool_size = (\d+)M$/m)?.[1]);
   const budget = Number(result.stdout.match(/TotalMemoryBudgetMiB=(\d+)/)?.[1]);
