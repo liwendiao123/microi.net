@@ -369,6 +369,21 @@
 		<XjyDeviceIoTSchedule v-if="deviceScheduleOpened && deviceControlsActive" :parent-id="detail.Id || id"
 			:menu-id="menuId" :visible="showDeviceScheduleDialog" :allowed="deviceScheduleAllowed" @close="closeDeviceScheduleDialog" @refresh="iotSnapshotRevision += 1" />
 
+		<!-- #ifdef MP-WEIXIN -->
+		<view v-if="deviceLabelPath" class="dialog-mask">
+			<view class="dialog-backdrop" @tap="closeDeviceLabel"></view>
+			<view class="dialog-panel">
+				<text class="dialog-title">设备信息标签</text>
+				<image class="device-label-image" :src="deviceLabelPath" mode="aspectFit" @tap="previewDeviceLabel" />
+				<view class="dialog-actions">
+					<button class="dialog-button" :disabled="deviceLabelSaving" @tap="closeDeviceLabel">关闭</button>
+					<button class="dialog-button dialog-button--confirm" :loading="deviceLabelSaving"
+						:disabled="deviceLabelSaving" @tap="saveDeviceLabel">保存到相册</button>
+				</view>
+			</view>
+		</view>
+		<!-- #endif -->
+
 		<view v-if="showRejectDialog" class="dialog-mask">
 			<view class="dialog-backdrop" @tap="showRejectDialog = false"></view>
 			<view class="dialog-panel">
@@ -488,8 +503,10 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import { customerRelationPermissions } from './utils/customer-detail-permissions.mjs'
 	import {
 		canGenerateDeviceQrCode,
+		prepareDeviceLabel,
 		resolveDeviceProductId,
-		withDeviceActionTimeout
+		withDeviceActionTimeout,
+		writeDeviceLabelFile
 	} from '@/tenants/xjy/device-detail-actions.mjs'
 
 	const icon = (path) => `/static/xjy/${path}`
@@ -1352,6 +1369,10 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				roleProfile: {},
 				deviceActiveTask: {},
 				deviceActionKey: '',
+				deviceLabelRequestId: 0,
+				deviceLabelPath: '',
+				deviceLabelSaving: false,
+				deviceTableChildAuth: null,
 				iotSnapshotRevision: 0,
 				deviceControlsActive: true,
 				deviceScheduleOpened: false,
@@ -2062,6 +2083,13 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			this.key = options.key && getBusinessModule(options.key) ? options.key : 'customers'
 			this.id = decodeURIComponent(options.id || '')
 			this.menuId = decodeURIComponent(options.menuId || '')
+			if (this.key === 'devices' && options.tableChildAuth) {
+				try {
+					this.deviceTableChildAuth = JSON.parse(decodeURIComponent(options.tableChildAuth))
+				} catch (error) {
+					this.deviceTableChildAuth = null
+				}
+			}
 			this.currentUser = getUser() || {}
 			this.roleProfile = getRoleProfile(this.currentUser)
 			this.loadDetail()
@@ -2085,6 +2113,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			this.clearRelatedViewportMeasureTimers()
 			// 离开页面后销毁控制会话，阻止迟到的准备响应继续下发；返回时只重读权威状态。
 			this.deviceControlsActive = false
+			this.deviceLabelRequestId += 1
 			this.showDeviceScheduleDialog = false
 			this.deviceScheduleOpened = false
 		},
@@ -2097,6 +2126,10 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		onUnload() {
 			this.customerContractTotalsRequestId += 1
 			this.clearRelatedViewportMeasureTimers()
+			this.deviceLabelRequestId += 1
+			// #ifdef MP-WEIXIN
+			this.releaseDeviceLabel()
+			// #endif
 		},
 		methods: {
 			closeDeviceScheduleDialog() {
@@ -2183,7 +2216,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					const [result, definitionResult] = await Promise.all([
 						(this.key === 'devices' ? V8.FormEngine.Request('getformdata', this.moduleConfig.table, {
 							Id: this.id,
-							...(this.menuId ? { _SysMenuId: this.menuId } : {})
+							...(this.menuId ? { _SysMenuId: this.menuId } : {}),
+							...(this.deviceTableChildAuth ? { _TableChildAuth: this.deviceTableChildAuth } : {})
 						}, {
 							// 设备二维码是持久字段；重新进入详情时绕过查询引擎缓存，直接读取最新落库值。
 							readUseQueryEngine: false
@@ -2192,7 +2226,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 							...(this.menuId ? { _SysMenuId: this.menuId } : {})
 						})),
 						loadNativeFormDefinition(this.moduleConfig.table, false, {
-							menuId: this.menuId
+							menuId: this.menuId,
+							tableChildAuth: this.deviceTableChildAuth
 						}).catch(() => null)
 					])
 					if (!result || result.Code !== 1 || !result.Data) throw new Error((result && result.Msg) ||
@@ -2513,6 +2548,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				this.emptyFormTabLoading = false
 				this.emptyFormTabMessage = ''
 				this.deviceActionKey = ''
+				this.deviceLabelRequestId += 1
 				this.standaloneRelatedAddAvailable = false
 				this.standaloneRelatedAddKey = ''
 				this.standaloneRelatedFilterOpen = false
@@ -2753,22 +2789,87 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					return
 				}
 				this.deviceActionKey = 'qrcode'
+				const requestId = ++this.deviceLabelRequestId
+				const userId = this.currentUser.Id
+				const deviceId = this.detail.Id || this.id
+				const isCurrent = () => requestId === this.deviceLabelRequestId && this.deviceControlsActive
+					&& (getUser() || {}).Id === userId && (this.detail.Id || this.id) === deviceId
+				const generateQrCode = async () => (await withDeviceActionTimeout(
+					executeBusinessRowAction('device-qrcode', this.detail, '', this.currentUser, {
+						menuId: this.menuId, tableChildAuth: this.deviceTableChildAuth
+					}),
+					15000,
+					'二维码生成超时，请稍后重试'
+				))?.rowPatch
+				const onQrGenerated = (rowPatch) => {
+					if (rowPatch && isCurrent()) this.detail = { ...this.detail, ...rowPatch }
+				}
 				try {
-					const result = await withDeviceActionTimeout(
-						executeBusinessRowAction('device-qrcode', this.detail, '', this.currentUser, {
-							menuId: this.menuId
-						}),
-						15000,
-						'二维码生成超时，请稍后重试'
-					)
-					if (result && result.rowPatch) this.detail = { ...this.detail, ...result.rowPatch }
-					uni.showToast({ title: '设备二维码已生成', icon: 'success' })
+					// #ifdef MP-WEIXIN
+					const base64 = await prepareDeviceLabel(deviceId, {
+						requestLabel: () => V8.ApiEngine.RunDirect('print-shebei-qrcode', {
+							Ids: [deviceId], SysMenuId: this.menuId, TableChildAuth: this.deviceTableChildAuth, Format: 'png'
+						}, { checkCode: false, timeout: 12000 }),
+						generateQrCode, onQrGenerated, isCurrent
+					})
+					if (!base64 || !isCurrent()) return
+					const filePath = await writeDeviceLabelFile(base64, wx)
+					if (!isCurrent()) {
+						wx.getFileSystemManager().unlink({ filePath })
+						return
+					}
+					this.releaseDeviceLabel()
+					this.deviceLabelPath = filePath
+					// #endif
+					// #ifndef MP-WEIXIN
+					onQrGenerated(await generateQrCode())
+					if (isCurrent()) uni.showToast({ title: '设备二维码已生成', icon: 'success' })
+					// #endif
 				} catch (error) {
-					uni.showToast({ title: error.message || '设备二维码生成失败', icon: 'none', duration: 2600 })
+					if (isCurrent()) uni.showToast({ title: error.message || '设备二维码生成失败', icon: 'none', duration: 2600 })
 				} finally {
-					if (this.deviceActionKey === 'qrcode') this.deviceActionKey = ''
+					if (requestId === this.deviceLabelRequestId && this.deviceActionKey === 'qrcode') this.deviceActionKey = ''
 				}
 			},
+			// #ifdef MP-WEIXIN
+			closeDeviceLabel() {
+				if (!this.deviceLabelSaving) this.releaseDeviceLabel()
+			},
+			releaseDeviceLabel() {
+				const filePath = this.deviceLabelPath
+				this.deviceLabelPath = ''
+				if (filePath && !this.deviceLabelSaving) wx.getFileSystemManager().unlink({ filePath })
+			},
+			previewDeviceLabel() {
+				if (this.deviceLabelPath) uni.previewImage({ urls: [this.deviceLabelPath] })
+			},
+			async saveDeviceLabel() {
+				const filePath = this.deviceLabelPath
+				if (!filePath || this.deviceLabelSaving) return
+				this.deviceLabelSaving = true
+				try {
+					await new Promise((resolve, reject) => uni.saveImageToPhotosAlbum({
+						filePath, success: resolve, fail: reject
+					}))
+					if (this.deviceLabelPath === filePath) uni.showToast({ title: '已保存到相册', icon: 'success' })
+				} catch (error) {
+					if (this.deviceLabelPath !== filePath) return
+					if (/auth deny|auth denied|permission denied|authorize.*denied/i.test(error?.errMsg || '')) {
+						uni.showModal({
+							title: '需要相册权限',
+							content: '允许保存到相册后，可重新保存设备标签。',
+							confirmText: '去设置',
+							success: ({ confirm }) => { if (confirm) uni.openSetting() }
+						})
+					} else {
+						uni.showToast({ title: '保存到相册失败，请重试', icon: 'none' })
+					}
+				} finally {
+					this.deviceLabelSaving = false
+					if (this.deviceLabelPath !== filePath) wx.getFileSystemManager().unlink({ filePath })
+				}
+			},
+			// #endif
 			async cancelDeviceRepair() {
 				if (!this.deviceActiveTask.Id) return
 				const confirmed = await this.confirm('确定取消当前设备的报修任务吗？')
@@ -4143,6 +4244,13 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		border-radius: 8rpx 8rpx 0 0;
 		background: #fff;
 		box-sizing: border-box;
+	}
+
+	.device-label-image {
+		display: block;
+		width: 100%;
+		height: 365rpx;
+		margin-top: 20rpx;
 	}
 
 	.dialog-title {

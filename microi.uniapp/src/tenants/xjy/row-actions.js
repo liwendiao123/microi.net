@@ -308,7 +308,8 @@ export async function executeBusinessRowAction(actionKey, row = {}, input = '', 
   if (actionKey === 'device-qrcode') {
     if (!canEditMenuRecord(context.menuId, user)) throw new Error('当前账号没有设备列表编辑权限')
     const qrCode = await generateDeviceQrCode(id, createDeviceQrCodeAdapters(V8, {
-      menuId: context.menuId || ''
+      menuId: context.menuId || '',
+      tableChildAuth: context.tableChildAuth
     }))
     rowPatch = qrCode
   }

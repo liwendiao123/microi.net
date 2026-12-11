@@ -9,8 +9,10 @@ import {
   canGenerateDeviceQrCode,
   createDeviceQrCodeAdapters,
   generateDeviceQrCode,
+  prepareDeviceLabel,
   resolveDeviceProductId,
-  withDeviceActionTimeout
+  withDeviceActionTimeout,
+  writeDeviceLabelFile
 } from '../src/tenants/xjy/device-detail-actions.mjs'
 import {
   extractQrCodePath,
@@ -174,6 +176,53 @@ test('设备动作即使底层 Promise 不返回也会自动解除等待', async
     () => withDeviceActionTimeout(new Promise(() => {}), 20, '动作超时'),
     /动作超时/
   )
+})
+
+test('微信标签复用已有二维码，缺码时才走原生成操作并回读标签', async () => {
+  const id = 'device-1'
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'
+  const image = { Id: id, FileByteBase64: png, ContentType: 'image/png', Width: 1200, Height: 660 }
+  for (const initiallyMissing of [false, true]) {
+    const calls = []
+    const result = await prepareDeviceLabel(id, {
+      requestLabel: async () => {
+        calls.push('read')
+        return { Code: 1, Data: initiallyMissing && calls.length === 1 ? { Id: id, MissingQrCount: 1 } : image }
+      },
+      generateQrCode: async () => { calls.push('generate'); return { ShebeiEWMPath: '/qr.png' } },
+      onQrGenerated: patch => { assert.equal(patch.ShebeiEWMPath, '/qr.png'); calls.push('patch') },
+      isCurrent: () => true
+    })
+    assert.equal(result, png)
+    assert.deepEqual(calls, initiallyMissing ? ['read', 'generate', 'patch', 'read'] : ['read'])
+  }
+})
+
+test('微信标签拒绝错设备和无权响应，离开详情后不触发生成', async () => {
+  const run = (response, current = true) => prepareDeviceLabel('device-1', {
+    requestLabel: async () => response,
+    generateQrCode: () => assert.fail('不应调用生成'),
+    onQrGenerated: () => assert.fail('不应更新字段'),
+    isCurrent: () => current
+  })
+  await assert.rejects(() => run({ Code: 1, Data: { Id: 'device-2', MissingQrCount: 1 } }), /不匹配/)
+  await assert.rejects(() => run({ Code: 0, Msg: '无权读取标签' }), /无权读取标签/)
+  assert.equal(await run({ Code: 1, Data: { Id: 'device-1', MissingQrCount: 1 } }, false), null)
+})
+
+test('微信标签在本地写入 PNG，预览保持比例并提供相册保存入口', async () => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB'
+  let file
+  const filePath = await writeDeviceLabelFile(png, {
+    env: { USER_DATA_PATH: 'wxfile://usr' },
+    getFileSystemManager: () => ({ writeFile(options) { file = options; options.success() } })
+  })
+  assert.match(filePath, /^wxfile:\/\/usr\/microi-device-label-\d+-\d+\.png$/)
+  assert.equal(file.encoding, 'base64')
+  assert.equal(file.data, png)
+  assert.match(detailSource, /:src="deviceLabelPath" mode="aspectFit"/)
+  assert.match(detailSource, /saveImageToPhotosAlbum\(\{\s*filePath/)
+  assert.match(detailSource, /Format: 'png'/)
 })
 
 test('设备信息分组只有原设备二维码生成入口，复用平台业务链路', () => {
