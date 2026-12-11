@@ -25,13 +25,21 @@ public sealed class PrivateUploadOperationDatabaseTests
     {
         var settingsPath = Path.GetFullPath(Environment.GetEnvironmentVariable("MICROI_PRIVATE_UPLOAD_LIVE_SETTINGS")!);
         var expectedPath = Path.GetFullPath(Path.Combine(TestProjectPaths.ServerRoot(), "Microi.net.Api", "appsettings.iTdos.json"));
-        Assert.Equal(expectedPath, settingsPath, StringComparer.OrdinalIgnoreCase);
         var settings = JObject.Parse(File.ReadAllText(settingsPath))["AppSettings"]!;
-        Assert.Equal("iTdos", settings.Value<string>("OsClient"), ignoreCase: true);
         var db = MicroiORMExtensions.CreateDbSession(settings.Value<string>("OsClientDbConn")!, DatabaseType.MySql);
+        var account = "admin";
+        if (string.Equals(expectedPath, settingsPath, StringComparison.OrdinalIgnoreCase))
+            Assert.Equal("iTdos", settings.Value<string>("OsClient"), ignoreCase: true);
+        else
+        {
+            MySqlFixtureGuard.VerifyDedicatedFullSettings(settingsPath, db);
+            // 独占夹具使用本轮已核验账号作为任务所有者，保持正式库入口使用既有管理员。
+            account = Environment.GetEnvironmentVariable("MICROI_TEST_ACCOUNT") ?? "";
+            Assert.False(string.IsNullOrWhiteSpace(account));
+        }
         var tenant = "fileop-test-" + Guid.NewGuid().ToString("N");
         var owner = db.FromSql("SELECT Id,Level FROM sys_user WHERE Account=@account AND State=1 AND (IsDeleted=0 OR IsDeleted IS NULL)")
-            .AddInParameter("account", "admin").ToFirst<SysUser>();
+            .AddInParameter("account", account).ToFirst<SysUser>();
         Assert.NotNull(owner);
         var user = new JObject { ["Id"] = owner.Id, ["Level"] = owner.Level };
         var model = new JObject { ["DbType"] = "MySql", ["HDFS"] = "Aliyun", ["AuthSecret"] = "fixture-only-never-network",
@@ -45,7 +53,9 @@ public sealed class PrivateUploadOperationDatabaseTests
             MaxAttempts = 1, ParamJson = "{}", TrustedUserJson = "{}", RuntimeOsClientType = OsClientDefault.OsClientType, RuntimeOsClientNetwork = OsClientDefault.OsClientNetwork };
         var session = "fup1-" + Guid.NewGuid().ToString("N") + "12345678";
         string? taskId = null;
+        // 模拟由主库写入的完整路由快照。授权列缺失时，真实入口会回主库重新取数据。
         var apiModel = new JObject { ["Id"] = Guid.NewGuid().ToString("N"), ["ApiEngineKey"] = key, ["ApiName"] = "夹具事务",
+            ["ApiAddress"] = "", ["ApiRole"] = "[]", ["StopHttp"] = 0,
             ["ApiV8Code"] = V8Base64.StringToBase64("return {Code:0};"), ["IsEnable"] = 1, ["IsDeleted"] = 0,
             ["AllowAnonymous"] = 1, ["EnableLog"] = 0, ["V8Limit"] = 1, ["Timeout"] = 15 };
         var serviceField = typeof(MicroiEngine).GetField("_serviceProvider", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -80,8 +90,12 @@ public sealed class PrivateUploadOperationDatabaseTests
             var raw = await new ApiEngine().RunAsync(new JObject { ["OsClient"] = tenant, ["ApiEngineKey"] = key, ["_InvokeType"] = "Server" });
             var result = JObject.FromObject((object)raw);
             Assert.Equal(0, result.Value<int>("Code"));
-            var missingService = System.Text.RegularExpressions.Regex.Match(result.Value<string>("Msg") ?? "", @"No service for type '[A-Za-z0-9_.]+'.*");
-            Assert.True(result.Value<string>("Msg") == "expected-rollback", missingService.Success ? missingService.Value : "Actual API did not reach the expected rollback body");
+            var message = result.Value<string>("Msg") ?? "";
+            var diagnostic = System.Text.RegularExpressions.Regex.Replace(message,
+                @"(?i)\b(password|pwd|token|secret|connectionstring|authorization)\s*[:=]\s*(?:(?:Bearer|Basic)\s+)?[^;\s]+",
+                "$1=[redacted]");
+            Assert.True(message == "expected-rollback",
+                $"Actual API did not reach the expected rollback body. Response: {diagnostic.Split('\n')[0]}");
             Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30)); Assert.NotNull(taskId);
             ownedIds.Add(taskId!);
             Assert.Equal("before", db.FromSql("SELECT Title FROM mci_background_task WHERE Id=@id").AddInParameter("id", marker.Id).ToScalar<string>());

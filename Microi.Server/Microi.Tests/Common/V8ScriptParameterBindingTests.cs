@@ -95,6 +95,77 @@ public sealed class V8ScriptParameterBindingTests
     }
 
     [Fact]
+    public void KeyedGatewayPreservesNamedParametersAcrossV8AndClr()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        var context = new V8EngineParam
+        {
+            Param = JObject.Parse("""
+                {
+                  "Id": "customer-001",
+                  "DataSourceKey": "customer-stats",
+                  "FormEngineKey": "customer-orders",
+                  "ModuleEngineKey": "orders",
+                  "_Where": [["CustomerId", "=", "customer-001"]],
+                  "_TableChildAuth": { "ParentRowId": "customer-001" }
+                }
+                """)
+        };
+        Bind(engine, context);
+        var namedRequest = JsonHelper.ToJObject(engine.Evaluate("V8.Param").ToObject());
+        var forwarded = ApiEngineScriptParameters.CreateKeyedRequest("orders-worker", namedRequest);
+
+        Assert.Null(ApiEngineScriptParameters.GetRootInput(forwarded));
+        Bind(engine, new V8EngineParam { Param = ApiEngineScriptParameters.Copy(forwarded) });
+        Assert.True(engine.Evaluate("""
+            V8.Param.ApiEngineKey === 'orders-worker'
+              && V8.Param.Id === 'customer-001'
+              && V8.Param.DataSourceKey === 'customer-stats'
+              && V8.Param.FormEngineKey === 'customer-orders'
+              && V8.Param.ModuleEngineKey === 'orders'
+              && V8.Param._Where[0][2] === 'customer-001'
+              && V8.Param._TableChildAuth.ParentRowId === 'customer-001'
+            """).AsBoolean());
+    }
+
+    [Fact]
+    public void ReportDataSourceUsesTheRequestedFilterAndPage()
+    {
+        using var engine = new V8Engine().CreateEngine();
+        var input = JObject.Parse("""
+            {
+              "DataSourceKey": "report-fixture-id",
+              "_PageIndex": 2,
+              "_PageSize": 1,
+              "_SearchEqual": { "Status": "approved" }
+            }
+            """);
+        Bind(engine, new V8EngineParam { Param = input });
+        var incoming = JsonHelper.ToJObject(engine.Evaluate("V8.Param").ToObject());
+        var target = ApiEngineScriptParameters.CreateKeyedRequest("report-fixture", incoming);
+        Bind(engine, new V8EngineParam { Param = ApiEngineScriptParameters.Copy(target) });
+
+        var result = JObject.Parse(engine.Evaluate("""
+            (() => {
+                const rows = [
+                    { Id: 'first', Status: 'approved' },
+                    { Id: 'excluded', Status: 'pending' },
+                    { Id: 'second', Status: 'approved' }
+                ].filter(row => row.Status === V8.Param._SearchEqual.Status);
+                const offset = (V8.Param._PageIndex - 1) * V8.Param._PageSize;
+                return JSON.stringify({
+                    Data: rows.slice(offset, offset + V8.Param._PageSize),
+                    DataCount: rows.length
+                });
+            })()
+            """).AsString());
+
+        Assert.Equal(2, result.Value<int>("DataCount"));
+        var row = Assert.Single(Assert.IsType<JArray>(result["Data"]));
+        Assert.Equal("second", row.Value<string>("Id"));
+    }
+
+    [Fact]
     public void GlobalActionAndMutationsSurviveRebindingForTheSameContext()
     {
         using var engine = new V8Engine().CreateEngine();
@@ -137,7 +208,9 @@ public sealed class V8ScriptParameterBindingTests
             request.Query?.Value<string>("GetValue") == "business"
             && request.Body is JArray body && body[1]!.Value<double>() == 2.25));
         Assert.True(engine.Evaluate("""
+            const legacy = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(V8.Param), 'GetValue');
             Array.isArray(V8.Param.values) &&
+            legacy.value === V8.Param.GetValue && legacy.writable && legacy.configurable && !legacy.enumerable &&
             V8.Param.GetValue('missing') === null &&
             V8.Param.Null === null && V8.Param.Flag === false &&
             V8.Param.Id === '001' && V8.Param.Nested.GetValue === 'business' &&
@@ -215,6 +288,31 @@ public sealed class V8ScriptParameterBindingTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(17, result);
         Assert.True(allocated < 128 * 1024, $"Single-field access allocated {allocated:N0} bytes.");
+    }
+
+    [Fact]
+    public void BulkParameterArraysRemainMutableAndHonorTheEngineCapacity()
+    {
+        var items = new JArray(Enumerable.Range(0, 64).Select(i => new JValue(i)));
+        items[16] = JValue.CreateNull();
+        var context = new V8EngineParam { Param = new JObject { ["items"] = items } };
+        using var engine = new Engine(options => options.Constraints.MaxArraySize = 64);
+        Bind(engine, context);
+        Assert.True(engine.Evaluate("""
+            (() => {
+                const rows = V8.Param.items;
+                if (!Array.isArray(rows) || rows.Count !== 64 || rows[16] !== null) return false;
+                rows.pop();
+                rows[0] = { id: 1 };
+                return rows.Count === 63 && rows[0].id === 1 && rows[62] === 62;
+            })()
+            """).AsBoolean());
+        Assert.Equal(64, items.Count);
+        Assert.Equal(0, items[0]!.Value<int>());
+
+        using var limited = new Engine(options => options.Constraints.MaxArraySize = 63);
+        Bind(limited, context);
+        Assert.Throws<Jint.Runtime.MemoryLimitExceededException>(() => limited.Evaluate("V8.Param.items"));
     }
 
     [Fact]

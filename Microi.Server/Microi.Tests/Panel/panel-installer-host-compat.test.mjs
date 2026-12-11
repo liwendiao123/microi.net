@@ -8,10 +8,15 @@ const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
 const source=readFileSync(join(root,'数据库、案例、文档、资料/install-microi-panel.sh'),'utf8').replaceAll('\r\n','\n');
 const bash=process.platform==='win32'?['D:/Program Files/Git/bin/bash.exe','C:/Program Files/Git/bin/bash.exe'].find(existsSync):'bash';
 assert(bash,'Bash is required');
+const bashTimeoutMs = process.platform === 'win32' ? 60_000 : 20_000;
 const python=process.platform==='win32'?'python':'python3';
 const quote=value=>"'"+value.replaceAll("'","'\\''")+"'";
 const fn=name=>{const value=source.match(new RegExp('^'+name+'\\(\\)\\{[\\s\\S]*?^\\}','m'))?.[0];assert(value,'Missing '+name);return value;};
-const run=script=>spawnSync(bash,['-s'],{input:'set -Eeuo pipefail\nfail(){ echo "$*" >&2; exit 1; }\n'+script,encoding:'utf8',windowsHide:true,timeout:20000});
+const run=script=>{
+ const result=spawnSync(bash,['-s'],{input:'set -Eeuo pipefail\nfail(){ echo "$*" >&2; exit 1; }\n'+script,encoding:'utf8',windowsHide:true,timeout:bashTimeoutMs});
+ assert.ifError(result.error);
+ return result;
+};
 function fixture(action){
  const parent=join(root,'.tmp');mkdirSync(parent,{recursive:true});
  const directory=mkdtempSync(join(parent,'panel-installer-host-compat-'));

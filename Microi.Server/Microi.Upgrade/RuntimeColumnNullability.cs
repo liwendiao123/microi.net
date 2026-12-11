@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Dos.ORM;
@@ -80,7 +81,9 @@ namespace Microi.net
                             " FROM `" + table.Key + "` LIMIT 0").ToScalar();
                         break;
                     }
-                    catch (MySqlException ex) when (ex.Number == 1364)
+                    // 新旧 MySQL 驱动返回同一错误号。其它错误继续向上报告，避免误放行启动门禁。
+                    catch (DbException ex) when (ex is MySqlException { Number: 1364 }
+                        or MySqlConnector.MySqlException { Number: 1364 })
                     {
                         var match = Regex.Match(ex.Message, @"Field '(.+)' doesn't have a default value");
                         var missing = match.Success ? remaining.FirstOrDefault(column =>

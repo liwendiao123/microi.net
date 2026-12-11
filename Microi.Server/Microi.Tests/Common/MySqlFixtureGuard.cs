@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Dos.ORM;
 using MySql.Data.MySqlClient;
 
 namespace Microi.Tests.Common;
@@ -30,6 +31,22 @@ internal static class MySqlFixtureGuard
     {
         // 仅做只读核验；不存在、归属不同、读取失败均在任何 DDL 前终止，绝不改写标记。
         Assert.Equal(expected, readOwner());
+    }
+
+    internal static void VerifyDedicatedFullSettings(string settingsPath, DbSession database)
+    {
+        // 真实登录和上传回归可以借用既有隔离库，写入前验证实际连接及持久归属。
+        Assert.Equal("YES", Environment.GetEnvironmentVariable("MICROI_TEST_ALLOW_WRITES"));
+        var expectedPath = Environment.GetEnvironmentVariable("MICROI_TEST_FULL_ISOLATED_SETTINGS");
+        Assert.True(Path.IsPathFullyQualified(expectedPath ?? string.Empty));
+        Assert.Equal(Path.GetFullPath(expectedPath!), settingsPath, StringComparer.OrdinalIgnoreCase);
+        var schema = Environment.GetEnvironmentVariable("MICROI_TEST_FULL_ISOLATED_DATABASE");
+        Assert.Matches(@"\A(?:ui_full_|microi_test_)[a-z0-9_]+\z", schema ?? string.Empty);
+        Assert.Equal(schema, database.FromSql("SELECT DATABASE()").ToScalar<string>());
+        var owner = Environment.GetEnvironmentVariable("MICROI_TEST_FULL_ISOLATED_OWNER");
+        Assert.Matches(@"\A[A-Za-z0-9][A-Za-z0-9_-]{7,79}\z", owner ?? string.Empty);
+        Assert.Equal(1, database.FromSql("SELECT COUNT(*) FROM _ui_full_owner").ToScalar<int>());
+        VerifyOwner(owner!, () => database.FromSql("SELECT TaskId FROM _ui_full_owner WHERE Id=1").ToScalar<string>());
     }
 
     internal static void VerifyUpgrade(string connectionString, bool allowLegacyXqc = false)

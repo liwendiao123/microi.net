@@ -558,37 +558,25 @@ namespace Microi.net
         /// </summary>
         public static JObject CreateV8Projection(JObject source)
         {
-            var projection = source == null ? new JObject() : (JObject)source.DeepClone();
-            var publicValues = new Dictionary<string, JToken>(StringComparer.OrdinalIgnoreCase);
-            foreach (var field in V8SafePublicInfrastructureFieldSet)
+            var projection = new JObject();
+            if (source != null)
             {
-                if (!IsMissing(projection[field])) publicValues[field] = projection[field].DeepClone();
-            }
-
-            foreach (var property in projection.Properties().ToList())
-            {
-                if (V8AlwaysHiddenFieldSet.Contains(property.Name)
-                    || SharedInfrastructureFieldSet.Contains(property.Name)
-                    || TenantServiceCredentialFieldSet.Contains(property.Name)
-                    || SensitiveProtocolCredentialFieldSet.Contains(property.Name)
-                    || property.Name.StartsWith("Redis", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("Sentinel", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("AliOss", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("MinIO", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("CloudFront", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("SearchEngine", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("Backend", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("AiVideoFlow", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("Ocr", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("Translate", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("Mqtt", StringComparison.OrdinalIgnoreCase)
-                    || property.Name.StartsWith("MQ", StringComparison.OrdinalIgnoreCase))
+                // 先筛字段，再复制可见数据。请求无需分配随后要丢弃的密钥或基础设施配置副本。
+                foreach (var property in source.Properties())
                 {
-                    property.Remove();
+                    if (!IsHiddenFromV8Projection(property.Name))
+                        projection.Add(property.DeepClone());
+                }
+
+                // 特许公开基础设施字段继续按历史名称和顺序投影。
+                foreach (var field in V8SafePublicInfrastructureFieldSet)
+                {
+                    var value = source[field];
+                    if (projection.Property(field) == null && !IsMissing(value))
+                        projection[field] = value.DeepClone();
                 }
             }
 
-            foreach (var pair in publicValues) projection[pair.Key] = pair.Value;
             projection["InfrastructureIsolation"] = new JObject
             {
                 ["Mode"] = "ServerManaged",
@@ -600,6 +588,24 @@ namespace Microi.net
             return projection;
         }
 
+        private static bool IsHiddenFromV8Projection(string name) =>
+            V8AlwaysHiddenFieldSet.Contains(name)
+            || SharedInfrastructureFieldSet.Contains(name)
+            || TenantServiceCredentialFieldSet.Contains(name)
+            || SensitiveProtocolCredentialFieldSet.Contains(name)
+            || name.StartsWith("Redis", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Sentinel", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("AliOss", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("MinIO", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("CloudFront", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("SearchEngine", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Backend", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("AiVideoFlow", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Ocr", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Translate", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("Mqtt", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("MQ", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>
         /// 创建接口引擎和后端 V8 事件可见的完整、独立 SysConfig 快照。
         /// 后端 V8 属于可信执行面，保留 sys_config 的全部字段；当前租户全部启用的
@@ -609,8 +615,7 @@ namespace Microi.net
         public static JObject CreateV8SysConfigProjection(object source, string osClient = null)
         {
             var projection = ToIndependentJObject(source);
-            RemovePropertyIgnoreCase(projection, "PublicSettings");
-            RemovePropertyIgnoreCase(projection, ServerPrivateSettingsProperty);
+            RemoveLegacySettings(projection);
             if (!string.IsNullOrWhiteSpace(osClient))
             {
                 projection[ServerPrivateSettingsProperty] =
@@ -627,8 +632,7 @@ namespace Microi.net
         public static JObject CreatePublicSysConfigProjection(object source, string osClient = null)
         {
             var projection = ToIndependentJObject(source);
-            RemovePropertyIgnoreCase(projection, "PublicSettings");
-            RemovePropertyIgnoreCase(projection, ServerPrivateSettingsProperty);
+            RemoveLegacySettings(projection);
             foreach (var property in projection.Properties().ToList())
             {
                 if (string.Equals(property.Name, "GlobalV8Code", StringComparison.OrdinalIgnoreCase))
@@ -659,13 +663,19 @@ namespace Microi.net
                        StringComparison.OrdinalIgnoreCase);
         }
 
-        private static void RemovePropertyIgnoreCase(JObject target, string propertyName)
+        private static void RemoveLegacySettings(JObject target)
         {
-            if (target == null || string.IsNullOrWhiteSpace(propertyName)) return;
-            foreach (var property in target.Properties().Where(item =>
-                         string.Equals(item.Name, propertyName, StringComparison.OrdinalIgnoreCase)).ToList())
+            // 每次执行 V8 都会创建独立的配置快照。在快照上一次移除旧设置，省去重复扫描和中间集合。
+            for (var member = target.First; member != null;)
             {
-                property.Remove();
+                var next = member.Next;
+                if (member is JProperty property &&
+                    (string.Equals(property.Name, "PublicSettings", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(property.Name, ServerPrivateSettingsProperty, StringComparison.OrdinalIgnoreCase)))
+                {
+                    property.Remove();
+                }
+                member = next;
             }
         }
 

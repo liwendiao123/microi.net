@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -65,6 +66,18 @@ namespace Microi.net
         private const int MaxInlinePreparedScriptKeyLength = 8192;
         private static readonly ConcurrentDictionary<ScriptCacheKey, PreparedV8Script> PreparedScriptCache = new();
         private static readonly ConcurrentQueue<ScriptCacheKey> PreparedScriptCacheOrder = new();
+        private static readonly ConcurrentDictionary<ScriptCacheKey, Lazy<PreparedV8Script>> PendingScriptPreparations = new();
+        private static readonly RecentScriptDigest[] RecentLargeScriptDigests = new RecentScriptDigest[32];
+        private sealed record RecentScriptDigest(WeakReference<string> Source, string Digest);
+        private static readonly Lazy<Options> UnlimitedEngineOptions = new(() =>
+        {
+            // 持久配置允许不限单次 Jint 预算时，这些选项不携带执行状态，可由新引擎共同使用。
+            // 全局对象、Promise、回调与宿主的租户限流仍分别由每次执行创建和管理。
+            var options = new Options();
+            ConfigureEngineInterop(options);
+            options.Constraints.PromiseTimeout = System.Threading.Timeout.InfiniteTimeSpan;
+            return options;
+        });
         private readonly record struct ScriptCacheKey(string Value, bool Executable, bool IsDigest);
         private readonly record struct PreparedV8Script(Prepared<Script> Script, int LineOffset);
         private static readonly Regex AwaitKeywordRegex = new Regex(@"\bawait\b", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -391,31 +404,30 @@ namespace Microi.net
                 createV8EngineParam = new CreateV8EngineParam();
             }
             createV8EngineParam.Normalize();
+            var engine = createV8EngineParam.UnlimitedRuntime
+                ? new Engine(UnlimitedEngineOptions.Value)
+                : CreateBoundedEngine(createV8EngineParam);
+            // 日期函数必须早于系统设置应用和自定义全局 V8，保证旧库安装器也能启动。
+            GlobalFunctionRegistry.InstallBootstrap(engine);
+            return engine;
+        }
+
+        private static Engine CreateBoundedEngine(CreateV8EngineParam parameter)
+        {
             var isNestedExecution = MicroiV8ExecutionScope.IsActive;
-            var engine = new Engine(options =>
+            return new Engine(options =>
             {
-                options.AllowClr();
                 // ExecutionObservation records boundaries; its background publisher refreshes
                 // EventPipe identities. A custom Constraint forces Jint's per-statement path.
-                if (!createV8EngineParam.UnlimitedRuntime)
-                {
-                    options.TimeoutInterval(TimeSpan.FromSeconds(createV8EngineParam.Timeout))
-                           .MaxStatements(createV8EngineParam.MaxStatements)
-                           .LimitRecursion(createV8EngineParam.LimitRecursion);
-                }
+                options.TimeoutInterval(TimeSpan.FromSeconds(parameter.Timeout))
+                       .MaxStatements(parameter.MaxStatements)
+                       .LimitRecursion(parameter.LimitRecursion);
 
                 // Jint 原生内存约束按“当前线程自 Reset 后的累计分配量”计数。
                 // 嵌套接口引擎如果直接复用这一口径，子引擎的所有分配会被每个
                 // 父引擎重复计费。启用隔离后，每个 Engine 使用独立约束；根层
                 // 额外保留较高的调用树总预算，防止通过嵌套绕过整体保护。
-                if (createV8EngineParam.UnlimitedRuntime)
-                {
-                    // This per-engine opt-in is loaded only from trusted persisted
-                    // metadata. The process/container resident-memory guard remains
-                    // active, as do host cancellation, concurrency and call-depth
-                    // protections outside Jint.
-                }
-                else if (createV8EngineParam.ResidentMemoryGuardOnly)
+                if (parameter.ResidentMemoryGuardOnly)
                 {
                     // Only the server-side trusted marketplace-import policy can set
                     // this flag. ProcessMemoryGuardService remains authoritative and
@@ -424,64 +436,46 @@ namespace Microi.net
                     // counter is intentionally omitted because reclaimed per-file
                     // buffers would otherwise be charged forever within the slice.
                 }
-                else if (createV8EngineParam.IsolateNestedApiMemory)
+                else if (parameter.IsolateNestedApiMemory)
                 {
                     options.Constraint(new MicroiV8MemoryConstraint(
-                        checked((long)createV8EngineParam.LimitMemory * 1024L * 1024L)));
+                        checked((long)parameter.LimitMemory * 1024L * 1024L)));
                     if (!isNestedExecution)
                     {
                         options.Constraint(new MicroiV8CallTreeMemoryConstraint(
-                            checked((long)createV8EngineParam.CallTreeLimitMemory * 1024L * 1024L)));
+                            checked((long)parameter.CallTreeLimitMemory * 1024L * 1024L)));
                     }
                 }
                 else
                 {
                     // 必须先提升为 long；2048MB * 1024 * 1024 若按 int 计算会溢出。
-                    options.LimitMemory(checked((long)createV8EngineParam.LimitMemory * 1024L * 1024L));
+                    options.LimitMemory(checked((long)parameter.LimitMemory * 1024L * 1024L));
                 }
 
-                // 2026-05-01 安全加固：注入类型黑名单 TypeResolver，
-                // 阻止 V8 脚本通过 System.IO / System.Diagnostics.Process / System.Reflection
-                // 等危险命名空间访问宿主机能力（防 RCE / 沙箱逃逸）。
-                options.SetTypeResolver(_safeTypeResolver);
-                options.AddObjectConverter(DdlDiagnosticsConverter);
-                // 任务异常转换只接收 Exception。其它 CLR 值沿用引擎原有映射。
-                options.AddObjectConverter(TaskRejectionConverter, typeof(Exception));
-
-                // 2026-05-01 安全加固：禁止 GetType()、Activator、反射相关 API，
-                // 防止用户脚本通过 obj.GetType().Assembly.GetTypes() 绕过黑名单。
-                options.Interop.AllowGetType = false;
-                options.Interop.AllowSystemReflection = false;
-
-                // Jint 4.14 将 CLR 数组默认改为可写的 LiveView，并默认缓存最近的 CLR 包装器。
-                // Microi 历史脚本依赖“数组进入 JS 后是独立快照”的行为，因此显式固定为旧版兼容模式，
-                // 避免脚本意外修改宿主数组，或 Copy 模式下因包装器缓存重复读到旧快照。
-                options.Interop.ArrayConversion = ArrayConversionMode.Copy;
-                options.Interop.CacheRecentObjectWrappers = false;
-
-                // 启用 Task 互操作：允许 C# 的 Task<T>/ValueTask<T> 自动转换为 JS 的 Promise
-                // 这样 await V8.FormEngine.GetFormDataAsync(...) 才能正确等待 C# 异步方法
-                options.ExperimentalFeatures = Jint.ExperimentalFeature.TaskInterop;
-
-                // 设置 Promise 超时时间，与脚本执行超时保持一致
-                // 这样 UnwrapIfPromise() 会使用此配置的超时时间
-                options.Constraints.PromiseTimeout = createV8EngineParam.UnlimitedRuntime
-                    ? System.Threading.Timeout.InfiniteTimeSpan
-                    : TimeSpan.FromSeconds(createV8EngineParam.Timeout);
-
-                // 捕获 CLR 异常并转换为 JS 错误，使 JS 的 try-catch 能捕获 C# 方法抛出的异常
-                // 例如：V8.ApiEngine.Run() 抛出的异常可以在 JS 中被 catch 捕获
-                options.CatchClrExceptions(ex =>
-                {
-                    // 返回 true 表示将此异常转换为 JS 错误（可被 JS catch）
-                    // 返回 false 表示让异常继续冒泡到 C# 层
-                    return true;
-                });
-                options.DecorateClrExceptionErrors(V8ExternalDatabaseDiagnostics.DecorateClrError);
+                ConfigureEngineInterop(options);
+                // 执行和 Promise 等待共享同一配置的时长。
+                options.Constraints.PromiseTimeout = TimeSpan.FromSeconds(parameter.Timeout);
             });
-            // 日期函数必须早于系统设置应用和自定义全局 V8，保证旧库安装器也能启动。
-            GlobalFunctionRegistry.InstallBootstrap(engine);
-            return engine;
+        }
+
+        private static void ConfigureEngineInterop(Options options)
+        {
+            options.AllowClr();
+            // 类型黑名单与反射限制适用于所有执行模式，保护宿主文件、进程及租户边界。
+            options.SetTypeResolver(_safeTypeResolver);
+            options.AddObjectConverter(DdlDiagnosticsConverter);
+            options.AddObjectConverter(TaskRejectionConverter, typeof(Exception));
+            options.Interop.AllowGetType = false;
+            options.Interop.AllowSystemReflection = false;
+
+            // 保持历史 CLR 数组快照语义，避免脚本写回宿主数组或重读到旧包装器。
+            options.Interop.ArrayConversion = ArrayConversionMode.Copy;
+            options.Interop.CacheRecentObjectWrappers = false;
+            options.ExperimentalFeatures = Jint.ExperimentalFeature.TaskInterop;
+
+            // CLR 异常继续转换为 JavaScript 错误，可通过既有 try-catch 处理。
+            options.CatchClrExceptions(_ => true);
+            options.DecorateClrExceptionErrors(V8ExternalDatabaseDiagnostics.DecorateClrError);
         }
         /// <summary>
         /// 归还Engine（实现接口方法）
@@ -576,17 +570,37 @@ namespace Microi.net
 
             // 热路径直接查找短源码。长脚本仍以摘要作为键，限制缓存为键额外保留的文本量。
             var isDigest = code.Length > MaxInlinePreparedScriptKeyLength;
-            var key = new ScriptCacheKey(
-                isDigest ? Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(code.AsSpan()))) : code,
-                executable, isDigest);
+            var key = new ScriptCacheKey(isDigest ? GetLargeScriptDigest(code) : code, executable, isDigest);
             if (PreparedScriptCache.TryGetValue(key, out var cached))
             {
                 return cached;
             }
 
-            // 只缓存 Prepared AST 和行偏移。顶层 await 后续直接命中，
-            // 全局同步脚本使用独立键，保留它原有的解析规则。
-            var prepared = PrepareScript(code, executable);
+            // 冷启动或脚本保存后的同一批请求只解析一次。每个请求仍使用自己的 Engine。
+            var pending = PendingScriptPreparations.GetOrAdd(key, static (scriptKey, source) =>
+                new Lazy<PreparedV8Script>(() => PrepareAndCacheScript(scriptKey, source.Code, source.CacheSize)),
+                (Code: code, CacheSize: cacheSize));
+            try
+            {
+                return pending.Value;
+            }
+            finally
+            {
+                // 无效脚本保持原有的语法错误，失败的解析不会留在缓存中。
+                PendingScriptPreparations.TryRemove(new KeyValuePair<ScriptCacheKey, Lazy<PreparedV8Script>>(key, pending));
+            }
+        }
+
+        private static PreparedV8Script PrepareAndCacheScript(ScriptCacheKey key, string code, int cacheSize)
+        {
+            // 另一个请求可能在本次未命中到登记解析之间已经填充了缓存。
+            if (PreparedScriptCache.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            // 只缓存 Prepared AST 和行偏移。全局同步脚本使用独立键，保留原有的解析规则。
+            var prepared = PrepareScript(code, key.Executable);
             if (!PreparedScriptCache.TryAdd(key, prepared))
             {
                 return prepared;
@@ -599,6 +613,20 @@ namespace Microi.net
                 PreparedScriptCache.TryRemove(oldest, out _);
             }
             return prepared;
+        }
+
+        private static string GetLargeScriptDigest(string code)
+        {
+            // 元数据快照可能重复持有同一个不可变脚本文本。仅在引用完全一致时复用原摘要；
+            // 固定数量的弱引用不延长源码或 AST 的生命周期，位置冲突只会触发重新计算。
+            var slot = (int)((uint)RuntimeHelpers.GetHashCode(code) % (uint)RecentLargeScriptDigests.Length);
+            var recent = Volatile.Read(ref RecentLargeScriptDigests[slot]);
+            if (recent != null && recent.Source.TryGetTarget(out var source) && ReferenceEquals(source, code))
+                return recent.Digest;
+
+            var digest = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(code.AsSpan())));
+            Volatile.Write(ref RecentLargeScriptDigests[slot], new RecentScriptDigest(new WeakReference<string>(code), digest));
+            return digest;
         }
 
         internal static Prepared<Script> PrepareExecutableScript(string code)

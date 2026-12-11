@@ -126,6 +126,28 @@ public class SqlParameterAllocationTests
     }
 
     [Theory]
+    [InlineData("DELETE FROM T WHERE Id = @id", "DELETE FROM T WHERE Id = ?id")]
+    [InlineData("UPDATE T SET Stamp = 2 WHERE Id = :id", "UPDATE T SET Stamp = 2 WHERE Id = ?id")]
+    [InlineData("INSERT INTO T (Id) VALUES (@id)", "INSERT INTO T (Id) VALUES (?id)")]
+    [InlineData("SELECT datepart(year, Stamp), datepart(month, Stamp), datepart(day, Stamp) FROM T WHERE Id IN (@id)",
+        "SELECT year( Stamp), month( Stamp), day( Stamp) FROM T WHERE Id IN (?id)")]
+    [InlineData("SELECT coalesce(datalen(Name), 0), CHARINDEX('a', Name) FROM T WHERE Id = @id",
+        "SELECT coalesce(datalength(Name), 0), instr( Name,'a') FROM T WHERE Id = ?id")]
+    [InlineData("SELECT len(Name), getdate(), charindex('a', Name) FROM T WHERE Id = @id",
+        "SELECT length(Name), now(), instr( Name,'a') FROM T WHERE Id = ?id")]
+    public void PrepareMySqlCommand_PreservesParametersAndLegacyFunctions(string sql, string expected)
+    {
+        using var command = new MySqlConnector.MySqlCommand(sql);
+        command.Parameters.Add(new MySqlConnector.MySqlParameter("?id", 7));
+        var provider = new Dos.ORM.MySql.MySqlProvider("Server=localhost;Database=unused;");
+
+        provider.PrepareCommand(command);
+
+        Assert.Equal(expected, command.CommandText);
+        Assert.Equal(7, command.Parameters[0].Value);
+    }
+
+    [Theory]
     [InlineData("@order.Id", "?order_Id", ":order_Id")]
     [InlineData(":id", "?id", ":id")]
     [InlineData("?id", "?id", ":id")]

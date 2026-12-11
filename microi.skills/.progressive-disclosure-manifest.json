@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-09T19:12:55.035Z",
+  "generatedAt": "2026-12-10T08:43:07.248Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,8 +766,8 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "cea52f8ad5637455680c8021819a331b3b1f6af3c28e822ad44b629d61ec6a9a",
-      "originalLines": 753,
+      "originalSha256": "8c12852b143b0042a7b02e9fe2afc2dc38515bcb48300b6c7c483ce43cf935aa",
+      "originalLines": 755,
       "prefixSha256": "d3ce6670723ab2f8385fbc72019a06d1bc97a7ea27a38b4090254c007be2eea9",
       "prefixBytes": 10655,
       "entryLines": 140,
@@ -824,8 +824,8 @@
           "id": "microi-system-delivery-006",
           "ordinal": 4,
           "destination": "microi-system-delivery/references/progressive-02-自动化测试必须覆盖的坑.md",
-          "sha256": "82d2e2b812928047e458f5e8e781434b95a4a20914d2e080b74a88d0e4a47aa6",
-          "lines": 163,
+          "sha256": "7112ac0da945712f663242781590503fc6ffc2bd7ef61c991a108d4671078aae",
+          "lines": 165,
           "heading": "自动化测试必须覆盖的坑"
         },
         {
@@ -3267,18 +3267,18 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "bce26487b37ce5f1bfb9fb44e2591dcad90245b745bd0b84bdd962c5283a9da3",
-      "originalLines": 811,
+      "originalSha256": "2c9d4ccbdaba379853d35f7cfee919d7e714d0fd021f7590f7ac98da993da9fa",
+      "originalLines": 812,
       "prefixSha256": "9e8bbfb7d072c9db2ee6aa7ad5ec7a058f4d86ddffa88c769e776c1ee71eb331",
       "prefixBytes": 32580,
-      "entryLines": 248,
+      "entryLines": 249,
       "chunks": [
         {
           "id": "workspace-conventions-000",
           "ordinal": 0,
           "destination": "workspace-conventions/SKILL.md",
-          "sha256": "49b3a74702ad8cb84c89766e257c906897908252916eedf3a14ab859405674b7",
-          "lines": 62,
+          "sha256": "af41719b59cfb94f08daac44d5bbb6108c377ea1446cf4c4ff29c5dcd8c2f4e2",
+          "lines": 63,
           "heading": "任务启动前 Skill 读取规则（强制）"
         },
         {

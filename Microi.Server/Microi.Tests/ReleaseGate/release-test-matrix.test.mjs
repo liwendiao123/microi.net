@@ -179,13 +179,14 @@ test('常规桌面足以验收，显式4K选择冻结并要求额外用例',()=>
  assert.throws(()=>createMatrixPlan(matrix(),{...environment(),MICROI_TEST_BROWSER_4K:'maybe'}),/4K/u);
 });
 
-test('常规矩阵只执行当前Mongo和MySQL，SQLServer不适用且不是跳过例外',()=>{
- const plan=frozen();assert.equal(plan.fullFilter,'Category=FullStack&DatabaseProvider!=SqlServer');assert.equal(plan.dependencies.sqlServer.status,'NotApplicable');
+test('常规矩阵根据所选实际提供商确定测试范围',()=>{
+ const plan=frozen();assert.equal(plan.fullFilter,'Category=FullStack&DatabaseProvider!=SqlServer&Provider!=OceanBase');assert.equal(plan.dependencies.sqlServer.status,'NotApplicable');
+ assert.equal(plan.dependencies.oceanBase.status,'NotApplicable');
  const result=validateMatrixResults(plan,outcomes(),storage());assert.equal(result.accepted,true);assert.equal(result.fullPassed,9);assert.equal(result.dependencies.mongo.version,'5.0.5');assert.equal(result.dependencies.sqlServer.status,'NotApplicable');
 });
 test('专项SQLServer需明确选择，不能从残留连接偷偷加入矩阵',()=>{
  const input=matrix(),env=environment();env.MICROI_UPGRADE_SQLSERVER_TEST_CONN='private connection';assert.throws(()=>createMatrixPlan(input,env),/未选择/u);
- input.dependencies.sqlServer={version:'16.0.4210.1',explicitlyRequested:true};const plan=createMatrixPlan(input,env);assert.equal(plan.fullFilter,'Category=FullStack');assert.throws(()=>validateMatrixResults({...plan,sourceHead:'a'.repeat(40)},outcomes(),storage()),/SQL Server.*零用例/u);
+ input.dependencies.sqlServer={version:'16.0.4210.1',explicitlyRequested:true};const plan=createMatrixPlan(input,env);assert.equal(plan.fullFilter,'Category=FullStack&Provider!=OceanBase');assert.throws(()=>validateMatrixResults({...plan,sourceHead:'a'.repeat(40)},outcomes(),storage()),/SQL Server.*零用例/u);
 });
 test('已选 SQL Server 须核对实际版本并执行兼容性行为',()=>{
  const input=matrix();input.dependencies.sqlServer={version:'16.0.4210.1',explicitlyRequested:true};
@@ -200,6 +201,31 @@ test('已选 SQL Server 须核对实际版本并执行兼容性行为',()=>{
  assert.throws(()=>validateMatrixResults(plan,result,storage()),/SQL Server.*兼容性行为/u);
  result.full=suite([...fullNames,versionCase,writeCase,startupCase]);
  assert.deepEqual(validateMatrixResults(plan,result,storage()).dependencies.sqlServer,{version:'16.0.4210.1',explicitlyRequested:true,status:'Passed',cases:3});
+});
+test('OceanBase 只能显式选择，所选 C# 实库行为必须完整留证',()=>{
+ const input=matrix();
+ const env={...environment(),MICROI_OCEANBASE_CONNECTION_FILE:'owned-connection.json',MICROI_OCEANBASE_SEED_SQL:'owned-schema.sql',MICROI_TEST_OCEANBASE_VERSION:'4.3.5.1'};
+ assert.throws(()=>createMatrixPlan(input,env),/未选择 OceanBase/u);
+ input.dependencies.oceanBase={version:'4.3.5.1',explicitlyRequested:true};
+ const plan={...createMatrixPlan(input,env),sourceHead:'a'.repeat(40)};
+ assert.equal(plan.fullFilter,'Category=FullStack&DatabaseProvider!=SqlServer');
+ assert.ok(plan.requiredEnvironment.includes('MICROI_OCEANBASE_CONNECTION_FILE'));
+ assert.ok(plan.requiredEnvironment.includes('MICROI_OCEANBASE_SEED_SQL'));
+ assert.throws(()=>createMatrixPlan(input,{...env,MICROI_TEST_OCEANBASE_VERSION:'4.3.5.2'}),/OceanBase.*版本/u);
+ const cases=[
+  'OceanBaseProviderIntegrationTests.OrmDdlTypedCrudTransactionsBulkUpsertAndPaging_UseRealOceanBase',
+  'OceanBaseProviderIntegrationTests.CompleteOfficialSaasEmptyDatabase_RestoresEveryTableColumnIndexAndRow',
+  'OceanBaseProviderIntegrationTests.EveryRestoredColumnValue_MatchesTheCanonicalSourceDigest',
+  'OceanBaseTextRoundtripTests.PostStartupTypedOrm_DdlCrudTransactionsBulkUpsertAndPaging',
+  'OceanBaseTextRoundtripTests.PooledReset_MixedAsyncAndSyncConnections_PreserveAuthenticationAndText',
+  'OceanBaseTextRoundtripTests.ParameterizedManagedSource_RoundtripsThroughRealProvider',
+ ].map(name=>'Microi.Tests.Common.'+name);
+ const result=outcomes();
+ result.full=suite([...fullNames,...cases.slice(1)]);
+ assert.throws(()=>validateMatrixResults(plan,result,storage()),/OceanBase.*没有全部执行/u);
+ result.full=suite([...fullNames,...cases]);
+ assert.throws(()=>validateMatrixResults(frozen(),result,storage()),/未选择 OceanBase/u);
+ assert.equal(validateMatrixResults(plan,result,storage()).dependencies.oceanBase.cases,6);
 });
 test('缺少真实版本、远端夹具、官方业务租户、串号或重复双节点一律拒绝',()=>{
  for(const mutate of [m=>{delete m.dependencies.mongo.version},m=>{m.fixture.osClient='demo'},m=>{m.fixture.peerApiBase=m.fixture.apiBase},m=>{m.fixture.apiBase='https://api.example.com/'},m=>{m.dependencies.sqlServer={version:'16.0.1'}}]){const m=matrix();mutate(m);assert.throws(()=>createMatrixPlan(m,environment()));}

@@ -23,7 +23,9 @@ using System.Reflection.Emit;
 using System.Text;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Dynamic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Web;
 using System.Data;
 using System.Data.Common;
@@ -731,23 +733,73 @@ namespace Dos.ORM
 
             if (!(typeMap.ContainsKey(type) || type.FullName == LinqBinary))
             {
-                // 构建缓存key：类型 + 列名列表
                 int actualLength = length == -1 ? reader.FieldCount - startBound : length;
-                var sb = new StringBuilder(type.FullName);
-                for (int i = startBound; i < startBound + actualLength; i++)
-                {
-                    sb.Append('|').Append(reader.GetName(i));
-                }
-                var cacheKey = sb.ToString();
+                if (actualLength <= 0)
+                    return GetTypeDeserializer(type, reader, startBound, length, returnNullIfFirstMissing);
+                int slot = (int)((uint)RuntimeHelpers.GetHashCode(type) % (uint)_recentDeserializers.Length);
+                var recent = Volatile.Read(ref _recentDeserializers[slot]);
+                if (recent != null && recent.Matches(type, reader, startBound, actualLength, returnNullIfFirstMissing))
+                    return recent.Mapper;
 
-                return _deserializerCache.GetOrAdd(cacheKey,
-                    _ => GetTypeDeserializer(type, reader, startBound, length, returnNullIfFirstMissing));
+                // 返回 NULL 的策略和起始列是映射的一部分；相同别名列表也可能从不同的列范围读取。
+                // 用类型身份和带长度的列名序列区分不同程序集的同名实体及包含分隔符的别名。
+                var names = actualLength <= 32 ? new string[actualLength] : null;
+                var schema = new StringBuilder();
+                for (int i = 0; i < actualLength; i++)
+                {
+                    var name = reader.GetName(startBound + i);
+                    schema.Append(name?.Length ?? -1).Append(':').Append(name);
+                    if (names != null) names[i] = name;
+                }
+                var key = (type, startBound, returnNullIfFirstMissing, schema.ToString());
+                if (!_deserializerCache.TryGetValue(key, out var mapper))
+                {
+                    mapper = _deserializerCache.GetOrAdd(key,
+                        _ => GetTypeDeserializer(type, reader, startBound, length, returnNullIfFirstMissing));
+                }
+                if (names != null)
+                    Volatile.Write(ref _recentDeserializers[slot],
+                        new RecentDeserializer(type, startBound, returnNullIfFirstMissing, names, mapper));
+                return mapper;
             }
             return GetStructDeserializer(type, startBound);
         }
 
-        private static readonly ConcurrentDictionary<string, Func<IDataReader, object>> _deserializerCache
-            = new ConcurrentDictionary<string, Func<IDataReader, object>>();/// <summary>
+        private static readonly ConcurrentDictionary<(Type, int, bool, string), Func<IDataReader, object>> _deserializerCache
+            = new ConcurrentDictionary<(Type, int, bool, string), Func<IDataReader, object>>();
+
+        private static readonly RecentDeserializer[] _recentDeserializers = new RecentDeserializer[64];
+
+        private sealed class RecentDeserializer
+        {
+            private readonly Type _type;
+            private readonly int _startBound;
+            private readonly bool _returnNull;
+            private readonly string[] _names;
+
+            internal RecentDeserializer(Type type, int startBound, bool returnNull, string[] names, Func<IDataReader, object> mapper)
+            {
+                _type = type;
+                _startBound = startBound;
+                _returnNull = returnNull;
+                _names = names;
+                Mapper = mapper;
+            }
+
+            internal Func<IDataReader, object> Mapper { get; }
+
+            internal bool Matches(Type type, IDataReader reader, int startBound, int length, bool returnNull)
+            {
+                if (type != _type || startBound != _startBound || returnNull != _returnNull || length != _names.Length)
+                    return false;
+                for (int i = 0; i < _names.Length; i++)
+                    if (!string.Equals(_names[i], reader.GetName(startBound + i), StringComparison.Ordinal))
+                        return false;
+                return true;
+            }
+        }
+
+        /// <summary>
          /// 
          /// </summary>
          /// <param name="type"></param>
@@ -1363,15 +1415,13 @@ namespace Dos.ORM
         /// <returns></returns>
         public static IEnumerable<T> ReaderToEnumerable<T>(IDataReader reader)
         {
-            var info = new CacheInfo
-            {
-                Deserializer = GetDeserializer(typeof(T), reader, 0, -1, false)
-            };
+            var deserializer = GetDeserializer(typeof(T), reader, 0, -1, false);
             //如果char36存的是空字符串，这里Read会报错：
             while (reader.Read())
             {
-                dynamic next = info.Deserializer(reader);
-                yield return (T)next;
+                var next = deserializer(reader);
+                // 普通实体通常已是目标类型；提供商标量及自带动态转换的对象沿用旧行为。
+                yield return next is T row && !(next is IDynamicMetaObjectProvider) ? row : (T)(dynamic)next;
             }
         }
 
@@ -1384,8 +1434,8 @@ namespace Dos.ORM
             var list = new List<T>();
             while (await reader.ReadAsync().ConfigureAwait(false))
             {
-                dynamic next = deserializer(reader);
-                list.Add((T)next);
+                var next = deserializer(reader);
+                list.Add(next is T row && !(next is IDynamicMetaObjectProvider) ? row : (T)(dynamic)next);
             }
             return list;
         }

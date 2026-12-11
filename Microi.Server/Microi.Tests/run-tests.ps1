@@ -63,7 +63,7 @@ if (-not [string]::IsNullOrWhiteSpace($SqlServerExemptionReceipt) -or -not [stri
     throw 'SQL Server skip exemptions are retired. Full requires a frozen dependency matrix with selected providers and zero skips.'
 }
 
-if ($Mode -eq 'PlatformRelease' -and ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') -and
+if ($Mode -in @('PlatformRelease', 'Full') -and ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') -and
     (Test-Path -LiteralPath (Join-Path $serverRoot 'Microi.AI/Microi.AI.Tests/RealFfmpegFixture.cs'))) {
     # 发布工作树可建在其它盘。沿实际 Git 主工作树复用编解码器，在长时间编译前检查真实依赖。
     if ([string]::IsNullOrWhiteSpace($env:MICROI_TEST_FFMPEG_EXECUTABLE)) {
@@ -76,7 +76,7 @@ if ($Mode -eq 'PlatformRelease' -and ($IsWindows -or $PSVersionTable.PSEdition -
     }
     $ffmpeg = $env:MICROI_TEST_FFMPEG_EXECUTABLE
     if (-not [IO.Path]::IsPathRooted($ffmpeg) -or -not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)) {
-        throw 'PlatformRelease requires the real FFmpeg test executable at an absolute path. See the deployment Skill.'
+        throw "$Mode requires the real FFmpeg test executable at an absolute path. See the deployment Skill."
     }
     & $ffmpeg -version | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'The real FFmpeg test executable did not report its version.' }
@@ -168,6 +168,19 @@ if ($Mode -eq "Full" -or $AllPlatformTests) {
     # 新 HTTP 门禁仅支持已经具备最终 DLL/进程/凭据身份核验的 staged runtime。
     # 预检在所有构建/数据库写入前失败，不把缺夹具变成 Skip。
     if ($Mode -eq 'Full') {
+        # 这三组用例只有收到真实夹具设置才会执行。先检查路径，避免跑完构建后才发现跳过。
+        foreach ($variable in @(
+            'MICROI_EXCLUSIVE_POOL_TEST_SETTINGS',
+            'MICROI_FIRST_PASSWORD_LIVE_SETTINGS',
+            'MICROI_PRIVATE_UPLOAD_LIVE_SETTINGS'
+        )) {
+            $settingsPath = [Environment]::GetEnvironmentVariable($variable)
+            if ([string]::IsNullOrWhiteSpace($settingsPath) -or
+                -not [IO.Path]::IsPathRooted($settingsPath) -or
+                -not (Test-Path -LiteralPath $settingsPath -PathType Leaf)) {
+                throw "Full physical dependency tests require $variable to point to an existing absolute settings file."
+            }
+        }
         $admissionTool = Join-Path $testRoot 'ReleaseGate/fixtures/admission/runtime.mjs'
         node $admissionTool preflight $ResultsDirectory
         if ($LASTEXITCODE -ne 0) { throw 'Full admission fixture preflight failed. See Microi.Tests/README.md: Admission fixture.' }
@@ -196,6 +209,21 @@ if ($Mode -eq "Full" -or $AllPlatformTests) {
     }
     if ([Environment]::GetEnvironmentVariable("MICROI_TEST_ALLOW_WRITES") -ne "YES") {
         throw "Full release gate writes and cleans test rows. Set MICROI_TEST_ALLOW_WRITES=YES only for an isolated test tenant/table."
+    }
+    if ($Mode -eq 'Full') {
+        # 视频 Full 用例会分别启动解码器和探测器。提前核验实际入口，避免到编译后才发现只配了 FFmpeg。
+        if ([string]::IsNullOrWhiteSpace($env:MICROI_TEST_FFMPEG_PATH)) {
+            $env:MICROI_TEST_FFMPEG_PATH = $env:MICROI_TEST_FFMPEG
+        }
+        foreach ($variable in @('MICROI_TEST_FFMPEG_PATH', 'MICROI_TEST_FFPROBE_PATH')) {
+            $toolPath = [Environment]::GetEnvironmentVariable($variable)
+            if ([string]::IsNullOrWhiteSpace($toolPath) -or -not [IO.Path]::IsPathRooted($toolPath) -or
+                -not (Test-Path -LiteralPath $toolPath -PathType Leaf)) {
+                throw "Full video regression requires $variable to point to a real executable at an absolute path."
+            }
+            & $toolPath -version | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "The executable selected by $variable did not report its version." }
+        }
     }
 }
 
@@ -509,6 +537,42 @@ if ($Mode -eq "Full") {
     dotnet restore $solution --disable-parallel --force-evaluate -m:1 -nr:false -p:BuildInParallel=false -v:minimal
     if ($LASTEXITCODE -ne 0) { throw "Solution restore failed with exit code $LASTEXITCODE." }
 
+    Write-Host "Auditing NuGet vulnerabilities before the Full runtime build..."
+    $vulnerabilityJson = dotnet list $solution package `
+        --vulnerable `
+        --include-transitive `
+        --format json `
+        --no-restore
+    if ($LASTEXITCODE -ne 0) { throw "NuGet vulnerability audit failed with exit code $LASTEXITCODE." }
+    $vulnerabilityJson | Set-Content -LiteralPath (Join-Path $ResultsDirectory 'nuget-vulnerability-audit.json') -Encoding utf8
+    $vulnerabilityReport = $vulnerabilityJson | ConvertFrom-Json
+    $vulnerabilities = @(
+        foreach ($auditProject in $vulnerabilityReport.projects) {
+            foreach ($framework in $auditProject.frameworks) {
+                foreach ($kind in @("topLevelPackages", "transitivePackages")) {
+                    foreach ($package in $framework.$kind) {
+                        foreach ($vulnerability in @($package.vulnerabilities)) {
+                            if ($null -ne $vulnerability) {
+                                [pscustomobject]@{
+                                    Project = $auditProject.path
+                                    Package = $package.id
+                                    Version = $package.resolvedVersion
+                                    Severity = $vulnerability.severity
+                                    Advisory = $vulnerability.advisoryUrl
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    )
+    if ($vulnerabilities.Count -gt 0) {
+        $vulnerabilities | Format-Table -AutoSize | Out-Host
+        throw "NuGet vulnerability gate found $($vulnerabilities.Count) finding(s)."
+    }
+    Write-Host "NuGet vulnerability gate passed: 0 findings."
+
     # 与一键发布使用同一 Release 重建图，覆盖方案外引用的 Clean/Build 顺序；
     # 保留父配置，不能靠预备 Release 文件或回退 Debug 掩盖引用产物缺失。
     dotnet build $solution `
@@ -616,41 +680,6 @@ if ($Mode -eq "Full") {
             throw 'Search selection label browser release gate requires all selected desktop cases without failures or skips.'
         }
     } finally { Pop-Location }
-
-    Write-Host "Auditing vulnerable and deprecated NuGet dependencies..."
-    $vulnerabilityJson = dotnet list $solution package `
-        --vulnerable `
-        --include-transitive `
-        --format json `
-        --no-restore
-    if ($LASTEXITCODE -ne 0) { throw "NuGet vulnerability audit failed with exit code $LASTEXITCODE." }
-    $vulnerabilityReport = $vulnerabilityJson | ConvertFrom-Json
-    $vulnerabilities = @(
-        foreach ($auditProject in $vulnerabilityReport.projects) {
-            foreach ($framework in $auditProject.frameworks) {
-                foreach ($kind in @("topLevelPackages", "transitivePackages")) {
-                    foreach ($package in $framework.$kind) {
-                        foreach ($vulnerability in @($package.vulnerabilities)) {
-                            if ($null -ne $vulnerability) {
-                                [pscustomobject]@{
-                                    Project = $auditProject.path
-                                    Package = $package.id
-                                    Version = $package.resolvedVersion
-                                    Severity = $vulnerability.severity
-                                    Advisory = $vulnerability.advisoryUrl
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    )
-    if ($vulnerabilities.Count -gt 0) {
-        $vulnerabilities | Format-Table -AutoSize | Out-Host
-        throw "NuGet vulnerability gate found $($vulnerabilities.Count) finding(s)."
-    }
-    Write-Host "NuGet vulnerability gate passed: 0 findings."
 
     # Deprecated packages are reported separately because maintained third-party
     # SDKs may still carry legacy compatibility dependencies. They remain visible

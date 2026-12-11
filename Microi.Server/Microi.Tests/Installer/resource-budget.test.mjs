@@ -10,11 +10,14 @@ const installer = resolve(root, '数据库、案例、文档、资料/install-mi
 const bash = process.platform === 'win32'
   ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(existsSync) : 'bash';
 assert(bash);
+const bashTimeoutMs = process.platform === 'win32' ? 60_000 : 10_000;
 function plan(memory, extra = {}) {
   const run = spawnSync(bash, [installer.replaceAll('\\', '/')], {cwd: root, encoding: 'utf8',
-    windowsHide: true, timeout: 10000, env: {...process.env,
+    windowsHide: true, timeout: bashTimeoutMs, env: {...process.env,
       MICROI_INSTALL_RESOURCE_PLAN_ONLY: '1', MICROI_HOST_MEMORY_MB_OVERRIDE: String(memory),
       MICROI_HOST_LOGICAL_CPUS_OVERRIDE: '4', ...extra}});
+  // 子进程超时不是安装器按预期拒绝。先保留进程错误，再核对资源计划与退出码。
+  assert.ifError(run.error);
   const values = Object.fromEntries(run.stdout.trim().split(/\r?\n/).map(line => line.split('=')));
   return {run, values, number: key => Number(values[key])};
 }
@@ -69,7 +72,7 @@ test('resource audit exposes legacy and co-located containers and missing host s
   const source = readFileSync(installer, 'utf8').replaceAll('\r\n', '\n');
   const audit = source.match(/^audit_existing_resource_limits\(\) \{[\s\S]*?^\}/m)?.[0];
   assert(audit);
-  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
     input: [
       `awk() { command awk "$1" <<'MEMINFO'
 MemTotal:       31922832 kB
@@ -104,7 +107,7 @@ test('resource audit reports the live cgroup v2 leaf and its shared ancestor lim
   const audit = source.match(/^audit_existing_resource_limits\(\) \{[\s\S]*?^\}/m)?.[0];
   assert(diagnostic, 'resource audit must inspect actual cgroup ancestry');
   assert(audit);
-  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
     input: [
       `docker() {
   case "$1:$2" in
@@ -156,7 +159,7 @@ test('real Compose templates expand every core and model leaf cap and contain no
     .map(match => match[1]).filter(value => /mem_limit:/.test(value));
   assert.equal(templates.length, 10, 'four databases, Redis, MongoDB, MinIO, OCR, translate and combined API/Web');
   const p = plan(16384);
-  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+  const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
     env: {...process.env, ...p.values, MICROI_DOCKER_CGROUP_PARENT: 'microi.slice'},
     input: templates.map(value => `cat <<EOF\n${value}\nEOF`).join('\n')});
   assert.equal(run.status, 0, run.stderr);
@@ -172,7 +175,7 @@ test('actual verification rejects unlimited/mismatched leaves and accepts the de
   const verify = source.match(/^verify_container_shared_resource_pool\(\) \{[\s\S]*?^\}/m)?.[0];
   assert(verify);
   for (const [memory, swap, success] of [[0, 0, false], [1073741824, 2147483648, false], [1073741824, 1073741824, true]]) {
-    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
       input: [`MICROI_API_MEMORY_LIMIT_MB=1024`, `MICROI_DOCKER_CGROUP_PARENT=microi.slice`,
         `docker() { echo 'microi.slice|${memory}|${swap}'; }`, verify,
         'verify_container_shared_resource_pool microi-install-api'].join('\n')});

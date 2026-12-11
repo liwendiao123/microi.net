@@ -2325,26 +2325,14 @@ namespace Dos.ORM
         /// <summary>
         /// 异步执行 ExecuteNonQuery
         /// </summary>
-        public async Task<int> ExecuteNonQueryAsync(DbCommand cmd)
-        {
-            if (null == cmd) return 0;
-            using (cmd)
-            {
-                return await db.ExecuteNonQueryAsync(cmd).ConfigureAwait(false);
-            }
-        }
+        public Task<int> ExecuteNonQueryAsync(DbCommand cmd) =>
+            cmd == null ? Task.FromResult(0) : db.ExecuteNonQueryAsync(cmd, disposeCommand: true);
 
         /// <summary>
         /// 异步执行 ExecuteNonQuery（事务）
         /// </summary>
-        public async Task<int> ExecuteNonQueryAsync(DbCommand cmd, DbTransaction tran)
-        {
-            if (null == cmd) return 0;
-            using (cmd)
-            {
-                return await db.ExecuteNonQueryAsync(cmd, tran).ConfigureAwait(false);
-            }
-        }
+        public Task<int> ExecuteNonQueryAsync(DbCommand cmd, DbTransaction tran) =>
+            cmd == null ? Task.FromResult(0) : db.ExecuteNonQueryAsync(cmd, tran, disposeCommand: true);
 
         /// <summary>
         /// 异步执行 ExecuteScalar

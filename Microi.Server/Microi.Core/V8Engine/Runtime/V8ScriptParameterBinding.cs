@@ -84,17 +84,18 @@ namespace Microi.net
 
                 void AppendItems(JArray items, JsArray array)
                 {
+                    var index = 0u;
                     foreach (var item in items)
                     {
                         if (item is JArray child)
                         {
                             var nested = AllocateArray(child);
-                            array.Push(nested);
+                            array[index++] = nested;
                             (pending ??= new Stack<(JArray, JsArray)>()).Push((child, nested));
                         }
                         else
                         {
-                            array.Push(ToValue(item));
+                            array[index++] = ToValue(item);
                         }
                     }
                 }
@@ -102,7 +103,9 @@ namespace Microi.net
 
             private JsArray AllocateArray(JArray source)
             {
-                var result = new JsArray(_engine, (uint)source.Count);
+                // 数组长度已知，先让 Jint 按原容量限制检查，再填槽位，避免每项都重设 length。
+                var length = (uint)source.Count;
+                var result = new JsArray(_engine, length, length);
                 _arrayCount ??= CreateCountProperty(_engine, array => array.Get("length", array));
                 result.FastSetProperty("Count", new GetSetPropertyDescriptor(_arrayCount.Get, _arrayCount.Set,
                     enumerable: false, configurable: true));

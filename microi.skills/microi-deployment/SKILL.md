@@ -110,6 +110,12 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 复用已有 Windows 发行工作树时，在整套回归前检查 `microi.doc/node_modules` 的目录联接目标和 `.modules.yaml` 的 `virtualStoreDir`。pnpm 若提示清空共享依赖，停止本轮安装，核对联接和主目录后仅移开工作树的联接。按官网锁定的 pnpm 版本在工作树实体目录执行 `install --offline --frozen-lockfile`，本机 store 缺包时再按同一锁文件联网安装。回读主目录清单及新虚拟存储路径后继续原会话。
 
+只发 API/PC 镜像时，`PlatformRelease` 也会执行官网培训搜索和快捷键测试。提交候选后、启动 C# 全套编译前，在候选 `microi.doc` 解析 `typescript`，并运行 `Microi.Server/Microi.Tests/Common/training-navigation.test.mjs`。复用已有只读依赖时先比对 `microi.doc/package.json` 和 `pnpm-lock.yaml` 的摘要。补齐依赖后复跑原失败用例，再用同版和原累计起点执行发布门禁。
+
+Windows 发布机上的安装器或面板用例返回 `spawnSync … ETIMEDOUT`、子进程状态为空时，保留原始 TAP，并单独复跑相同 Bash 夹具。确认只是宿主调度超时后，测试进程可使用 Windows 专属的有界等待时间。保留安装器资源上限和全部功能断言，检查子进程错误后再解释退出码和配置输出。
+
+回归结束后，在停止开发服务或启动编译前复核同批任务的就绪状态及合入证明。测试期间被替换的候选保留原始回执。续发前以 API 和 PC 发布锁记录的实际持有者确认旧发布已退出，测试子进程先退出时仍由原发布持锁。
+
 为隔离候选准备依赖时，从 `platform-service-release.json` 读取内置微服务 `SourceRoot`，按其锁文件在实际候选目录完成 `npm ci --offline`，缺少缓存时按同一锁文件安装。前移验证 PC 能导入 `@babel/parser`、Vite 和 Vue，内置微服务能导入 Vue、`@vue/compiler-sfc`、`js-sha256` 和 `tldts`，并执行其 `platform-service-source.test.mjs`。已有自有依赖复制进程时先核对退出码和安装清单，再做导入验证。目录已出现或清单哈希一致时仍可能有包尚未复制完成。优先按锁文件在候选目录复用包管理器缓存，避免跨盘复制整个 PC 依赖树。
 
 控件目录预检从候选的 `microi.mcp` 加载 TypeScript。隔离候选准备完依赖后，先在候选根执行 `node microi.mcp/scripts/generate-form-component-catalog.mjs --check`。遇到 `ERR_MODULE_NOT_FOUND` 先恢复该项目锁定的依赖，再检查生成清单与当前源码的指纹。
@@ -117,6 +123,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 隔离候选使用 `MICROI_UPGRADE_RESOURCE_MCP_CONFIG` 指向主工作区已授权的 MCP 配置，必要时通过 `MICROI_UPGRADE_RESOURCE_MCP_NAME` 唯一选择官方 iTdos 连接。启动前用 `findItDosMcpServer` 校验租户、官方 API 和实际启动入口。配置与认证留在主工作区。若失败发生在正式会话创建前，使用原起点和版本重新启动。已有会话时按原 JSON 续发。
 
 完整发行会在整套编译前运行 `mcp-library-boundary.test.mjs` 和 `home-header.test.mjs`。隔离工作树缺少 `Microi.Anderson.sln` 时，从同一主工作区核对并取用实际内部解决方案，保留公开根仓隔离。为 `microi.uniapp` 验证安装清单及 Vue 导入。复用已有目录联接时先核对候选 `package.json` 和锁文件，避免通过联接运行安装命令。
+
+Windows 隔离 `Full` 选中桌面测试时，先从候选桌面项目的锁文件恢复开发依赖、依赖补丁和打包用运行时。若恢复时使用过 `npm ci --ignore-scripts`，在候选 `Microi.Agent/apps/microi-code` 执行该包的 `npm run postinstall`，再用 `npm rebuild node` 恢复锁定的原生 Node。预检应验证 `fflate`、`vitest` 的实际导入，并执行 `node_modules/node/bin/node.exe --version`。安装器的跨盘锁回归需要测试进程的 `TEMP`、`TMP` 指向不同于候选所在盘的独占短路径，例如主工作区 `.tmp/mf-<随机值>`，为实际 apphost 的多层输出预留路径长度。上述环境只传给本次 `Full` 子进程。
 
 Windows 隔离候选的发布准备进程也要使用其自身端口。按私有发布配置核对 API 和前端的端口与进程归属，再把对应值传入 `MICROI_RELEASE_BACKEND_PORT` 和 `MICROI_RELEASE_FRONTEND_PORT`。若脚本因默认 61501/61500 属于主工作区而终止，在纠正这两个发布进程变量后沿原会话续发，保留已经核验的测试回执与共享服务。
 
@@ -393,7 +401,11 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 
 Windows 发布还要核对 `Win32_PerfFormattedData_PerfOS_Memory` 的 `CommitLimit - CommittedBytes`。固定分页文件可能使提交余量先于物理内存耗尽。Node 或 MCP 子进程在资源准备阶段异常退出时，用 System 日志的 `Microsoft-Windows-Resource-Exhaustion-Detector` 事件 2004 对照退出时间，区分构建机容量不足和远端资源错误。确认下一阶段的物理和提交余量均已恢复后，使用原发布会话续跑。
 
-发行工作树建在其它盘或目录时，执行真实媒体编解码回归的 Windows 门禁在编译前从 Git 主工作树的 `.venv` 找到 FFmpeg 并验证版本。已有安装位于其他位置时，在私有测试环境配置 `MICROI_TEST_FFMPEG_EXECUTABLE` 为已核验的可执行文件绝对路径。C# 的 XML 文档由 SDK 写入构建输出，避免重复编译改写已冻结的源码文件。
+发布或执行独立 `Full` 时，Windows 门禁在启动桌面、Node 和 C# 回归前从 Git 主工作树的 `.venv` 找到 FFmpeg 并验证版本。已有安装位于其他位置时，在私有测试环境配置 `MICROI_TEST_FFMPEG_EXECUTABLE` 为已核验的可执行文件绝对路径。C# 的 XML 文档由 SDK 写入构建输出，避免重复编译改写已冻结的源码文件。
+
+`Full` 的真实视频用例通过 `MICROI_TEST_FFMPEG_PATH` 和 `MICROI_TEST_FFPROBE_PATH` 分别读取解码器与探测器。可以复用已验证的 FFmpeg 路径，两种工具都须在编译前通过绝对路径与版本检查。
+
+双节点 `Full` 监督器沿用正式发布的启动方式，从已核验的隔离夹具读取十项 SaaS 启动配置并传给各 API 子进程。`RedisConnBuilder` 读取进程的 `OsClientRedisHost`，兼容配置读者按工作目录和应用目录解析配置。监督器使用夹具登记的 Node，并从本轮私有控制目录启动。依赖桥使用夹具登记的端口，确保已有主、子租户的连接均可用。API 和前端使用本轮独占的监听端口。子进程提前退出时立即查看私有阶段日志。续跑使用同一候选的已验通过回执和构建摘要，并重新获取双节点进程身份、隔离租户登录及清理回执。
 
 ## Windows 多 AI 本地服务与 Release 文件锁
 

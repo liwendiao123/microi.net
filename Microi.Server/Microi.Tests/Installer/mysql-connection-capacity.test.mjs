@@ -11,16 +11,19 @@ const bash = process.platform === 'win32'
   ? ['D:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'].find(existsSync)
   : 'bash';
 assert(bash, 'Bash is required for the actual MySQL configuration generator.');
+// Windows 的 Git Bash 在全量回归中会受进程启动和 I/O 调度影响。该时限只管测试子进程。
+const bashTimeoutMs = process.platform === 'win32' ? 60_000 : 10_000;
 function generate(memory, cpus, sharedBudget) {
   // 走安装器既有只读入口，真实执行配置生成器；不触碰 Docker、网络或客户配置。
   const run = spawnSync(bash, [installer.replaceAll('\\', '/')], {
-    cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
     env: {...process.env, MICROI_INSTALL_MYSQL_CONFIG_ONLY: '1', MICROI_DATABASE_CHOICE: '2',
       MICROI_HOST_MEMORY_MB_OVERRIDE: String(memory), MICROI_HOST_LOGICAL_CPUS_OVERRIDE: String(cpus),
       MICROI_HOST_PHYSICAL_CORES_OVERRIDE: String(Math.max(1, Math.floor(cpus / 2))),
       MICROI_HOST_DISK_TYPE_OVERRIDE: 'ssd', MICROI_DOCKER_MEMORY_BUDGET_MB: sharedBudget ? String(sharedBudget) : ''}
   });
-  assert.equal(run.status, 0, run.stderr || String(run.error));
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
   const number = key => Number(run.stdout.match(new RegExp(`^${key}\\s*=\\s*(\\d+)`, 'm'))?.[1]);
   return {run, connections: number('max_connections'), buffer: number('innodb_buffer_pool_size')};
 }
@@ -68,7 +71,7 @@ test('new managed MySQL assigns two client pools and management headroom within 
     assert.equal(pools, 2); assert(max >= 1 && max <= 100);
     assert(reserve >= 4 && reserve >= Math.ceil(generated.connections / 5));
     assert(max * pools + reserve <= generated.connections);
-    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
       input: [...functions, `DATABASE_TYPE=MySql DATABASE_SERVICE_MODE=managed DATABASE_USER=root`,
         `DATABASE_PASSWORD=fixture DATABASE_NAME=fixture DATABASE_CONTAINER_NAME=mysql DATABASE_INTERNAL_PORT=3306`,
         `MICROI_MYSQL_SERVER_MAX_CONNECTIONS=${generated.connections}`, 'configure_mysql_admin_connection',
@@ -83,7 +86,7 @@ test('managed connection generation rejects missing capacity, while external and
   const functions = ['repair_encode_connection_value', 'calculate_mysql_client_pool_plan', 'configure_mysql_admin_connection']
     .map(name => source.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0]);
   for (const mode of ['managed', 'external']) {
-    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: 10000,
+    const run = spawnSync(bash, ['-s'], {cwd: root, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
       input: ['set -e', ...functions, `DATABASE_TYPE=MySql DATABASE_SERVICE_MODE=${mode} DATABASE_USER=root`,
         `DATABASE_PASSWORD=fixture DATABASE_NAME=fixture DATABASE_CONTAINER_NAME=mysql DATABASE_INTERNAL_PORT=3306`,
         'MICROI_MYSQL_SERVER_MAX_CONNECTIONS=', 'MYSQL_EXTERNAL_CONNECTION_HOST=external DATABASE_PORT=3306',

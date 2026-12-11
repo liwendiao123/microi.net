@@ -48,8 +48,11 @@ for(const scenario of [
  const loginStart=marker>=0?marker:source.indexOf('    print_step "登录 registry.cn-beijing.aliyuncs.com',docsStart);
  const loginEnd=source.indexOf('    print_success "官方网站文档发布成功"',loginStart);
  assert.ok(loginStart>docsStart&&loginEnd>loginStart,'Actual documentation login/push branch must exist');
+ // 发布预检和上传阶段共用目标列表。回放时同时加载原生列表声明。
+ const documentationTargets=source.match(/^[ \t]*_doc_targets=\([^\r\n]+\)[ \t]*$/m)?.[0];
+ assert.ok(documentationTargets,'Actual documentation registry targets must be declared');
  try{
-  const run=spawnSync(bash,['--noprofile','--norc','-s'],{cwd:directory,encoding:'utf8',env:{...process.env,DOC_EXPECTED_USER:username,DOC_EXPECTED_PASSWORD:password},input:`
+  const run=spawnSync(bash,['--noprofile','--norc','-s'],{cwd:directory,encoding:'utf8',env:{...process.env,MICROI_RELEASE_SESSION:'',DOC_EXPECTED_USER:username,DOC_EXPECTED_PASSWORD:password},input:`
 print_info(){ :; }; print_step(){ :; }; print_success(){ :; }
 print_fail(){ printf '%s\\n' "$*" >&2; exit 17; }
 ${budgetFunctions}
@@ -103,10 +106,11 @@ docker(){
   printf 'PUSH=%s\\n' "$1"
  else return 31; fi
 }
-${source.slice(loginStart,loginEnd)}
+ ${documentationTargets}
+ ${source.slice(loginStart,loginEnd)}
 printf 'DOC_COMPLETE\\n'
 `});
-  assert.ifError(run.error);assert.equal(run.status,scenario.passed?0:17,run.stderr);
+  assert.ifError(run.error);assert.equal(run.status,scenario.passed?0:17,run.stdout+'\n'+run.stderr);
   assert.equal(run.stdout.includes('DOC_COMPLETE'),scenario.passed);
   if(password){
    assert.equal(run.stdout.includes(password),false,'Password must never enter command output');
@@ -116,7 +120,7 @@ printf 'DOC_COMPLETE\\n'
    assert.equal(run.stdout.match(/LOGIN=/g)?.length,1,'Only the configured registry may have its credential cache updated');
    assert.ok(run.stdout.includes(`LOGIN=registry.cn-${region}.aliyuncs.com`));
    const targets=['registry.cn-beijing.aliyuncs.com/itdos/microi.doc:latest','registry.cn-hangzhou.aliyuncs.com/microios/microi-doc:latest'];
-   assert.deepEqual(run.stdout.split(/\r?\n/).filter(line=>line.startsWith('PUSH=')).map(line=>line.slice(5)),targets,'Existing channels and push order must be retained');
+   assert.deepEqual(run.stdout.split(/\r?\n/).filter(line=>line.startsWith('PUSH=')).map(line=>line.slice(5)),targets,'Existing channels and push order must be retained\n'+run.stdout+'\n'+run.stderr);
    assert.deepEqual(fs.readFileSync(path.join(directory,'manifest.ok'),'utf8').trim().split(/\r?\n/),targets.map(target=>'MANIFEST='+target));
    assert.equal(run.stdout.match(/REMOTE=docker-confirm/g)?.length,2,'Each published website registry needs its own digest confirmation');
   }else if(scenario.denyConfirm){

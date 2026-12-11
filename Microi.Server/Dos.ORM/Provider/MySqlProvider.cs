@@ -189,11 +189,42 @@ namespace Dos.ORM.MySql
                 }
             }
 
+            // 普通 CRUD 也会使用列清单、VALUES 或 IN 的括号。只有旧函数名紧跟括号时才进入替换流程。
+            var commandText = cmd.CommandText;
+            var firstParenthesis = commandText.IndexOf('(');
+            if (firstParenthesis < 0 || !MayContainLegacyFunction(commandText.AsSpan(), firstParenthesis))
+                return;
+
             // 处理SQL函数替换
             ProcessSqlFunctionReplacement(cmd);
 
             // 处理 charindex 函数转换为 MySQL instr 函数
             ProcessCharIndexFunction(cmd);
+        }
+
+        private static bool MayContainLegacyFunction(ReadOnlySpan<char> sql, int open)
+        {
+            do
+            {
+                // 保留旧替换的大小写和后缀规则。普通括号前的空格不会触发字符串比较。
+                if (open > 0)
+                {
+                    var prefix = sql.Slice(0, open);
+                    var hasLegacyName = prefix[prefix.Length - 1] switch
+                    {
+                        'n' => prefix.EndsWith("len".AsSpan(), StringComparison.Ordinal),
+                        'e' => prefix.EndsWith("getdate".AsSpan(), StringComparison.Ordinal),
+                        't' => prefix.EndsWith("datepart".AsSpan(), StringComparison.Ordinal),
+                        'x' => prefix.EndsWith("charindex".AsSpan(), StringComparison.OrdinalIgnoreCase),
+                        'X' => prefix.EndsWith("charindex".AsSpan(), StringComparison.OrdinalIgnoreCase),
+                        _ => false
+                    };
+                    if (hasLegacyName) return true;
+                }
+                sql = sql.Slice(open + 1);
+                open = sql.IndexOf('(');
+            } while (open >= 0);
+            return false;
         }
 
         private static void SetParameterType(DbParameter parameter, MySqlDbType type)

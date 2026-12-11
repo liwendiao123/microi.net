@@ -57,6 +57,22 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         }
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void PlainNumericV8ResultKeepsTheSameCommitCode(int expected)
+    {
+        using var engine = new V8Engine().CreateEngine();
+        var result = engine.Evaluate($"({{Code:{expected}, Data:42}})").ToObject();
+        Assert.True(ApiEngineNumericResult.TryRead(result, out var code, out var data));
+        var previous = JObject.FromObject(result).ToObject<DosResult>()!;
+        Assert.Equal(previous.Code, code);
+        Assert.Equal(42d, data);
+
+        Assert.False(ApiEngineNumericResult.TryRead(engine.Evaluate("({Code:0, Data:{ nested: true }})").ToObject(), out _, out _));
+        Assert.False(ApiEngineNumericResult.TryRead(engine.Evaluate("({code:1, Data:42})").ToObject(), out _, out _));
+    }
+
     [Fact]
     public async Task ApprovalBenchmarkUsesIdenticalRequestsAndSqlWhenSelected()
     {
@@ -68,9 +84,16 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         await database.VerifyAsyncOwnedTransaction(cancellation);
         // 同时保留生产默认配额对比与同配额对比。后者只限制 C# 对照入口，便于定位执行器开销。
         var matchNativeConcurrency = Environment.GetEnvironmentVariable("MICROI_TEST_V8_APPROVAL_MATCH_NATIVE_CAP") == "1";
+        var singlePass = Environment.GetEnvironmentVariable("MICROI_TEST_V8_APPROVAL_SINGLE_PASS") == "1";
+        var reuseSeededLines = Environment.GetEnvironmentVariable("MICROI_TEST_V8_APPROVAL_KEEP_LINES") == "1";
+        // 保留原脚本作基线。单次遍历方案校验相同金额及写入结果，只减少中间数组。
+        var approvalCode = singlePass
+            ? ApprovalCode.Replace("order.Lines.map(line => line.Amount).reduce((sum, amount) => sum + amount, 0)",
+                "order.Lines.reduce((sum, line) => sum + line.Amount, 0)")
+            : ApprovalCode;
         var limits = V8ConcurrencyDefaults.Current;
         using var nativeGate = matchNativeConcurrency ? new SemaphoreSlim(limits.Key, limits.Key) : null;
-        await using var app = await StartHttpAsync(database, cancellation, nativeGate);
+        await using var app = await StartHttpAsync(database, cancellation, nativeGate, approvalCode);
         using var handler = new SocketsHttpHandler { MaxConnectionsPerServer = 64 };
         using var client = new HttpClient(handler) { BaseAddress = GetAddress(app) };
         var routes = new[] { "/native", "/apiengine/approve-order" };
@@ -78,17 +101,18 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
 
         foreach (var (concurrency, rows, count) in new[] { (1, 16, 400), (16, 16, 2400), (64, 16, 4800), (16, 400, 960) })
         {
+            int? fixtureCount = reuseSeededLines ? count : null;
             foreach (var route in routes)
-                await RunWaveAsync(client, database, route, concurrency, rows, Math.Max(64, concurrency * 4), cancellation);
+                await RunWaveAsync(client, database, route, concurrency, rows, Math.Max(64, concurrency * 4), cancellation, fixtureCount);
             // 交替先跑两条路径，避免预热、数据库刷盘或同机负载只影响固定一方。
             for (var round = 0; round < 6; round++)
             {
                 foreach (var route in round % 2 == 0 ? routes : routes.Reverse())
                 {
-                    var result = await RunWaveAsync(client, database, route, concurrency, rows, count, cancellation);
+                    var result = await RunWaveAsync(client, database, route, concurrency, rows, count, cancellation, fixtureCount);
                     output.WriteLine("V8_ORDER_APPROVAL " + JsonSerializer.Serialize(new
                     {
-                        version, round, route, concurrency, rows, count, matchNativeConcurrency,
+                        version, round, route, concurrency, rows, count, matchNativeConcurrency, singlePass, reuseSeededLines,
                         limits = new { limits.Key, limits.Tenant, limits.Global },
                         serverGc = System.Runtime.GCSettings.IsServerGC, result
                     }));
@@ -134,7 +158,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
     }
 
     private static async Task<WebApplication> StartHttpAsync(ApprovalDatabase database, CancellationToken cancellation,
-        SemaphoreSlim? nativeGate = null)
+        SemaphoreSlim? nativeGate = null, string approvalCode = ApprovalCode)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -174,7 +198,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                     OsClient = RuntimeFixture.Tenant,
                     ApiEngineKey = "approve-order",
                     ExternalCancellationToken = http.RequestAborted,
-                    V8Code = ApprovalCode,
+                    V8Code = approvalCode,
                     Param = new JObject { ["Id"] = request.Id, ["Version"] = request.Version },
                     Limits = new CreateV8EngineParam { UnlimitedRuntime = true }.ToExecutionLimitInfo(),
                     Action =
@@ -192,8 +216,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                 var result = await new V8Engine().RunWithLease(context, admission);
                 transaction.EngineRunMs = Stopwatch.GetElapsedTime(executionStarted).TotalMilliseconds;
                 if (result.Code != 1) throw new InvalidOperationException(result.Msg);
-                var payload = JObject.FromObject((object)result.Data.Result);
-                var response = new ApprovalResult(payload.Value<int>("Code"), payload.Value<int>("Data"));
+                var response = ReadApprovalResult((object)result.Data.Result);
                 if (response.Code == 1) await transaction.CommitAsync(http.RequestAborted);
                 return response;
             }, http.RequestAborted);
@@ -213,6 +236,14 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
     private static Uri GetAddress(WebApplication app) => new(
         app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
 
+    private static ApprovalResult ReadApprovalResult(object result)
+    {
+        if (ApiEngineNumericResult.TryRead(result, out var code, out var amount))
+            return new ApprovalResult(code, Convert.ToInt32(amount));
+        var payload = JObject.FromObject(result);
+        return new ApprovalResult(payload.Value<int>("Code"), payload.Value<int>("Data"));
+    }
+
     private static async Task<ApprovalResult> RunNativeAsync(ApprovalTransaction transaction, ApprovalRequest request,
         CancellationToken cancellation)
     {
@@ -225,9 +256,9 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
     }
 
     private static async Task<Wave> RunWaveAsync(HttpClient client, ApprovalDatabase database, string route,
-        int concurrency, int rowCount, int count, CancellationToken cancellation)
+        int concurrency, int rowCount, int count, CancellationToken cancellation, int? fixtureCount = null)
     {
-        database.Seed(count, rowCount);
+        database.Seed(fixtureCount ?? count, rowCount, reuseLines: fixtureCount.HasValue);
         var serverSamples = database.Timings = new ServerTiming[count];
         var samples = new double[count];
         var expected = rowCount * (rowCount + 1) / 2;
@@ -310,6 +341,8 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
         private readonly string? _sqlitePath;
         private readonly string _connectionString;
         private readonly DbConnection _anchor;
+        private int _seededOrderCount;
+        private int _seededRowCount;
         private readonly SemaphoreSlim? _sqliteWriter;
         private readonly string _orders;
         private readonly string _lines;
@@ -414,7 +447,7 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
                 Assert.Equal(1, await transaction.FromSql(sql).AddInParameter("@id", 1)
                     .AddInParameter("@amount", 7).ExecuteNonQueryAsync());
                 if (commit == 0) transaction.Rollback();
-                else transaction.Commit();
+                else await transaction.CommitAsync();
                 Assert.Equal((0, commit, 0L, commit * 7L), ReadBack());
             }
         }
@@ -437,11 +470,19 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
             }
         }
 
-        internal void Seed(int count, int rowCount)
+        internal void Seed(int count, int rowCount, bool reuseLines = false)
         {
             using var transaction = _anchor.BeginTransaction();
             using var command = _anchor.CreateCommand();
             command.Transaction = transaction;
+            if (reuseLines && _sqlitePath is null && _seededOrderCount == count && _seededRowCount == rowCount)
+            {
+                // 审批只修改订单和审计。保留明细可减少每轮之间的大批量刷盘，两个入口继续读取相同明细。
+                command.CommandText = $"DELETE FROM {_audit}; UPDATE {_orders} SET version=1,status=0,amount=0 WHERE status<>0;";
+                command.ExecuteNonQuery();
+                transaction.Commit();
+                return;
+            }
             command.CommandText = _sqlitePath is not null ? """
                 DELETE FROM audit; DELETE FROM line; DELETE FROM orders;
                 WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM ids WHERE n < @count)
@@ -458,6 +499,8 @@ public sealed class V8OrderApprovalTests(ITestOutputHelper output)
             AddParameter(command, "@rows", rowCount);
             command.ExecuteNonQuery();
             transaction.Commit();
+            _seededOrderCount = count;
+            _seededRowCount = rowCount;
         }
 
         internal (int Orders, int Audit, long Amount, long AuditAmount) ReadBack()

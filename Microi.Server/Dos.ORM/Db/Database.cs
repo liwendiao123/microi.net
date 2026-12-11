@@ -611,33 +611,64 @@ namespace Dos.ORM
 
         }
 
-        private async Task<object> DoExecuteScalarAsync(DbCommand command)
+        private Task<object> DoExecuteScalarAsync(DbCommand command)
         {
             CommandExecutionPolicy.Validate(command);
+            if (Dos.Common.RequestLatencyObservation.Current != null)
+                return ObserveScalarAsync(command);
+
+            WriteLog(command);
+            return command.ExecuteScalarAsync();
+        }
+
+        private async Task<object> ObserveScalarAsync(DbCommand command)
+        {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
             WriteLog(command);
             return await command.ExecuteScalarAsync().ConfigureAwait(false);
         }
 
-        private async Task<int> DoExecuteNonQueryAsync(DbCommand command)
+        private Task<int> DoExecuteNonQueryAsync(DbCommand command)
         {
             CommandExecutionPolicy.Validate(command);
+            // 只有当前请求启用了耗时采集，才需要在驱动任务完成时继续记录。
+            return Dos.Common.RequestLatencyObservation.Current == null
+                ? DispatchNonQueryAsync(command)
+                : ObserveNonQueryAsync(command);
+        }
+
+        private async Task<int> ObserveNonQueryAsync(DbCommand command)
+        {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
+            return await DispatchNonQueryAsync(command).ConfigureAwait(false);
+        }
+
+        private Task<int> DispatchNonQueryAsync(DbCommand command)
+        {
             if (IsBatchConnection)
             {
                 batchCommander.Process(command);
-                return 0;
+                return Task.FromResult(0);
             }
             WriteLog(command);
-            return await DdlExecutionObservation.ExecuteAsync(command).ConfigureAwait(false);
+            return DdlExecutionObservation.ExecuteAsync(command);
         }
 
-        private async Task<DbDataReader> DoExecuteReaderAsync(DbCommand command, CommandBehavior cmdBehavior)
+        private Task<DbDataReader> DoExecuteReaderAsync(DbCommand command, CommandBehavior cmdBehavior)
         {
             CommandExecutionPolicy.Validate(command);
+            if (Dos.Common.RequestLatencyObservation.Current != null)
+                return ObserveReaderAsync(command, cmdBehavior);
+
+            WriteLog(command);
+            return command.ExecuteReaderAsync(cmdBehavior);
+        }
+
+        private async Task<DbDataReader> ObserveReaderAsync(DbCommand command, CommandBehavior commandBehavior)
+        {
             using var latencyMeasurement = Dos.Common.RequestLatencyObservation.Measure(Dos.Common.RequestLatencyObservation.Part.DatabaseCommand);
             WriteLog(command);
-            return await command.ExecuteReaderAsync(cmdBehavior).ConfigureAwait(false);
+            return await command.ExecuteReaderAsync(commandBehavior).ConfigureAwait(false);
         }
 
         private DbTransaction BeginTransaction(DbConnection connection)
@@ -1436,8 +1467,13 @@ namespace Dos.ORM
         /// <summary>
         /// 异步执行 ExecuteNonQuery
         /// </summary>
-        public async Task<int> ExecuteNonQueryAsync(DbCommand command)
+        public Task<int> ExecuteNonQueryAsync(DbCommand command) =>
+            ExecuteNonQueryAsync(command, disposeCommand: false);
+
+        internal async Task<int> ExecuteNonQueryAsync(DbCommand command, bool disposeCommand)
         {
+            // DbSession 拥有命令，Database 的调用者可自行复用。两条入口共用同一条执行链。
+            using var ownedCommand = disposeCommand ? command : null;
             if (IsBatchConnection)
             {
                 PrepareCommand(command, GetConnection(true));
@@ -1454,8 +1490,12 @@ namespace Dos.ORM
         /// <summary>
         /// 异步执行 ExecuteNonQuery（事务）
         /// </summary>
-        public async Task<int> ExecuteNonQueryAsync(DbCommand command, DbTransaction transaction)
+        public Task<int> ExecuteNonQueryAsync(DbCommand command, DbTransaction transaction) =>
+            ExecuteNonQueryAsync(command, transaction, disposeCommand: false);
+
+        internal async Task<int> ExecuteNonQueryAsync(DbCommand command, DbTransaction transaction, bool disposeCommand)
         {
+            using var ownedCommand = disposeCommand ? command : null;
             PrepareCommand(command, transaction);
             return await DoExecuteNonQueryAsync(command).ConfigureAwait(false);
         }

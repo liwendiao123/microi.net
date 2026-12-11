@@ -196,10 +196,10 @@ test('PlatformRelease ignores inherited desktop runtime and Full signals without
 });
 
 test('explicit Full preserves its own prerequisites before any regression', () => {
-  const {result,calls,receipt} = runFixture('success','Full');
+  const {result,calls,receipt} = runFixture('success','Full',{MICROI_EXCLUSIVE_POOL_TEST_SETTINGS:''});
   assert.notEqual(result.status,0);assert.equal(receipt,null);
   assert.equal(calls.some(row=>row.name==='dotnet'||row.args[1]==='prepare'),false);
-  assert.match(result.stdout+'\n'+result.stderr,/Full (?:requires MICROI_TEST_MATRIX_FILE|admission fixture preflight failed)/);
+  assert.match(result.stdout+'\n'+result.stderr,/Full physical dependency tests require MICROI_EXCLUSIVE_POOL_TEST_SETTINGS/);
 });
 
 test('regular platform frontend release runs general browsers and component C# without Full matrix, admission or maintenance authorization',()=>{

@@ -39,7 +39,7 @@ export function createMatrixPlan(matrix,environment){
  check(!sameUrl(matrix.fixture.apiBase,matrix.fixture.peerApiBase),'Full 必须保留两个独立 API 节点');
  for(const [variable,key] of [['MICROI_TEST_API_BASE','apiBase'],['MICROI_TEST_PEER_API_BASE','peerApiBase']])check(sameUrl(environment[variable],matrix.fixture[key]),'实际夹具地址与冻结矩阵不一致：'+variable);
  for(const [variable,key] of [['MICROI_TEST_OSCLIENT','osClient'],['MICROI_TEST_CHILD_OSCLIENT','childOsClient']])check(environment[variable]===matrix.fixture[key],'实际夹具租户与冻结矩阵不一致：'+variable);
- keys(matrix.dependencies,['mysql','redis','mongo','mongoLegacy','storage','sqlServer'],'依赖');
+ keys(matrix.dependencies,['mysql','redis','mongo','mongoLegacy','storage','sqlServer','oceanBase'],'依赖');
  for(const provider of ['mysql','redis','mongo']){keys(matrix.dependencies[provider],['version'],provider);check(version(matrix.dependencies[provider].version),'缺少 '+provider+' 实际精确版本');}
  keys(matrix.dependencies.storage,['provider'],'存储');check(/^[A-Za-z][A-Za-z0-9_-]{1,40}$/.test(matrix.dependencies.storage.provider||''),'缺少当前生效 HDFS 提供商');
  check(environment.MICROI_TEST_MONGO_CURRENT_VERSION===matrix.dependencies.mongo.version,'Mongo 实际版本变量与冻结矩阵不一致');
@@ -47,10 +47,21 @@ export function createMatrixPlan(matrix,environment){
  const requiredEnvironment=[...requiredCommon],sql=matrix.dependencies.sqlServer;
  if(sql){keys(sql,['version','explicitlyRequested'],'SQL Server');check(version(sql.version)&&sql.explicitlyRequested===true,'SQL Server 仅在明确专项选择时加入');requiredEnvironment.push('MICROI_UPGRADE_SQLSERVER_TEST_CONN');}
  else check(!environment.MICROI_UPGRADE_SQLSERVER_TEST_CONN,'未选择 SQL Server，拒绝残留连接扩大矩阵');
+ const oceanBase=matrix.dependencies.oceanBase;
+ const oceanBaseEnvironment=['MICROI_OCEANBASE_CONNECTION_FILE','MICROI_OCEANBASE_SEED_SQL','MICROI_TEST_OCEANBASE_VERSION'];
+ if(oceanBase){
+  keys(oceanBase,['version','explicitlyRequested'],'OceanBase');
+  check(version(oceanBase.version)&&oceanBase.explicitlyRequested===true,'OceanBase 仅在明确专项选择时加入');
+  check(environment.MICROI_TEST_OCEANBASE_VERSION===oceanBase.version,'OceanBase 实际版本变量与冻结矩阵不一致');
+  requiredEnvironment.push(...oceanBaseEnvironment);
+ } else {
+  check(oceanBaseEnvironment.every(name=>!environment[name]),'未选择 OceanBase，拒绝残留夹具扩大矩阵');
+ }
  const legacy=matrix.dependencies.mongoLegacy;
  if(legacy){keys(legacy,['version','explicitlyRequested'],'额外 Mongo');check(version(legacy.version)&&legacy.explicitlyRequested===true,'额外 Mongo 版本需要明确专项选择');check(environment.MICROI_TEST_MONGO_LEGACY_VERSION===legacy.version,'额外 Mongo 精确版本不一致');requiredEnvironment.push('MICROI_TEST_MONGO_LEGACY','MICROI_TEST_MONGO_LEGACY_VERSION');}
  else check(!environment.MICROI_TEST_MONGO_LEGACY&&!environment.MICROI_TEST_MONGO_LEGACY_VERSION,'未选择额外 Mongo 版本，拒绝残留连接');
- return {schemaVersion:1,matrix,requiredEnvironment,browserGeometryWidths,fullFilter:'Category=FullStack'+(sql?'':'&DatabaseProvider!=SqlServer'),dependencies:{...matrix.dependencies,sqlServer:sql?{...sql,status:'Selected'}:{status:'NotApplicable',reason:'目标未要求 SQL Server 专项；未执行'},mongoLegacy:legacy?{...legacy,status:'Selected'}:{status:'NotApplicable',reason:'常规仅验证当前 MCP 实际 MongoDB 版本'}}};
+ const fullFilter='Category=FullStack'+(sql?'':'&DatabaseProvider!=SqlServer')+(oceanBase?'':'&Provider!=OceanBase');
+ return {schemaVersion:1,matrix,requiredEnvironment,browserGeometryWidths,fullFilter,dependencies:{...matrix.dependencies,sqlServer:sql?{...sql,status:'Selected'}:{status:'NotApplicable',reason:'目标未要求 SQL Server 专项；未执行'},oceanBase:oceanBase?{...oceanBase,status:'Selected'}:{status:'NotApplicable',reason:'目标未要求 OceanBase 专项；未执行'},mongoLegacy:legacy?{...legacy,status:'Selected'}:{status:'NotApplicable',reason:'常规仅验证当前 MCP 实际 MongoDB 版本'}}};
 }
 
 // 可选桌面矩阵记录必须回读正式候选同一快照，不能把孤立 SHA 附件当成测试绑定。
@@ -85,6 +96,20 @@ export function validateMatrixResults(plan,outcomes,storage){
    check(sqlCases.some(name=>name.startsWith(`Microi.Tests.Common.${method}(`)),'所选 SQL Server 缺少兼容性行为：'+method);
   }
  }
+ const oceanBaseCases=full.filter(name=>/^Microi\.Tests\.Common\.OceanBase(?:ProviderIntegration|TextRoundtrip)Tests\./u.test(name));
+ const requiredOceanBaseCases=[
+  'OceanBaseProviderIntegrationTests.OrmDdlTypedCrudTransactionsBulkUpsertAndPaging_UseRealOceanBase',
+  'OceanBaseProviderIntegrationTests.CompleteOfficialSaasEmptyDatabase_RestoresEveryTableColumnIndexAndRow',
+  'OceanBaseProviderIntegrationTests.EveryRestoredColumnValue_MatchesTheCanonicalSourceDigest',
+  'OceanBaseTextRoundtripTests.PostStartupTypedOrm_DdlCrudTransactionsBulkUpsertAndPaging',
+  'OceanBaseTextRoundtripTests.PooledReset_MixedAsyncAndSyncConnections_PreserveAuthenticationAndText',
+  'OceanBaseTextRoundtripTests.ParameterizedManagedSource_RoundtripsThroughRealProvider',
+ ];
+ if(plan.matrix.dependencies.oceanBase){
+  check(requiredOceanBaseCases.every(name=>oceanBaseCases.includes('Microi.Tests.Common.'+name)),'选中的 OceanBase 实库兼容行为没有全部执行');
+ } else {
+  check(oceanBaseCases.length===0,'未选择 OceanBase 却执行了其用例');
+ }
  for(const [name,count] of [['FieldOptionTreePageIntegrationTests.LargeSourcePagesInDatabaseAndKeepsLookupInsideSourceFilter',1],['RoleLimitActiveSnapshotTests.RealRoleLoader_ExcludesDeletedGrantsAndRetainsLegacyNulls',1],['TenantJwtPersistenceIntegrationTests.NewlyAddedTenant_PersistsWeakKeyAndConvergesCompetingRefreshes',4]])check(full.filter(value=>value.includes(name)&&value.includes('"MySql"')).length===count,'MySQL 混合提供商用例缺失或被连带排除：'+name);
  const mongoCases=full.filter(name=>name.includes('MongoLegacyCompatibilityTests.RealServers_'));
  check(mongoCases.length===(plan.matrix.dependencies.mongoLegacy?2:1)&&mongoCases.some(name=>name.includes('MICROI_TEST_MONGO_CURRENT')),'所选 MongoDB 真实版本用例缺失');
@@ -103,7 +128,7 @@ export function validateMatrixResults(plan,outcomes,storage){
   check(/^[a-f0-9]{64}$/.test(row.sha256)&&Number.isSafeInteger(row.bytes)&&row.bytes>0&&row.apiUpload===200&&row.apiReadGet===200&&row.authenticatedGet===200&&row.currentDomainGet===200&&row.anonymousGet===(scope==='Public'?200:403),'当前API实际存储字节或公开/私有权限验收失败');
   const removed=cleanup.filter(value=>value.scope===scope&&value.key===row.key);check(removed.length===1&&removed[0].signedHeadAfterCleanup===404,'存储对象未完成权威清理回读');
  }
- return {schemaVersion:1,accepted:true,sourceHead:plan.sourceHead,runtimeBuildId:storage.apiProbe.buildId,matrixSha256:plan.matrixSha256,...(plan.matrix.candidateInputs?{candidateInputs:plan.matrix.candidateInputs}:{}),quickPassed:quick.length,fullPassed:full.length,geometry:{status:'Passed',cases:geometry.stats.expected,reportSha256:geometry.reportSha256},dependencies:{...plan.dependencies,mysql:{...plan.dependencies.mysql,status:'Passed'},redis:{...plan.dependencies.redis,status:'Passed'},mongo:{...plan.dependencies.mongo,status:'Passed'},storage:{...plan.dependencies.storage,status:'Passed',objectsVerified:4,currentApiAndHdfsPlugin:true},...(plan.matrix.dependencies.sqlServer?{sqlServer:{...plan.dependencies.sqlServer,status:'Passed',cases:sqlCases.length}}:{})}};
+ return {schemaVersion:1,accepted:true,sourceHead:plan.sourceHead,runtimeBuildId:storage.apiProbe.buildId,matrixSha256:plan.matrixSha256,...(plan.matrix.candidateInputs?{candidateInputs:plan.matrix.candidateInputs}:{}),quickPassed:quick.length,fullPassed:full.length,geometry:{status:'Passed',cases:geometry.stats.expected,reportSha256:geometry.reportSha256},dependencies:{...plan.dependencies,mysql:{...plan.dependencies.mysql,status:'Passed'},redis:{...plan.dependencies.redis,status:'Passed'},mongo:{...plan.dependencies.mongo,status:'Passed'},storage:{...plan.dependencies.storage,status:'Passed',objectsVerified:4,currentApiAndHdfsPlugin:true},...(plan.matrix.dependencies.sqlServer?{sqlServer:{...plan.dependencies.sqlServer,status:'Passed',cases:sqlCases.length}}:{}),...(plan.matrix.dependencies.oceanBase?{oceanBase:{...plan.dependencies.oceanBase,status:'Passed',cases:oceanBaseCases.length}}:{})}};
 }
 
 function readFile(file){check(path.isAbsolute(file),'矩阵/回执路径必须是绝对路径');const stat=fs.lstatSync(file);check(stat.isFile()&&!stat.isSymbolicLink(),'矩阵/回执必须是普通文件');return fs.readFileSync(file);}

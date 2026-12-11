@@ -1,5 +1,6 @@
 using System;
 using System.Data;
+using System.Threading.Tasks;
 using Dos.Common;
 using Dos.ORM;
 
@@ -42,6 +43,12 @@ namespace Dos.ORM
         public override void Commit()
         {
             RuntimeDiagnostics.Write("Dos.ORM", "UnsafeCommitBlocked", "已拦截 V8 脚本直接提交事务", $"来源：{Source ?? "未知"}。事务生命周期由框架管理。", 2);
+        }
+
+        public override Task CommitAsync()
+        {
+            Commit();
+            return Task.CompletedTask;
         }
 
         /// <summary>

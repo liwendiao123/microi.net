@@ -35,6 +35,13 @@ public class OceanBaseProviderIntegrationTests
         var db = new DbSession(null, "OceanBase", settings.ConnectionString);
         var version = db.FromSql("SELECT VERSION()").ToScalar<string>();
         Assert.Contains("OceanBase_CE-v4.3.5", version);
+        var selectedVersion = Environment.GetEnvironmentVariable("MICROI_TEST_OCEANBASE_VERSION");
+        if (!string.IsNullOrEmpty(selectedVersion))
+        {
+            // 已选专项在创建夹具表前回读精确版本，独立运行仍使用原有的版本检查。
+            var actualVersion = Regex.Match(version, @"OceanBase_CE-v(\d+\.\d+\.\d+(?:\.\d+)?)").Groups[1].Value;
+            Assert.Equal(selectedVersion, actualVersion);
+        }
         Assert.Equal(90000000L, db.FromSql("SELECT @@SESSION.ob_query_timeout").ToScalar<long>());
         var existing = db.FromSql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='microi_oceanbase_acceptance'").ToScalar<int>();
         if (existing == 0)
