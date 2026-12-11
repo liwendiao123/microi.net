@@ -12,7 +12,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Data;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -183,9 +182,12 @@ namespace Microi.net
                     // ToDataTable 已执行完 ORM 查询。只恢复旧脚本访问内存结果用到的属性，
                     // 连接、命令、反射及其它 System.Data 成员继续走原来的安全过滤。
                     return member is not PropertyInfo property || !(
-                        property.DeclaringType == typeof(DataTable) && property.Name == nameof(DataTable.Rows)
-                        || property.DeclaringType == typeof(DataRowCollection) && property.Name is nameof(DataRowCollection.Count) or "Item"
-                        || property.DeclaringType == typeof(DataRow) && property.Name is "Item" or nameof(DataRow.ItemArray));
+                        property.DeclaringType == typeof(System.Data.DataTable)
+                            && property.Name == nameof(System.Data.DataTable.Rows)
+                        || property.DeclaringType == typeof(System.Data.DataRowCollection)
+                            && property.Name is nameof(System.Data.DataRowCollection.Count) or "Item"
+                        || property.DeclaringType == typeof(System.Data.DataRow)
+                            && property.Name is "Item" or nameof(System.Data.DataRow.ItemArray));
                 }
             }
             return false;
