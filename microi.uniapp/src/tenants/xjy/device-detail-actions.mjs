@@ -65,11 +65,13 @@ export function createDeviceQrCodeAdapters(client, options = {}) {
   }
   const menuId = normalizedId(options.menuId || options.sysMenuId)
   const isAdd = options.isAdd === true
+  const tableChildAuth = options.tableChildAuth
   return {
     // AddSBCode 是历史接口引擎，必须沿用 PC/旧小程序的 ApiEngineKey 调用协议。
     callApiEngine: (key, data) => client.ApiEngine.RunLegacy(key, {
       ...(data || {}),
       ...(menuId ? { SysMenuId: menuId } : {}),
+      ...(tableChildAuth ? { TableChildAuth: tableChildAuth } : {}),
       ...(isAdd ? { IsAdd: true } : {})
     }, {
       checkCode: false,
@@ -77,7 +79,8 @@ export function createDeviceQrCodeAdapters(client, options = {}) {
     }),
     getFormData: (tableName, params) => client.FormEngine.Request('getformdata', tableName, {
       ...(params || {}),
-      ...(menuId ? { _SysMenuId: menuId } : {})
+      ...(menuId ? { _SysMenuId: menuId } : {}),
+      ...(tableChildAuth ? { _TableChildAuth: tableChildAuth } : {})
     }, {
       checkCode: false,
       timeout: 8000,
@@ -135,4 +138,48 @@ export async function generateDeviceQrCode(deviceId, adapters = {}) {
     ShebeiEWM: qrCode,
     ShebeiEWMPath: qrPath
   }
+}
+
+export async function prepareDeviceLabel(deviceId, {
+  requestLabel, generateQrCode, onQrGenerated, isCurrent
+}) {
+  const id = normalizedId(deviceId).toLowerCase()
+  if (!id) throw new Error('请先保存设备，再生成标签')
+
+  const readLabel = async () => {
+    const result = ensureSuccess(await requestLabel(), '设备标签生成失败')
+    if (normalizedId(result.Data?.Id).toLowerCase() !== id) throw new Error('设备标签与当前设备不匹配')
+    return result.Data
+  }
+  let label = await readLabel()
+  if (!isCurrent()) return null
+  // 已有二维码先只读合成标签，只有缺码才调用原生成接口并刷新二维码字段。
+  if (Number(label.MissingQrCount) === 1) {
+    const rowPatch = await generateQrCode()
+    if (!isCurrent()) return null
+    onQrGenerated(rowPatch)
+    label = await readLabel()
+    if (!isCurrent()) return null
+  }
+  const base64 = String(label.FileByteBase64 || '')
+  if (!/^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(base64)
+      || label.ContentType !== 'image/png' || label.Width !== 1200 || label.Height !== 660) {
+    throw new Error('设备标签图片无效，请重试')
+  }
+  return base64
+}
+
+let labelFileSequence = 0
+
+export function writeDeviceLabelFile(base64, miniProgram) {
+  const folder = miniProgram.env.USER_DATA_PATH
+  const fileSystem = miniProgram.getFileSystemManager()
+  const filePath = `${folder}/microi-device-label-${Date.now()}-${++labelFileSequence}.png`
+  return new Promise((resolve, reject) => {
+    fileSystem.writeFile({
+      filePath, data: base64, encoding: 'base64',
+      success: () => resolve(filePath),
+      fail: () => reject(new Error('标签图片写入失败，请检查小程序存储空间'))
+    })
+  })
 }

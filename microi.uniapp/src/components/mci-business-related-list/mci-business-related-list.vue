@@ -3079,8 +3079,11 @@ export default {
       }
       if (['customers', 'orders', 'devices', 'leads', 'recruitment', 'demands', 'stores', 'providers']
         .includes(this.moduleKey)) {
+        const deviceScope = this.moduleKey === 'devices' && this.tableChildAuth
+          ? `&tableChildAuth=${encodeURIComponent(JSON.stringify(this.tableChildAuth))}`
+          : ''
         uni.navigateTo({
-          url: `/pages/business/detail?key=${encodeURIComponent(this.moduleKey)}&id=${encodeURIComponent(row.Id)}&menuId=${encodeURIComponent(this.menuId || '')}`
+          url: `/pages/business/detail?key=${encodeURIComponent(this.moduleKey)}&id=${encodeURIComponent(row.Id)}&menuId=${encodeURIComponent(this.menuId || '')}${deviceScope}`
         })
         return
       }
