@@ -53,6 +53,7 @@
       scroll-y
       refresher-enabled
       :refresher-triggered="refreshing"
+      @scroll="dismissScrolledMenu"
       @refresherrefresh="refreshAll"
     >
       <view class="home-content">
@@ -146,16 +147,23 @@
               <text class="group-subtitle">{{ group.subtitle }}</text>
             </view>
           </view>
-          <view class="module-grid">
+          <view v-if="group.items.length" class="module-grid">
             <view
               v-for="item in group.items"
               :key="item.key"
+              :id="item.items ? `workspace-menu-${item.menuId}` : undefined"
               class="module-item"
               hover-class="module-item--pressed"
-              @tap="openModule(item.key)"
+              :role="item.items ? 'button' : undefined"
+              :tabindex="item.items ? 0 : undefined"
+              :aria-expanded="item.items ? menuPopoverId === item.menuId && !!menuPopoverLayout : undefined"
+              @tap="item.items ? toggleMenuSection(item.menuId) : openModule(item.key)"
+              @keydown.enter="item.items && toggleMenuSection(item.menuId)"
+              @keydown.esc="item.items && closeMenuSection()"
             >
               <view class="module-icon" :class="{ 'module-icon--scan': item.icon && item.icon === xjyAssets.scan }">
-                <image :src="item.icon" mode="aspectFit" />
+                <mci-symbol v-if="item.symbol" :name="item.symbol" :size="66" />
+                <image v-else :src="item.icon" mode="aspectFit" />
                 <text v-if="item.badgeKey && summary.tasks" class="module-badge">{{ compactNumber(summary.tasks) }}</text>
               </view>
               <text class="module-name">{{ item.title }}</text>
@@ -178,6 +186,41 @@
         <view class="mci-tabbar-spacer" aria-hidden="true" />
       </view>
     </scroll-view>
+    <view v-if="activeMenuSection && menuPopoverLayout" class="workspace-menu-layer">
+      <view class="workspace-menu-layer__outside" @tap="closeMenuSection" @touchmove.stop.prevent />
+      <view
+        class="workspace-menu-popover"
+        :class="{ 'workspace-menu-popover--above': menuPopoverLayout.opensAbove }"
+        :style="{ left: menuPopoverLayout.left + 'px', top: menuPopoverLayout.top + 'px', width: menuPopoverLayout.width + 'px' }"
+        role="dialog"
+        :aria-label="activeMenuSection.title"
+        @keydown.esc.stop="closeMenuSection"
+      >
+        <view class="workspace-menu-popover__pointer" :style="{ left: menuPopoverLayout.pointerLeft + 'px' }" aria-hidden="true" />
+        <view class="workspace-menu-popover__controls" :style="{ height: menuPopoverLayout.controlsHeight + 'px' }">
+          <button class="workspace-menu-popover__close" aria-label="关闭菜单" @tap="closeMenuSection">×</button>
+        </view>
+        <scroll-view scroll-y :style="{ height: menuPopoverLayout.contentHeight + 'px' }">
+          <view
+            class="workspace-menu-popover__items"
+            :class="{ 'workspace-menu-popover__items--single': activeMenuSection.items.length === 1 }"
+            :style="{ paddingBottom: menuPopoverLayout.bottomPadding + 'px' }"
+          >
+            <button
+              v-for="item in activeMenuSection.items"
+              :key="item.menuId"
+              class="workspace-menu-popover__entry"
+              :style="{ height: menuPopoverLayout.rowHeight + 'px' }"
+              hover-class="workspace-menu-popover__entry--pressed"
+              @tap="openMenuSectionItem(item)"
+            >
+              <text class="workspace-menu-popover__entry-label">{{ item.title }}</text>
+              <text class="workspace-menu-popover__entry-arrow" aria-hidden="true">›</text>
+            </button>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
     <mci-ai-launcher />
     <!-- #ifdef MP-WEIXIN -->
     <mci-service-notification-prompt :active="homeVisible && isLoggedIn && !homeMenuLoading && !summaryLoading && !refreshing" />
@@ -189,6 +232,7 @@
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import appConfig from '@/config.js'
 import MciServiceNotificationPrompt from '@/components/mci-service-notification-prompt/mci-service-notification-prompt.vue'
+import MciSymbol from '@/components/mci-symbol/mci-symbol.vue'
 import { getToken, getUser, removeToken } from '@/utils/request.js'
 import { getSysConfig, getServerPath, messageTabBarEnabled } from '@/utils/sysconfig.js'
 import { themeMixin } from '@/utils/theme.js'
@@ -198,17 +242,18 @@ import {
   getBusinessEntry,
   getRoleProfile
 } from '@/platform/business.js'
-import { canOpenBusinessEntry, openBusiness, scanDevice } from '@/platform/business-runtime.js'
+import { callApiEngine, canOpenBusinessEntry, loadMenuTree, openBusiness, scanDevice } from '@/platform/business-runtime.js'
 import { isBusinessEntryVisibleForRole } from '@/platform/menu-resolution.mjs'
+import { openModuleEntry } from '@/platform/module-navigation.mjs'
 import { loadAccessibleModuleGroups } from '@/platform/module-registry.js'
+import { positionWorkspaceMenu, resolveWorkspaceMenuSections } from '@/platform/workspace-group-state.mjs'
 import { loadSummarySnapshot, readSummarySnapshot, warmPrimaryTabs } from '@/platform/preload.js'
 import { hasFeature, getProfileRoute } from '@/platform/profile/index.js'
 import { captureInvitation } from '@/platform/invitation.js'
 import tenantRuntime from '@/generated/tenant-runtime.js'
-import { callApiEngine } from '@/platform/business-runtime.js'
 
 export default {
-  components: { MciServiceNotificationPrompt },
+  components: { MciServiceNotificationPrompt, MciSymbol },
   onShareAppMessage() { return buildFriendShare(this, 'pages/workspace/index') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/workspace/index') },
   mixins: [themeMixin],
@@ -222,6 +267,10 @@ export default {
       currentUser: {},
       businessGroups,
       runtimeBusinessGroups: [],
+      workspaceMenuSections: {},
+      menuPopoverId: '',
+      menuPopoverLayout: null,
+      menuPopoverRequestId: 0,
       businessEntryVisibility: {},
       businessPermissionRequestId: 0,
       businessPermissionIdentity: '',
@@ -312,10 +361,13 @@ export default {
           ...group,
           items: (group.items || []).filter((item) =>
             isBusinessEntryVisibleForRole(item, this.roleProfile) && this.isHomeEntryVisible(item.key)
-          )
+          ).concat((group.menuSections || []).map((section) => this.workspaceMenuSections[section.menuId]).filter(Boolean))
         }))
         .filter((group) => group.items.length)
         .concat(this.runtimeBusinessGroups)
+    },
+    activeMenuSection() {
+      return this.workspaceMenuSections[this.menuPopoverId]
     },
     quickEntries() {
       const keys = [...this.roleProfile.primaryActions, ...quickActions]
@@ -358,6 +410,8 @@ export default {
       this.runtimeModulesError = ''
       this.businessEntryVisibility = {}
       this.runtimeBusinessGroups = []
+      this.workspaceMenuSections = {}
+      this.closeMenuSection()
       this.workspaceNotices = []
       this.workspaceNoticesError = false
     }
@@ -387,8 +441,9 @@ export default {
       this.workspaceNoticesTimer = setInterval(() => this.loadWorkspaceNotices(), 30000)
     }
   },
-  onHide() { this.homeVisible = false; this.stopWorkspaceNotices() },
-  onUnload() { this.homeVisible = false; this.stopWorkspaceNotices() },
+  onHide() { this.homeVisible = false; this.stopWorkspaceNotices(); this.closeMenuSection() },
+  onUnload() { this.homeVisible = false; this.stopWorkspaceNotices(); this.closeMenuSection() },
+  onResize() { this.closeMenuSection() },
   methods: {
     // 页面隐藏或身份切换后使旧请求失效，避免迟到的待办覆盖当前账号。
     stopWorkspaceNotices() {
@@ -432,6 +487,8 @@ export default {
       const entries = [...new Set(this.businessGroups.flatMap((group) =>
         (group.items || []).map((item) => item.key)
       ))]
+      const sections = this.businessGroups.flatMap((group) => group.menuSections || [])
+      let menuSections = {}
       const visibility = {}
       let failures = 0
       const checkEntry = async (key, forceRefresh = false) => {
@@ -442,8 +499,16 @@ export default {
           failures += 1
         }
       }
+      if (sections.length) {
+        try {
+          menuSections = resolveWorkspaceMenuSections(await loadMenuTree(refresh), sections)
+        } catch (error) {
+          failures += 1
+        }
+      }
+      if (requestId !== this.businessPermissionRequestId || !this.isLoggedIn) return
       // 先预热菜单树，再以最多四个并发检查入口，缩短首屏等待且不制造冷启动请求风暴。
-      if (entries.length) await checkEntry(entries[0], refresh)
+      if (entries.length) await checkEntry(entries[0], refresh && !sections.length)
       let cursor = 1
       await Promise.all(Array.from({ length: Math.min(4, Math.max(0, entries.length - 1)) }, async () => {
         while (cursor < entries.length && requestId === this.businessPermissionRequestId) {
@@ -452,6 +517,8 @@ export default {
       }))
       if (requestId !== this.businessPermissionRequestId || !this.isLoggedIn) return
       this.businessEntryVisibility = visibility
+      this.workspaceMenuSections = menuSections
+      if (this.menuPopoverId && !menuSections[this.menuPopoverId]) this.closeMenuSection()
       this.businessPermissionsReady = true
       this.businessPermissionsLoading = false
       this.businessPermissionsError = failures ? '菜单权限加载失败' : ''
@@ -480,13 +547,41 @@ export default {
       if (number >= 10000) return `${(number / 10000).toFixed(number >= 100000 ? 0 : 1)}万`
       return String(number)
     },
+    toggleMenuSection(menuId) {
+      const wasOpen = this.menuPopoverId === menuId
+      this.closeMenuSection()
+      if (wasOpen || !this.workspaceMenuSections[menuId]) return
+
+      const requestId = this.menuPopoverRequestId
+      this.menuPopoverId = menuId
+      const query = uni.createSelectorQuery().in(this)
+      query.select(`#workspace-menu-${menuId}`).boundingClientRect()
+      query.select('.home-page').boundingClientRect()
+      query.select('.mci-tabbar-spacer').boundingClientRect()
+      query.exec(([anchor, viewport, spacer] = []) => {
+        if (requestId !== this.menuPopoverRequestId) return
+        const itemCount = this.workspaceMenuSections[menuId]?.items.length
+        this.menuPopoverLayout = positionWorkspaceMenu(anchor, viewport, spacer?.height || 0, itemCount)
+        if (!this.menuPopoverLayout) this.closeMenuSection()
+      })
+    },
+    closeMenuSection() {
+      this.menuPopoverRequestId += 1
+      this.menuPopoverLayout = null
+      this.menuPopoverId = ''
+    },
+    dismissScrolledMenu() {
+      if (this.menuPopoverId) this.closeMenuSection()
+    },
+    openMenuSectionItem(item) {
+      this.closeMenuSection()
+      openModuleEntry(item)
+    },
     openModule(key) {
       const runtime = this.runtimeBusinessGroups.flatMap((group) => group.items || [])
         .find((item) => item.key === key)
       if (runtime) {
-        uni.navigateTo({
-          url: `/pages/module/list?menuId=${encodeURIComponent(runtime.menuId || runtime.key)}`
-        })
+        openModuleEntry(runtime)
         return
       }
       openBusiness(key)
@@ -521,6 +616,7 @@ export default {
       uni.navigateTo({ url: getProfileRoute('login', '/pages/login/index') })
     },
     async refreshAll() {
+      this.dismissScrolledMenu()
       this.refreshing = true
       if (!this.isLoggedIn) {
         this.refreshing = false
@@ -1017,6 +1113,113 @@ export default {
 .module-name {
   margin-top: 8rpx;
   font-size: 22rpx;
+}
+
+.workspace-menu-layer,
+.workspace-menu-layer__outside {
+  position: fixed;
+  inset: 0;
+}
+
+.workspace-menu-layer {
+  z-index: 1002;
+}
+
+.workspace-menu-popover {
+  position: fixed;
+  color: var(--mci-text-primary, #18313d);
+  background: var(--mci-surface, #fff);
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--mci-divider, #e5eef2), 0 8px 22px rgba(17, 74, 101, .16);
+}
+
+.workspace-menu-popover__pointer {
+  position: absolute;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-top: 1px solid var(--mci-divider, #e5eef2);
+  border-left: 1px solid var(--mci-divider, #e5eef2);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.workspace-menu-popover--above .workspace-menu-popover__pointer {
+  top: auto;
+  bottom: -4px;
+  transform: translateX(-50%) rotate(225deg);
+}
+
+.workspace-menu-popover__controls {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.workspace-menu-popover__close,
+.workspace-menu-popover__entry {
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  line-height: 1.35;
+}
+
+.workspace-menu-popover__close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 100%;
+  color: var(--mci-text-secondary, #667981);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.workspace-menu-popover__entry {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 17px;
+  text-align: left;
+}
+
+.workspace-menu-popover__close::after,
+.workspace-menu-popover__entry::after {
+  border: 0;
+}
+
+.workspace-menu-popover__items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0 4px;
+}
+
+.workspace-menu-popover__items--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-menu-popover__entry-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.workspace-menu-popover__entry-arrow {
+  flex: none;
+  color: var(--mci-text-secondary, #667981);
+  font-size: 16px;
+}
+
+.workspace-menu-popover__entry--pressed {
+  background: var(--mci-color-primary-soft, #edf5f8);
 }
 
 .service-promise {

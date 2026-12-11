@@ -52,6 +52,10 @@ export const businessGroups = [
     title: '内部协同',
     subtitle: '组织协作、打卡与供应链',
     accent: '#1F9D72',
+    menuSections: [
+      { menuId: '5be425c3-d460-4740-8375-c5e9ee5b2e2b', symbol: 'profile' },
+      { menuId: 'eee18816-2c6a-4d37-8229-b4319d9b184b', symbol: 'workflow' }
+    ],
     items: [
       { key: 'stores', title: '商家', icon: asset('business/sj.png') },
       { key: 'suppliers', title: '供应商', icon: asset('business/goods.png') },
@@ -585,6 +589,7 @@ export const businessModules = {
   casebooks: native({
     title: '案例册', table: 'diy_anlice', menuAliases: ['案例册'],
     titleField: 'AnliCMC',
+    filterFields: [{ key: 'CreateTime', label: '创建时间', field: 'CreateTime', type: 'date-range', columnType: 'datetime' }],
     lines: [{ label: '创建人', field: 'UserName' }, { label: '所属商家', field: 'TenantName' }, { label: '修改时间', field: 'UpdateTime', format: 'datetime' }]
   }),
   directory: native({

@@ -7,15 +7,16 @@ import { requiresAuthorizedMenuContext, selectAuthorizedMenu } from '../src/plat
 const source = fs.readFileSync(new URL('../src/platform/business-runtime.js', import.meta.url), 'utf8')
   .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
   .replace(/export default[\s\S]*$/, '').replace(/export /g, '')
-function createRuntime({ menus = [], response = { Code: 1, Data: [], DataCount: 0 }, readApi = () => '' } = {}) {
+function createRuntime({ menus = [], response = { Code: 1, Data: [], DataCount: 0 }, readApi = () => '', now = Date.now } = {}) {
   const calls = []
   const context = {
     appConfig: {}, getUser: () => ({ Id: 'employee' }), tenantRuntime: {},
+    Date: class extends Date { static now() { return now() } },
     resolveListReadApi: readApi, requiresAuthorizedMenuContext, selectAuthorizedMenu,
     uni: { getStorageSync: () => '', setStorageSync() {} },
     cachedRequest: async (_key, run) => ({ data: await run() }),
     post: async (url, body) => {
-      if (url.startsWith('/apiengine/platform-sys-menu')) return { Code: 1, Data: menus }
+      if (url.startsWith('/apiengine/platform-sys-menu')) return { Code: 1, Data: typeof menus === 'function' ? menus() : menus }
       calls.push(body)
       return typeof response === 'function' ? response(body) : response
     }
@@ -28,6 +29,19 @@ async function request(config, setup = {}) {
   await context.loadModuleRows(config, setup.options || {})
   return calls[0]
 }
+
+test('菜单内存缓存到期后重新读取后台筛选配置', async () => {
+  let now = 1000
+  let menu = { Id: 'casebook-menu', SearchFieldIds: '[]' }
+  const { context } = createRuntime({ menus: () => [menu], now: () => now })
+  assert.equal((await context.loadMenuTree())[0].SearchFieldIds, '[]')
+
+  menu = { ...menu, SearchFieldIds: '[{"Name":"CreateTime","DisplayType":"In"}]' }
+  now += 10 * 60 * 1000 - 1
+  assert.equal((await context.loadMenuTree())[0].SearchFieldIds, '[]')
+  now += 1
+  assert.equal((await context.loadMenuTree())[0].SearchFieldIds, menu.SearchFieldIds)
+})
 test('实际动态列表查询保留菜单 key，不能退回同名物理表', async () => {
   const payload = await request({ key: 'menu-id-26-chars', menuId: 'menu-id-26-chars', table: 'physical_fault_table' })
   assert.equal(payload.ModuleEngineKey, 'menu-id-26-chars')

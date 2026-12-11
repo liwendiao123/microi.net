@@ -15,6 +15,7 @@ import { resolveListReadApi, requestReadApi } from '@/platform/configured-read-a
 import tenantRuntime from '@/generated/tenant-runtime.js'
 
 const MENU_CACHE_KEY = 'microi_mobile_menu_tree_v3'
+const MENU_CACHE_TTL = 10 * 60 * 1000
 let menuTreeCache = null
 
 export function resetBusinessRuntimeCache() {
@@ -421,11 +422,14 @@ export async function loadMenuTree(refresh = false) {
     appConfig.apiBase, appConfig.osClient, user.Id || user.Account || 'guest', user.Level, user.RoleIds
   ])
   const storageKey = `${MENU_CACHE_KEY}:${identityKey}`
-  if (!refresh && menuTreeCache && menuTreeCache.identityKey === identityKey) return menuTreeCache.data
   if (!refresh) {
+    const now = Date.now()
+    if (menuTreeCache?.identityKey === identityKey && now - menuTreeCache.time < MENU_CACHE_TTL) {
+      return menuTreeCache.data
+    }
     const cached = readStorage(storageKey, null)
-    if (cached && Array.isArray(cached.data) && Date.now() - Number(cached.time || 0) < 10 * 60 * 1000) {
-      menuTreeCache = { identityKey, data: cached.data }
+    if (cached && Array.isArray(cached.data) && now - Number(cached.time || 0) < MENU_CACHE_TTL) {
+      menuTreeCache = { ...cached, identityKey }
       return menuTreeCache.data
     }
   }
@@ -438,10 +442,10 @@ export async function loadMenuTree(refresh = false) {
   if (Number(result?.Code) !== 1 || !Array.isArray(result.Data)) {
     throw new Error(result?.Msg || '无法同步授权菜单')
   }
-  const data = result.Data
-  menuTreeCache = { identityKey, data }
-  writeStorage(storageKey, { time: Date.now(), data })
-  return data
+  const snapshot = { time: Date.now(), data: result.Data }
+  menuTreeCache = { ...snapshot, identityKey }
+  writeStorage(storageKey, snapshot)
+  return snapshot.data
 }
 
 export async function findMenu(aliases = [], tableName = '', refresh = false, menuId = '', tableId = '') {

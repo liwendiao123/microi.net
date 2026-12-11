@@ -4,7 +4,9 @@ import vm from 'node:vm'
 import test from 'node:test'
 import * as fieldVisibility from '../src/platform/native-field-visibility.mjs'
 import * as nativeTreeOptions from '../src/platform/native-tree-options.mjs'
-import { resolveBusinessMenuPermission } from '../src/platform/menu-resolution.mjs'
+import { isBusinessEntryVisibleForRole, resolveBusinessMenuPermission } from '../src/platform/menu-resolution.mjs'
+import { moduleEntryUrl } from '../src/platform/module-navigation.mjs'
+import { positionWorkspaceMenu, resolveWorkspaceMenuSections } from '../src/platform/workspace-group-state.mjs'
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const stripImports = (source) => source.replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
@@ -16,7 +18,8 @@ const native = vm.runInNewContext(`${nativeSource}; exported`, {
 })
 const homeSource = stripImports(read('src/pages/workspace/index.vue').match(/<script>([\s\S]*?)<\/script>/)[1])
   .replace('export default', 'const page =')
-const home = vm.runInNewContext(`${homeSource}; page`, { themeMixin: {} })
+const homeScope = { themeMixin: {}, MciServiceNotificationPrompt: {}, MciSymbol: {}, isBusinessEntryVisibleForRole }
+const home = vm.runInNewContext(`${homeSource}; page`, homeScope)
 const names = (definition) => Array.from(definition.groups.flatMap(group => group.fields), field => field.Name)
 const definition = (fieldOverrides = {}, user = {}) => native.createNativeFormDefinition({}, [
   { Name: 'Title', Component: 'Text' },
@@ -100,17 +103,32 @@ test('实际首页目录的全部入口均绑定后台菜单权限，包括原�
 })
 
 // 执行首页实际加载方法与生命周期；网络边界可延迟，以验证首次加载和账号切换的竞态。
-function loadingHome({ permission = async () => true, modules = async () => [], dynamic = false, entryCount = 9 } = {}) {
+const menuAnchor = { left: 259, top: 510, bottom: 574, width: 72, height: 64 }
+const menuViewport = { left: 0, right: 375, top: 24, bottom: 750, width: 375 }
+
+function loadingHome({
+  permission = async () => true, modules = async () => [], dynamic = false, entryCount = 9,
+  menuSections = [], loadMenuTree = async () => [], openModuleEntry = () => {},
+  measureMenu = (callback) => callback([menuAnchor, menuViewport, { height: 84 }])
+} = {}) {
   let user = { Id: 'user-1', Name: '销售' }
   const scope = {
-    themeMixin: {}, appConfig: {}, tenantRuntime: {},
-    businessGroups: [{ key: 'service', items: Array.from({ length: entryCount }, (_, index) => ({ key: `entry-${index}` })) }],
+    ...homeScope, appConfig: {}, tenantRuntime: {},
+    businessGroups: [{ key: 'service', items: Array.from({ length: entryCount }, (_, index) => ({ key: `entry-${index}` })), menuSections }],
     canOpenBusinessEntry: permission, loadAccessibleModuleGroups: modules,
+    loadMenuTree, positionWorkspaceMenu, resolveWorkspaceMenuSections, openModuleEntry,
+    uni: { createSelectorQuery: () => ({
+      in() { return this },
+      select() { return this },
+      boundingClientRect() { return this },
+      exec: measureMenu
+    }) },
     getUser: () => user, getToken: () => user.Id ? 'session-token' : '', removeToken() {},
     hasFeature: (name) => name === 'dynamicModules' && dynamic
   }
   const page = vm.runInNewContext(`${homeSource}; page`, scope)
   const ctx = page.data()
+  ctx.roleProfile = {}
   for (const [name, method] of Object.entries(page.methods)) ctx[name] = method.bind(ctx)
   for (const name of ['homeMenuLoading', 'homeMenuError', 'visibleBusinessGroups']) {
     Object.defineProperty(ctx, name, { get: () => page.computed[name].call(ctx) })
@@ -202,4 +220,116 @@ test('切换账号清除上一账号菜单；动态首页同样等待其首批�
   assert.equal(setup.ctx.businessPermissionsReady, true)
   assert.equal(setup.ctx.runtimeModulesReady, true)
   assert.equal(setup.ctx.homeMenuLoading, false)
+})
+
+const menuSections = [{ menuId: 'hr', symbol: 'profile' }, { menuId: 'approvals', symbol: 'workflow' }]
+const menuItem = (Id, Name, Sort, options = {}) => ({ Id, Name, Sort, OpenType: 'Diy', DiyTableId: 'table-id', ...options })
+const oaMenuTree = [{ Id: 'oa', _Child: [
+  { Id: 'hr', Name: '人事系统', OpenType: 'SecondMenu', _Child: [
+    menuItem('surveys', '问卷模板', 10),
+    menuItem('personality', '性格测试', 0),
+    menuItem('hidden-hr', '隐藏记录', 20, { AppDisplay: '0' }),
+    menuItem('pc-only', '自定义组件', 30, { OpenType: 'Component' })
+  ] },
+  { Id: 'approvals', Name: '审批流', OpenType: 'SecondMenu', children: [
+    menuItem('payment', '付款申请 ', 10, { OpenType: 'WorkFlow' }),
+    menuItem('expense-detail', '报销明细', 999, { Display: 0 })
+  ] }
+] }]
+
+test('二级菜单入口进入同一宫格，浮层沿用后台排序、显隐与原菜单 ID', async () => {
+  const navigations = []
+  const requests = []
+  const { ctx } = loadingHome({
+    menuSections, entryCount: 1,
+    loadMenuTree: async (refresh) => { requests.push(refresh); return oaMenuTree },
+    openModuleEntry: (item) => navigations.push(moduleEntryUrl(item))
+  })
+  await ctx.loadBusinessEntryVisibility(true)
+  const [regularEntry, ...sections] = ctx.visibleBusinessGroups[0].items
+  assert.equal(regularEntry.key, 'entry-0')
+  assert.deepEqual(Array.from(sections, (section) => section.title), ['人事系统', '审批流'])
+  assert.deepEqual(sections[0].items.map((item) => item.title), ['性格测试', '问卷模板'])
+  assert.deepEqual(sections[1].items.map((item) => item.title), ['付款申请'])
+  assert.deepEqual(requests, [true])
+  assert.equal(ctx.menuPopoverId, '')
+  ctx.toggleMenuSection(sections[0].menuId)
+  assert.equal(ctx.menuPopoverId, 'hr')
+  assert.equal(ctx.menuPopoverLayout.width, 200)
+  assert.equal(ctx.menuPopoverLayout.contentHeight, 40)
+  assert.equal(ctx.menuPopoverLayout.height, 68)
+  ctx.toggleMenuSection(sections[1].menuId)
+  assert.equal(ctx.menuPopoverId, 'approvals')
+  assert.equal(ctx.menuPopoverLayout.width, 108)
+  ctx.openMenuSectionItem(sections[1].items[0])
+  assert.deepEqual(navigations, [`/pages/module/list?menuId=payment&title=${encodeURIComponent('付款申请')}`])
+  assert.equal(ctx.menuPopoverId, '')
+  ctx.toggleMenuSection(sections[1].menuId)
+  ctx.toggleMenuSection(sections[1].menuId)
+  assert.equal(ctx.menuPopoverLayout, null)
+})
+
+test('收回父菜单或子菜单权限后移除宫格入口，旧账号响应无法恢复菜单', async () => {
+  let menuTree = oaMenuTree
+  const setup = loadingHome({ menuSections, entryCount: 0, loadMenuTree: () => menuTree })
+  await setup.ctx.loadBusinessEntryVisibility()
+  setup.ctx.toggleMenuSection('approvals')
+  menuTree = [{ Id: 'oa', _Child: [{ ...oaMenuTree[0]._Child[1], children: [] }] }]
+  await setup.ctx.loadBusinessEntryVisibility(true)
+  assert.equal(setup.ctx.visibleBusinessGroups.length, 0)
+  assert.equal(setup.ctx.menuPopoverLayout, null)
+
+  const response = deferred()
+  menuTree = response.promise
+  const pending = setup.ctx.loadBusinessEntryVisibility()
+  setup.setUser({})
+  setup.show()
+  response.resolve(oaMenuTree)
+  await pending
+  assert.deepEqual(Object.keys(setup.ctx.workspaceMenuSections), [])
+})
+
+test('浮层在窄屏靠左摆放，靠近底栏时向上显示并保留子菜单滚动空间', () => {
+  const narrow = { ...menuViewport, right: 320, width: 320 }
+  const nearLeft = positionWorkspaceMenu({ ...menuAnchor, left: 13, top: 200, bottom: 264 }, narrow, 84, 10)
+  assert.equal(nearLeft.opensAbove, false)
+  assert.equal(nearLeft.left, 10)
+  assert.equal(nearLeft.top, 272)
+  assert.equal(nearLeft.left + nearLeft.pointerLeft, 49)
+
+  const nearRight = positionWorkspaceMenu({ ...menuAnchor, left: 239, top: 495, bottom: 559 }, narrow, 84, 10)
+  assert.equal(nearRight.opensAbove, true)
+  assert.equal(nearRight.left + nearRight.width, 310)
+  assert.equal(nearRight.top + nearRight.height, 487)
+  assert.equal(nearRight.contentHeight, 10 / 2 * 34 + 6)
+  assert.equal(nearRight.height, 204)
+  const veryNarrow = positionWorkspaceMenu({ ...menuAnchor, left: 120, top: 495, bottom: 559 },
+    { ...narrow, width: 200, right: 200 }, 84, 10)
+  assert.equal(veryNarrow.width, 180)
+  assert.equal(veryNarrow.left, 10)
+  const shortViewport = { ...narrow, top: 280, bottom: 680 }
+  const constrained = positionWorkspaceMenu({ ...menuAnchor, left: 239, top: 445, bottom: 509 }, shortViewport, 84, 10)
+  assert.equal(constrained.top, 290)
+  assert.equal(constrained.contentHeight, 119)
+  assert.ok(constrained.contentHeight < nearRight.contentHeight)
+  assert.equal(positionWorkspaceMenu(null, narrow, 84, 10), null)
+})
+
+test('关闭、滚动或切换入口后，迟到的定位回调无法重新打开旧浮层', async () => {
+  const measurements = []
+  const { ctx } = loadingHome({
+    menuSections, entryCount: 0, loadMenuTree: async () => oaMenuTree,
+    measureMenu: (callback) => measurements.push(callback)
+  })
+  await ctx.loadBusinessEntryVisibility()
+  ctx.toggleMenuSection('hr')
+  ctx.toggleMenuSection('approvals')
+  const bounds = [menuAnchor, menuViewport, { height: 84 }]
+  measurements[0](bounds)
+  assert.equal(ctx.menuPopoverLayout, null)
+  measurements[1](bounds)
+  assert.ok(ctx.menuPopoverLayout)
+  ctx.dismissScrolledMenu()
+  measurements[1](bounds)
+  assert.equal(ctx.menuPopoverLayout, null)
 })
