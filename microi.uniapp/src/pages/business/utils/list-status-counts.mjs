@@ -1,10 +1,9 @@
-// 仅调整这两个业务列表；其它列表继续使用原有统计板块。
 export function statusOnlyListSupported(table) {
   return ['diy_kehusb', 'diy_genjinjl'].includes(String(table || '').trim().toLowerCase())
 }
 
 export function listSummaryHidden(table) {
-  return statusOnlyListSupported(table) || String(table || '').trim().toLowerCase() === 'diy_kehufaxx'
+  return statusOnlyListSupported(table) || ['diy_kehufaxx', 'diy_anli', 'diy_anlice'].includes(String(table || '').trim().toLowerCase())
 }
 
 export async function loadStatusListCounts(config, options, loadRows, isCurrent = () => true, currentCount) {

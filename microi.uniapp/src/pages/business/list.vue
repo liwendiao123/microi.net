@@ -1,5 +1,5 @@
 <template>
-  <view class="list-page" :class="{ 'list-page--without-summary': hideListSummary, 'list-page--proposal': key === 'proposals' }" :style="mciTokenStyle">
+  <view class="list-page" :class="{ 'list-page--without-summary': hideListSummary, 'list-page--proposal': key === 'proposals', 'list-page--case': key === 'cases' || key === 'casebooks' }" :style="mciTokenStyle">
     <view class="page-header mci-safe-top">
       <view class="nav-row mci-safe-nav-row">
         <view class="nav-icon" hover-class="nav-icon--pressed" @tap="goBack"><text>‹</text></view>
@@ -937,7 +937,7 @@ export default {
         }
         return
       }
-      // 需求方案保留日期筛选计数，隐藏的指标不再额外请求。
+      // 日期筛选计数单独加载，隐藏统计栏后跳过它的指标请求。
       if (this.hideListSummary) return
       const metrics = this.config.statisticsMetrics || []
       const summaryEngine = this.showOrderContractSummary ? ORDER_CONTRACT_TOTALS_ENGINE : CUSTOMER_CONTRACT_TOTALS_ENGINE
@@ -2061,16 +2061,19 @@ export default {
   height: calc(100vh - 438rpx - var(--mci-safe-top));
 }
 
-// 方案顶部没有统计块且筛选高度可变，按实际剩余高度分配滚动区，避免旧固定扣减留下空白。
-.list-page--proposal {
+// 顶部筛选高度可变时，按实际剩余高度分配滚动区。
+.list-page--proposal,
+.list-page--case {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   padding-bottom: var(--mci-safe-bottom);
 }
 .list-page--proposal .page-header,
+.list-page--case .page-header,
 .list-page--proposal .proposal-compare-tools { flex-shrink: 0; }
-.data-scroll--proposal { flex: 1; height: 0; min-height: 0; }
+.data-scroll--proposal,
+.list-page--case .data-scroll { flex: 1; height: 0; min-height: 0; }
 
 // 移除统计块后补回与卡片之间相同的 18rpx 留白；方案比价栏仍保留独立操作区域。
 .list-page--without-summary .data-scroll { margin-top: 18rpx; }
@@ -2081,8 +2084,9 @@ export default {
   padding: 0 24rpx calc(140rpx + var(--mci-safe-bottom));
 }
 
-// 方案安全区由外层统一留出，内容尾部只保留悬浮新增按钮所需间距。
-.list-page--proposal .data-list { padding-bottom: 140rpx; }
+// 安全区由外层统一留出，内容尾部保留悬浮新增按钮所需间距。
+.list-page--proposal .data-list,
+.list-page--case .data-list { padding-bottom: 140rpx; }
 
 .restricted-results {
   margin-bottom: 22rpx;

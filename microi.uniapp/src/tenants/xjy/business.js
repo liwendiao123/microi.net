@@ -585,6 +585,7 @@ export const businessModules = {
   casebooks: native({
     title: '案例册', table: 'diy_anlice', menuAliases: ['案例册'],
     titleField: 'AnliCMC',
+    filterFields: [{ key: 'CreateTime', label: '创建时间', field: 'CreateTime', type: 'date-range', columnType: 'datetime' }],
     lines: [{ label: '创建人', field: 'UserName' }, { label: '所属商家', field: 'TenantName' }, { label: '修改时间', field: 'UpdateTime', format: 'datetime' }]
   }),
   directory: native({
