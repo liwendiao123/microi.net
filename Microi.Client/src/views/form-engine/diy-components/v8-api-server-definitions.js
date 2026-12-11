@@ -189,7 +189,7 @@ export const V8ServerApiDefinitions = {
                         kind: "Method",
                         documentation: '执行SQL语句\n\n示例:\nvar list = V8.Db.FromSql("select * from table").ToArray();',
                         insertText: "FromSql",
-                        snippet: 'FromSql("${1:sql}").${2|ToArray,ExecuteNonQuery,First,ToScalar|}()'
+                        snippet: 'FromSql("${1:sql}").${2|ToArray,ToDataTable,ExecuteNonQuery,First,ToScalar|}()'
                     }
                 }
             },
@@ -211,7 +211,7 @@ export const V8ServerApiDefinitions = {
                         kind: "Method",
                         documentation: "在事务中执行SQL语句",
                         insertText: "FromSql",
-                        snippet: 'FromSql("${1:sql}").${2|ToArray,ExecuteNonQuery,First,ToScalar|}()'
+                        snippet: 'FromSql("${1:sql}").${2|ToArray,ToDataTable,ExecuteNonQuery,First,ToScalar|}()'
                     }
                 }
             },

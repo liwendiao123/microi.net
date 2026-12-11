@@ -177,11 +177,16 @@ V8.DbTrans.FromSql(
 | 方法 | 返回 | 用途 |
 |------|------|------|
 | `.ToArray()` | 数组 | 查询多条 |
+| `.ToDataTable()` | 结果表 | 兼容旧脚本的 `Rows.Count`、`Rows[i]["列名"]`、`Rows[i][列序号]` 和 `Rows[i].ItemArray` |
 | `.First()` | 对象 \| null | 查询单条 |
 | `.ToScalar()` | 单值 | COUNT / MAX / SUM 等 |
 | `.ExecuteNonQuery()` | 影响行数 | UPDATE / DELETE / INSERT |
 
 > 别名：`.ToList()` = `.ToArray()`，`.ToModel()` = `.First()`，`.ExecuteScalar()` = `.ToScalar()`
+
+`ToDataTable().Rows` 兼容适用于包含修复的后端，主库、只读库、事务和扩展库行为一致。
+空结果的 `Rows.Count` 为 `0`，SQL `NULL` 读取为 `null`。已成功返回结果表但 `Rows` 为
+`undefined` 时，核对后端的 CLR 成员过滤及运行版本。升级后旧脚本可沿用原写法。
 
 ### 读写分离
 
