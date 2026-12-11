@@ -8,8 +8,8 @@ const runtimeSource=fs.readFileSync(new URL('../src/tenants/xjy/runtime.js',impo
 const runtime=new Function(runtimeSource)()
 function fixture(loader){
   const identity={Id:'first'}, timers=new Set()
-  const component=new Function('themeMixin','tenantRuntime','callApiEngine','getUser','getToken','clearInterval',source)(
-    {},{loadWorkspaceNotices:loader},()=>{},()=>identity,()=>identity.Id?'token':'',id=>timers.delete(id))
+  const component=new Function('themeMixin','MciServiceNotificationPrompt','MciSymbol','tenantRuntime','callApiEngine','getUser','getToken','clearInterval',source)(
+    {},{},{},{loadWorkspaceNotices:loader},()=>{},()=>identity,()=>identity.Id?'token':'',id=>timers.delete(id))
   const page={isLoggedIn:true,currentUser:identity,workspaceNotices:[],workspaceNoticesError:false,workspaceNoticesRequestId:0,workspaceNoticesLoading:false,workspaceNoticesTimer:null}
   for(const [key,method] of Object.entries(component.methods))page[key]=method.bind(page)
   return {page,identity,timers}

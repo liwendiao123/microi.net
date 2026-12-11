@@ -87,12 +87,12 @@ test('客户可以看售后任务，但拥有同一菜单权限也不显示扫�
   assert.equal(await unauthorizedApp.api.canOpenBusinessEntry('taskScan'), false)
 
   const bindings = { getRoleProfile, isBusinessEntryVisibleForRole, themeMixin: {} }
-  const workspace = loadPageOptions('workspace/index', { ...bindings, MciServiceNotificationPrompt: {} })
+  const workspace = loadPageOptions('workspace/index', { ...bindings, MciServiceNotificationPrompt: {}, MciSymbol: {} })
   const catalog = loadPageOptions('business/catalog', bindings)
   const serviceKeys = groups => Array.from(groups.find(group => group.key === 'service')?.items || [], item => item.key)
 
   const home = {
-    businessGroups, runtimeBusinessGroups: [], roleProfile: getRoleProfile(customer),
+    businessGroups, runtimeBusinessGroups: [], workspaceMenuSections: {}, roleProfile: getRoleProfile(customer),
     isHomeEntryVisible: key => ['tasks', 'taskScan'].includes(key)
   }
   assert.deepEqual(serviceKeys(workspace.computed.visibleBusinessGroups.call(home)), ['tasks'])

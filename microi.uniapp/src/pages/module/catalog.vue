@@ -38,6 +38,7 @@
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { requireLogin } from '@/platform/business-runtime.js'
+import { openModuleEntry } from '@/platform/module-navigation.mjs'
 import { loadAccessibleModuleGroups } from '@/platform/module-registry.js'
 
 export default {
@@ -71,9 +72,7 @@ export default {
       }
     },
     openModule(item) {
-      uni.navigateTo({
-        url: `/pages/module/list?menuId=${encodeURIComponent(item.menuId || item.key)}`
-      })
+      openModuleEntry(item)
     },
     goBack() {
       uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/workspace/index' }) })

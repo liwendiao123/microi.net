@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
 import { buildCustomerContractCardLines } from '../src/tenants/xjy/customer-contract-totals.mjs'
+import { moduleEntryUrl, readModuleListEntry } from '../src/platform/module-navigation.mjs'
 
 // 用真实页面方法配合可控慢请求复现空态闪烁；不依赖网络速度或线上数据。
 function page(file, overrides = {}) {
@@ -50,6 +51,33 @@ test('业务列表首进和授权菜单等待期间保持骨架态', async () =>
   assert.equal(context.loading, true)
   gate.resolve({ Id: 'menu' }); await pending
   assert.equal(context.loading, false)
+})
+
+test('从宫格进入动态列表时首帧显示菜单名，后台配置返回后接管标题', async () => {
+  const definition = deferred()
+  const { context, component } = page('pages/module/list.vue', {
+    readModuleListEntry,
+    loadModuleDefinition: (menuId) => {
+      assert.equal(menuId, 'personality-menu')
+      return definition.promise
+    }
+  })
+  const initialize = context.initialize.bind(context)
+  let pending
+  context.initialize = () => { pending = initialize() }
+  context.loadView = async () => {}
+  context.loadData = async () => { context.loading = false }
+  const url = moduleEntryUrl({ menuId: 'personality-menu', title: '性格测试' })
+  const options = Object.fromEntries(url.split('?')[1].split('&').map((param) => param.split('=')))
+  component.onLoad.call(context, options)
+
+  assert.equal(context.loading, true)
+  assert.equal(component.computed.moduleTitle.call(context), '性格测试')
+  assert.equal(context.config.table, undefined)
+  definition.resolve({ title: '性格测试（后台名称）', table: 'personality' })
+  await pending
+  assert.equal(component.computed.moduleTitle.call(context), '性格测试（后台名称）')
+  assert.equal(readModuleListEntry({ menuId: 'personality-menu' }).title, '')
 })
 
 test('业务列表菜单拒绝显示失败并结束骨架，不冒充空数据', async () => {

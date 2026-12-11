@@ -3,12 +3,12 @@
     <view class="module-header mci-safe-top">
       <view class="module-nav mci-safe-nav-row">
         <view class="module-nav__button" hover-class="module-nav__button--pressed" @tap="goBack"><text>‹</text></view>
-        <text class="module-nav__title">{{ config.title || '业务列表' }}</text>
+        <text class="module-nav__title">{{ moduleTitle || '业务列表' }}</text>
         <view class="module-nav__button module-nav__button--placeholder" aria-hidden="true"></view>
       </view>
       <view class="search-row">
         <view class="search-input-wrap">
-          <input v-model="keyword" class="search-input" confirm-type="search" :placeholder="`搜索${config.title || '业务数据'}`" @input="scheduleSearch" @confirm="search" />
+          <input v-model="keyword" class="search-input" confirm-type="search" :placeholder="`搜索${moduleTitle || '业务数据'}`" @input="scheduleSearch" @confirm="search" />
           <view v-if="keyword" class="search-clear" hover-class="search-clear--pressed" @tap.stop="clearKeyword"><text>×</text></view>
         </view>
         <view class="search-button" @tap="resetSearch">重置</view>
@@ -102,6 +102,7 @@ import {
 import { fieldDisplayValue } from '@/platform/native-form.js'
 import { composeCardPhoneLines } from '@/platform/card-contact-phone.mjs'
 import MciDetailContactPhone from '@/components/mci-detail-contact-phone/mci-detail-contact-phone.vue'
+import { readModuleListEntry } from '@/platform/module-navigation.mjs'
 import { loadModuleDefinition } from '@/platform/module-registry.js'
 import { compileListConfig, loadModuleViewManifest } from '@/platform/view-manifest.js'
 import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
@@ -118,6 +119,7 @@ export default {
   data() {
     return {
       menuId: '',
+      entryTitle: '',
       baseConfig: {},
       config: {},
       keyword: '',
@@ -140,6 +142,9 @@ export default {
     }
   },
   computed: {
+    moduleTitle() {
+      return this.config.title || this.entryTitle
+    },
     hasSummaryIcon() {
       return Boolean(this.config.icon && this.config.icon !== '/static/microi-blue-256.png')
     },
@@ -155,7 +160,9 @@ export default {
     }
   },
   onLoad(options) {
-    this.menuId = decodeURIComponent(options.menuId || '')
+    const entry = readModuleListEntry(options)
+    this.menuId = entry.menuId
+    this.entryTitle = entry.title
     this.initialize()
   },
   onUnload() {
