@@ -1513,10 +1513,6 @@ var count = V8.Db.FromSql("select count(1) from sys_user where Status = @p0")
     .ToScalar();
 ```
 
-## 数据库只读对象 V8.DbRead
->* 数据库只读对象，用法和V8.Db一样，当数据库未部署读写分离时，此对象与V8.Db对象值一致。
-
-## 扩展数据库对象 V8.Dbs
 ### 兼容旧脚本的 `ToDataTable().Rows`
 
 包含此兼容修复的后端支持通过 `Rows.Count` 取行数，用 `Rows[i]["列名"]`、`Rows[i][列序号]`
@@ -1532,6 +1528,10 @@ var name = table.Rows.Count > 0 ? table.Rows[0]["Name"] : null;
 `V8.DbRead`、`V8.DbTrans` 和 `V8.Dbs` 的查询也适用。`ToDataTable()` 返回原有的查询结果表，
 需要 JavaScript 数组操作时可用 `.ToArray()`。
 
+## 数据库只读对象 V8.DbRead
+>* 数据库只读对象，用法和V8.Db一样，当数据库未部署读写分离时，此对象与V8.Db对象值一致。
+
+## 扩展数据库对象 V8.Dbs
 
 “数据库管理”中启用的连接按 `DbKey` 暴露为 `V8.Dbs.<DbKey>`。当前支持配置的数据库类型为 `MySql`、`SqlServer`、`Oracle`、`PostgreSql`、`DaMeng`、`KingBase`；完整配置、MCP 结构读取和附件迁移说明见[扩展数据库与外部数据迁移](../system-engine/databases.md)。
 
