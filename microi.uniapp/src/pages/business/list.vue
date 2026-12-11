@@ -208,7 +208,7 @@
       </view>
     </scroll-view>
 
-    <view v-if="canAddRecord" class="floating-add" hover-class="floating-add--pressed" @tap="openAdd"><text>＋</text></view>
+    <mci-list-add v-if="canAddRecord" @add="openAdd" />
     <view v-if="filterOpen" class="filter-mask" @tap="closeAdvancedFilters">
       <view class="filter-sheet" @tap.stop>
         <view class="filter-sheet__head">
@@ -302,6 +302,7 @@ import {
   mergeModuleFilterFields
 } from '@/platform/list-filter-fields.mjs'
 import MciBusinessCard from '@/components/mci-business-card/mci-business-card.vue'
+import MciListAdd from '@/components/mci-list-add/mci-list-add.vue'
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 import MciRestrictedRecordCard from '@/components/mci-restricted-record-card/mci-restricted-record-card.vue'
 import { CUSTOMER_CONTRACT_TOTALS_ENGINE, buildCustomerContractCardLines, customerContractTotalsSupported, customerContractTotalsVisible, hydrateCustomerContractTotals } from '@/tenants/xjy/customer-contract-totals.mjs'
@@ -359,7 +360,7 @@ function formatMetricValue(value, metric = {}) {
 export default {
   onShareAppMessage() { return buildFriendShare(this, 'pages/business/list') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/business/list') },
-  components: { MciBusinessCard, MciRestrictedRecordCard, MciListFilterField },
+  components: { MciBusinessCard, MciListAdd, MciRestrictedRecordCard, MciListFilterField },
   mixins: [themeMixin, listReturnMixin],
   data() {
     return {
@@ -2344,29 +2345,6 @@ export default {
 .skeleton-line.wide { width: 82%; height: 30rpx; }
 .skeleton-line.short { width: 40%; }
 
-.floating-add {
-  position: fixed;
-  right: 28rpx;
-  bottom: calc(34rpx + var(--mci-safe-bottom));
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 92rpx;
-  height: 92rpx;
-  border: 4rpx solid rgba(255, 255, 255, 0.88);
-  border-radius: 50%;
-  background: #e94b2c;
-  color: #fff;
-  box-shadow: 0 10rpx 28rpx rgba(233, 75, 44, 0.3);
-  font-size: 44rpx;
-  transition: transform 150ms ease;
-}
-
-.floating-add--pressed {
-  transform: scale(0.9);
-}
-
 .proposal-compare-tools { display: flex; align-items: center; justify-content: flex-start; gap: 28rpx; height: 72rpx; margin: -2rpx 24rpx 18rpx; padding: 0 8rpx; }
 .proposal-compare-button { display: flex; align-items: center; justify-content: center; gap: 10rpx; min-width: 190rpx; height: 68rpx; padding: 0 28rpx; border-radius: 14rpx; color: #fff; background: linear-gradient(135deg, #0787c9, #17b5a6); box-shadow: 0 8rpx 20rpx rgba(7, 135, 201, .2); font-size: 25rpx; font-weight: 700; box-sizing: border-box; }
 .proposal-compare-button > text:last-child:not(:first-child) { min-width: 30rpx; height: 30rpx; padding: 0 5rpx; border-radius: 15rpx; color: #0787c9; background: #fff; font-size: 19rpx; line-height: 30rpx; text-align: center; }
@@ -2568,7 +2546,6 @@ export default {
 
 @media (prefers-reduced-motion: reduce) {
   .data-card,
-  .floating-add,
   .card-action,
   .filter-option,
   .filter-mask,

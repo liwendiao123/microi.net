@@ -33,7 +33,9 @@ Profile 使用通用模块目录、动态列表、动态详情和动态表单；
 
 ### 业务主列表与详情关联列表的筛选控件
 
-`pages/business/list` 与 `mci-business-related-list` 通过 `mci-list-filter-field` 统一渲染业务主列表、客户/订单详情关联列表及“查看更多”列表的筛选字段。字段来源为 `sys_menu.SearchFieldIds` 与 `diy_field`；后台查询配置优先，本地扩展筛选遇到同名后台字段时按后台组件和 Config 重新编译。
+`pages/business/list`、`pages/module/list` 与 `mci-business-related-list` 通过 `mci-list-filter-field` 统一渲染业务主列表、通用模块列表和详情关联列表的筛选字段。字段来源为 `sys_menu.SearchFieldIds` 与 `diy_field`。后台查询配置优先，本地扩展遇到同名后台字段时按后台组件和 Config 重新编译。
+
+通用模块列表在当前菜单有可用筛选字段时展示「筛选」。弹层的清空和关闭只影响编辑中的条件，点击「查看结果」才应用。已应用的条件与关键词、状态和周期一起提交服务端，列表、分页与周期角标共用这些条件，并继续携带原菜单授权。
 
 - `DisplayType: Out` 只表示 PC 外部搜索区的位置，移动端收进弹窗并保留原查询配置，不能丢弃后用本地预设补回。主列表继续单独处理 Line；详情关联列表没有外部或行内筛选区，In/Out/Line 都使用同一弹窗，Hide、IsVisible、字段可见性和角色限制仍生效。
 - Radio/Select 的表单存储与查询选择方式独立。既有 SearchFieldIds 项配置 DisplayType 或 DisplaySelect 时，兼容平台查询区的复选组/多选下拉语义；`DisplaySelect` 仅决定呈现，缺省也不丢失已配置的查询模式。`SearchMultiple: true/false` 可显式覆盖。纯字段 Id 或没有查询模式配置的 Radio/Select 保留表单默认单选；本地扩展的 SearchMultiple/multiple 可显式配置查询多选。单值字段查询多个候选值生成 `In`，不会改变表单保存结构。

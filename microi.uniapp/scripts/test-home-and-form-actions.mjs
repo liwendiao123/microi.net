@@ -255,10 +255,12 @@ test('二级菜单入口进入同一宫格，浮层沿用后台排序、显隐�
   assert.equal(ctx.menuPopoverId, '')
   ctx.toggleMenuSection(sections[0].menuId)
   assert.equal(ctx.menuPopoverId, 'hr')
+  assert.equal(ctx.menuPopoverLayout.width, 200)
   assert.equal(ctx.menuPopoverLayout.contentHeight, 40)
   assert.equal(ctx.menuPopoverLayout.height, 68)
   ctx.toggleMenuSection(sections[1].menuId)
   assert.equal(ctx.menuPopoverId, 'approvals')
+  assert.equal(ctx.menuPopoverLayout.width, 108)
   ctx.openMenuSectionItem(sections[1].items[0])
   assert.deepEqual(navigations, [`/pages/module/list?menuId=payment&title=${encodeURIComponent('付款申请')}`])
   assert.equal(ctx.menuPopoverId, '')
@@ -301,6 +303,10 @@ test('浮层在窄屏靠左摆放，靠近底栏时向上显示并保留子菜�
   assert.equal(nearRight.top + nearRight.height, 487)
   assert.equal(nearRight.contentHeight, 10 / 2 * 34 + 6)
   assert.equal(nearRight.height, 204)
+  const veryNarrow = positionWorkspaceMenu({ ...menuAnchor, left: 120, top: 495, bottom: 559 },
+    { ...narrow, width: 200, right: 200 }, 84, 10)
+  assert.equal(veryNarrow.width, 180)
+  assert.equal(veryNarrow.left, 10)
   const shortViewport = { ...narrow, top: 280, bottom: 680 }
   const constrained = positionWorkspaceMenu({ ...menuAnchor, left: 239, top: 445, bottom: 509 }, shortViewport, 84, 10)
   assert.equal(constrained.top, 290)

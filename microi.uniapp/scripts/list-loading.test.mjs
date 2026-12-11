@@ -8,6 +8,8 @@ import path from 'node:path'
 import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
 import { buildCustomerContractCardLines } from '../src/tenants/xjy/customer-contract-totals.mjs'
 import { moduleEntryUrl, readModuleListEntry } from '../src/platform/module-navigation.mjs'
+import { canAddMenuRecord } from '../src/platform/menu-permission.js'
+import { buildListFilterWhere, compileModuleFilterFields, hasListFilterValue, validateListFilters } from '../src/platform/list-filter-fields.mjs'
 
 // 用真实页面方法配合可控慢请求复现空态闪烁；不依赖网络速度或线上数据。
 function page(file, overrides = {}) {
@@ -19,7 +21,7 @@ function page(file, overrides = {}) {
     uni: { showToast() {}, $on() {}, $off() {} },
     themeMixin: {}, listReturnMixin: {}, getUser: () => ({}), getToken: () => 'token',
     PERIOD_OPTIONS: [], TASK_PERIODS: [], TASK_TYPES: [], TASK_STATES: [],
-    resolveStatusOptions, reconcileStatusSelection,
+    resolveStatusOptions, reconcileStatusSelection, buildListFilterWhere, hasListFilterValue, validateListFilters,
     loadModulePeriodCounts: () => Promise.resolve({}),
     hydrateCustomerContractTotals: async (rows) => rows,
     appConfig: { features: {}, osClient: 'test' },
@@ -78,6 +80,122 @@ test('从宫格进入动态列表时首帧显示菜单名，后台配置返回�
   await pending
   assert.equal(component.computed.moduleTitle.call(context), '性格测试（后台名称）')
   assert.equal(readModuleListEntry({ menuId: 'personality-menu' }).title, '')
+})
+
+test('通用模块的右下角新增只使用当前子菜单的授权，并打开对应新增表单', () => {
+  const opened = []
+  const tips = []
+  let user = { Level: 9999 }
+  const { context, component, source } = page('pages/module/list.vue', {
+    canAddMenuRecord,
+    getUser: () => user,
+    openForm: (options) => opened.push(options),
+    uni: { showToast: (options) => tips.push(options.title) }
+  })
+  Object.defineProperty(context, 'canAddRecord', { get: () => component.computed.canAddRecord.call(context) })
+  context.mciMarkDetailReturn = () => {}
+  assert.match(source, /<mci-list-add v-if="canAddRecord" @add="openAdd"/)
+  component.onShow.call(context)
+  assert.equal(context.canAddRecord, false)
+
+  context.config = { menuId: 'payment-menu', table: 'payment', title: '付款申请' }
+  assert.equal(context.canAddRecord, true)
+  context.openAdd()
+
+  user = { Level: 9998, _RoleLimits: [
+    { FkId: 'approval-menu', Type: 'Menu', Permission: ['Add'] },
+    { FkId: 'payment-menu', Type: 'Menu', Permission: ['Read', 'Edit'] }
+  ] }
+  component.onShow.call(context)
+  assert.equal(context.canAddRecord, false)
+  context.openAdd()
+  assert.equal(opened.length, 1)
+  assert.deepEqual(tips, ['当前账号没有新增权限'])
+
+  user._RoleLimits[1].Permission.push('Add')
+  component.onShow.call(context)
+  assert.equal(context.canAddRecord, true)
+  context.openAdd()
+  assert.deepEqual(opened.map(({ table, mode, menuId }) => [table, mode, menuId]), [
+    ['payment', 'Add', 'payment-menu'],
+    ['payment', 'Add', 'payment-menu']
+  ])
+})
+
+test('通用模块将后台配置的筛选条件用于列表、分页与周期计数，主栏重置恢复默认', async () => {
+  const queries = []
+  const counts = []
+  const resultRows = [{ Id: 'payment-record' }]
+  const { context, component, source } = page('pages/module/list.vue', {
+    loadModuleRows: async (config, options) => {
+      queries.push({ menuId: config.menuId, ...options })
+      return { rows: resultRows, count: options.extraWhere.length ? 3 : 8, append: {} }
+    },
+    loadModulePeriodCounts: async (config, filters, settings) => {
+      counts.push({ menuId: config.menuId, filters, settings })
+      return settings.knownCounts
+    }
+  })
+  const filterFields = compileModuleFilterFields(
+    [{ Id: 'amount-field', DisplayType: 'In' }, { Id: 'hidden-field', Hide: true }],
+    [{ Id: 'amount-field', Name: 'FukuanZE', Label: '付款总额', Type: 'decimal' },
+      { Id: 'hidden-field', Name: 'HiddenField', Label: '隐藏字段' }]
+  )
+  assert.match(source, /v-if="filterFields.length" class="filter-button"/)
+  assert.match(source, /<mci-filter-sheet[^>]+:fields="filterFields"[^>]+@apply="applyAdvancedFilters"/s)
+  context.config = { menuId: 'payment-menu', filterFields, pageSize: 1 }
+  context.keyword = '申请'
+  context.period = 'year'
+  context.status = 'Running'
+  context.filterVisible = true
+  await context.applyAdvancedFilters({ FukuanZE: { min: '0', max: '5000' } })
+  const extraWhere = [
+    { Name: 'FukuanZE', Type: '>=', Value: 0 },
+    { Name: 'FukuanZE', Type: '<=', Value: 5000 }
+  ]
+  assert.equal(context.filterVisible, false)
+  assert.equal(component.computed.activeFilterCount.call({ ...context, filterFields }), 1)
+  assert.deepEqual(queries[0], {
+    menuId: 'payment-menu', keyword: '申请', status: 'Running', extraWhere, refresh: true, pageIndex: 1, period: 'year'
+  })
+  assert.equal(counts[0].menuId, 'payment-menu')
+  assert.deepEqual(counts[0].filters.extraWhere, extraWhere)
+  assert.equal(counts[0].settings.knownCounts.year, 3)
+  await context.loadData()
+  assert.equal(queries[1].pageIndex, 2)
+  assert.deepEqual(queries[1].extraWhere, extraWhere)
+  await context.resetSearch()
+  assert.equal(context.count, 8)
+  assert.equal(counts[0].settings.isCurrent(), false)
+  assert.deepEqual(queries[2], {
+    menuId: 'payment-menu', keyword: '', status: '', extraWhere: [], refresh: true, pageIndex: 1, period: 'all'
+  })
+})
+
+test('通用筛选弹层关闭放弃草稿，清空后确认生效，倒序金额不提交', () => {
+  const emitted = []
+  const tips = []
+  const values = { Amount: { min: '10' } }
+  const { context, component } = page('components/mci-filter-sheet/mci-filter-sheet.vue', {
+    uni: { showToast: ({ title }) => tips.push(title) }
+  })
+  context.values = values
+  context.fields = [{ key: 'Amount', label: '付款总额', type: 'range' }]
+  context.$emit = (event, value) => emitted.push({ event, value })
+  component.watch.visible.call(context, true)
+  context.setValue('Amount', { min: '100', max: '10' })
+  context.apply()
+  assert.equal(tips.length, 1)
+  assert.deepEqual(emitted, [])
+  context.close()
+  component.watch.visible.call(context, true)
+  assert.equal(context.draft.Amount.min, '10')
+  context.reset()
+  assert.deepEqual(emitted.map(({ event }) => event), ['close', 'reset'])
+  context.apply()
+  assert.deepEqual(emitted.map(({ event }) => event), ['close', 'reset', 'apply'])
+  assert.deepEqual(Object.keys(emitted[2].value), [])
+  assert.equal(values.Amount.min, '10')
 })
 
 test('业务列表菜单拒绝显示失败并结束骨架，不冒充空数据', async () => {

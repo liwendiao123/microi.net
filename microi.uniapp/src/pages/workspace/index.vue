@@ -201,7 +201,11 @@
           <button class="workspace-menu-popover__close" aria-label="关闭菜单" @tap="closeMenuSection">×</button>
         </view>
         <scroll-view scroll-y :style="{ height: menuPopoverLayout.contentHeight + 'px' }">
-          <view class="workspace-menu-popover__items" :style="{ paddingBottom: menuPopoverLayout.bottomPadding + 'px' }">
+          <view
+            class="workspace-menu-popover__items"
+            :class="{ 'workspace-menu-popover__items--single': activeMenuSection.items.length === 1 }"
+            :style="{ paddingBottom: menuPopoverLayout.bottomPadding + 'px' }"
+          >
             <button
               v-for="item in activeMenuSection.items"
               :key="item.menuId"
@@ -1173,12 +1177,13 @@ export default {
 }
 
 .workspace-menu-popover__entry {
+  box-sizing: border-box;
   display: flex;
   justify-content: flex-start;
   align-items: flex-start;
   gap: 6px;
   width: 100%;
-  padding: 0 8px;
+  padding: 0 7px;
   border-radius: 6px;
   font-size: 13px;
   line-height: 17px;
@@ -1194,6 +1199,10 @@ export default {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 0 4px;
+}
+
+.workspace-menu-popover__items--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .workspace-menu-popover__entry-label {

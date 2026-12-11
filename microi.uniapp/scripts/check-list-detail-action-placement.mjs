@@ -10,10 +10,16 @@ const moduleList = read('src/pages/module/list.vue')
 const businessDetail = read('src/pages/business/detail.vue')
 const moduleDetail = read('src/pages/module/detail.vue')
 const nativeForm = read('src/pages/native-form/index.vue')
+const listAdd = read('src/components/mci-list-add/mci-list-add.vue')
 
 assert.doesNotMatch(businessList, /class="nav-icon"[^>]*@tap="openAdd"/, '业务列表顶部加号必须删除')
-assert.match(businessList, /v-if="canAddRecord" class="floating-add"[^>]*@tap="openAdd"/, '业务列表右下角新增入口必须保留')
 assert.doesNotMatch(moduleList, /module-nav__button--add[^>]*@tap="openAdd"/, '通用模块列表顶部加号必须删除')
+for (const [label, source] of [['业务列表', businessList], ['通用模块列表', moduleList]]) {
+  assert.match(source, /<mci-list-add v-if="canAddRecord" @add="openAdd"\s*\/>/, `${label}应按权限使用同一个新增组件`)
+}
+assert.match(listAdd, /@tap="\$emit\('add'\)"/, '共用新增按钮应通知所在列表')
+assert.match(listAdd, /\.mci-list-add\s*\{[^}]*position:\s*fixed;[^}]*right:[^;]+;[^}]*bottom:[^;]+;/,
+  '共用新增按钮应定位在视口右下方')
 
 assert.doesNotMatch(businessDetail, /class="nav-button nav-button--edit"/, '业务详情顶部编辑必须删除')
 assert.match(businessDetail, /v-if="canEditRecord"[\s\S]*?@tap="openFullForm"/, '业务详情底部编辑必须保留')

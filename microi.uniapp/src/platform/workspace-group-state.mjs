@@ -75,7 +75,7 @@ export function positionWorkspaceMenu(anchor, viewport, dockHeight, itemCount) {
   const controlsHeight = 28
   const rowHeight = 34
   const bottomPadding = 6
-  const width = Math.min(264, viewport.width - 2 * margin)
+  const width = Math.min(itemCount === 1 ? 108 : 200, viewport.width - 2 * margin)
   const topEdge = viewport.top + margin
   const bottomEdge = viewport.bottom - dockHeight - margin
   const visibleRows = Math.min(5, Math.ceil(itemCount / 2))

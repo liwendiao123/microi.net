@@ -6,10 +6,15 @@
         <text class="module-nav__title">{{ moduleTitle || '业务列表' }}</text>
         <view class="module-nav__button module-nav__button--placeholder" aria-hidden="true"></view>
       </view>
-      <view class="search-row">
+      <view class="search-row" :class="{ 'search-row--filtered': filterFields.length }">
         <view class="search-input-wrap">
           <input v-model="keyword" class="search-input" confirm-type="search" :placeholder="`搜索${moduleTitle || '业务数据'}`" @input="scheduleSearch" @confirm="search" />
           <view v-if="keyword" class="search-clear" hover-class="search-clear--pressed" @tap.stop="clearKeyword"><text>×</text></view>
+        </view>
+        <view v-if="filterFields.length" class="filter-button" :class="{ active: activeFilterCount }"
+          role="button" aria-label="筛选" hover-class="filter-button--pressed" @tap="filterVisible = true">
+          <view class="filter-button__icon" aria-hidden="true"><view /><view /><view /></view>
+          <text>筛选</text><text v-if="activeFilterCount" class="filter-button__count">{{ activeFilterCount }}</text>
         </view>
         <view class="search-button" @tap="resetSearch">重置</view>
       </view>
@@ -79,9 +84,14 @@
       </view>
       <view v-else-if="!loading" class="state-panel">
         <text class="state-panel__title">暂无{{ config.title || '' }}数据</text>
-        <text class="state-panel__text">可调整搜索条件，或使用右上角新增</text>
+        <text class="state-panel__text">{{ canAddRecord ? '可调整搜索条件，或使用右下角新增' : '可调整搜索条件后重试' }}</text>
       </view>
+      <view v-if="canAddRecord && rows.length" class="floating-add-space" aria-hidden="true"></view>
     </scroll-view>
+    <mci-list-add v-if="canAddRecord" @add="openAdd" />
+    <mci-filter-sheet :visible="filterVisible" :fields="filterFields" :values="appliedFilterValues"
+      :title="moduleTitle" :menu-id="config.menuId || ''" :module-engine-key="config.key || ''"
+      @close="filterVisible = false" @apply="applyAdvancedFilters" />
     <mci-ai-launcher />
   </view>
 </template>
@@ -102,17 +112,21 @@ import {
 import { fieldDisplayValue } from '@/platform/native-form.js'
 import { composeCardPhoneLines } from '@/platform/card-contact-phone.mjs'
 import MciDetailContactPhone from '@/components/mci-detail-contact-phone/mci-detail-contact-phone.vue'
+import MciFilterSheet from '@/components/mci-filter-sheet/mci-filter-sheet.vue'
+import MciListAdd from '@/components/mci-list-add/mci-list-add.vue'
+import { buildListFilterWhere, hasListFilterValue } from '@/platform/list-filter-fields.mjs'
 import { readModuleListEntry } from '@/platform/module-navigation.mjs'
 import { loadModuleDefinition } from '@/platform/module-registry.js'
 import { compileListConfig, loadModuleViewManifest } from '@/platform/view-manifest.js'
 import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
 import { appendStandardDeleteAction } from '@/platform/module-delete.js'
+import { canAddMenuRecord } from '@/platform/menu-permission.js'
 import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 import { listReturnMixin } from '@/platform/list-return.js'
 import { collectModuleActions } from '@/platform/view-schema-core.mjs'
 
 export default {
-  components: { MciDetailContactPhone },
+  components: { MciDetailContactPhone, MciFilterSheet, MciListAdd },
   onShareAppMessage() { return buildFriendShare(this, 'pages/module/list') },
   onShareTimeline() { return buildTimelineShare(this, 'pages/module/list') },
   mixins: [themeMixin, listReturnMixin],
@@ -122,11 +136,14 @@ export default {
       entryTitle: '',
       baseConfig: {},
       config: {},
+      currentUser: {},
       keyword: '',
       period: 'all',
       periods: PERIOD_OPTIONS.filter((item) => item.value !== 'custom'),
       periodCounts: {},
       status: '',
+      filterVisible: false,
+      appliedFilterValues: {},
       rows: [],
       count: 0,
       dataAppend: {},
@@ -145,6 +162,9 @@ export default {
     moduleTitle() {
       return this.config.title || this.entryTitle
     },
+    canAddRecord() {
+      return Boolean(this.config.table && this.config.menuId && canAddMenuRecord(this.config.menuId, this.currentUser))
+    },
     hasSummaryIcon() {
       return Boolean(this.config.icon && this.config.icon !== '/static/microi-blue-256.png')
     },
@@ -153,6 +173,12 @@ export default {
     },
     statusOptions() {
       return this.config.statusOptions || []
+    },
+    filterFields() {
+      return this.config.filterFields || []
+    },
+    activeFilterCount() {
+      return this.filterFields.filter((field) => hasListFilterValue(this.appliedFilterValues[field.key])).length
     },
     statisticsValue() {
       const value = statisticsFieldValue(this.dataAppend, this.config.statisticsField, 0)
@@ -165,8 +191,12 @@ export default {
     this.entryTitle = entry.title
     this.initialize()
   },
+  onShow() {
+    this.currentUser = getUser() || {}
+  },
   onUnload() {
     clearTimeout(this.searchTimer)
+    this.requestId += 1
   },
   methods: {
     async initialize(refresh = false) {
@@ -229,16 +259,22 @@ export default {
       if (reset) {
         this.pageIndex = 1
         this.finished = false
+        this.periodCounts = {}
       }
       this.loading = true
       this.error = ''
       try {
-        const result = await loadModuleRows(this.config, {
-          pageIndex: this.pageIndex,
+        const filters = {
           keyword: this.keyword.trim(),
-          period: this.period,
           status: this.status,
+          extraWhere: buildListFilterWhere(this.config.filterFields, this.appliedFilterValues, this.currentUser),
           refresh
+        }
+        const period = this.period
+        const result = await loadModuleRows(this.config, {
+          ...filters,
+          pageIndex: this.pageIndex,
+          period
         })
         if (requestId !== this.requestId) return
         this.rows = reset ? result.rows : [...this.rows, ...result.rows]
@@ -247,10 +283,11 @@ export default {
         this.finished = this.rows.length >= result.count || result.rows.length < this.config.pageSize
         if (!this.finished) this.pageIndex += 1
         if (reset) {
-          loadModulePeriodCounts(this.config, {
-            keyword: this.keyword.trim(),
-            status: this.status,
-            refresh
+          const knownCounts = { [period]: result.count }
+          this.periodCounts = knownCounts
+          loadModulePeriodCounts(this.config, filters, {
+            knownCounts,
+            isCurrent: () => requestId === this.requestId
           }).then((counts) => {
             if (requestId === this.requestId) this.periodCounts = counts
           }).catch(() => {})
@@ -273,13 +310,20 @@ export default {
       clearTimeout(this.searchTimer)
       this.searchTimer = setTimeout(() => this.loadData(true, true), 350)
     },
-    // zhy：重置关键词、时间周期和状态筛选。
+    applyAdvancedFilters(values) {
+      clearTimeout(this.searchTimer)
+      this.appliedFilterValues = values
+      this.filterVisible = false
+      return this.loadData(true, true)
+    },
     resetSearch() {
       clearTimeout(this.searchTimer)
       this.keyword = ''
       this.period = 'all'
       this.status = ''
-      this.loadData(true, true)
+      this.appliedFilterValues = {}
+      this.filterVisible = false
+      return this.loadData(true, true)
     },
     // zhy：动态模块列表搜索支持一键清空并立即刷新。
     clearKeyword() {
@@ -380,11 +424,16 @@ export default {
       this.mciNavigateToDetail(`/pages/module/detail?menuId=${encodeURIComponent(this.menuId)}&id=${encodeURIComponent(row.Id)}`)
     },
     openAdd() {
+      this.currentUser = getUser() || {}
+      if (!this.canAddRecord) {
+        uni.showToast({ title: '当前账号没有新增权限', icon: 'none' })
+        return
+      }
       this.mciMarkDetailReturn()
       openForm({
         table: this.config.table,
         mode: 'Add',
-        title: `新增${this.config.title}`,
+        title: `新增${this.config.title.trim()}`,
         menuId: this.config.menuId,
         menuAliases: this.config.menuAliases
       })
@@ -410,14 +459,22 @@ export default {
 .module-header { position: relative; z-index: 3; background: #fff; box-shadow: 0 4rpx 16rpx rgba(20, 74, 99, .06); }
 .module-nav { min-height: 88rpx; display: grid; grid-template-columns: 72rpx minmax(0, 1fr) 72rpx; align-items: center; padding: 0 calc(20rpx + var(--mci-capsule-right)) 0 20rpx; }
 .module-nav__button { width: 64rpx; height: 64rpx; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #214958; font-size: 42rpx; }
-.module-nav__button--add { color: #e54625; }
 .module-nav__button--pressed { background: #edf5f8; }
 .module-nav__title { overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-size: 31rpx; font-weight: 750; }
 .search-row { display: grid; grid-template-columns: minmax(0, 1fr) 108rpx; gap: 12rpx; padding: 12rpx 22rpx 16rpx; }
+.search-row--filtered { grid-template-columns: minmax(0, 1fr) auto 84rpx; }
 .search-input-wrap { position: relative; min-width: 0; }
 .search-input { box-sizing: border-box; width: 100%; height: 76rpx; padding: 0 68rpx 0 22rpx; border: 1px solid #dce7eb; border-radius: 8px; background: #f6f9fa; font-size: 25rpx; }
 .search-clear { position: absolute; top: 50%; right: 16rpx; display: flex; align-items: center; justify-content: center; width: 38rpx; height: 38rpx; border-radius: 50%; color: #fff; background: #a9b7bd; font-size: 28rpx; transform: translateY(-50%); }
 .search-clear--pressed { opacity: .68; }
+.filter-button { min-width: 88rpx; height: 76rpx; display: flex; align-items: center; justify-content: center; gap: 6rpx; color: var(--mci-text-secondary); font-size: 24rpx; }
+.filter-button.active { color: var(--mci-color-primary); font-weight: 700; }
+.filter-button--pressed { opacity: .68; }
+.filter-button__icon { display: flex; flex-direction: column; gap: 4rpx; }
+.filter-button__icon view { width: 22rpx; height: 3rpx; border-radius: 2rpx; background: currentColor; }
+.filter-button__icon view:nth-child(2) { width: 15rpx; }
+.filter-button__icon view:nth-child(3) { width: 8rpx; }
+.filter-button__count { min-width: 28rpx; padding: 0 5rpx; border-radius: 14rpx; color: var(--mci-text-on-primary); background: var(--mci-color-brand); text-align: center; font-size: 18rpx; line-height: 28rpx; }
 .search-button { display: flex; align-items: center; justify-content: center; color: #087da8; font-size: 26rpx; font-weight: 700; }
 .period-scroll, .status-scroll { width: 100%; white-space: nowrap; }
 .period-row, .status-row { display: inline-flex; min-width: 100%; padding: 0 22rpx 14rpx; box-sizing: border-box; }
@@ -468,5 +525,6 @@ export default {
 .state-panel__title { font-size: 30rpx; font-weight: 750; }
 .state-panel__text { color: #7f9198; font-size: 23rpx; }
 .state-panel .mci-btn { min-width: 220rpx; margin-top: 10rpx; }
+.floating-add-space { height: 108rpx; }
 @media (prefers-reduced-motion: reduce) { .data-card { transition: none; } }
 </style>
