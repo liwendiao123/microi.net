@@ -187,9 +187,9 @@ export const V8ServerApiDefinitions = {
                     FromSql: {
                         label: "FromSql",
                         kind: "Method",
-                        documentation: '执行SQL语句\n\n示例:\nvar list = V8.Db.FromSql("select * from table").ToArray();',
+                        documentation: '执行 SQL，动态值使用 AddInParameter 绑定。ToArray() 返回数组。包含兼容修复的后端支持 ToDataTable()，可用 table.Rows.Count 和 table.Rows[0]["列名"] 读取结果。',
                         insertText: "FromSql",
-                        snippet: 'FromSql("${1:sql}").${2|ToArray,ExecuteNonQuery,First,ToScalar|}()'
+                        snippet: 'FromSql("${1:sql}").${2|ToArray,ToDataTable,ExecuteNonQuery,First,ToScalar|}()'
                     }
                 }
             },
@@ -209,9 +209,9 @@ export const V8ServerApiDefinitions = {
                     FromSql: {
                         label: "FromSql",
                         kind: "Method",
-                        documentation: "在事务中执行SQL语句",
+                        documentation: "在事务中执行 SQL。包含兼容修复的后端支持 ToDataTable().Rows。",
                         insertText: "FromSql",
-                        snippet: 'FromSql("${1:sql}").${2|ToArray,ExecuteNonQuery,First,ToScalar|}()'
+                        snippet: 'FromSql("${1:sql}").${2|ToArray,ToDataTable,ExecuteNonQuery,First,ToScalar|}()'
                     }
                 }
             },
