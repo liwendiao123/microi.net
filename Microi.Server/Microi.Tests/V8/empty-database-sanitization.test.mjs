@@ -214,6 +214,7 @@ function run(storeRows, options = {}) {
             'microi_job_triggers',
             'microi_job_job_details',
             'mci_background_task',
+            'mci_background_task_payload',
             'mci_database_backup',
             'mci_gitee_star_audit',
             'mci_system_setting',
@@ -344,6 +345,20 @@ test('promotion templates retain schema, clear referral data and disable public 
   assert.match(result.Data.Sql, /`PublicTrialProvisioned`=0/)
   assert.match(result.Data.Sql, /`SaasPromotionManagerRoleIds`=NULL/)
   assert.doesNotMatch(result.Data.Sql, /`DbConn`=NULL/)
+})
+
+test('background task payloads keep only their schema even when a business package claims ownership', () => {
+  const table = 'mci_background_task_payload'
+  const packageRow = { Id: 'custom', AppPakcet: JSON.stringify({ DiyTables: [{ Name: table }] }) }
+  for (const present of [true, false]) {
+    const { result } = run([packageRow], { optionalTables: present ? [table] : [] })
+    assert.equal(result.Code, 1)
+    assert.ok(result.Data.ProtectedPlatformTables.includes(table))
+    assert.ok(!result.Data.ApplicationOwnedTables.includes(table))
+    const deletes = result.Data.Sql.match(/DELETE FROM mci_background_task_payload;/gi) ?? []
+    assert.equal(deletes.length, present ? 1 : 0)
+    assert.doesNotMatch(result.Data.Sql, /DROP TABLE IF EXISTS `?mci_background_task_payload`?;/i)
+  }
 })
 
 test('legacy templates omit missing promotion columns and fail closed when their schema cannot be read', () => {
@@ -520,7 +535,7 @@ test('empty database SQL clears credentials and operational residue but keeps co
   assert.match(result.Data.Sql, /l\.\`Key\` LIKE 'diy_table:%'/)
   assert.doesNotMatch(result.Data.Sql, /LIKE CONCAT\('diy_field:', LOWER\(x\.Name\)/)
   for (const table of [
-    'mci_background_task', 'mci_database_backup', 'mci_gitee_star_audit',
+    'mci_background_task', 'mci_background_task_payload', 'mci_database_backup', 'mci_gitee_star_audit',
     'mci_system_setting', 'mci_user_external_identity', 'mci_user_access_key', 'diy_sso',
     'mci_identity_connector', 'mci_identity_credential', 'mci_identity_device', 'mci_identity_face',
     'mci_identity_group', 'mci_identity_group_member', 'mci_identity_sync_conflict', 'mci_identity_sync_run',
