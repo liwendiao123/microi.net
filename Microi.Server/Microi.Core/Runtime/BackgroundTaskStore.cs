@@ -16,6 +16,7 @@ namespace Microi.net
     {
         public string ApiEngineKey { get; set; }
         public string ParamJson { get; set; }
+        internal string StoredParamJson { get; set; }
         public string TrustedUserJson { get; set; }
         public string ResultJson { get; set; }
         public string ConcurrencyKey { get; set; }
@@ -161,7 +162,7 @@ ORDER BY CreateTime DESC");
                 .AddInParameter("p1", idempotencyKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
-                .ToFirst<BackgroundTaskRecord>());
+                .ToFirst<BackgroundTaskRecord>(), client, transaction);
         }
 
         /// <summary>
@@ -184,7 +185,7 @@ ORDER BY CreateTime ASC");
                 .AddInParameter("p1", apiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
-                .ToFirst<BackgroundTaskRecord>());
+                .ToFirst<BackgroundTaskRecord>(), client);
         }
 
         public static void Insert(BackgroundTaskRecord item, string userId, string userName)
@@ -193,6 +194,14 @@ ORDER BY CreateTime ASC");
         internal static void Insert(BackgroundTaskRecord item, string userId, string userName, DbTrans transaction)
         {
             var client = GetRequiredClient(item.OsClient);
+            if (!BackgroundTaskPayload.Write(client, item, item.ParamJson ?? "{}", transaction,
+                    (current, stored) => InsertRow(client, item, userId, userName, current, stored)))
+                throw new InvalidOperationException("后台任务入队未确认。");
+        }
+
+        private static bool InsertRow(OsClientSecret client, BackgroundTaskRecord item, string userId, string userName,
+            DbTrans transaction, string stored)
+        {
             var sql = $@"INSERT INTO {TableName}
 (Id,CreateTime,UpdateTime,UserId,UserName,IsDeleted,OsClient,UserKey,Title,Type,ApiEngineKey,Status,StatusText,
  Progress,ProgressMode,WorkCurrent,WorkTotal,Msg,Log,CancelRequested,ResultJson,ParamJson,TrustedUserJson,
@@ -216,7 +225,7 @@ VALUES
                 .AddInParameter("userKey", item.UserKey)
                 .AddInParameter("title", item.Title)
                 .AddInParameter("apiEngineKey", item.ApiEngineKey)
-                .AddInParameter("paramJson", item.ParamJson ?? "{}")
+                .AddSensitiveInParameter("paramJson", stored)
                 .AddInParameter("trustedUserJson", item.TrustedUserJson ?? "{}")
                 .AddInParameter("idempotencyKey", item.IdempotencyKey)
                 .AddInParameter("concurrencyKey", item.ConcurrencyKey ?? "")
@@ -230,7 +239,7 @@ VALUES
                 .AddInParameter("businessEtaField", item.BusinessEtaField ?? "")
                 .AddInParameter("runtimeType", item.RuntimeOsClientType ?? "")
                 .AddInParameter("runtimeNetwork", item.RuntimeOsClientNetwork ?? "");
-            command.ExecuteNonQuery();
+            return command.ExecuteNonQuery() == 1;
         }
 
         public static List<BackgroundTaskRecord> List(string osClient, string userKey, int take = 100)
@@ -247,7 +256,7 @@ ORDER BY CreateTime DESC", take);
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
                 .ToList<BackgroundTaskRecord>()
-                .Select(Hydrate)
+                .Select(item => Hydrate(item, client))
                 .Where(item => item != null)
                 .ToList();
         }
@@ -311,7 +320,7 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p0 AND Id=@p1
                 .AddInParameter("p1", taskId)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
-                .ToFirst<BackgroundTaskRecord>());
+                .ToFirst<BackgroundTaskRecord>(), client);
         }
 
         public static BackgroundTaskRecord GetForUser(string osClient, string userKey, string taskId)
@@ -326,7 +335,7 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p0 AND UserKey=@p1 AND Id
                 .AddInParameter("p2", taskId)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
-                .ToFirst<BackgroundTaskRecord>());
+                .ToFirst<BackgroundTaskRecord>(), client);
         }
 
         internal static bool RefreshExpiredPrivateUploadProof(BackgroundTaskRecord task, string fingerprint, DateTime cutoff)
@@ -345,7 +354,7 @@ AND (IsDeleted=0 OR IsDeleted IS NULL) AND {RuntimeScopePredicate}")
                 .AddInParameter("now", DbTime(DateTime.Now)).AddInParameter("cutoff", DbTime(cutoff))
                 .AddInParameter("id", task.Id).AddInParameter("tenant", task.OsClient).AddInParameter("user", task.UserKey)
                 .AddInParameter("fence", task.FencingToken).AddInParameter("worker", PrivateUploadBackgroundTaskService.WorkerApiEngineKey)
-                .AddInParameter("param", task.ParamJson)
+                .AddSensitiveInParameter("param", task.StoredParamJson ?? task.ParamJson)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType()).AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
                 .ExecuteNonQuery() == 1;
         }
@@ -355,7 +364,8 @@ AND (IsDeleted=0 OR IsDeleted IS NULL) AND {RuntimeScopePredicate}")
             if (task == null || task.Status != "Failed" || !(AiImageBackgroundTaskService.IsImageWorker(task.ApiEngineKey) || AiMusicBackgroundTaskService.IsMusicWorker(task.ApiEngineKey))) return false;
             var client = GetRequiredClient(task.OsClient);
             // 仅当前所有者的失败任务可以恢复；CAS 与 Worker 的 fencing 共同阻止跨节点重复认领。
-            return FromSql(client, $@"UPDATE {TableName} SET Status='Pending',StatusText=@resumeText,
+            return BackgroundTaskPayload.Write(client, task, frozenParam.ToString(Newtonsoft.Json.Formatting.None), null,
+                (transaction, stored) => TaskCommand(client, transaction, $@"UPDATE {TableName} SET Status='Pending',StatusText=@resumeText,
 Msg=@resumeMessage,ParamJson=@param,AttemptCount=0,EndTime=NULL,
 NextRunTime=@now,LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@now
 WHERE Id=@id AND OsClient=@tenant AND UserKey=@user AND Status='Failed' AND CancelRequested=0
@@ -363,12 +373,35 @@ AND FencingToken=@fence AND ApiEngineKey=@worker AND (IsDeleted=0 OR IsDeleted I
 AND {RuntimeScopePredicate}")
                 .AddInParameter("resumeText", "恢复已有媒体")
                 .AddInParameter("resumeMessage", "正在恢复供应商已有媒体，未重新生成")
-                .AddInParameter("param", frozenParam.ToString(Newtonsoft.Json.Formatting.None))
+                .AddSensitiveInParameter("param", stored)
                 .AddInParameter("now", DbTime(DateTime.Now.AddSeconds(1)))
                 .AddInParameter("id", task.Id).AddInParameter("tenant", task.OsClient).AddInParameter("user", task.UserKey)
                 .AddInParameter("fence", task.FencingToken).AddInParameter("worker", task.ApiEngineKey)
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType()).AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork())
-                .ExecuteNonQuery() == 1;
+                .ExecuteNonQuery() == 1);
+        }
+
+        internal static bool TryCompactPending(OsClientSecret client, BackgroundTaskRecord item)
+        {
+            if (!BackgroundTaskPayload.Supported(client) || item == null || item.StoredParamJson != null
+                || !BackgroundTaskPayload.Large(item.ParamJson) || item.Status is not ("Pending" or "Retrying")
+                || item.RuntimeOsClientType != CurrentRuntimeOsClientType()
+                || item.RuntimeOsClientNetwork != CurrentRuntimeOsClientNetwork()
+                || string.IsNullOrEmpty(item.RuntimeOsClientType) || string.IsNullOrEmpty(item.RuntimeOsClientNetwork))
+                return false;
+            return BackgroundTaskPayload.Write(client, item, item.ParamJson, null, (transaction, stored) =>
+                transaction.FromSql($@"UPDATE {TableName} SET ParamJson=@stored
+WHERE Id=@id AND OsClient=@tenant AND UserKey=@user AND ApiEngineKey=@worker
+AND RuntimeOsClientType=@runtimeType AND RuntimeOsClientNetwork=@runtimeNetwork
+AND (IsDeleted=0 OR IsDeleted IS NULL) AND CancelRequested=0
+AND Status=@status AND FencingToken=@fence AND (LeaseOwner IS NULL OR LeaseOwner='')
+AND (LeaseExpiresAt IS NULL OR LeaseExpiresAt<@now) AND BINARY ParamJson=BINARY @original")
+                    .AddSensitiveInParameter("stored", stored).AddSensitiveInParameter("original", item.ParamJson)
+                    .AddInParameter("id", item.Id).AddInParameter("tenant", item.OsClient)
+                    .AddInParameter("user", item.UserKey).AddInParameter("worker", item.ApiEngineKey)
+                    .AddInParameter("runtimeType", item.RuntimeOsClientType).AddInParameter("runtimeNetwork", item.RuntimeOsClientNetwork)
+                    .AddInParameter("status", item.Status).AddInParameter("fence", item.FencingToken)
+                    .AddInParameter("now", DbTime(DateTime.Now)).SetCommandTimeout(5).ExecuteNonQuery() == 1);
         }
 
         internal static bool ResumeSaasPublicTrial(BackgroundTaskRecord task)
@@ -667,6 +700,8 @@ WHERE (IsDeleted=0 OR IsDeleted IS NULL) AND OsClient=@p1 AND UserKey=@p2 AND Id
             // UPDATE。预读只决定是否进入维护，真正写入仍按原谓词重新校验状态和租约。
             if (runMaintenance && IsTenantMaintenanceDue(osClient, DateTime.UtcNow))
             {
+                BackgroundTaskBinlogHealth.Schedule(client, osClient);
+                BackgroundTaskPayloadRecovery.Schedule(client, osClient);
                 if (shouldYieldToPriorityTenant?.Invoke() == true) return null;
                 if (HasTenantMaintenanceWork(client, osClient, now, runtimeType, runtimeNetwork)
                     && !RunTenantMaintenance(client, osClient, now, runtimeType, runtimeNetwork, shouldYieldToPriorityTenant))
@@ -899,7 +934,7 @@ WHERE Id=@id AND OsClient=@tenant AND Status='Running'
                 .AddInParameter("runtimeType", CurrentRuntimeOsClientType())
                 .AddInParameter("runtimeNetwork", CurrentRuntimeOsClientNetwork());
             command.SetCommandTimeout(ClaimedPayloadCommandTimeoutSeconds);
-            return Hydrate(command.ToFirst<BackgroundTaskRecord>());
+            return Hydrate(command.ToFirst<BackgroundTaskRecord>(), client);
         }
 
         private static bool IsTenantMaintenanceDue(string osClient, DateTime utcNow)
@@ -1083,10 +1118,11 @@ WHERE Id=@p14 AND OsClient=@p15 AND Status='Running' AND LeaseOwner=@p16 AND Fen
             string message,
             bool leasesReleased = false)
         {
-            item.ParamJson = (nextParam ?? new JObject()).ToString(Newtonsoft.Json.Formatting.None);
+            var client = GetRequiredClient(item.OsClient);
             item.CheckpointJson = checkpoint == null
                 ? ""
                 : checkpoint.ToString(Newtonsoft.Json.Formatting.None);
+            item.ParamJson = BackgroundTaskPayload.ContinuationBody(item, nextParam, BackgroundTaskPayload.Supported(client));
             item.Msg = message ?? item.Msg ?? "等待下一批";
             // 只有工作器确认旧租约释放后，默认零延迟分片才可立即重新领取。
             // 未确认、旧调用方及显式延迟保留原语义；数据库领取仍检查版本与所有权。
@@ -1102,7 +1138,8 @@ WHERE Id=@p14 AND OsClient=@p15 AND Status='Running' AND LeaseOwner=@p16 AND Fen
             item.LastError = "";
             item.Result = new JObject();
             item.ResultJson = "{}";
-            return OwnedUpdate(item, @"Status=CASE WHEN CancelRequested=1 THEN 'Canceled' ELSE 'Pending' END,
+            return BackgroundTaskPayload.Write(client, item, item.ParamJson, null, (transaction, stored) =>
+                OwnedUpdate(item, @"Status=CASE WHEN CancelRequested=1 THEN 'Canceled' ELSE 'Pending' END,
 StatusText=CASE WHEN CancelRequested=1 THEN @canceledText ELSE @pendingText END,
 Msg=CASE WHEN CancelRequested=1 THEN @canceledMessage ELSE @p0 END,
 ParamJson=@p1,CheckpointJson=@p2,
@@ -1118,10 +1155,10 @@ EndTime=CASE WHEN CancelRequested=1 THEN @p4 ELSE EndTime END,
                     .AddInParameter("pendingText", "等待下一批")
                     .AddInParameter("canceledMessage", "任务已停止；失败或取消不会伪装成 100%。")
                     .AddInParameter("p0", item.Msg)
-                    .AddInParameter("p1", item.ParamJson)
+                    .AddSensitiveInParameter("p1", stored)
                     .AddInParameter("p2", item.CheckpointJson)
                     .AddInParameter("p3", DbTime(nextRun))
-                    .AddInParameter("p4", DbTime(DateTime.Now)));
+                    .AddInParameter("p4", DbTime(DateTime.Now)), transaction, client));
         }
 
         internal static int ContinuationDelaySeconds(int delaySeconds, bool leasesReleased)
@@ -1355,10 +1392,10 @@ LeaseOwner='',LeaseExpiresAt=NULL,UpdateTime=@p4",
         private static bool OwnedUpdate(
             BackgroundTaskRecord item,
             string setSql,
-            Func<SqlSection, SqlSection> addParameters)
+            Func<SqlSection, SqlSection> addParameters, DbTrans transaction = null, OsClientSecret client = null)
         {
-            var client = GetRequiredClient(item.OsClient);
-            var command = FromSql(client, $@"UPDATE {TableName} SET {setSql}
+            client ??= GetRequiredClient(item.OsClient);
+            var command = TaskCommand(client, transaction, $@"UPDATE {TableName} SET {setSql}
 WHERE Id=@ownerId AND OsClient=@ownerOsClient AND Status='Running'
   AND LeaseOwner=@ownerLease AND FencingToken=@ownerFence");
             command = addParameters(command)
@@ -1369,9 +1406,13 @@ WHERE Id=@ownerId AND OsClient=@ownerOsClient AND Status='Running'
             return command.ExecuteNonQuery() == 1;
         }
 
-        private static BackgroundTaskRecord Hydrate(BackgroundTaskRecord item)
+        private static SqlSection TaskCommand(OsClientSecret client, DbTrans transaction, string sql)
+            => transaction == null ? FromSql(client, sql) : transaction.FromSql(QuoteSqlIdentifiers(client, sql));
+
+        private static BackgroundTaskRecord Hydrate(BackgroundTaskRecord item, OsClientSecret client = null, DbTrans transaction = null)
         {
             if (item == null) return null;
+            BackgroundTaskPayload.Restore(client, item, transaction);
             item.ProgressMode = item.ProgressMode.DosIsNullOrWhiteSpace() ? "Indeterminate" : item.ProgressMode;
             item.StatusText = item.StatusText ?? "";
             item.Msg = item.Msg ?? "";

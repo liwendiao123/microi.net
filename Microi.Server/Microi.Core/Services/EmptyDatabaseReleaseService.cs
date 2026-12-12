@@ -45,7 +45,7 @@ namespace Microi.net
                 "diy_component", "diy_field", "diy_job", "diy_lang", "diy_schedule_job",
                 "diy_sso", "diy_table", "diy_wallpaper", "mci_ai_trial_application", "mci_ai_app", "mci_ai_app_file",
                 "mci_ai_app_version", "mci_ai_project", "mci_ai_project_file", "mci_ai_token_account", "mci_apiengine_change_history",
-                "mci_app_stream_gate_transition", "mci_background_task", "mci_database_backup", "mci_email_account", "mci_email_message",
+                "mci_app_stream_gate_transition", "mci_background_task", "mci_background_task_payload", "mci_database_backup", "mci_email_account", "mci_email_message",
                 "mci_email_sync_log", "mci_file_remote_connection", "mci_gitee_star_audit", "mci_global_function", "mci_identity_connector",
                 "mci_identity_credential", "mci_identity_device", "mci_identity_face", "mci_identity_group", "mci_identity_group_member",
                 "mci_identity_sync_conflict", "mci_identity_sync_run", "mci_identity_tag", "mci_identity_tag_assignment", "mci_identity_totp",
@@ -65,7 +65,7 @@ namespace Microi.net
             StringComparer.OrdinalIgnoreCase);
         private static readonly string[] EmptyDatabaseOperationalTables =
         {
-            "mci_background_task", "mci_database_backup", "mci_gitee_star_audit", "mci_saas_referral_link",
+            "mci_background_task", "mci_background_task_payload", "mci_database_backup", "mci_gitee_star_audit", "mci_saas_referral_link",
             "mci_system_setting", "mci_user_external_identity", "mci_user_access_key", "diy_sso",
             "mci_identity_connector", "mci_identity_credential", "mci_identity_device", "mci_identity_face",
             "mci_identity_group", "mci_identity_group_member", "mci_identity_sync_conflict", "mci_identity_sync_run",

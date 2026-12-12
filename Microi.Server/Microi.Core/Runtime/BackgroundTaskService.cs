@@ -245,6 +245,7 @@ namespace Microi.net
             }
 
             var param = apiParam == null ? new JObject() : (JObject)apiParam.DeepClone();
+            param.Remove(BackgroundTaskPayload.Marker);
             // External callers can never select another tenant by smuggling the
             // reserved execution marker into RunBackground params. Only the
             // trusted control-plane overload above may add it after sanitization.
@@ -1236,6 +1237,9 @@ namespace Microi.net
                 try
                 {
                     var param = ParseObject(item.ParamJson);
+                    if (item.StoredParamJson != null && !string.IsNullOrEmpty(item.CheckpointJson)
+                        && param["_BackgroundTaskCheckpoint"] == null)
+                        param["_BackgroundTaskCheckpoint"] = JToken.Parse(item.CheckpointJson);
                     var trustedUser = ParseObject(item.TrustedUserJson);
                     if (ChildTenantPlatformAppControlService.RequiresTargetExecutionBootstrap(
                             item.ApiEngineKey,
@@ -1396,7 +1400,9 @@ namespace Microi.net
                     if (continuation != null && IsTrue(continuation["HasMore"]))
                     {
                         executionStage = BackgroundTaskExecutionStage.ContinuationProgress;
-                        ApplyContinuationProgress(item.Id, continuation);
+                        if (continuation["Current"] != null || continuation["Total"] != null || continuation["Progress"] != null
+                            || !AiLocalMediaBackgroundTaskService.IsWorker(item.ApiEngineKey))
+                            ApplyContinuationProgress(item.Id, continuation);
                         executionStage = BackgroundTaskExecutionStage.ContinuationPreparation;
                         var nextParam = (JObject)param.DeepClone();
                         nextParam.Remove("_CurrentUser");
@@ -1410,6 +1416,7 @@ namespace Microi.net
                         {
                             foreach (var property in patch.Properties()) nextParam[property.Name] = property.Value.DeepClone();
                         }
+                        nextParam.Remove(BackgroundTaskPayload.Marker);
                         // A tenant ApiEngine continuation must never redirect a
                         // trusted cross-tenant task. Restore the server-selected
                         // target after applying its untrusted ParamPatch.

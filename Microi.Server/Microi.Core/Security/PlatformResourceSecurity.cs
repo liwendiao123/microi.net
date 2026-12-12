@@ -106,6 +106,7 @@ namespace Microi.net
             // Infrastructure credentials, backup state and security telemetry.
             "mci_database_backup",
             "mci_background_task",
+            "mci_background_task_payload",
             "mci_enterprise_directory_tenant",
             "mci_enterprise_directory_plan",
             "mci_enterprise_directory_link",
