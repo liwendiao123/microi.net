@@ -1583,8 +1583,10 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
     # 包和内置微服务的行为门禁都在 C# 编译前验证，能提前发现最低后端或资源版本漂移。
     run_release_command node --test Microi.Server/OfficialApplications/Resource/actual-refresh-widgets.test.mjs \
         Microi.Server/OfficialApplications/Resource/sys-user-card-package.test.mjs \
+        Microi.Server/OfficialApplications/Resource/role-dept-low-code-package.test.mjs \
+        Microi.Server/Microi.Tests/V8/empty-database-sanitization.test.mjs \
         Microi.Server/Microi.Tests/Common/platform-service-source.test.mjs \
-        || print_fail "商城、系统帐号包或共享微服务行为预检失败，请修复后续发。"
+        || print_fail "商城、系统帐号包、SaaS 托管接口基线、空库脱敏或共享微服务预检失败，请修复后续发。"
 fi
 # 常规发行验证基础 Microi.Tests、前端 Node、接口及启动运行；浏览器仅显式追加，不新建租户、不安装聊天应用、不运行独立 Code/Agent 产品测试。
 # 真实付费 AI、JUNCHI/XJY 客户数据、SQL Server 及独立应用源码验收属于独立专项，不进入默认平台发布。
