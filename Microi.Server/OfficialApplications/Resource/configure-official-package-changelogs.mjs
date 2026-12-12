@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-09 22:14:25"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v8.8.78",
+  "version": "v9.5.8",
   "serverMinVersion": "9.5.6",
   "clientMinVersion": "9.5.6",
-  "title": "平台内置微服务运行时同步",
-  "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.60 DatabaseOnly 运行时，确保官方在线应用与 SaaS 离线兜底产物一致。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
-  "releaseTime": "2026-12-09 22:14:25"
+  "title": "空库导出清除后台任务独立参数",
+  "changeType": "Fix",
+  "content": "制作主库空数据库时保留后台任务独立参数表结构，清空任务参数，避免将原租户的运行数据带入新租户。",
+  "releaseTime": "2026-12-13 00:12:10"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
