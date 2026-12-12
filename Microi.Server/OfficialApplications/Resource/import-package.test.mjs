@@ -1179,7 +1179,7 @@ function runDataSetImportFixture(options = {}) {
     OsClient: "iTdos",
     ...(options.row || {}),
   };
-  const dataSet = {
+  const dataSet = options.dataSet ?? {
     TableName: "diy_schedule_job",
     ConflictPolicy: options.conflictPolicy || "InsertIfMissing",
     ConflictFields: options.conflictFields || ["JobName"],
@@ -1641,6 +1641,51 @@ test("MySQL row-size fallback promotes only non-indexed varchar columns and pers
   assert.equal(packageFixture.DiyFields[1].Type, "varchar(500)");
   assert.match(packageFixture.DDLStatements[0].DDL, /KEY `ix_setting` \(`IndexedSetting`\)/);
   assert.match(source, /checkpoint\.MySqlOffpageTypeOverrides = offpageSnapshot/);
+});
+
+test("SaaS backup setup installs a paused, tenant-neutral plan and preserves configured schedules", () => {
+  // 直接导入交付包中的实际种子，不能用测试默认值遮盖发布环境带来的租户或运行记录。
+  const jobName = "microiDatabaseBackupScheduler";
+  const matches = saasPackageModel.DataSets.filter(set =>
+    set.TableName === "diy_schedule_job" && set.Rows.some(row => row.JobName === jobName));
+  assert.equal(matches.length, 1);
+  const [dataSet] = matches;
+  const seed = dataSet.Rows.find(row => row.JobName === jobName);
+  assert.equal(seed.Id, "01KXZSKQYCB2N9QGWEACYT20ZS");
+  assert.equal(dataSet.ConflictPolicy, "InsertIfMissing");
+  assert.deepEqual(dataSet.ConflictFields, ["JobName"]);
+  // 自动注册会在用户尚未授权备份对象时启动 Quartz，必须由备份设置页保存才创建触发器。
+  const jobs = saasPackageModel.ScheduleJobs ?? [];
+  assert.equal((typeof jobs === "string" ? JSON.parse(jobs) : jobs)
+    .some(job => job.JobName === jobName), false);
+  const result = runDataSetImportFixture({ dataSet });
+  assert.equal(result.calls.add.length, 1);
+  assert.deepEqual(result.calls.update, []);
+  const [inserted] = result.calls.add;
+  assert.equal(inserted.OsClient, "target-tenant");
+  assert.equal(inserted.JobName, jobName);
+  assert.equal(inserted.ApiEngineKey, "database-backup-scheduler");
+  assert.equal(inserted.Status, "暂停");
+  assert.equal(inserted.CronExpression, "0 0 4 * * ?");
+  const settings = JSON.parse(inserted.JobParam);
+  assert.equal(settings.Enabled, false);
+  assert.equal(settings.BackupAllEligible, false);
+  assert.deepEqual(settings.TenantOsClients, []);
+  assert.equal(settings.BackupScope, "SelectedInRuntime");
+  assert.equal(settings.CustomCron, inserted.CronExpression);
+  assert.equal(settings.Hour, 4);
+  assert.equal(settings.Minute, 0);
+  for (const name of ["LastTime", "NextTime", "CreateTime", "UpdateTime", "UserId", "UserName", "OsClient"]) {
+    assert.equal(Object.hasOwn(seed, name), false, `unexpected publisher field ${name}`);
+  }
+  for (const existing of ["idResults", "conflictResults"]) {
+    const previous = { Id: existing === "idResults" ? seed.Id : "legacy-id", JobName: jobName,
+      CronExpression: "0 15 2 * * ?", Status: "正常", JobParam: '{"Enabled":true,"TenantOsClients":["target-tenant"]}' };
+    const upgrade = runDataSetImportFixture({ dataSet, [existing]: [{ Code: 1, Data: previous }] });
+    assert.equal(upgrade.stats.DataSkipped, 1);
+    assert.deepEqual(upgrade.calls.add, []);
+    assert.deepEqual(upgrade.calls.update, []);
+  }
 });
 
 test("InsertIfMissing never overwrites a configured row with the same Id", () => {

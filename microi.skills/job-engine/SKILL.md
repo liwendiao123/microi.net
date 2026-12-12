@@ -26,6 +26,13 @@ Quartz 管理能力包含查询、添加、更新、暂停、恢复、删除任�
 
 任务通常调用稳定的 `ApiEngineKey`。接口引擎返回 `Code=1` 只表示本次执行成功，不代表调度系统可忽略重试与幂等。
 
+## SaaS 数据库定时备份
+
+- 主租户超级管理员在【SaaS 引擎】→【数据库定时备份】选择当前环境的 MySQL 租户，启用并保存。新装模板默认暂停、无选中租户。升级保留已有计划，遇到失效租户时按已授权范围重新选择，禁止自动扩大为全库。用 `microi_list_database_backup_tenants` 核对目录。
+- 【保存设置】通过 `SaveDatabaseBackupSettings` 同步 Quartz。点【刷新计划状态】，用 `microi_query_job_runtime` 的 `action=Diagnostics`、`jobName=microiDatabaseBackupScheduler` 核实实际触发器、状态、Cron 和 `NextTime`。元数据有计划但触发器缺失时核对范围后重新保存，同时检查 `DisableTaskScheduling`。Cron 按触发器时区执行，未指定时采用调度节点本地时区。`NextTime` 为北京时间，备份卡片为服务器时间。
+- 只有手动记录时，按月查固定任务 `Logs`、`HistoryLogs`，再关联后台任务和 `mci_database_backup.TriggerType=Scheduled`。调度投递、后台执行、ZIP 成功是三个不同结果。保留策略清理过期文件，保留记录。`microi_run_database_backup` 仅用于已授权的手动备份。
+- 库名和 `OsClient` 取自当次执行日志或 `CurrentDatabase`。同一物理库去重，租户名只关联相同运行类型及网络的当前目录。`SelectedOsClients` 仅代表计划选择，历史信息缺失或截断时保留已知部分。排查时用 `DBBK-` 编号关联记录，不回传连接串或私有下载地址。
+
 ## 多节点设计
 
 ### 同一时刻的触发器批量领取

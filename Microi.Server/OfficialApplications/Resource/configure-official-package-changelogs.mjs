@@ -33,13 +33,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.8",
+  "version": "v7.8.9",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
-  "title": "表单引擎平台微服务同步",
+  "title": "同步平台服务的数据库备份页面",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.60，表单引擎可独立打开物理表加载页面。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
-  "releaseTime": "2026-12-09 22:14:25"
+  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
+  "releaseTime": "2026-12-13 04:18:00"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.15",
@@ -50,22 +50,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.5.6",
+  "version": "v9.5.7",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "平台内置微服务运行时同步",
+  "title": "同步平台服务的数据库备份页面",
   "changeType": "Update",
-  "content": "重新嵌入平台内置微服务 v2.0.60 DatabaseOnly 运行时，确保应用商城可独立交付当前离线兜底产物。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
-  "releaseTime": "2026-12-09 22:14:25"
+  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
+  "releaseTime": "2026-12-13 04:18:00"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v9.5.8",
+  "version": "v9.5.9",
   "serverMinVersion": "9.5.6",
   "clientMinVersion": "9.5.6",
-  "title": "空库导出清除后台任务独立参数",
+  "title": "数据库备份计划和记录显示",
   "changeType": "Fix",
-  "content": "制作主库空数据库时保留后台任务独立参数表结构，清空任务参数，避免将原租户的运行数据带入新租户。",
-  "releaseTime": "2026-12-13 00:12:10"
+  "content": "备份记录显示实际库名、SaaS 租户名称和 OsClient。检查计划是否注册及实际触发时间。新装时使用未启用的计划模板，不携带发布方的租户或执行记录，已配置的计划保留。同步平台服务 v2.0.61。",
+  "releaseTime": "2026-12-13 04:18:00"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -93,13 +93,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-07 14:02:10"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.18",
+  "version": "v8.8.19",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
-  "title": "通用平台提醒与 SaaS 系统提醒",
-  "changeType": "Feature",
-  "content": "平台提醒支持公告、试用到期、定时重复、单个/选中/全部子租户、当前租户用户及官方产品版本范围；内置管理界面、发布撤回与关闭回执随包交付。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
-  "releaseTime": "2026-12-09 22:14:25"
+  "title": "同步平台服务的数据库备份页面",
+  "changeType": "Update",
+  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
+  "releaseTime": "2026-12-13 04:18:00"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -110,12 +110,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.21",
+  "version": "v8.8.22",
   "serverMinVersion": "9.3.9",
-  "title": "平台内置微服务运行时同步",
+  "title": "同步平台服务的数据库备份页面",
   "changeType": "Update",
-  "content": "同步平台内置微服务 v2.0.60 的已校验运行产物与个人外观设置。同步企业目录成员管理与角色选择，更新 SaaS 创建租户页面参数，配套子租户默认继承有效主授权。",
-  "releaseTime": "2026-12-09 22:14:25"
+  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
+  "releaseTime": "2026-12-13 04:18:00"
 })
 });
 
