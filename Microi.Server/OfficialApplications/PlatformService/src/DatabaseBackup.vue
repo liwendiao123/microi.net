@@ -3,12 +3,11 @@
     <header class="mci-backup-hero">
       <div class="mci-backup-hero__icon" aria-hidden="true">▤</div>
       <div class="mci-backup-hero__copy">
-        <p class="mci-backup-eyebrow">DATABASE PROTECTION</p>
         <h1>数据库定时备份</h1>
-        <p>全部 SaaS 数据库串行备份，上传至主租户 HDFS 私有桶；在线一致性快照和资源节流避免阻塞业务。</p>
+        <p>按所选租户逐库备份，相同物理库只备份一次。备份文件保存在主租户私有存储中。</p>
       </div>
       <div class="mci-backup-hero__badges" aria-label="备份安全特性">
-        <span>全库串行</span><span>跨节点租约</span><span>私有存储</span>
+        <span>逐库备份</span><span>私有存储</span>
       </div>
     </header>
 
@@ -16,6 +15,10 @@
       <button :class="{ 'is-active': activeTab === 'settings' }" type="button" @click="activeTab = 'settings'">备份设置</button>
       <button :class="{ 'is-active': activeTab === 'records' }" type="button" @click="openRecords">备份记录 <span v-if="runningCount">{{ runningCount }}</span></button>
     </nav>
+    <div class="mci-backup-runtime-state" role="status" :class="{ 'is-warning': scheduleState.warning }">
+      <span><b>{{ scheduleState.title }}</b> {{ scheduleState.detail }}</span>
+      <button type="button" :disabled="checkingSchedule" @click="readSchedule">{{ checkingSchedule ? '核对中…' : '刷新计划状态' }}</button>
+    </div>
 
     <Teleport to="body">
       <Transition name="mci-backup-feedback">
@@ -48,6 +51,9 @@
     <section v-if="activeTab === 'settings'" class="mci-backup-panel mci-fade-up">
       <div v-if="loadingSettings" class="mci-backup-skeleton" aria-label="正在加载备份设置">
         <i v-for="n in 6" :key="n"></i>
+      </div>
+      <div v-else-if="settingsError" class="mci-backup-empty" role="alert">
+        <strong>无法读取备份设置</strong><p>{{ settingsError }}</p><button type="button" @click="loadSettings">重试</button>
       </div>
       <form v-else @submit.prevent="saveSettings">
         <div class="mci-backup-section-title">
@@ -86,6 +92,10 @@
             <label class="mci-backup-switch"><input v-model="settings.BackupAllEligible" type="checkbox"><span aria-hidden="true"></span><b>{{ settings.BackupAllEligible ? '全部符合条件' : '指定租户' }}</b></label>
           </div>
           <div v-if="!settings.BackupAllEligible" class="mci-backup-tenant-grid">
+            <div v-if="unavailableTenants.length" class="mci-backup-invalid" role="alert">
+              <span>以下租户已不在本环境的可备份范围内，请移除后重新选择并保存。</span>
+              <button v-for="key in unavailableTenants" :key="key" type="button" @click="removeTenant(key)">移除 {{ key }}</button>
+            </div>
             <div class="mci-backup-tenant-search">
               <label><span aria-hidden="true">⌕</span><input v-model.trim="tenantKeyword" type="search" aria-label="搜索可备份租户" placeholder="搜索租户名称或 OsClient"></label>
               <b>{{ filteredTenantCatalog.length }} / {{ tenantCatalog.length }}</b>
@@ -116,7 +126,7 @@
 
     <section v-else class="mci-backup-panel mci-fade-up">
       <div class="mci-backup-toolbar">
-        <div><h2>备份记录</h2><p>进度、日志与结果来自表单引擎；下载时才签发私有临时地址。</p></div>
+        <div><h2>备份记录</h2><p>库名和租户标识取自当次执行记录，租户名称以当前 SaaS 目录为准。</p></div>
         <div class="mci-backup-filters">
           <select v-model="filters.Status" aria-label="按状态筛选" @change="loadRecords(1)"><option value="">全部状态</option><option v-for="item in statusOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select>
           <select v-model="filters.TriggerType" aria-label="按触发方式筛选" @change="loadRecords(1)"><option value="">全部方式</option><option value="Manual">立即备份</option><option value="Scheduled">定时备份</option></select>
@@ -126,12 +136,35 @@
       </div>
 
       <div v-if="loadingRecords" class="mci-backup-table-skeleton" aria-label="正在加载备份记录"><i v-for="n in 6" :key="n"></i></div>
-      <div v-else-if="!records.length" class="mci-backup-empty"><span aria-hidden="true">▤</span><strong>暂无备份记录</strong><p>保存计划或点击“立即备份”后，任务会出现在这里。</p></div>
+      <div v-else-if="recordsError" class="mci-backup-empty" role="alert"><strong>无法读取备份记录</strong><p>{{ recordsError }}</p><button type="button" @click="loadRecords(1)">重试</button></div>
+      <div v-else-if="!records.length" class="mci-backup-empty"><strong>暂无匹配的备份记录</strong><p>计划实际开始执行后才会产生记录。请检查上方调度状态及筛选条件。</p></div>
       <div v-else class="mci-backup-records">
-        <article v-for="record in records" :key="record.Id" class="mci-backup-record">
+        <article v-for="record in displayedRecords" :key="record.Id" class="mci-backup-record">
           <div class="mci-backup-record__head">
-            <div><span class="mci-backup-status" :class="`is-${statusTone(record.Status)}`">{{ statusText(record.Status) }}</span><strong>{{ record.BackupNo }}</strong></div>
-            <time>{{ record.StartedAt || record.CreateTime || '等待开始' }}</time>
+            <div><span class="mci-backup-status" :class="`is-${statusTone(record.Status)}`">{{ statusText(record.Status) }}</span>
+              <strong>{{ record.title }}</strong>
+            </div>
+            <time>服务器时间 {{ record.StartedAt || record.CreateTime || '等待开始' }}</time>
+          </div>
+          <div class="mci-backup-sources">
+            <template v-for="(database, index) in record.identity.databases" :key="index">
+              <div class="mci-backup-source">
+                <strong v-if="record.multiple">数据库 {{ database.name }}</strong>
+                <div v-for="tenant in database.tenants" :key="tenant.osClient" class="mci-backup-owner">
+                  <span>租户名称 <b>{{ tenant.name || '未匹配到当前租户' }}</b></span>
+                  <span>OsClient <code>{{ tenant.osClient }}</code></span>
+                </div>
+                <small v-if="database.truncated">当次日志仅记录了部分共用租户</small>
+              </div>
+            </template>
+            <div v-if="!record.identity.databases.length && record.identity.selected.length" class="mci-backup-source">
+              <span>计划选择</span>
+              <div v-for="tenant in record.identity.selected" :key="tenant.osClient" class="mci-backup-owner">
+                <span>租户名称 <b>{{ tenant.name || '未匹配到当前租户' }}</b></span>
+                <span>OsClient <code>{{ tenant.osClient }}</code></span>
+              </div>
+            </div>
+            <small v-if="record.identity.incomplete && !['Queued','Running'].includes(record.Status)">当次记录未提供完整的数据库或租户信息</small>
           </div>
           <div class="mci-backup-progress" role="progressbar" :aria-valuenow="Number(record.Progress || 0)" aria-valuemin="0" aria-valuemax="100"><i :style="{ transform: `scaleX(${Math.max(0, Math.min(100, Number(record.Progress || 0))) / 100})` }"></i></div>
           <div class="mci-backup-record__meta">
@@ -139,11 +172,14 @@
             <span class="is-success">成功 {{ record.SuccessCount || 0 }}</span><span :class="{ 'is-danger': Number(record.FailedCount || 0) > 0 }">失败 {{ record.FailedCount || 0 }}</span>
             <span>{{ triggerText(record.TriggerType) }}</span><span>{{ formatSize(record.FileSize) }}</span>
           </div>
-          <p v-if="record.CurrentDatabase" class="mci-backup-current">{{ record.CurrentDatabase }}</p>
+          <p v-if="record.CurrentDatabase && !record.identity.databases.length" class="mci-backup-current">{{ record.CurrentDatabase }}</p>
           <p v-if="record.ErrorSummary" class="mci-backup-error">{{ record.ErrorSummary }}</p>
-          <details v-if="record.Log" class="mci-backup-log"><summary>查看执行日志</summary><pre>{{ record.Log }}</pre></details>
+          <details class="mci-backup-log"><summary>查看执行日志和备份编号</summary>
+            <div class="mci-backup-identifier">备份编号 {{ record.BackupNo || record.Id }}</div>
+            <pre v-if="record.Log">{{ record.Log }}</pre>
+          </details>
           <div class="mci-backup-record__actions">
-            <span v-if="record.FileName" :title="record.FileName">{{ record.FileName }}</span>
+            <span v-if="record.FileName" :title="record.FileName">ZIP 备份文件 · {{ formatSize(record.FileSize) }}</span>
             <button v-if="canDownload(record)" type="button" :disabled="downloadingId === record.Id" @click="download(record)">{{ downloadingId === record.Id ? '正在生成…' : '下载 ZIP' }}</button>
             <em v-else-if="record.RetentionStatus === 'Deleted'">文件已按保留策略清理</em>
           </div>
@@ -157,10 +193,22 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { configureV8, dispatch } from './microi'
+import { describeBackup } from './backupIdentity.mjs'
+import { backupJobName, backupScheduleState, missingTenantKeys } from './backupSchedule.mjs'
 
 const activeTab = ref('settings')
 const loadingSettings = ref(true)
 const loadingRecords = ref(false)
+const settingsError = ref('')
+const recordsError = ref('')
+const checkingSchedule = ref(false)
+const scheduleState = ref({ title: '正在核对备份计划', detail: '' })
+const savedJob = ref(null)
+let scheduleRead = 0
+let recordRead = 0
+let polling = false
+let afterStart = 0
+let disposed = false
 const saving = ref(false)
 const starting = ref(false)
 const downloadingId = ref('')
@@ -187,6 +235,32 @@ const showHour = computed(() => ['Daily','EveryNDays','Weekly','Monthly'].includ
 const showMinute = computed(() => settings.ScheduleType !== 'Custom')
 const totalPages = computed(() => Math.max(1, Math.ceil(recordCount.value / pageSize)))
 const runningCount = computed(() => records.value.filter(item => ['Queued','Running'].includes(item.Status)).length)
+const unavailableTenants = computed(() => missingTenantKeys(settings, tenantCatalog.value))
+const displayedRecords = computed(() => records.value.map(record => {
+  const identity = describeBackup(record, tenantCatalog.value, runtime)
+  const count = Math.max(Number(record.TotalDatabases) || 0, identity.databases.length)
+  const multiple = count > 1
+  const title = multiple ? `共 ${count} 个数据库` : identity.databases.length
+    ? `数据库 ${identity.databases[0].name}`
+    : record.Status === 'Queued' ? '等待备份' : '未记录数据库名称'
+  return { ...record, identity, multiple, title }
+}))
+function removeTenant(key) {
+  settings.TenantOsClients = settings.TenantOsClients.filter(value => value !== key)
+}
+// 已保存的计划与正在编辑的表单相互独立，不能用未保存的开关推断 Quartz 正常工作。
+async function readSchedule() {
+  const number = ++scheduleRead
+  checkingSchedule.value = true
+  try {
+    const result = await configureV8().post('/apiengine/platform-schedule-job', { Action: 'Diagnostics', JobName: backupJobName })
+    if (!disposed && number === scheduleRead) scheduleState.value = backupScheduleState(savedJob.value, tenantCatalog.value, result)
+  } catch {
+    if (!disposed && number === scheduleRead) scheduleState.value = backupScheduleState(savedJob.value, tenantCatalog.value, null)
+  } finally {
+    if (number === scheduleRead) checkingSchedule.value = false
+  }
+}
 const filteredTenantCatalog = computed(() => {
   const keyword = tenantKeyword.value.toLocaleLowerCase()
   if (!keyword) return tenantCatalog.value
@@ -240,19 +314,26 @@ function cronAndDescription() {
 
 async function loadSettings() {
   loadingSettings.value = true
+  settingsError.value = ''
   try {
     const result = await configureV8().post('/api/V8Engine/GetDatabaseBackupSettings', {})
     if (!result || result.Code !== 1) throw new Error(result?.Msg || '读取备份设置失败')
     const job = result.Data?.Job || {}, catalog = result.Data?.TenantCatalog || {}
+    if (disposed) return
+    savedJob.value = job
     Object.assign(settings, job.Settings || {})
     if (settings.ScheduleType === 'EveryNMinutes') settings.ScheduleType = 'Hourly'
-    settings.Enabled = String(job.Status || '') !== '暂停'
+    settings.Enabled = job.Status === '正常' && job.Settings?.Enabled !== false
     settings.BackupAllEligible = settings.BackupAllEligible !== false
-    settings.TenantOsClients = Array.isArray(settings.TenantOsClients) ? settings.TenantOsClients : []
+    settings.TenantOsClients = Array.isArray(settings.TenantOsClients) ? [...settings.TenantOsClients] : []
     if (job.CronExpression) settings.CustomCron = job.CronExpression
     tenantCatalog.value = Array.isArray(catalog.Tenants) ? catalog.Tenants : []
     Object.assign(runtime, catalog.Runtime || {})
-  } catch (error) { notify(error?.message || String(error), 'danger') }
+    void readSchedule()
+  } catch (error) {
+    settingsError.value = error?.message || '读取备份设置失败'
+    scheduleState.value = { warning: true, title: '备份设置读取失败', detail: '请在备份设置页重试' }
+  }
   finally { loadingSettings.value = false }
 }
 
@@ -260,17 +341,20 @@ async function saveSettings() {
   saving.value = true
   try {
     settings.Interval = clamp(settings.Interval,1,59,1); settings.Hour = clamp(settings.Hour,0,23,0); settings.Minute = clamp(settings.Minute,0,59,0); settings.MonthDay = clamp(settings.MonthDay,1,28,1); settings.RetainCount = clamp(settings.RetainCount,1,100,7)
+    if (unavailableTenants.value.length) throw new Error('请先移除不可用的租户并确认备份范围')
     if (!settings.BackupAllEligible && !settings.TenantOsClients.length) throw new Error('指定租户备份时至少选择一个租户')
     const schedule = cronAndDescription()
     validateMinimumCron(schedule.cron)
     const result = await configureV8().post('/api/V8Engine/SaveDatabaseBackupSettings', { Enabled:settings.Enabled, CronExpression:schedule.cron, CronDesc:schedule.desc, Settings:{ ...settings, TenantOsClients:[...settings.TenantOsClients] } })
     if (!result || result.Code !== 1) throw new Error(result?.Msg || '保存失败')
-    notify(`设置已保存：${settings.Enabled ? schedule.desc : '任务已停用'}`)
+    await loadSettings()
+    if (!settingsError.value) notify('备份设置已保存，请核对计划状态和下次执行时间')
   } catch (error) { notify(error?.message || String(error), 'danger') }
   finally { saving.value = false }
 }
 
 async function startNow() {
+  if (unavailableTenants.value.length) { notify('请先移除不可用的租户并确认备份范围', 'danger'); return }
   const scopeText = settings.BackupAllEligible ? '当前环境全部符合条件的租户' : `指定的 ${settings.TenantOsClients.length} 个租户`
   if (!settings.BackupAllEligible && !settings.TenantOsClients.length) { notify('请至少选择一个备份租户', 'danger'); return }
   const confirmed = await requestConfirmation({
@@ -292,23 +376,33 @@ async function startNow() {
     clearPendingRequestId()
     notify('立即备份已进入队列，可在本页记录或右上角通知中心查看进度。')
     dispatch('background-task:created', result.Data || {})
-    window.setTimeout(() => { activeTab.value = 'records'; loadRecords(1) }, 900)
+    if (!disposed) afterStart = window.setTimeout(openRecords, 900)
   } catch (error) { notify(error?.message || String(error), 'danger') }
   finally { starting.value = false }
 }
 
 async function loadRecords(nextPage = pageIndex.value, quiet = false) {
+  if (disposed || (quiet && (polling || loadingRecords.value))) return
+  const request = ++recordRead
+  if (quiet) polling = true
   if (!quiet) loadingRecords.value = true
   try {
     const where = []
     if (filters.Status) where.push(['Status','=',filters.Status])
     if (filters.TriggerType) where.push(['TriggerType','=',filters.TriggerType])
     if (filters.Keyword) where.push(['BackupNo','Like',filters.Keyword])
-    const result = await configureV8().post('/api/FormEngine/GetTableData', { FormEngineKey:'mci_database_backup', _Where:where, _SelectFields:['Id','CreateTime','BackupNo','TriggerType','Status','Progress','TotalDatabases','CompletedDatabases','SuccessCount','FailedCount','CurrentDatabase','StartedAt','FinishedAt','FileName','FileSize','Sha256','RequestedByName','RetentionStatus','Log','ErrorSummary'], _OrderBy:'CreateTime', _OrderByType:'DESC', _PageIndex:nextPage, _PageSize:pageSize })
+    const result = await configureV8().post('/api/FormEngine/GetTableData', { FormEngineKey:'mci_database_backup', _Where:where, _SelectFields:['Id','CreateTime','BackupNo','TriggerType','Status','Progress','TotalDatabases','CompletedDatabases','SuccessCount','FailedCount','CurrentDatabase','StartedAt','FinishedAt','FileName','FileSize','RetentionStatus','Log','ErrorSummary','SelectedOsClients','RuntimeOsClientType','RuntimeOsClientNetwork'], _OrderBy:'CreateTime', _OrderByType:'DESC', _PageIndex:nextPage, _PageSize:pageSize })
+    if (disposed || request !== recordRead) return
     if (!result || result.Code !== 1) throw new Error(result?.Msg || '读取记录失败')
+    recordsError.value = ''
+    if (quiet && runningCount.value && !result.Data?.some(row => ['Queued', 'Running'].includes(row.Status))) void readSchedule()
     records.value = Array.isArray(result.Data) ? result.Data : []; recordCount.value = Number(result.DataCount || records.value.length); pageIndex.value = nextPage
-  } catch (error) { if (!quiet) notify(error?.message || String(error), 'danger') }
-  finally { loadingRecords.value = false }
+  } catch (error) {
+    if (!disposed && !quiet && request === recordRead) recordsError.value = error?.message || '读取记录失败'
+  } finally {
+    if (quiet) polling = false
+    if (request === recordRead) loadingRecords.value = false
+  }
 }
 
 async function openRecords() { activeTab.value = 'records'; await loadRecords(1) }
@@ -346,10 +440,21 @@ async function download(record) {
   finally { downloadingId.value = '' }
 }
 
-watch(activeTab, value => { if (value === 'records' && !records.value.length) loadRecords(1) })
 watch(() => confirmState.open, async open => { if (open) { await nextTick(); confirmDialogRef.value?.focus() } })
-onMounted(async () => { await Promise.all([loadSettings(), loadRecords(1, true)]); pollTimer = window.setInterval(() => { if (activeTab.value === 'records' && records.value.some(item => ['Queued','Running'].includes(item.Status))) loadRecords(pageIndex.value, true) }, 5000) })
-onBeforeUnmount(() => { window.clearInterval(pollTimer); resolveConfirmation(false) })
+onMounted(() => {
+  void loadSettings()
+  void loadRecords(1, true)
+  pollTimer = window.setInterval(() => {
+    if (!document.hidden && activeTab.value === 'records' && runningCount.value) void loadRecords(pageIndex.value, true)
+  }, 5000)
+})
+onBeforeUnmount(() => {
+  disposed = true
+  window.clearInterval(pollTimer)
+  window.clearTimeout(afterStart)
+  window.clearTimeout(notify.timer)
+  resolveConfirmation(false)
+})
 </script>
 
 <style scoped>
@@ -368,5 +473,21 @@ onBeforeUnmount(() => { window.clearInterval(pollTimer); resolveConfirmation(fal
 @media(max-width:900px){.mci-backup-form-grid,.mci-backup-fixed-options,.mci-backup-tenant-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mci-backup-toolbar{display:block}.mci-backup-filters{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:13px}.mci-backup-hero__badges{display:none}}
 @media(max-width:640px){.mci-backup-page{padding:12px}.mci-backup-hero{align-items:flex-start;padding:16px}.mci-backup-hero__icon{flex-basis:44px;width:44px;height:44px}.mci-backup-form-grid,.mci-backup-fixed-options,.mci-backup-skeleton,.mci-backup-tenant-grid{grid-template-columns:1fr}.mci-backup-field--wide{grid-column:auto}.mci-backup-panel{padding:14px}.mci-backup-tabs button{flex:1;min-width:0}.mci-backup-section-title{align-items:center}.mci-backup-actions{position:sticky;bottom:0;margin:15px -14px -14px;padding:12px 14px;background:var(--mci-bg-card)}.mci-button{flex:1}.mci-backup-toast{grid-template-columns:34px minmax(0,1fr) 28px}.mci-backup-toast__icon{width:34px;height:34px}.mci-backup-confirm{padding:20px}.mci-backup-confirm footer{display:grid;grid-template-columns:1fr 1fr}.mci-backup-record__head{align-items:flex-start}.mci-backup-record__head time{display:none}.mci-backup-notice{display:block}.mci-backup-notice p{margin-top:4px}.mci-backup-filters{grid-template-columns:1fr 1fr}.mci-backup-filters input{grid-column:span 2}.mci-backup-filters button{height:36px;grid-column:span 2}.mci-backup-record__actions{align-items:flex-end}.mci-backup-record__actions>span{white-space:normal;overflow-wrap:anywhere}}
 @media(prefers-reduced-motion:reduce){.mci-backup-page,.mci-fade-up,.mci-backup-toast,.mci-backup-skeleton i,.mci-backup-table-skeleton i{animation:none!important}.mci-backup-progress i,.mci-backup-switch span,.mci-backup-switch span::after{transition:none!important}}
+.mci-backup-runtime-state,.mci-backup-invalid{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;padding:9px 12px;margin:0 0 12px;border-radius:var(--mci-shape-card,8px);font-size:13px;line-height:1.6;color:var(--mci-text-primary);background:color-mix(in srgb,var(--mci-color-primary) 7%,var(--mci-bg-card));overflow-wrap:anywhere}
+.mci-backup-runtime-state b{margin-right:10px}
+.mci-backup-runtime-state.is-warning,.mci-backup-invalid{background:color-mix(in srgb,var(--mci-color-warning) 14%,var(--mci-bg-card))}
+.mci-backup-invalid{grid-column:1/-1}
+.mci-backup-runtime-state button,.mci-backup-invalid button,.mci-backup-empty button{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--mci-border);border-radius:var(--mci-shape-button,6px);background:var(--mci-bg-card);color:var(--mci-text-primary);cursor:pointer}
+.mci-backup-page :is(.mci-backup-runtime-state,.mci-backup-invalid,.mci-backup-empty) button:is(:focus-visible,:hover){border-color:var(--mci-color-primary);outline:1px solid var(--mci-color-primary)}
+.mci-backup-page .mci-backup-notice{border:1px solid var(--mci-border)}
+.mci-backup-sources{display:grid;gap:6px;margin:8px 0;color:var(--mci-text-secondary);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.mci-backup-source,.mci-backup-owner{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 18px}
+.mci-backup-source :is(strong,b,code){color:var(--mci-text-primary);font-size:inherit;font-weight:600}
+.mci-backup-source :is(b,code){margin-inline-start:5px}
+.mci-backup-sources small,.mci-backup-identifier{font-size:12px}
+.mci-backup-identifier{overflow-wrap:anywhere;margin-top:8px;color:var(--mci-text-secondary)}
+.mci-backup-record .mci-backup-record__head{flex-wrap:wrap;gap:6px}
+.mci-backup-record .mci-backup-record__head strong{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:640px){.mci-backup-runtime-state button,.mci-backup-invalid button,.mci-backup-empty button{min-height:44px}.mci-backup-owner{gap:2px 12px}.mci-backup-source{align-items:flex-start;flex-direction:column}.mci-backup-record .mci-backup-record__head time{display:block;flex-basis:100%;overflow-wrap:anywhere}}
 </style>
 
