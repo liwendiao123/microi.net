@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.2.2
+ * Version: v3.2.3
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -20,6 +20,7 @@
  * - 写入前按当前节点真实后端版本校验包最低要求；前端最低版本明确待核验，ValidateOnly不执行物理自举或缓存写入。
  * - 菜单插入前按已验证的目标微服务/页面/路由和旧URL别名复用唯一活动原菜单，保留Id/层级/权限；歧义拒绝，不先新增再撞URL。
  * - 唯一活动旧别名优先于既有稳定路由菜单；旧别名已被另一活动菜单占有时保留稳定路由及双方身份和权限，不重复争用旧URL。
+ * - 隐式恢复保留已正确绑定同一页面、仍供旧版客户端使用的原生组件菜单，不重复保存历史 URL。
  * - 首次改密的两个凭据状态列在旧账号表上用一条DDL成对新增并强回读，避免升级中间态使合法会话失效；不改变账号数据或认证规则。
  * - 历史私有源码指针必须先验证租户、应用和清单。失效指针从已验安装包重建，新对象越界仍拒绝。
  */
@@ -9871,6 +9872,8 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
         appendMenus(packageBoundMenus);
         appendMenus(boundMenus);
         menus = mergedMenus;
+        var isImplicitMenuRecovery = fieldName == 'Url' && !values.length
+            && !(binding.LegacyComponentPaths || []).length && !packageBoundMenuIds.length;
         for (var legacyMenuIndex = 0; legacyMenuIndex < menus.length; legacyMenuIndex++) {
             var legacyMenu = menus[legacyMenuIndex] || {};
             if (!legacyMenu.Id || migratedMenuIds[legacyMenu.Id]) continue;
@@ -9884,11 +9887,16 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
             // retained by an already migrated menu. Retiring that same live page on
             // every upgrade loses its stable identity and leaves stale role links.
             // Only the not-yet-migrated legacy shell participates in retirement.
-            var isBoundToTargetPage = openType == 'microservice'
-                && componentPath == '/micro-app/host'
-                && String(legacyMenu.MicroServiceId || '').toLowerCase() == String(binding.ServiceId || '').toLowerCase()
+            var matchesTargetPage = String(legacyMenu.MicroServiceId || '').toLowerCase() == String(binding.ServiceId || '').toLowerCase()
                 && String(legacyMenu.MicroServicePageId || '').toLowerCase() == String(binding.PageId || '').toLowerCase()
                 && String(legacyMenu.MicroServiceRoutePath || '').toLowerCase() == String(binding.RoutePath || '').toLowerCase();
+            var isBoundToTargetPage = openType == 'microservice' && componentPath == '/micro-app/host' && matchesTargetPage;
+            // 新客户端已按微服务页面运行，旧客户端仍依赖原组件路径。无显式迁移时无需重写同一 URL，
+            // 避免触发历史重复 URL 的唯一性校验，也保留新旧客户端的各自入口。
+            var isBoundNativeComponent = isImplicitMenuRecovery && openType == 'microservice'
+                && componentPath.trim() && componentPath.trim() != '/micro-app/host'
+                && (legacyMenu.IsMicroiService === false || String(legacyMenu.IsMicroiService) === '0')
+                && binding.ServiceId && binding.PageId && binding.RoutePath && matchesTargetPage;
             if (binding.RetireLegacyMenus && declaredLegacyMenuIds[String(legacyMenu.Id)] && !isBoundToTargetPage) {
                 var retireResult = runWriteWithRetry(function () {
                     return V8.FormEngine.DelFormData('sys_menu', { Id: legacyMenu.Id });
@@ -9906,7 +9914,7 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
                     = (retireResult && retireResult.Msg) || '接口无返回';
                 continue;
             }
-            if (binding.PreserveExistingNativeMenus && isExistingNativeComponent) {
+            if (binding.PreserveExistingNativeMenus && (isExistingNativeComponent || isBoundNativeComponent)) {
                 migratedMenuIds[legacyMenu.Id] = true;
                 stats.MicroServiceMenusPreserved++;
                 continue;
