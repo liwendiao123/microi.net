@@ -75,6 +75,20 @@ test('builder validates every native component and keeps supplied false and zero
     assert.equal(result.config.Slider.ShowInput, false);
     assert.equal(parsed(await build({ sourceType: 'Slider', options: { config: { Slider: { Min: 10, Max: 1 } } } })).ok, false);
 });
+test('MCP discovers and builds the rich text editing height with the existing field config tool', async () => {
+    const handlers = tools();
+    const catalog = parsed(await handlers.get('microi_get_form_component_catalog')({ component: 'RichText' }));
+    const [richText] = catalog.components;
+    assert.ok(richText.configPaths.includes('RichText.Height'));
+    const setting = richText.settings.find((item) => item.binding === 'configForm.Height');
+    assert.equal(setting.configPath, 'RichText.Height');
+    assert.deepEqual([setting.min, setting.max], [80, 1200]);
+    const built = parsed(await handlers.get('microi_build_field_config')({
+        sourceType: 'RichText', options: { config: { RichText: { Height: 240, Limit: false } } }
+    }));
+    assert.equal(built.ok, true);
+    assert.deepEqual(built.config.RichText, { Height: 240, Limit: false });
+});
 test('date builder preserves supported granularities and rejects invented picker formats', async () => {
     const build = tools().get('microi_build_field_config');
     for (const dateTimeType of ['date', 'datetime_HHmm', 'HH:mm:ss', 'month', 'year', 'MM-dd']) {

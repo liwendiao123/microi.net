@@ -2109,10 +2109,20 @@ export declare function formComponentCatalog(component?: string): {
             binding: string;
             label: string;
             editor: string;
+            min: number;
+            max: number;
+            step: number;
+            source: string;
+            configPath: string;
+        } | {
+            binding: string;
+            label: string;
+            editor: string;
             source: string;
             configPath: string;
             min?: undefined;
             max?: undefined;
+            step?: undefined;
         } | {
             binding: string;
             label: string;
@@ -2121,10 +2131,12 @@ export declare function formComponentCatalog(component?: string): {
             max: number;
             source: string;
             configPath: string;
+            step?: undefined;
         })[];
         defaultConfig: {
             RichText: {
                 EditorProduct: string;
+                Height: null;
                 Limit: boolean;
                 Image: {
                     Enabled: boolean;
