@@ -137,6 +137,7 @@ public class FormEngineTenantBoundaryTests
     [InlineData("wx_mp")]
     [InlineData("mci_database_backup")]
     [InlineData("mci_background_task")]
+    [InlineData("mci_background_task_payload")]
     [InlineData("mci_enterprise_directory_tenant")]
     [InlineData("mci_enterprise_directory_plan")]
     [InlineData("mci_enterprise_directory_link")]
@@ -171,6 +172,20 @@ public class FormEngineTenantBoundaryTests
             tableName,
             PlatformResourceSecurity.ProtectedTableNames,
             StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("mci_background_task")]
+    [InlineData("mci_background_task_payload")]
+    public void ClientFormEngine_BackgroundTaskStorageCannotBeDelegated(string tableName)
+    {
+        Assert.True(PlatformResourceSecurity.DeniesAnonymousAccess(tableName));
+        foreach (var action in new[] { "Read", "List", "Add", "Edit", "Delete" })
+        {
+            Assert.True(PlatformResourceSecurity.RequiresPlatformAdministrator(tableName, action));
+            Assert.False(PlatformResourceSecurity.CanGrantDirectTablePermission(
+                tableName, action, DiyCommon.MaxRoleLevel - 1));
+        }
     }
 
     [Theory]
@@ -328,7 +343,7 @@ public class FormEngineTenantBoundaryTests
             "sys_menu", "sys_role", "sys_rolelimit", "sys_userfk", "sys_onlineuser", "sys_datasource",
             "diy_schedule_job", "diy_schedule_job_log", "sys_mq", "sys_mqtt", "microi_database", "diy_sso",
             "sys_log", "sys_servernode", "mic_ai", "mci_ai_token_account", "mci_ai_token_log", "mci_ai_trial_application", "mic_email_server", "wx_mp", "mci_database_backup",
-            "mci_background_task", "mci_file_remote_connection", "mci_redis_connection", "mci_license_server",
+            "mci_background_task", "mci_background_task_payload", "mci_file_remote_connection", "mci_redis_connection", "mci_license_server",
             "mci_enterprise_directory_tenant", "mci_enterprise_directory_plan",
             "mci_enterprise_directory_link", "mci_enterprise_directory_membership",
             "mci_enterprise_directory_change", "mci_enterprise_directory_job_grant",

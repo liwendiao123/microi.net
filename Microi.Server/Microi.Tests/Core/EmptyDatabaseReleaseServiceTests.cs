@@ -378,7 +378,7 @@ public sealed class EmptyDatabaseReleaseServiceTests
         Assert.Contains("mci_saas_referral_link", operationalTables);
         foreach (var table in new[]
                  {
-                     "mci_background_task", "mci_database_backup", "mci_gitee_star_audit",
+                     "mci_background_task", "mci_background_task_payload", "mci_database_backup", "mci_gitee_star_audit",
                      "mci_system_setting", "mci_user_external_identity", "mci_user_access_key", "diy_sso",
                      "mci_identity_connector", "mci_identity_credential", "mci_identity_device", "mci_identity_face",
                      "mci_identity_group", "mci_identity_group_member", "mci_identity_sync_conflict", "mci_identity_sync_run",

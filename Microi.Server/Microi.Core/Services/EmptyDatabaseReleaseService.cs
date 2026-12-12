@@ -132,6 +132,9 @@ namespace Microi.net
                     ValidateSanitizationSql(sanitizationSql);
                     tablesWithoutSeedData = GetUnconditionallyClearedTables(sanitizationSql);
                 }
+                // 旧版脱敏接口并不认识独立参数表。复制阶段只保留任务表结构，避免大参数进入临时库和它的 binlog。
+                tablesWithoutSeedData.Add("mci_background_task");
+                tablesWithoutSeedData.Add(BackgroundTaskPayload.Table);
                 Report(2, 8, "正在重建临时空数据库");
                 ExecuteInfrastructureOperationWithRetry(
                     "重建临时数据库",
