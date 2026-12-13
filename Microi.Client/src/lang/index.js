@@ -73,7 +73,9 @@ export function applyLocaleBundle(lang, bundle) {
         }
         // 旧接口缺译时可能原样返回 Msg.xxx。它和空白值都不能替换有效译文。
         if (typeof value !== "string" || !value.trim() || value.trim() === `Msg.${path}`) return;
-        const parts = path.split(".");
+        // 界面和打印模板按整段原文查词，原文里的点号（如 metrics.count）属于文本。
+        const literal = /^(PageEngine|PrintEngine)\.literal\.([\s\S]+)$/.exec(path);
+        const parts = literal ? [literal[1], "literal", literal[2]] : path.split(".");
         if (parts.some(key => !key || blockedMessageKeys.has(key))) return;
 
         let target = messages;

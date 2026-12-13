@@ -31,7 +31,7 @@ async function languageSession(post) {
         useDiyStore: () => ({ setLang() {} }),
         useAppStore: () => ({ setLanguage() {} })
     }));
-    return { common: DiyCommon, saved, i18n: locale.default.global };
+    return { common: DiyCommon, saved, i18n: locale.default.global, locale };
 }
 
 test("switching languages repeatedly keeps status cells, automatic metrics and shell labels in sync", async () => {
@@ -134,8 +134,22 @@ test("expired legacy messages cannot poison a fresh response or the fallback for
     assert.equal(i18n.getLocaleMessage("ja").Msg.FormPresentation.statusCompleted, "Completed");
 });
 
+test("page and print engine literal keys preserve dots in the original text", async () => {
+    const { common, locale } = await languageSession();
+    const source = "例如：{{metrics.count}}";
+    locale.setI18nLocale("en");
+    common.ApplyLangBundle("en", {
+        Msg: { PageEngine: { literal: { [source]: "Page: {{metrics.count}}" } } },
+        [`Msg.PrintEngine.literal.${source}`]: "Print: {{metrics.count}}"
+    });
+    assert.equal(locale.translateEngineLiteral("PageEngine", source), "Page: {{metrics.count}}");
+    assert.equal(locale.translateEngineLiteral("PrintEngine", source), "Print: {{metrics.count}}");
+    locale.setI18nLocale("zh-CN");
+    assert.equal(locale.translateEngineLiteral("PageEngine", source), source);
+});
+
 test("the language bundle request sends the selected language in both the header and body", async () => {
-    const { common, i18n } = await languageSession();
+    const { common, i18n, locale } = await languageSession();
     const source = await readFile(new URL("../src/utils/diy.common.js", import.meta.url), "utf8");
     const fragment = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
     const methods = fragment("    PostAsync: async function", "    Get: function")
@@ -146,7 +160,6 @@ test("the language bundle request sends the selected language in both the header
         IsNull: value => value == null || value === "",
         ApplyAuthorizationToken() {}, MarkAuthRequestToken() {}, IsTokenReplacedResult: () => false
     });
-    const locale = await loadClientModule(new URL("../src/lang/index.js", import.meta.url));
     Object.assign(common, vm.runInNewContext(`({${methods}})`, {
         ...locale, DiyCommon: common, withRequestTenant, getPortalFrame: () => null,
         LocalStorageManager: { get: () => "" }, reportApiServiceRecovered() {},
