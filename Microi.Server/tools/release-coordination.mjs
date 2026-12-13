@@ -13,16 +13,29 @@ const upstreamRepositories = {
 };
 const gitOptions = { encoding: 'utf8', timeout: 5000, windowsHide: true };
 let immutableGitChecks;
+let releaseGitSnapshot;
 function runGit(directory, ...args) {
-    // 同一次只读发行检查中的历史提交树与两端均为提交号的祖先关系不会变化。
-    // 原分支、HEAD、工作副本及远端仍逐次回读；缓存不跨发布命令复用。
+    // 同一轮只读核验中，同一原分支与工作树清单可能被几十份历史交付回执反复读取。
+    // 先固定这些读数，返回成功前逐项重新执行并比较。不同包、标签和续发之间绝不复用。
+    const snapshot = releaseGitSnapshot;
+    const mutable = snapshot && (args[0] === 'rev-parse' || args[0] === 'worktree' && args[1] === 'list');
+    const mutableKey = mutable && JSON.stringify([directory, ...args]);
+    if (mutable && snapshot.has(mutableKey)) return snapshot.get(mutableKey).result;
+    if (snapshot && args[0] === 'merge-base' && args[1] === '--is-ancestor'
+        && (args[3] === 'HEAD' || args[3]?.startsWith('refs/heads/'))) {
+        const tip = runGit(directory, 'rev-parse', '--verify', args[3]);
+        if (tip.status !== 0) return tip;
+        args[3] = tip.stdout.trim();
+    }
     const immutable = args[0] === 'merge-base' && args[1] === '--is-ancestor' && [args[2],args[3]].every(a=>/^[a-f0-9]{40}$/.test(a))
         || args[0] === 'ls-tree' && args.some(a=>/^[a-f0-9]{40}$/.test(a))
+        || args[0] === 'cat-file' && args[1] === '-t' && /^[a-f0-9]{40}$/.test(args[2])
         || args[0] === 'check-ref-format';
     const key = immutableGitChecks && immutable ? JSON.stringify([directory,...args]) : undefined;
     if (key && immutableGitChecks.has(key)) return immutableGitChecks.get(key);
     const result = spawnSync('git', ['-C', directory, ...args], gitOptions);
     if (key && result.status === 0) immutableGitChecks.set(key,result);
+    if (mutable && result.status === 0) snapshot.set(mutableKey, { directory, args, result });
     return result;
 }
 const execGit = promisify(execFile);
@@ -509,8 +522,16 @@ function nextBatchReview(workspace, sessionFile) {
 
 export function verifyReleaseCoordination(workspace, channels, sessionFile) {
     immutableGitChecks = new Map();
-    try { return checkReleaseRecords(workspace, channels, sessionFile); }
-    finally { immutableGitChecks = undefined; }
+    const snapshot = releaseGitSnapshot = new Map();
+    let records;
+    try { records = checkReleaseRecords(workspace, channels, sessionFile); }
+    finally { immutableGitChecks = undefined; releaseGitSnapshot = undefined; }
+    for (const { directory, args, result } of snapshot.values()) {
+        const current = runGit(directory, ...args);
+        if (current.status !== 0 || current.stdout !== result.stdout)
+            throw new Error(`交付核验期间分支或工作树发生变化，请重新核对：${directory}`);
+    }
+    return records;
 }
 
 function checkReleaseRecords(workspace, channels, sessionFile) {

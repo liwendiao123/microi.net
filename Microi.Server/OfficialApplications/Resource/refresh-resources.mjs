@@ -129,8 +129,8 @@ function validateReleaseCandidate(name, content) {
     if (domainSwitch && (version(info.Version)<8007020 || version(info.ServerMinVersion)<9001018 || version(info.ClientMinVersion)<9001018))
       throw new Error('EnterpriseDirectoryPackageContract: domain switch requires the matching platform version');
     if (packageVersion >= 8007029 && (!lifecycle || version(info.ServerMinVersion)<9005009))
-    throw new Error('EnterpriseDirectoryPackageContract: paging requires lifecycle and server 9.5.9');
-  if (lifecycle && (packageVersion <= 8007024 || !domainSwitch))
+      throw new Error('EnterpriseDirectoryPackageContract: paging requires lifecycle and server 9.5.9');
+    if (lifecycle && (packageVersion <= 8007024 || !domainSwitch))
       throw new Error('EnterpriseDirectoryPackageContract: lifecycle requires a new system account package');
     ['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].forEach(function(c) {
       if (capabilities.filter(function(x){return x===c;}).length!==1) throw new Error('EnterpriseDirectoryPackageContract: capability missing or duplicate');

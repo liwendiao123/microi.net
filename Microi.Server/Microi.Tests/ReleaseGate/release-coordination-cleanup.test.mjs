@@ -565,3 +565,21 @@ test('批量读取跨页的中文路径与方括号文件，逐项复核实际�
     commit(f.root, 'change last blob');
     assert.throws(() => verifyTaskClosure(f.root, name), /尚未完整合入原分支/);
 });
+
+
+test('发行核验只在同一轮复用分支读数，每个后续渠道都重新检查交付提交', t => {
+    const f = fixture(t);
+    const earlier = git(f.root, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(f.root, 'source.js'), 'published change\n');
+    commit(f.root, 'published change');
+    captureTaskDelivery(f.root, name, { files });
+    closeCoordinationTask(f.root, name);
+    assert.deepEqual(verifyReleaseCoordination(f.root, ['pc']), []);
+    const candidate = path.join(f.root, '.tmp', 'previous-channel');
+    git(f.root, 'worktree', 'add', '--detach', candidate, earlier);
+    try {
+        assert.throws(() => verifyReleaseCoordination(candidate, ['pc']), /发布候选未合入/);
+        git(candidate, 'merge', '--ff-only', git(f.root, 'rev-parse', 'HEAD'));
+        assert.deepEqual(verifyReleaseCoordination(candidate, ['pc']), []);
+    } finally { git(f.root, 'worktree', 'remove', candidate); }
+});
