@@ -9,7 +9,7 @@ import { Base64 } from "js-base64";
 import qs from "qs";
 import axios from "axios";
 import { DosCommon } from "./dos.common.js";
-import i18n, { setI18nLocale, normalizeLocale, ensureLocaleMessage } from "@/lang";
+import i18n, { setI18nLocale, normalizeLocale, applyLocaleBundle } from "@/lang";
 import { ElNotification, ElMessageBox, ElMessage } from "element-plus";
 import { getToken, getTokenExpires, removeToken, setToken, setTokenExpires } from "@/utils/auth.js";
 import { DiyApi } from "./api.itdos";
@@ -1099,31 +1099,7 @@ var DiyCommon = {
     },
     ApplyLangBundle: function (lang, data) {
         try {
-            var n = normalizeLocale(lang) || "zh-CN";
-            ensureLocaleMessage(n);
-            var bundle = data || {};
-            var msgPatch = {};
-            if (bundle.Msg && typeof bundle.Msg === "object") {
-                Object.assign(msgPatch, bundle.Msg);
-            }
-            Object.keys(bundle).forEach(function (key) {
-                if (key.indexOf("Msg.") === 0) {
-                    msgPatch[key.substring(4)] = bundle[key];
-                }
-            });
-            if (Object.keys(msgPatch).length === 0) {
-                return false;
-            }
-            var current = i18n.global.getLocaleMessage ? i18n.global.getLocaleMessage(n) : i18n.global.messages[n] || {};
-            var merged = Object.assign({}, current, {
-                Msg: Object.assign({}, current.Msg || {}, msgPatch)
-            });
-            if (i18n.global.setLocaleMessage) {
-                i18n.global.setLocaleMessage(n, merged);
-            } else {
-                i18n.global.messages[n] = merged;
-            }
-            return true;
+            return applyLocaleBundle(lang, data);
         } catch (e) {
             console.warn("[DiyCommon.ApplyLangBundle] failed:", e && e.message);
         }
@@ -1162,6 +1138,8 @@ var DiyCommon = {
                     _Lang: n,
                     Prefix: "Msg."
                 },
+                // 词包加载完成前全局语言仍是上次选择，显式指定本次请求的目标语言。
+                header: { lang: n },
                 skipAuthorization: true,
                 suppressAuthFailure: true,
                 suppressErrorNotification: true
@@ -2409,7 +2387,7 @@ var DiyCommon = {
             header.authorization = "Bearer " + requestToken;
         }
         header.macaddress = LocalStorageManager.get("MacAddress") || "";
-        var currentLang = DiyCommon.GetCurrentLang();
+        var currentLang = (header.lang && normalizeLocale(header.lang)) || DiyCommon.GetCurrentLang();
         header.lang = currentLang;
         DiyCommon.AttachLangParam(param, currentLang);
         header = withRequestTenant(header, {

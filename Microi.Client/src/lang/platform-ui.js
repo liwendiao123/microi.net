@@ -646,6 +646,7 @@ export const platformUiMessages = {
     en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn, FormPresentation: presentationEn, FrameworkLabels: frameworkLabels.en } },
     vi: { Msg: {
         SerialNo: "STT",
+        DevDesign: "Thiết kế phát triển",
         FormPresentation: presentationVi,
         FrameworkLabels: frameworkLabels.vi
     } }
