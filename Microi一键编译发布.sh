@@ -1583,6 +1583,8 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
     # 包和内置微服务的行为门禁都在 C# 编译前验证，能提前发现最低后端或资源版本漂移。
     run_release_command node --test Microi.Server/OfficialApplications/Resource/actual-refresh-widgets.test.mjs \
         Microi.Server/OfficialApplications/Resource/sys-user-card-package.test.mjs \
+        Microi.Server/OfficialApplications/Resource/platform905-managed-resource.test.mjs \
+        Microi.Server/OfficialApplications/Resource/enterprise-directory-release-contract.test.mjs \
         Microi.Server/OfficialApplications/Resource/role-dept-low-code-package.test.mjs \
         Microi.Server/Microi.Tests/V8/empty-database-sanitization.test.mjs \
         Microi.Server/Microi.Tests/Common/platform-service-source.test.mjs \

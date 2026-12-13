@@ -53,11 +53,17 @@ test('standard sys_user regeneration preserves approved905 resource identity/bod
   const approved=configurePlatform905ManagedPackage(pkg,r),key='platform-first-password-change';
   const engine=structuredClone(approved.SysApiEngines.find(e=>e.ApiEngineKey===key));
   const policy=structuredClone(approved.ResourcePolicies.ApiEngines[key]);
-  approved.PackageInfo.ServerMinVersion='9.2.0';
+  // 旧样本 9.2.0 已低于企业目录分页协议要求。分别验证拒绝降级、保留更高门槛。
+  const tooOld=structuredClone(approved);
+  tooOld.PackageInfo.ServerMinVersion='9.5.8';
+  assert.throws(()=>configurePackageModel(tooOld,def),/paging requires lifecycle and server 9\.5\.9/);
+  const higherFloor='9.6.0';
+  assert.ok(compareSemanticVersions(higherFloor,approved.PackageInfo.ServerMinVersion)>0);
+  approved.PackageInfo.ServerMinVersion=higherFloor;
   const regenerated=configurePackageModel(structuredClone(approved),def);
   assert.deepEqual(regenerated.SysApiEngines.find(e=>e.ApiEngineKey===key),engine);
   assert.deepEqual(regenerated.ResourcePolicies.ApiEngines[key],policy);
-  assert.equal(regenerated.PackageInfo.Version,r.version);assert.equal(regenerated.PackageInfo.ServerMinVersion,'9.2.0');
+  assert.equal(regenerated.PackageInfo.Version,r.version);assert.equal(regenerated.PackageInfo.ServerMinVersion,higherFloor);
   assert.equal(JSON.stringify(configurePackageModel(structuredClone(regenerated),def)),JSON.stringify(regenerated));
 });
 test('standard regeneration rejects905 body/version/ownership/admission drift and duplicates before any mutation',()=>{
