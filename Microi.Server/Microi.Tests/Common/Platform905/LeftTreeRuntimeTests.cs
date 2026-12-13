@@ -7,6 +7,24 @@ namespace Microi.Tests.Common;
 public class LeftTreeRuntimeTests
 {
     private static JObject Row(string id,string? parent, int sort=0) => new() { ["Id"]=id,["ParentId"]=parent,["Sort"]=sort };
+    [Fact]
+    public void MissingOfficialRoleLayoutRespectsMenuIdentityAndTenantDeletion()
+    {
+        const string menu = "03e8ad12-e43f-49d0-81f9-6a4ee118b555";
+        using var fixture = new PasswordSqliteFixture();
+        fixture.Run("CREATE TABLE sys_menu(Id TEXT,Url TEXT,DiyTableId TEXT,ComponentPath TEXT,IsDeleted INTEGER)");
+        fixture.Run("CREATE TABLE diy_LeftJoinRightView(Id TEXT,GuanlianCD TEXT,IsDeleted INTEGER)");
+        fixture.Run($"INSERT INTO sys_menu VALUES('{menu}','/system/role','2e4739d3-03f8-4ebe-8290-a8334b75d2f5','/diy/left-right/LeftTreeJoinRightForm',0)");
+        var layout = OfficialDirectoryLayouts.ResolveMissing(fixture.Db, menu);
+        Assert.Equal("DeptIds", layout.Value<string>("ZibiaoGLZD"));
+        Assert.Null(OfficialDirectoryLayouts.ResolveMissing(fixture.Db, "different"));
+        fixture.Run("UPDATE sys_menu SET Url='/custom'");
+        Assert.Null(OfficialDirectoryLayouts.ResolveMissing(fixture.Db, menu));
+        fixture.Run("UPDATE sys_menu SET Url='/system/role'");
+        fixture.Run($"INSERT INTO diy_LeftJoinRightView VALUES('custom','{menu}',1)");
+        Assert.Null(OfficialDirectoryLayouts.ResolveMissing(fixture.Db, menu));
+    }
+
     [Fact] public async Task SnapshotUsesNormalClientOwnerAndMenuForEveryPageWithCompleteStableCounts()
     {
         var engine=DispatchProxy.Create<IFormEngine,ScopeEngine>();var proxy=(ScopeEngine)(object)engine;

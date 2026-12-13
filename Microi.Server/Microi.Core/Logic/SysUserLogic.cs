@@ -688,8 +688,9 @@ namespace Microi.net
             model.State = param.State ?? 1;
             //model.InitCalendar = param.InitCalendar ?? false;
             model.CreateTime = DateTime.Now;
-            // 新密码由可信后端生成带盐摘要，客户端预编码字段不能指定存储格式。
-            model.Pwd = PasswordHashSecurity.HashPassword(param.Pwd);
+            // 与系统账号表单使用同一管理员身份判断，避免 AI 经受管接口创建的口令无法回显。
+            var issued = TenantAdminCredentialSecurity.CanIssueRecoverable(param.OsClient, param._CurrentUser);
+            model.Pwd = issued ? TenantAdminCredentialSecurity.EncodeIssuedPassword(param.Pwd) : PasswordHashSecurity.HashPassword(param.Pwd);
             param._EncodePwd = null;
             model.Account = param.Account.DosTrim();
             model.Sex = param.Sex;
@@ -775,7 +776,7 @@ namespace Microi.net
                     model.Name = model.Account;
                 }
                 count += trans.Insert(model);
-                PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, model.Pwd, PasswordMutationKind.Create);
+                PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, model.Pwd, PasswordMutationKind.Create, issued ? "DES" : PasswordHashSecurity.EncodingName);
                 trans.Commit();
                 return new DosResult(count > 0 ? 1 : 0, model, count > 0 ? "" : DiyMessage.GetLang(param.OsClient, "Line0", param._Lang));
             }
@@ -886,7 +887,9 @@ namespace Microi.net
             model.State = param.State ?? 1;
             //model.InitCalendar = param.InitCalendar ?? false;
             model.CreateTime = DateTime.Now;
-            model.Pwd = PasswordHashSecurity.HashPassword(param.Pwd);
+            // 与系统账号表单使用同一管理员身份判断，避免 AI 经受管接口创建的口令无法回显。
+            var issued = TenantAdminCredentialSecurity.CanIssueRecoverable(param.OsClient, param._CurrentUser);
+            model.Pwd = issued ? TenantAdminCredentialSecurity.EncodeIssuedPassword(param.Pwd) : PasswordHashSecurity.HashPassword(param.Pwd);
             param._EncodePwd = null;
             model.Account = param.Account.DosTrim();
             model.Sex = param.Sex;
@@ -972,7 +975,7 @@ namespace Microi.net
                     model.Name = model.Account;
                 }
                 count += trans.Insert(model);
-                PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, model.Pwd, PasswordMutationKind.Create);
+                PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, model.Pwd, PasswordMutationKind.Create, issued ? "DES" : PasswordHashSecurity.EncodingName);
                 trans.Commit();
                 return new DosResult(count > 0 ? 1 : 0, model, count > 0 ? "" : DiyMessage.GetLang(param.OsClient, "Line0", param._Lang));
             }
@@ -2145,6 +2148,7 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
 
 
             var passwordChanged = false;
+            var credentialEncoding = PasswordHashSecurity.EncodingName;
 
             //如果修改了密码（如果是用户，则需要验证旧密码）
             if (!param.Pwd.DosIsNullOrWhiteSpace() && !param.NewPwd.DosIsNullOrWhiteSpace())
@@ -2179,8 +2183,8 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                     return new DosResult(0, null, checkPwdResult);
                 }
 
-                var pwd = PasswordHashSecurity.HashPassword(param.Pwd);
-                param.Pwd = pwd;// EncryptHelper.DESEncode(param.Pwd);
+                credentialEncoding = "DES";
+                param.Pwd = TenantAdminCredentialSecurity.EncodeIssuedPassword(param.Pwd);
                 model.Pwd = param.Pwd;
                 param._EncodePwd = null;
                 passwordChanged = true;
@@ -2195,8 +2199,8 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                     return new DosResult(0, null, checkPwdResult);
                 }
 
-                var newPwd = PasswordHashSecurity.HashPassword(param.NewPwd);
-                model.Pwd = newPwd;//EncryptHelper.DESEncode(param.NewPwd);
+                credentialEncoding = "DES";
+                model.Pwd = TenantAdminCredentialSecurity.EncodeIssuedPassword(param.NewPwd);
                 param.Pwd = model.Pwd;
                 param._EncodeNewPwd = null;
                 passwordChanged = true;
@@ -2443,7 +2447,7 @@ o8uMyYMNp3PsWa7TODr7ofgxAM7ncAGmYWvjnsBxGT0=
                 {
                     PasswordCredentialMutation.RevokeAroundCommit(trans, param.OsClient, model.Id);
                     PasswordCredentialMutation.Record(trans, param.OsClient, model.Id, expectedPasswordBeforeUpdate,
-                        verifiedOwnPasswordChange ? PasswordMutationKind.VerifiedOwnChange : PasswordMutationKind.AdministratorReset);
+                        verifiedOwnPasswordChange ? PasswordMutationKind.VerifiedOwnChange : PasswordMutationKind.AdministratorReset, credentialEncoding);
                 }
                 count = trans.Update(model);
                 try

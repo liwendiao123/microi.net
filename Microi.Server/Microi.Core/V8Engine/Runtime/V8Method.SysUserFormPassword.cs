@@ -49,17 +49,20 @@ namespace Microi.net
                     return new DosResult(0, null, "不能把已有密码摘要作为新密码提交。");
                 var error = TenantPasswordPolicyRuntime.Validate(tenant, pwd.ToString());
                 if (!string.IsNullOrEmpty(error)) return new DosResult(0, null, error);
-                // 新建或重置都保存同一种单向摘要，原生注册携带的已准备摘要在上方单独认领。
-                var hash = PasswordHashSecurity.HashPassword(pwd.ToString());
+                // 管理员发放的初始口令须能由原管理员入口回显。由主库复核操作者，客户端不能指定编码。
+                // 本人改密、注册与找回继续走各自的单向凭据链路，已存摘要不能通过重标编码恢复原文。
+                var reversible = TenantAdminCredentialSecurity.CanIssueRecoverable(tenant, context.CurrentUser);
+                var encoding = reversible ? "DES" : PasswordHashSecurity.EncodingName;
+                var encoded = reversible ? TenantAdminCredentialSecurity.EncodeIssuedPassword(pwd.ToString()) : PasswordHashSecurity.HashPassword(pwd.ToString());
                 if (old == null) PasswordCredentialMutation.PrepareInitialForm(tenant, form);
                 else
                 {
                     PasswordCredentialMutation.RevokeAroundCommit(context.DbTrans, tenant, id);
                     PasswordCredentialMutation.Record(context.DbTrans, tenant, id, old["Pwd"]?.ToString(),
-                        PasswordMutationKind.AdministratorReset);
+                        PasswordMutationKind.AdministratorReset, encoding);
                 }
-                form["Pwd"] = hash;
-                form["PwdEncode"] = PasswordHashSecurity.EncodingName;
+                form["Pwd"] = encoded;
+                form["PwdEncode"] = encoding;
                 return new DosResult(1);
             }
             catch (Exception exception)

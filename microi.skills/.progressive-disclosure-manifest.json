@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-10T08:43:07.248Z",
+  "generatedAt": "2026-12-13T18:39:45.680Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -2268,11 +2268,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "a14d1ab357cbfc884ab8b7536151a5f843167c85a5bf845cbccedc0352fc8f23",
-      "originalLines": 837,
-      "prefixSha256": "6757cc26c296edfa6bcf77f2eb8f8e549794f04a9703c59d6cdbd3e0c2577074",
-      "prefixBytes": 30526,
-      "entryLines": 279,
+      "originalSha256": "58f0382d5823d0f06c7182d975b69aea7955e4afd3e8dfad9324168870a488f8",
+      "originalLines": 839,
+      "prefixSha256": "cb9a1bf41f26e0a51e92a74f73f723ae075d3133352942829b3ff60272bfc2d1",
+      "prefixBytes": 30860,
+      "entryLines": 281,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2857,10 +2857,10 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "9f9ff5e2c8f7f47934fc7930473fc3370b463517553f8158cdbd3c81f541647b",
+      "originalSha256": "ab7ee09566fd200e82e3f77d0adca5899ab2831ddf7d142cf6d395ee6304aa31",
       "originalLines": 651,
-      "prefixSha256": "057bd8dba6c825fe0be9674b5e4180982b76279a0807c18a79dfb8e1db515b7c",
-      "prefixBytes": 9622,
+      "prefixSha256": "46736c895aa43a343857b557a23dc44307942d6cfc5fe75d8f3624c77944bad3",
+      "prefixBytes": 9890,
       "entryLines": 285,
       "chunks": [
         {
@@ -3267,7 +3267,7 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "2c9d4ccbdaba379853d35f7cfee919d7e714d0fd021f7590f7ac98da993da9fa",
+      "originalSha256": "c6e835edb08b0daa4dbca2fadeec5c54af63f74b70d334a56472c53923943f20",
       "originalLines": 812,
       "prefixSha256": "9e8bbfb7d072c9db2ee6aa7ad5ec7a058f4d86ddffa88c769e776c1ee71eb331",
       "prefixBytes": 32580,
@@ -3381,7 +3381,7 @@
           "id": "workspace-conventions-013",
           "ordinal": 13,
           "destination": "workspace-conventions/references/progressive-01-版本更新日志保护规则-强制.md",
-          "sha256": "8cf7c9ab772137f8bc78155091da22f63b3f8e27f7ed070c4fc29451aaafe9a8",
+          "sha256": "ec2969f20889fac6d446cf6ccf76191d7acdea7fe46ad8f96534d26ac540adb8",
           "lines": 12,
           "heading": "身份、可逆业务秘密与敏感操作统一规范（强制）"
         },

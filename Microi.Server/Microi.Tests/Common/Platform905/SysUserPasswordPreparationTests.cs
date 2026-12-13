@@ -29,6 +29,28 @@ public sealed class SysUserPasswordPreparationTests
     };
 
     [Fact]
+    public void VerifiedPlatformAdminIssuesRecoverableInitialCredential()
+    {
+        using var fixture = new PasswordSqliteFixture();
+        fixture.Run("ALTER TABLE sys_user ADD COLUMN Level INTEGER");
+        fixture.Run("ALTER TABLE sys_user ADD COLUMN RoleIds TEXT");
+        fixture.Run("INSERT INTO sys_user(Id,Account,Level,State,IsDeleted) VALUES('issuer','admin',9999,1,0)");
+        using var transaction = fixture.Db.BeginTransaction();
+        var form = NewAccount();
+        using var scope = PasswordFormSubmissionScope.Enter(new V8EngineParam
+        {
+            EventName = "FormSubmitBefore", FormSubmitAction = "Insert", OsClient = fixture.Tenant,
+            DbTrans = transaction, TableModel = new DiyTable { Name = "sys_user" }, Form = form,
+            CurrentUser = new JObject { ["Id"] = "issuer", ["Level"] = 9999 }
+        });
+        var result = new V8Method().PrepareSysUserFormPassword();
+        Assert.Equal(1, result.Code);
+        Assert.Equal("DES", form.Value<string>("PwdEncode"));
+        Assert.Equal("  Abcdef78@  ", SysUserLogic.DecodeStoredPassword(form.Value<string>("Pwd"), "DES").Data);
+        Assert.Equal(1, form.Value<int>("PwdChangeRequired"));
+    }
+
+    [Fact]
     public void SystemAccountCreationHashesExactlyThePasswordEntered()
     {
         using var fixture = new PasswordSqliteFixture();

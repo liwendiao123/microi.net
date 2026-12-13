@@ -6,6 +6,19 @@ namespace Dos.Common.Tests;
 
 public class TenantConfigurationSecurityTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("existing-request")]
+    public void TenantEditorPreservesPublicTrialIdentity(string? value)
+    {
+        var param = new DiyTableRowParam { _RowModel = new JObject { ["publictrialrequestid"] = value, ["ClientName"] = "name" } };
+        TenantConfigurationSecurity.ProtectStableSigningKeyWrite(param, "Sys-OsClients");
+        Assert.Null(param._RowModel["publictrialrequestid"]);
+        Assert.Contains("PublicTrialRequestId", param._NotSaveField);
+        Assert.Equal("name", (string)param._RowModel["ClientName"]);
+    }
+
     [Fact]
     public void ControlPlaneDetailUsesMainRuntimeWithoutInitializingTargetTenant()
     {

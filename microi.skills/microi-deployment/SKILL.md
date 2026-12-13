@@ -93,6 +93,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ### 普通吾码发布固定流程（30 分钟）
 
+隔离工作树同时发两个 CLI 时，在发布子进程分别绑定 `NPM_TOKEN` 与 `CSWORK_NPM_TOKEN`，先执行 `node Microi.Agent/publish.js --cli-only --with-cswork --preflight-only`，逐包检查 `whoami` 和同一发布者。单包成功或末行通用成功提示可能掩盖另一包 E401。共享运行时的 `--application-version` 从正式包 `Application.CurrentVersion` 递增，在线源码世代只用于协作锁，二者可能不同。
+
 分段 Skill 的正文和哈希清单一起提交。修改 `microi-progressive:chunk` 内的正文后，在复制插件副本前运行 `node microi.skills/scripts/refresh-progressive-disclosure.mjs <改动的技能名>`，用 `node microi.skills/scripts/validate-progressive-disclosure.mjs <技能名>` 回读，再同步该正文、清单及已注册的后端快照。正式发布提示 `chunk … changed` 时，先比对该段实际改动及换行，再按此流程修复并续发原会话。
 
 直接运行一键脚本、选择菜单 8 或使用 `AI-Project/AI对话.txt` 的完整发布提示，执行同一套发行规则。用上一正式版按吾码三段进位规则加一，`9.3.9 → 9.4.0`、`9.9.9 → 10.0.0`。续发使用原会话。首条官网日志填写本版实际改动，脚本在冻结前核对相邻版本，并按原会话的北京时间写入年月日时分秒。

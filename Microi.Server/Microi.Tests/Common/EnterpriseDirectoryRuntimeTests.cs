@@ -6,6 +6,25 @@ namespace Microi.Tests.Common;
 
 public sealed class EnterpriseDirectoryRuntimeTests
 {
+    [Fact]
+    public void MemberPageIsScopedBeforePagingAndDoesNotReadCredentials()
+    {
+        using var scope = new DirectoryScope();
+        var db = scope.Master.Db;
+        scope.Master.Run("UPDATE sys_user SET Name='甲%乙',DeptName='业务部'");
+        scope.Master.Run("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<3000) "
+            + "INSERT INTO mci_enterprise_directory_membership(Id,TargetOsClient,SourceUserId,RuntimeType,RuntimeNetwork,Enabled,IsDeleted) "
+            + "SELECT 'm'||i,TargetOsClient,SourceUserId,RuntimeType,RuntimeNetwork,1,0 FROM n,mci_enterprise_directory_membership WHERE Id='member'");
+        scope.Master.Run("UPDATE mci_enterprise_directory_membership SET AuthorizationSource='Released' WHERE Id='member'");
+        var page = EnterpriseDirectoryStore.Browse(db, "membership", scope.Child.Tenant, 30, "%");
+        var rows = (JArray)page["Rows"]!;
+        Assert.Equal(100, rows.Count);
+        Assert.Equal("甲%乙", rows[0]["SourceName"]?.ToString());
+        Assert.Null(rows[0]["Pwd"]);
+        Assert.Empty((JArray)EnterpriseDirectoryStore.Browse(db, "membership", scope.Child.Tenant, 31, "")["Rows"]!);
+        Assert.Empty((JArray)EnterpriseDirectoryStore.Browse(db, "membership", "other", 1, "")["Rows"]!);
+    }
+
     private sealed class DirectoryScope : IDisposable
     {
         internal readonly PasswordSqliteFixture Master = new();

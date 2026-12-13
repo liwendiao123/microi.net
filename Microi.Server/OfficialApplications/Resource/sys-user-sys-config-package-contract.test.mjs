@@ -150,7 +150,7 @@ test('system-account package exclusively owns admin, preferences, profile and it
   assert.match(packageVersion, /^v\d+\.\d+\.\d+$/)
   assert.ok(comparePackageVersions(packageVersion, 'v8.4.13') >= 0)
   assert.equal(packageModel.PackageInfo?.ChangeLog?.Version, packageVersion)
-  assert.equal(packageModel.PackageInfo?.ServerMinVersion, '9.1.18')
+  assert.equal(packageModel.PackageInfo?.ServerMinVersion, '9.5.9')
   assert.equal(packageModel.PackageInfo?.ClientMinVersion, '9.1.18')
   for (const capability of ['EnterpriseDirectory/1', 'V8.Method.EnterpriseDirectoryAtom', 'V8.Method.EnterpriseDirectorySessionAtom']) {
     assert.equal(packageModel.PackageInfo.RequiredPlatformCapabilities.filter(value => value === capability).length, 1)

@@ -649,3 +649,39 @@ test('legacy role objects retain their effective local role IDs during adoption 
     assert.equal(api.request('RunSync', { Target: 'A' }).Data.Failed, 0);
     assert.deepEqual(api.changes, []);
 });
+
+
+test('组织独立同步可分批重试，父级先于子级，不复制人员和岗位', () => {
+    const api = fixture();
+    assert.equal(api.request('Adopt', { Target: 'A' }).Data.Ready, true);
+    const main = api.directories.get('main');
+    main.Department.unshift({ Id: 'branch', Name: '办事处', ParentId: 'department-main', State: 1 });
+    const target = api.directories.get('A');
+    const before = clone({ User: target.User, Job: target.Job });
+    const sync = () => api.request('SyncDepartments', { Target: 'A', Page: 1 });
+    assert.equal(sync().Code, 1);
+    assert.equal(sync().Data.Created, 0);
+    const child = target.Department.find(row => row.Name === '办事处');
+    assert.ok(child.ParentId && child.ParentId !== 'department-main');
+    assert.equal(target.Department.length, 3);
+    assert.deepEqual({ User: target.User, Job: target.Job }, before);
+    assert.deepEqual(api.request('Members', { Target: 'A' }).Data, []);
+    assert.equal(api.request('SyncDepartments', { Target: 'B' }).Code, 0);
+});
+
+test('批量授权按人回执，过滤停用、内置管理员与跨系统角色，重放保留授权', () => {
+    const api = fixture();
+    api.request('Adopt', { Target: 'A' });
+    api.directories.get('main').User.push({ Id: 'emergency', Account: 'admin', State: 1 }, { Id: 'stopped', Account: 'stopped', State: 0 });
+    const submit = (RoleIds, SourceUserIds = ['person-main', 'person-main', 'emergency', 'stopped']) =>
+        api.request('AddMembers', { Target: 'A', SourceUserIds, RoleIds });
+    assert.equal(submit(['role-B']).Code, 0);
+    assert.equal(submit([], Array.from({length: 51}, (_, i) => 'id' + i)).Code, 0);
+    const result = submit(['role-A']);
+    assert.equal(result.Code, 1, result.Msg);
+    assert.deepEqual(result.Data.map(item => item.Status), ['added', 'failed', 'failed']);
+    assert.equal(submit([]).Data[0].Status, 'existing');
+    const rows = api.request('Members', { Target: 'A' }).Data;
+    assert.equal(rows.length, 1);
+    assert.deepEqual(JSON.parse(rows[0].RoleIdsJson), ['role-A']);
+});

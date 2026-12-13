@@ -5,11 +5,7 @@ using Dos.Common;
 
 namespace Microi.net
 {
-    /// <summary>
-    /// Generates one-time administrator passwords for owner-authorized SaaS tenant resets.
-    /// The plaintext is returned only in the short-lived no-store response; the target
-    /// tenant stores only the versioned one-way hash produced by PasswordHashSecurity.
-    /// </summary>
+    /// <summary>可信后台生成及校验可由授权管理员回显的初始口令。</summary>
     public static class TenantAdminCredentialSecurity
     {
         private const string Lowercase = "abcdefghijkmnopqrstuvwxyz";
@@ -27,6 +23,20 @@ namespace Microi.net
             if (PasswordHashSecurity.IsRecognizedHash(storedPassword)) return PasswordHashSecurity.EncodingName;
             if (string.IsNullOrWhiteSpace(storedPassword)) return null;
             return SysUserLogic.DecodeStoredPassword(storedPassword, "DES").Code == 1 ? "DES" : null;
+        }
+
+        // 只对当前租户在主库复核通过的管理员发放入口生效，不接受请求体声明的编码。
+        internal static bool CanIssueRecoverable(string tenant, Newtonsoft.Json.Linq.JObject actor) =>
+            actor?["Level"].Val<int>() >= DiyCommon.MaxRoleLevel && !UserAccessKeySecurity.IsSession(actor)
+            && PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(tenant, actor);
+
+        internal static string EncodeIssuedPassword(string plain)
+        {
+            var cipher = EncryptHelper.DESEncode(plain);
+            var readback = SysUserLogic.DecodeStoredPassword(cipher, "DES");
+            if (readback.Code != 1 || !OpaqueTokenSecurity.FixedEquals(readback.Data, plain))
+                throw new InvalidOperationException("InitialCredentialRoundTripFailed");
+            return cipher;
         }
 
         public static string GenerateRandomPassword(int length = DefaultPasswordLength)

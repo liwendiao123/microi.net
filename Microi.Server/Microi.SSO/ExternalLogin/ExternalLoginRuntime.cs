@@ -78,6 +78,8 @@ namespace Microi.net
             public string Provider { get; set; }
             public string Mode { get; set; } = "Login";
             public string ReturnOrigin { get; set; }
+            public bool WeComWebView { get; set; }
+            public string BrowserNonce { get; set; }
         }
 
         public sealed class CompleteLoginRequest
@@ -100,6 +102,8 @@ namespace Microi.net
             public string Mode { get; set; }
             public string UserId { get; set; }
             public string ReturnOrigin { get; set; }
+            public bool WeComWebView { get; set; }
+            public string BrowserNonce { get; set; }
             public string RedirectUri { get; set; }
             public string CreatedAt { get; set; }
             public string ExpiresAt { get; set; }
@@ -153,6 +157,15 @@ namespace Microi.net
             var redirectUri = BuildCallbackUrl(osClient, provider.Key);
             if (redirectUri == null)
                 return Json(new DosResult(0, null, "外部登录回调地址无效，请在系统设置中配置 HTTPS ApiBase。"));
+            // 整页回传必须绑定租户自己的 Web 入口、发起登录的浏览器和一次性 state。
+            var fullPage = request?.WeComWebView == true;
+            if (fullPage)
+            {
+                var domain = OsClientExtend.GetClient(osClient).OsClientModel?["DomainName"]?.ToString();
+                if (provider.Key != "WeCom" || mode != "Login" || !ValidBrowserNonce(request.BrowserNonce)
+                    || !TrustedWeComOrigin(returnOrigin, redirectUri, domain))
+                    return Json(new DosResult(0, null, "请核对当前租户绑定的 Web 域名与企业微信登录配置。"));
+            }
             var stateValue = IdentityVerificationSecurity.NewOpaqueValue();
             var now = DateTimeOffset.UtcNow;
             var state = new OAuthState
@@ -162,6 +175,8 @@ namespace Microi.net
                 Mode = mode,
                 UserId = userId,
                 ReturnOrigin = returnOrigin,
+                WeComWebView = fullPage,
+                BrowserNonce = fullPage ? request.BrowserNonce : null,
                 RedirectUri = redirectUri,
                 CreatedAt = now.ToString("O"),
                 ExpiresAt = now.Add(StateLifetime).ToString("O"),
@@ -175,12 +190,14 @@ namespace Microi.net
                 .StringSetAsync(StateKey(osClient, stateValue), JsonConvert.SerializeObject(state), StateLifetime, When.NotExists)
                 .ConfigureAwait(false);
             if (!written) return Json(new DosResult(0, null, "外部登录安全状态创建失败，请重试。"));
-            var authorizeUrl = BuildProviderAuthorizeUrl(provider, redirectUri, stateValue, state.CodeVerifier, state.Nonce);
+            var authorizeUrl = fullPage ? BuildWeComWebViewUrl(provider, redirectUri, stateValue)
+                : BuildProviderAuthorizeUrl(provider, redirectUri, stateValue, state.CodeVerifier, state.Nonce);
             return Json(new DosResult(1, new
             {
                 Provider = provider.Key,
                 provider.Name,
                 AuthorizeUrl = authorizeUrl,
+                WeComWebView = fullPage,
                 CallbackUrl = redirectUri,
                 ExpiresInSeconds = (int)StateLifetime.TotalSeconds,
                 Popup = new { Width = provider.Key == "WeChat" ? 560 : 720, Height = 760 }
@@ -209,18 +226,22 @@ namespace Microi.net
                 return PopupResult(null, null, false, "外部登录安全状态不存在、已过期或已使用。", null);
             }
 
+            object ReturnResult(string providerKey, bool ok, string message, string ticket) =>
+                PopupResult(stateModel.ReturnOrigin, providerKey, ok, message, ticket,
+                    stateModel.WeComWebView ? stateModel.BrowserNonce : null);
+
             if (string.IsNullOrWhiteSpace(code))
-                return PopupResult(stateModel.ReturnOrigin, Provider, false, "外部授权已取消或未返回授权码。", null);
+                return ReturnResult(Provider, false, "外部授权已取消或未返回授权码。", null);
 
             var provider = ExternalLoginProviderCatalog.ResolveOne(OsClient, Provider);
             if (!MatchesProviderApplication(provider, stateModel.ClientId, stateModel.AgentId)
                 || (provider.RequiresPkce && string.IsNullOrWhiteSpace(stateModel.CodeVerifier)))
-                return PopupResult(stateModel.ReturnOrigin, Provider, false, "登录方式已停用或配置已变更。", null);
+                return ReturnResult(Provider, false, "登录方式已停用或配置已变更。", null);
             try
             {
                 var profile = await ExchangeProfileAsync(provider, code, stateModel.RedirectUri, stateModel.CodeVerifier).ConfigureAwait(false);
                 if (profile == null || profile.Subject.DosIsNullOrWhiteSpace())
-                    return PopupResult(stateModel.ReturnOrigin, Provider, false, "外部平台未返回可绑定的用户身份。", null);
+                    return ReturnResult(Provider, false, "外部平台未返回可绑定的用户身份。", null);
                 if (stateModel.Mode == "Bind")
                 {
                     var save = await RunBindingProtocolActionAsync(OsClient, new JObject
@@ -236,7 +257,7 @@ namespace Microi.net
                     }).ConfigureAwait(false);
                     var saveCode = ResultCode(save);
                     QueueAudit(OsClient, stateModel.UserId, "BindExternalIdentity", saveCode == 1, provider.Key, null);
-                    return PopupResult(stateModel.ReturnOrigin, provider.Key, saveCode == 1,
+                    return ReturnResult(provider.Key, saveCode == 1,
                         saveCode == 1 ? $"{provider.Name}绑定成功。" : ResultMessage(save, "外部身份绑定失败。"), null);
                 }
 
@@ -250,14 +271,13 @@ namespace Microi.net
                 if (resolveCode == 2)
                 {
                     QueueAudit(OsClient, null, "ExternalLoginRejected", false, provider.Key, "NotBound");
-                    return PopupResult(stateModel.ReturnOrigin, provider.Key, false,
+                    return ReturnResult(provider.Key, false,
                         $"该{provider.Name}身份尚未绑定吾码账号，请先登录后到个人中心完成绑定。", null);
                 }
                 if (resolveCode != 1)
                 {
                     QueueAudit(OsClient, null, "ExternalLoginFailed", false, provider.Key, "BindingLookupFailed");
-                    return PopupResult(
-                        stateModel.ReturnOrigin,
+                    return ReturnResult(
                         provider.Key,
                         false,
                         ResultMessage(resolveResult, "外部身份绑定读取失败，请稍后重试。"),
@@ -267,13 +287,13 @@ namespace Microi.net
                 if (binding == null)
                 {
                     QueueAudit(OsClient, null, "ExternalLoginFailed", false, provider.Key, "BindingPayloadInvalid");
-                    return PopupResult(stateModel.ReturnOrigin, provider.Key, false,
+                    return ReturnResult(provider.Key, false,
                         "外部身份绑定返回数据无效，请稍后重试。", null);
                 }
                 var userId = binding["BoundUserId"]?.ToString();
                 var user = await GetEnabledUserForTokenAsync(OsClient, userId).ConfigureAwait(false);
                 if (user == null)
-                    return PopupResult(stateModel.ReturnOrigin, provider.Key, false, "绑定的吾码账号不存在或已停用。", null);
+                    return ReturnResult(provider.Key, false, "绑定的吾码账号不存在或已停用。", null);
 
                 var touchResult = await RunBindingProtocolActionAsync(OsClient, new JObject
                 {
@@ -287,8 +307,7 @@ namespace Microi.net
                 }).ConfigureAwait(false);
                 if (ResultCode(touchResult) != 1)
                 {
-                    return PopupResult(
-                        stateModel.ReturnOrigin,
+                    return ReturnResult(
                         provider.Key,
                         false,
                         ResultMessage(touchResult, "外部身份登录信息更新失败。"),
@@ -309,13 +328,13 @@ namespace Microi.net
                 var saved = await MicroiEngine.CacheTenant.Cache(OsClient).GetIDatabase()
                     .StringSetAsync(LoginTicketKey(OsClient, loginTicket), ticketPayload.ToString(Formatting.None),
                         LoginTicketLifetime, When.NotExists).ConfigureAwait(false);
-                if (!saved) return PopupResult(stateModel.ReturnOrigin, provider.Key, false, "登录票据创建失败，请重试。", null);
-                return PopupResult(stateModel.ReturnOrigin, provider.Key, true, "身份验证成功，正在进入系统。", loginTicket);
+                if (!saved) return ReturnResult(provider.Key, false, "登录票据创建失败，请重试。", null);
+                return ReturnResult(provider.Key, true, "身份验证成功，正在进入系统。", loginTicket);
             }
             catch
             {
                 QueueAudit(OsClient, null, "ExternalLoginFailed", false, Provider, "ProviderExchangeFailed");
-                return PopupResult(stateModel.ReturnOrigin, Provider, false, "外部登录服务暂时不可用，请稍后重试。", null);
+                return ReturnResult(Provider, false, "外部登录服务暂时不可用，请稍后重试。", null);
             }
         }
 
@@ -675,6 +694,32 @@ namespace Microi.net
                    + $"?OsClient={Uri.EscapeDataString(osClient)}&Provider={Uri.EscapeDataString(provider)}";
         }
 
+        private static bool ValidBrowserNonce(string nonce) => nonce?.Length == 64
+            && nonce.All(ch => ch >= '0' && ch <= '9' || ch >= 'a' && ch <= 'f');
+
+        private static bool TrustedWeComOrigin(string origin, string callback, string domains)
+        {
+            if (!Uri.TryCreate(origin, UriKind.Absolute, out var web) || web.Scheme != Uri.UriSchemeHttps
+                || !string.IsNullOrEmpty(web.UserInfo) || !string.Equals(origin, web.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.Equals(origin, new Uri(callback).GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)) return true;
+            foreach (var value in (domains ?? "").Split(new[] { ',', ';', '|', ' ', '\n', '\r', '，' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var address = value.Contains("://") ? value : "https://" + value;
+                if (Uri.TryCreate(address, UriKind.Absolute, out var registered) && string.IsNullOrEmpty(registered.UserInfo)
+                    && string.Equals(registered.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        private static string BuildWeComWebViewUrl(ExternalLoginProviderOptions provider, string redirectUri, string state)
+        {
+            if (provider.Key != "WeCom" || !ExternalLoginProviderOptions.IsWeComApplicationValid(provider.ClientId, provider.AgentId))
+                throw new InvalidOperationException("WeComApplicationInvalid");
+            return "https://open.weixin.qq.com/connect/oauth2/authorize?appid=" + Uri.EscapeDataString(provider.ClientId)
+                + "&redirect_uri=" + Uri.EscapeDataString(redirectUri) + "&response_type=code&scope=snsapi_base&agentid="
+                + Uri.EscapeDataString(provider.AgentId) + "&state=" + Uri.EscapeDataString(state) + "#wechat_redirect";
+        }
+
         private static string BuildAuthorizeUrl(ExternalLoginProviderOptions provider, string redirectUri, string state)
         {
             if (provider.Key == "WeCom")
@@ -745,7 +790,7 @@ namespace Microi.net
             return secure || loopback ? uri.GetLeftPart(UriPartial.Authority).TrimEnd('/') : null;
         }
 
-        private object PopupResult(string targetOrigin, string provider, bool success, string message, string ticket)
+        private object PopupResult(string targetOrigin, string provider, bool success, string message, string ticket, string browserNonce = null)
         {
             targetOrigin = targetOrigin.DosIsNullOrWhiteSpace() ? "*" : targetOrigin;
             var payload = new JObject
@@ -758,13 +803,18 @@ namespace Microi.net
             };
             var json = SafeJsonForScript(payload.ToString(Formatting.None));
             var targetJson = SafeJsonForScript(JsonConvert.SerializeObject(targetOrigin));
+            // 仅在已消费且验证通过的企微整页状态下回跳。片段不进入 Web 日志，DiyToken 仍由 CompleteLogin 签发。
+            var fullPage = provider == "WeCom" && ValidBrowserNonce(browserNonce) && targetOrigin != "*";
+            var returnScript = fullPage
+                ? "window.location.replace(" + targetJson + " + '/#/login?wecomReturn=" + browserNonce + "&wecomTicket=' + encodeURIComponent(data.ticket) + '&wecomError=' + encodeURIComponent(data.success?'':data.message));"
+                : "try{if(window.opener&&!window.opener.closed){window.opener.postMessage(data," + targetJson + ");setTimeout(function(){window.close()},450);}}catch(e){}";
             var title = success ? "身份验证成功" : "身份验证未完成";
             var html = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                        + "<title>" + WebUtility.HtmlEncode(title) + "</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui;background:#0b1220;color:#eef5ff}.card{max-width:420px;padding:28px;border:1px solid #ffffff24;border-radius:20px;background:#ffffff0d;text-align:center;box-shadow:0 24px 70px #0007}.dot{width:54px;height:54px;margin:auto;display:grid;place-items:center;border-radius:50%;background:"
                        + (success ? "#27b67a" : "#e45b69") + ";font-size:28px}p{color:#aebbd0;line-height:1.7}</style></head><body><div class=\"card\"><div class=\"dot\">"
                        + (success ? "✓" : "!") + "</div><h1>" + WebUtility.HtmlEncode(title) + "</h1><p>"
-                       + WebUtility.HtmlEncode(message ?? string.Empty) + "</p><small>窗口将自动关闭</small></div><script>(function(){var data="
-                       + json + ";try{if(window.opener&&!window.opener.closed){window.opener.postMessage(data," + targetJson + ");setTimeout(function(){window.close()},450);}}catch(e){}})();</script></body></html>";
+                       + WebUtility.HtmlEncode(message ?? string.Empty) + "</p><small>" + (fullPage ? "正在返回登录页" : "授权完成后可关闭窗口") + "</small></div><script>(function(){var data="
+                       + json + ";" + returnScript + "})();</script></body></html>";
             return SignedHttpResponse(200, "text/html; charset=utf-8", html, new JObject
             {
                 ["Cache-Control"] = "no-store",

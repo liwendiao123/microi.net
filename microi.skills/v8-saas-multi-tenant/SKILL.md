@@ -11,6 +11,10 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
 
 ## 企业统一目录与选择性纳管
 
+- API v9.5.9、系统账号 v8.7.29、平台内置微服务 v2.0.62 起，`Bootstrap.DirectoryPaging=1` 时可按系统执行 `SyncDepartments`，从 `Page=1` 按 `HasMore` 继续。只为组织建立映射，跨页自动补父级，重跑补新增部门。已有人员关系由成员页独立管理。
+- `Browse` 按 `Target`、`Section=members/jobs/changes`、`Page` 分页，成员可用 `Search`。选人用 `Read`、`Kind=User`、`Picker=true`，`Departments` 传含子级的组织 Id 数组。`AddMembers` 每批同一系统最多 50 个 `SourceUserIds`，传 `RoleIds` 和稳定 `RequestId`。逐项检查 `Status`，超时使用 `ReadAssignments` 只核对该批。禁止根据姓名自动认领账号或跨系统照搬角色。
+- `PublicTrialRequestId` 是公开开通事务的唯一请求号，普通新增和编辑租户省略。官方空库导入要验证部门、角色和账号的 `diy_LeftJoinRightView` 叶菜单绑定，兼容缺行时保留自定义和软删除。
+
 - 人员、组织、岗位在主租户原菜单维护，选择性同步到子系统本地副本；保留旧用户、
   组织、岗位和角色 Id。角色及菜单/按钮/组织/表/MCP权限仍属于目标系统。
 - 企业统一管理由 `microi-platform-service` 的 `/enterprise-directory` 路由承载。用模块 `PageBtns` 和账号 `BatchSelectMoreBtns` 调用 `V8.OpenAppDialog`，通过 `Data.TableName` 和批量 `Data.SelectedRows` 传入上下文。应用页面更新走官方 MCP 与平台内置微服务应用发布。
@@ -36,7 +40,7 @@ description: Microi V8 SaaS 多租户指南。用于企业统一用户/组织/�
   【添加到系统】。成员弹窗可多选人员和目标，也可全选当前分区内已纳管的系统；
   角色逐系统选择。启用的具名主租户管理员可加入，须为每个目标显式指定应用角色。
   每套系统的内置 `admin` 是该租户的应急管理账号。跨系统日常管理使用具名账号和目标系统明确授予的权限。
-  复用 `AddMember` 逐条审计，按系统有限并发，同一系统串行写入。
+  当前版按系统分批并逐人审计，旧版使用 `AddMember`。同一系统串行写入。
   已有成员保留原授权，未知结果先用 `Members` 回读。首屏只读取当前页和纳管摘要，
   组织、岗位及成员选项按实际操作延迟加载。
   `Read.Search` 对当前 `Target + Kind` 的全部有效记录做服务器分页搜索。系统纳管按登记系统搜索，

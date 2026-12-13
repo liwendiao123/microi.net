@@ -219,6 +219,23 @@ export async function runExternalLogin({
     if (typeof window === "undefined") throw new Error("当前环境无法打开外部登录窗口。");
     const providerKey = String(provider || "").trim();
     if (!providerKey) throw new Error("登录方式不能为空。");
+    // 企微内置 WebView 直接走网页授权；桌面扫码和个人中心绑定仍走现有弹窗协议。
+    if (providerKey.toLowerCase() === "wecom" && String(mode).toLowerCase() === "login"
+        && /wxwork/i.test(window.navigator?.userAgent || "")) {
+        const bytes = window.crypto.getRandomValues(new Uint8Array(32));
+        const nonce = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+        const begin = resultData(await postExternalLogin(diyCommon, "Begin", {
+            OsClient: osClient, Provider: "WeCom", Mode: "Login", ReturnOrigin: window.location.origin,
+            WeComWebView: true, BrowserNonce: nonce
+        }));
+        const url = new URL(begin.AuthorizeUrl);
+        if (!begin.WeComWebView || url.origin !== "https://open.weixin.qq.com" || url.pathname !== "/connect/oauth2/authorize")
+            throw new Error("当前 API 尚未启用企业微信网页授权，请更新平台后重试。");
+        const redirect = new URLSearchParams(window.location.hash.split("?")[1] || "").get("redirect");
+        window.sessionStorage.setItem("microi.wecom.login", JSON.stringify({ nonce, osClient, redirect, expires: Date.now() + 300000 }));
+        window.location.replace(url.href);
+        return { redirecting: true };
+    }
     const popupName = `microi-external-login-${providerKey.toLowerCase()}`;
     const popup = window.open("about:blank", popupName, popupFeatures(720, 760));
     if (!popup) throw new Error("浏览器阻止了登录窗口，请允许本站弹出窗口后重试。");
@@ -245,6 +262,14 @@ export async function runExternalLogin({
         try { popup.close(); } catch (_) {}
         throw error;
     }
+}
+
+export async function completeWeComReturn(diyCommon, osClient, pending) {
+    if (pending.error) throw new Error(pending.error);
+    if (!pending.ticket || !osClient || pending.osClient !== osClient) throw new Error("企业微信登录租户或票据不匹配，请重新登录。");
+    return postExternalLogin(diyCommon, "CompleteLogin", {
+        OsClient: osClient, Ticket: pending.ticket, Did: diyCommon.GetDid?.() || "", _ClientType: "Mobile"
+    });
 }
 
 export async function registerPasskey({ diyCommon, deviceName, did }) {

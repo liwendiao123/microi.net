@@ -460,3 +460,38 @@ test("改密票据客户端具备 Passkey 优先、TOTP 与严格人脸回退", 
     assert.match(source, /capabilities\.FaceEnabled && capabilities\.HasFace/);
     assert.match(source, /purpose: "ChangePassword"/);
 });
+
+
+test('企业微信 WebView 整页授权、回跳清理与一次性登录兑换', async () => {
+    const { takeWeComReturn } = await import('../src/utils/wecom-return.js');
+    const { completeWeComReturn } = await import('../src/utils/identity-verification.js');
+    const original = globalThis.window;
+    const storage = new Map();
+    const calls = [];
+    let replaced, clean;
+    Object.defineProperty(globalThis, "window", { configurable: true, value: {
+        navigator: { userAgent: 'Mobile wxwork/4.1' }, crypto: globalThis.crypto,
+        location: { origin:'https://app.example.test', pathname:'/', hash:'#/login?redirect=%2Forders', replace(url) { replaced = url; } },
+        history: { replaceState(state, title, url) { clean = url; } },
+        sessionStorage: { setItem:(k,v)=>storage.set(k,v), getItem:k=>storage.get(k), removeItem:k=>storage.delete(k) },
+        open() { throw new Error('unexpected popup'); }
+    } });
+    try {
+        const diyCommon = { PostAsync: async (url, params) => {
+            calls.push([url,params]);
+            return {Code:1,Data:{WeComWebView:true,AuthorizeUrl:'https://open.weixin.qq.com/connect/oauth2/authorize?scope=snsapi_base'}};
+        } };
+        assert.ok((await runExternalLogin({diyCommon,osClient:'tenant',provider:'WeCom'})).redirecting);
+        assert.match(replaced, /snsapi_base/);
+        const nonce = calls[0][1].BrowserNonce;
+        window.location.hash = '#/login?wecomReturn=' + nonce + '&wecomTicket=temporary';
+        const pending = takeWeComReturn(window);
+        assert.equal(clean, '/#/login');
+        assert.equal(pending.redirect, '/orders');
+        await assert.rejects(completeWeComReturn(diyCommon,'other',pending));
+        await completeWeComReturn(diyCommon,'tenant',pending);
+        assert.equal(calls[1][0], '/api/ExternalLogin/CompleteLogin');
+        assert.equal(calls[1][1].Ticket, 'temporary');
+        assert.ok(takeWeComReturn(window).error);
+    } finally { Object.defineProperty(globalThis, "window", { configurable: true, value: original }); }
+});

@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <EmbeddedResource Include="../OfficialApplications/Resource/official-directory-layouts.json" LogicalName="Microi.OfficialDirectoryLayouts.json" />
     <EmbeddedResource Include="V8Engine/Runtime/GlobalDateFunctions.js" LogicalName="Microi.GlobalDateFunctions.js" />
     <EmbeddedResource Include="Http/LegacyTlsHttpWorker.cjs" LogicalName="Microi.LegacyTlsHttpWorker.cjs" />
     <EmbeddedResource Include="ApiEngine/legacy-api-routes.json" LogicalName="Microi.LegacyApiRoutes.json" />

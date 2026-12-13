@@ -310,7 +310,10 @@ namespace Microi.net
             var removed = false;
             var row = param._RowModel;
             var controlledFields = StableSigningKeyFields.Concat(VideoFlowControlledConfigurationFields)
-                .Append(ObservabilityCollectionPolicy.Field);
+                .Append(ObservabilityCollectionPolicy.Field)
+                // 唯一请求号由公开开通事务写入。普通表单的隐藏控件会将 NULL 回传为空串，
+                // 新增时应使用数据库默认 NULL，编辑时必须保留原始幂等号。
+                .Append("PublicTrialRequestId");
             if (row != null)
             {
                 foreach (var field in controlledFields)

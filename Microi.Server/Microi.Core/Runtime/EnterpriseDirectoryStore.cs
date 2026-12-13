@@ -64,6 +64,42 @@ namespace Microi.net
             return new JArray(query.ToList<dynamic>().Select(row => NormalizeDates(JObject.FromObject((object)row))));
         }
 
+        /// <summary>只读取当前分区的一页，成员姓名在主库一次关联，过滤在分页前完成。</summary>
+        internal static JObject Browse(DbSession database, string kind, string target, int page, string keyword)
+        {
+            EnterpriseDirectoryPolicy.Identifier(target, "目标系统");
+            var join = kind switch
+            {
+                "membership" => " LEFT JOIN sys_user u ON u.Id=m.SourceUserId AND (u.IsDeleted=0 OR u.IsDeleted IS NULL)",
+                "job_grant" => " LEFT JOIN diy_job j ON j.Id=m.SourceJobId AND (j.IsDeleted=0 OR j.IsDeleted IS NULL)",
+                "change" => "",
+                _ => throw new ArgumentException("无效的目录列表。")
+            };
+            var select = kind switch
+            {
+                "membership" => "m.*,u.Name AS SourceName,u.Account AS SourceAccount,u.DeptName AS SourceDepartment",
+                "job_grant" => "m.*,j.JobName AS SourceName",
+                _ => "m.Id,m.Revision,m.TargetOsClient,m.Kind,m.Status,m.AttemptCount,m.LastError"
+            };
+            var filter = kind == "membership" ? " AND (m.AuthorizationSource IS NULL OR m.AuthorizationSource<>'Released')" : "";
+            keyword = (keyword ?? "").Trim();
+            if (keyword.Length > 100) throw new ArgumentException("搜索词不能超过 100 个字符。");
+            var searching = kind == "membership" && keyword.Length > 0;
+            if (searching) filter += " AND (LOWER(u.Name) LIKE @term ESCAPE '!' OR LOWER(u.Account) LIKE @term ESCAPE '!' OR LOWER(u.DeptName) LIKE @term ESCAPE '!')";
+            var from = " FROM " + Table(kind) + " m" + join + " WHERE (m.IsDeleted=0 OR m.IsDeleted IS NULL)"
+                + " AND m.RuntimeType=@type AND m.RuntimeNetwork=@network AND m.TargetOsClient=@target" + filter;
+            const int size = 100;
+            var sort = kind == "change" ? " ORDER BY m.CreateTime DESC,m.Id" : " ORDER BY m.Id";
+            var query = database.FromSql("SELECT " + select + from + sort + Pagination(database, page, size, lookAhead: true))
+                .AddInParameter("type", OsClientDefault.OsClientType).AddInParameter("network", OsClientDefault.OsClientNetwork)
+                .AddInParameter("target", target);
+            if (searching) query.AddInParameter("term", "%" + keyword.ToLowerInvariant().Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![") + "%");
+            var rows = new JArray(query.ToList<dynamic>().Select(row => NormalizeDates(JObject.FromObject((object)row))));
+            var more = rows.Count > size;
+            if (more) rows.RemoveAt(size);
+            return new JObject { ["Rows"] = rows, ["HasMore"] = more };
+        }
+
         internal static JObject Cas(string kind, string id, long expectedRevision, JObject values, JObject admission = null)
         {
             var table = Table(kind);
@@ -173,9 +209,11 @@ namespace Microi.net
             return row;
         }
 
-        internal static string Pagination(DbSession database, int page, int take)
+        internal static string Pagination(DbSession database, int page, int take, bool lookAhead = false)
         {
             var offset = checked((Math.Max(1, page) - 1) * take);
+            // 多取一行判断下一页，偏移始终按实际页容量计算，防止整百记录多出空页。
+            if (lookAhead) take++;
             var provider = database.Db.DbProvider.DatabaseType;
             switch (provider)
             {

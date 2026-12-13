@@ -40,13 +40,70 @@ export async function directoryConcurrent(items, run, concurrency = 3) {
     return output;
 }
 
-export async function directoryAddMembers(assignments, { call, requestIdFor }) {
+// 按 Id 组树。同名节点保留各自路径，缺失父级作为根展示，禁止把节点移动到自身后代。
+export function directoryDepartmentTree(rows, excludeId = '') {
+    const nodes = new Map(rows.map(row => [row.Id, { value: row.Id, label: row.Name, children: [] }]));
+    const roots = [];
+    const parents = new Map(rows.map(row => [row.Id, row.ParentId]));
+    for (const row of rows) {
+        const path = new Set();
+        let id = row.Id;
+        while (nodes.has(id)) {
+            if (path.has(id)) throw new Error('组织上级存在循环，请核对组织目录。');
+            path.add(id);
+            id = parents.get(id);
+        }
+        if (path.has(excludeId)) continue;
+        const node = nodes.get(row.Id);
+        (nodes.get(row.ParentId)?.children || roots).push(node);
+    }
+    return roots;
+}
+
+export function directoryDepartmentIds(tree, selected) {
+    if (!selected) return [];
+    const pending = [...tree];
+    while (pending.length) {
+        const node = pending.pop();
+        if (node.value === selected) {
+            const descendants = [node];
+            for (const current of descendants) descendants.push(...current.children);
+            return descendants.map(item => item.value);
+        }
+        pending.push(...node.children);
+    }
+    throw new Error('所选组织已变化，请刷新后重选。');
+}
+
+export async function directoryAddMembers(assignments, { call, requestIdFor, batch = false, progress }) {
     const memberResult = (target, sourceUserId, member, existing) => ({
         target, sourceUserId,
         status: Number(member?.Enabled) !== 1 ? 'disabled' : existing ? 'existing' : 'added'
     });
     const results = await directoryConcurrent(assignments, async ({ target, people, roleIds }) => {
         const results = [];
+        // 新版按目标串行分批。网络中断只核对本批人员，不重放授权或读取整个系统成员表。
+        if (batch) {
+            for (let offset = 0; offset < people.length; offset += 50) {
+                const ids = people.slice(offset, offset + 50);
+                const scope = { Target: target, SourceUserIds: ids };
+                let receipt;
+                try {
+                    receipt = await call('AddMembers', { ...scope, RoleIds: roleIds, RequestId: requestIdFor(target, ids[0]) });
+                    if (!Array.isArray(receipt) || receipt.length !== ids.length) throw new Error('成员回执不完整。');
+                } catch {
+                    try { receipt = await call('ReadAssignments', scope); }
+                    catch { receipt = []; }
+                }
+                const byId = new Map((Array.isArray(receipt) ? receipt : []).map(item => [item.SourceUserId, item]));
+                for (const sourceUserId of ids) {
+                    const item = byId.get(sourceUserId);
+                    results.push({ target, sourceUserId, status: item?.Status || 'unknown', message: item?.Message });
+                }
+                progress?.(ids.length);
+            }
+            return results;
+        }
         for (const sourceUserId of people) {
             try {
                 const result = await call('AddMember', {

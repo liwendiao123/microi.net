@@ -235,3 +235,18 @@ test("standalone role updates preserve the shared permission editors and cannot 
     assert.ok(!standalone.PhysicalColumns.some(item => item.TABLE_NAME === "sys_role" && item.COLUMN_NAME === name));
   }
 });
+
+
+test('开库补齐的官方布局投影逐字段匹配 SaaS 包，禁止引入用户身份和其他目录', async () => {
+  const layouts = JSON.parse(await readFile(new URL('./official-directory-layouts.json', import.meta.url), 'utf8'));
+  const seeds = packageModel.DataSets.find(row => row.TableName === 'diy_LeftJoinRightView').Rows;
+  assert.equal(layouts.length, 3);
+  for (const {MenuId, Url, TableId, Config} of layouts) {
+    const { UserName, UserId, CreateTime, UpdateTime, ...source } = seeds.find(row => row.Id === Config.Id);
+    assert.deepEqual(Config, source);
+    const menu = [...packageModel.SysMenus, ...accountPackageModel.SysMenus].find(row => row.Id === MenuId);
+    assert.equal(menu.Url, Url);
+    assert.equal(menu.DiyTableId, TableId);
+    assert.equal(JSON.parse(Config.GuanlianCD).at(-1), MenuId);
+  }
+});

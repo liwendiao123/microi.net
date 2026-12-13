@@ -23,9 +23,12 @@ namespace Microi.net
             }
         }
 
-        // 可信写入方在同一事务保存摘要，这里同时维护摘要标记与改密状态。
-        internal static void Record(DbTrans tx, string tenant, string id, string expectedPassword, PasswordMutationKind kind)
+        // 可信写入方在同一事务保存凭据，这里同时维护编码标记与改密状态。
+        internal static void Record(DbTrans tx, string tenant, string id, string expectedPassword, PasswordMutationKind kind, string encoding = null)
         {
+            encoding ??= PasswordHashSecurity.EncodingName;
+            if (encoding != PasswordHashSecurity.EncodingName && !((kind == PasswordMutationKind.Create || kind == PasswordMutationKind.AdministratorReset) && encoding == "DES"))
+                throw new InvalidOperationException("PasswordMutationEncodingInvalid");
             if (tx == null || tx.IsCommitOrRollback || string.IsNullOrWhiteSpace(tenant) || string.IsNullOrWhiteSpace(id))
                 throw new InvalidOperationException("PasswordMutationTransactionRequired");
             var raw = tx.FromSql("SELECT * FROM sys_user WHERE Id=@Id").AddInParameter("Id", id).First<dynamic>();
@@ -38,10 +41,10 @@ namespace Microi.net
             {
                 if (policy.ForceFirstPasswordChange) throw new InvalidOperationException("PasswordStateApplicationUpgradeRequired");
                 if (user.Property("PwdEncode") != null
-                    && !string.Equals(user.Value<string>("PwdEncode"), PasswordHashSecurity.EncodingName, StringComparison.Ordinal))
+                    && !string.Equals(user.Value<string>("PwdEncode"), encoding, StringComparison.Ordinal))
                 {
                     var encoded = tx.FromSql("UPDATE sys_user SET PwdEncode=@Encoding WHERE Id=@Id AND Pwd=@ExpectedPwd")
-                        .AddInParameter("Encoding", PasswordHashSecurity.EncodingName).AddInParameter("Id", id)
+                        .AddInParameter("Encoding", encoding).AddInParameter("Id", id)
                         .AddSensitiveInParameter("ExpectedPwd", expectedPassword).ExecuteNonQuery();
                     if (encoded != 1) throw new InvalidOperationException("PasswordStateConcurrentChange");
                 }
@@ -54,7 +57,7 @@ PwdEncode=@Encoding WHERE Id=@Id AND Pwd=@ExpectedPwd
 AND (PwdRevision=@Previous OR (PwdRevision IS NULL AND @Previous=0))
 AND (PwdChangeRequired=@OldRequired OR (PwdChangeRequired IS NULL AND @OldRequired=0))")
                 .AddInParameter("Required", required ? 1 : 0).AddInParameter("Next", next)
-                .AddInParameter("Encoding", PasswordHashSecurity.EncodingName).AddInParameter("Id", id)
+                .AddInParameter("Encoding", encoding).AddInParameter("Id", id)
                 .AddSensitiveInParameter("ExpectedPwd", expectedPassword).AddInParameter("Previous", state.Revision)
                 .AddInParameter("OldRequired", state.ChangeRequired ? 1 : 0).ExecuteNonQuery();
             if (affected != 1) throw new InvalidOperationException("PasswordStateConcurrentChange");

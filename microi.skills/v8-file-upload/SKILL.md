@@ -9,6 +9,8 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 
 ## 对象存储管理菜单与原生控制台
 
+- Web v9.5.9 的系统设置【文件上传权限】可从当前租户公有桶或私有桶选择目录，按名称多选角色。规则保存相对目录和角色 Id 数组，兼容旧 JSON 字符串。手动规则保留通配符；选择公有桶只用于浏览，公有上传、全部登录用户和子目录授权分别确认。
+
 - 系统引擎入口 `/mic-object-storage` 使用内置 `microi-platform-service` 的 `/object-storage-management` 页面，展示当前租户存储提供商并连接文件柜。业务文件管理和存储服务管理分别使用各自已有权限，不把 MinIO Console 登录当成吾码文件授权。
 - 可选控制台地址来自 SaaS 引擎「后端运行配置」的 `MinIOConsoleUrl`；字段与菜单随 SaaS 应用交付。只允许浏览器可访问的 HTTPS（本机回环可用 HTTP），禁止凭据、查询参数和片段，不从 MinIO Endpoint、文件域名或固定 `9001` 端口猜测，不写租户默认地址、不改变 HDFS Provider。
 - 管理页复用现有 `platform-search-engine` 的 `Status`，后端要求当前租户 `Level >= 9999` 管理身份，只输出脱敏 `StorageProvider/ConsoleUrls.MinIO`。其中 `Configured/Reachable` 表示搜索服务探测，不证明 MinIO 连通性、桶策略或文件完整性；存储验收仍需实际授权对象的写入、公私权限、原始字节与哈希回读。

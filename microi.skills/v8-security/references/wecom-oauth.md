@@ -8,6 +8,8 @@
 
 ## 协议与身份
 
+- v9.5.9 起，企业微信内置浏览器发起登录时使用 `WeComWebView=true`、随机 `BrowserNonce` 和 `snsapi_base` 整页跳转。SaaS 的 `DomainName` 必须包含实际 HTTPS Web 域名和非默认端口。回调依据 Redis 中的原始状态回传短票，前端在路由初始化前清理片段，校验同窗口随机值与租户后仅调用一次 `CompleteLogin`。验证无 opener、取消、过期、跨租户、伪造来源和重放。桌面扫码和本人绑定仍使用弹窗。
+
 - 扫码地址固定为 `https://open.work.weixin.qq.com/wwopen/sso/qrConnect`，参数为
   `appid=CorpId`、`agentid`、编码后的 `redirect_uri` 与一次性 `state`。
   不套用标准 OAuth 的 `client_id` 或微信网站应用的 `snsapi_login`。

@@ -1542,7 +1542,7 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   const sourceContract=JSON.parse(await readFile(resolve(testDirectory,'official-api-source-contract.json'),'utf8'));
   // 企业目录三入口是完整账号包的受审增量；数量、唯一所有者、运行边界和完整源码同时锁定。
   for (const [key,id,version,stop,anonymous] of [
-    ['platform-enterprise-directory','01M7JZVY16T2TBWWNB27VVR1XB','v1.0.8',0,0],
+    ['platform-enterprise-directory','01M7JZVY16T2TBWWNB27VVR1XB','v1.0.9',0,0],
     ['platform-enterprise-directory-worker','01M7JZWPQ5Y53TWECTA3DAQZKS','v1.0.3',1,0],
     ['platform-enterprise-session','01M7JZWAEKBZAA4EPMQKKDHC12','v1.0.4',0,1],
   ]) {

@@ -74,6 +74,7 @@ namespace Microi.net
                         RuntimeType = OsClientDefault.OsClientType,
                         RuntimeNetwork = OsClientDefault.OsClientNetwork,
                         LifecycleVersion = 2,
+                        DirectoryPaging = 1,
                         BackgroundTaskId = V8TrustedExecutionContext.CurrentBackgroundTask?.Value<string>("Id")
                     });
                 if (!master || !administrator || UserAccessKeySecurity.IsSession(actor))
@@ -113,9 +114,13 @@ namespace Microi.net
                 }
                 var target = EnterpriseDirectoryPolicy.Identifier(request.Value<string>("Target"), "目标系统");
                 ValidateEnterpriseDirectoryTarget(owner, target);
+                if (action == "Browse")
+                    return new DosResult(1, EnterpriseDirectoryStore.Browse(EnterpriseDirectoryStore.Master,
+                        request.Value<string>("Kind"), target, request.Value<int?>("Page") ?? 1, request.Value<string>("Search")));
                 if (action == "ReadRows")
                     return new DosResult(1, ReadEnterpriseDirectoryRows(target, request.Value<string>("Kind"),
-                        request.Value<int?>("Page") ?? 1, request.Value<int?>("Take") ?? 100, request.Value<string>("Search")));
+                        request.Value<int?>("Page") ?? 1, request.Value<int?>("Take") ?? 100, request.Value<string>("Search"),
+                        request.Value<bool?>("Picker") == true, request["Departments"] as JArray));
                 if (action == "ReadRow")
                     return new DosResult(1, ReadEnterpriseDirectoryRow(target, request.Value<string>("Kind"), request.Value<string>("Id")));
                 if (action == "ReadForEdit")
@@ -222,7 +227,7 @@ namespace Microi.net
             return fields;
         }
 
-        private static JArray ReadEnterpriseDirectoryRows(string target, string kind, int page, int take, string search)
+        private static JArray ReadEnterpriseDirectoryRows(string target, string kind, int page, int take, string search, bool picker = false, JArray departments = null)
         {
             var database = OsClientExtend.GetClient(target).Db;
             var table = EnterpriseDirectoryPolicy.Table(kind);
@@ -237,6 +242,16 @@ namespace Microi.net
             var filter = searching
                 ? " AND (" + string.Join(" OR ", searchFields.Select(field => "LOWER(" + field + ") LIKE @search ESCAPE '!'")) + ")"
                 : "";
+            // 选人只发送显示与授权判断所需列，部门列表只接受参数化的稳定 Id。
+            var ids = Array.Empty<string>();
+            if (picker && kind == "User")
+            {
+                if (departments?.Count > 900) throw new ArgumentException("组织范围过大，请分批选择。");
+                ids = departments?.Select(item => EnterpriseDirectoryPolicy.Identifier(item.ToString(), "组织")).Distinct().ToArray() ?? ids;
+                if (ids.Length > 0) filter += " AND DeptId IN (" + string.Join(",", ids.Select((_, i) => "@dept" + i)) + ")";
+                filter += " AND State=1 AND Account IS NOT NULL AND TRIM(Account)<>'' AND LOWER(TRIM(Account))<>'admin'";
+                fields = fields.Intersect(new[] { "Id", "Account", "Name", "State", "DeptId", "DeptName", "Level" }).ToArray();
+            }
             var command = database.FromSql("SELECT " + string.Join(",", fields) + " FROM " + table
                 + " WHERE (IsDeleted=0 OR IsDeleted IS NULL)" + filter + " ORDER BY Id"
                 + EnterpriseDirectoryStore.Pagination(database, page, take));

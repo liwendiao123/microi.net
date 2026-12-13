@@ -1,3 +1,4 @@
+import { consumeWeComReturn } from "../../utils/wecom-return.js";
 // Element Plus 的 el-dialog 自带 draggable 属性，不需要自定义指令
 import { computed } from "vue";
 import { openFirstPasswordChange } from "./open-first-password-change.js";
@@ -28,7 +29,7 @@ import {
 import {
     getIdentityCapabilities,
     isPasskeySupported,
-    runExternalLogin,
+    runExternalLogin, completeWeComReturn,
     verifyWithFace,
     verifyWithPasskey,
     verifyWithTotp
@@ -404,7 +405,15 @@ export default {
         } catch (error) {}
 
         if (self.DiyCommon && self.DiyApi) {
-            self.TokenLogin();
+            const pending = consumeWeComReturn();
+            if (pending) {
+                self.IdentityLoginWaiting = "WeCom";
+                if (pending.redirect && /^\/(?![\/\\])/.test(pending.redirect)) self.redirect = pending.redirect;
+                completeWeComReturn(self.DiyCommon, self.OsClient, pending)
+                    .then(result => self.CompleteIdentityLogin(result))
+                    .catch(error => self.DiyCommon.Tips(error.message, false))
+                    .finally(() => { self.IdentityLoginWaiting = ""; });
+            } else self.TokenLogin();
             self.LoadIdentityCapabilities();
         }
         window.addEventListener("keydown", self.HandleLoginMethodsEscape);
@@ -650,6 +659,7 @@ export default {
                     mode: "Login",
                     clientType: this.diyStore.IsPhoneView ? "Mobile" : "PC"
                 });
+                if (result?.redirecting) return;
                 await this.CompleteIdentityLogin(result);
             } catch (error) {
                 this.DiyCommon.Tips(error?.message || "外部登录失败。", false);

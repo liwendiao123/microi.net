@@ -17,6 +17,25 @@ public class WeComExternalLoginTests
         UserInfoEndpoint = "https://attacker.invalid/userinfo"
     };
 
+    [Fact]
+    public void WebViewUsesSilentAuthorizationAndExactTenantOrigin()
+    {
+        var builder = typeof(ExternalLoginRuntime).GetMethod("BuildWeComWebViewUrl", BindingFlags.Static | BindingFlags.NonPublic)!;
+        const string callback = "https://api.example.test/api/ExternalLogin/Callback?OsClient=demo&Provider=WeCom";
+        var url = (string)builder.Invoke(null, new object[] { Provider(), callback, "one-time-state" })!;
+        Assert.StartsWith("https://open.weixin.qq.com/connect/oauth2/authorize?", url);
+        Assert.Contains("scope=snsapi_base", url);
+        Assert.Contains("redirect_uri=" + Uri.EscapeDataString(callback), url);
+        Assert.EndsWith("#wechat_redirect", url);
+        Assert.DoesNotContain("application-secret", url);
+        var trust = typeof(ExternalLoginRuntime).GetMethod("TrustedWeComOrigin", BindingFlags.Static | BindingFlags.NonPublic)!;
+        bool Trusted(string origin) => (bool)trust.Invoke(null, new object[] { origin, callback, "work.example.test" })!;
+        Assert.True(Trusted("https://work.example.test"));
+        Assert.False(Trusted("https://work.example.test.evil.test"));
+        Assert.False(Trusted("https://work.example.test:8080"));
+        Assert.False(Trusted("https://work.example.test@evil.test"));
+    }
+
     [Theory]
     [InlineData("ww-company", "1000002", true)]
     [InlineData("", "1000002", false)]

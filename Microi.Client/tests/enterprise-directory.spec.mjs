@@ -5,7 +5,7 @@ import test from 'node:test';
 import { compileTemplate, parse } from '@vue/compiler-sfc';
 import { directoryCanonical, directoryHash, directoryIds, directoryResolutionRows,
     validateDirectoryResolutions, directoryRoleTree, directoryMenuGrants, directoryIsProtected, directoryAssignments,
-    directoryAddMembers } from '../../Microi.Server/OfficialApplications/PlatformService/src/enterprise-directory.js';
+    directoryAddMembers, directoryDepartmentTree, directoryDepartmentIds } from '../../Microi.Server/OfficialApplications/PlatformService/src/enterprise-directory.js';
 import { setRoleMenuChecked, ensureRoleMenuPathReadable } from '../src/views/system/utils/sysrole-menu-permission.js';
 
 test('browser optimistic hashes match canonical UTF-8 snapshots for Chinese and explicit empty values', async () => {
@@ -105,7 +105,7 @@ function directoryPanel() {
     const script = parse(source).descriptor.script.content.replace(/^import\s[\s\S]*?;\s*/gm, '').replace('export default', 'return');
     const icons = ['ArrowDown', 'Connection', 'Refresh', 'VideoPlay', 'Plus', 'User', 'OfficeBuilding', 'Postcard', 'Switch', 'Files', 'SysroleMenuPermissionRow'];
     const elements = ['ElAlert', 'ElButton', 'ElCheckbox', 'ElCheckboxGroup', 'ElDatePicker', 'ElDialog', 'ElForm', 'ElFormItem',
-        'ElIcon', 'ElInput', 'ElOption', 'ElResult', 'ElSelect', 'ElSelectV2', 'ElSkeleton', 'ElSwitch', 'ElTabPane', 'ElTable',
+        'ElIcon', 'ElInput', 'ElOption', 'ElResult', 'ElSelect', 'ElSelectV2', 'ElTreeSelect', 'ElSkeleton', 'ElSwitch', 'ElTabPane', 'ElTable',
         'ElTableColumn', 'ElTabs', 'ElTag'];
     const bindings = [...icons, ...elements];
     return new Function(...bindings, 'markRaw', 'directoryModeLabels', 'directoryIsProtected', script)(
@@ -231,4 +231,41 @@ test('role scope chooses an enrolled system and preserves its actual permission 
     assert.equal(context.target, 'enrolled');
     assert.deepEqual(context.rows, catalog.Roles);
     assert.equal(context.roleCatalog, catalog);
+});
+
+
+test('成员分页只请求所选系统的当前页并保留搜索条件', async () => {
+    const calls = [];
+    const context = panelContext({ bootstrap: { DirectoryPaging: 1 }, page: 9, section: 'members', target: 'oa', appliedMemberSearch: '销售',
+        call: async (action, params) => { calls.push([action, params]); return { Rows: [{ SourceName: '李明', SourceAccount: 'li' }] }; } });
+    await context.loadSection();
+    assert.deepEqual(calls, [['Browse', { Target: 'oa', Section: 'members', Page: 9, Search: '销售' }]]);
+    assert.equal(context.memberName(context.rows[0]), '李明 · li');
+});
+
+test('组织树按 Id 分支并排除自身和所有后代，循环关系拒绝', () => {
+    const rows = [{ Id: 'a', Name: '业务' }, { Id: 'b', Name: '业务', ParentId: 'a' }, { Id: 'c', ParentId: 'b' }];
+    assert.deepEqual(directoryDepartmentIds(directoryDepartmentTree(rows), 'b'), ['b', 'c']);
+    assert.deepEqual(directoryDepartmentTree(rows, 'b')[0].children, []);
+    assert.throws(() => directoryDepartmentTree([{ Id: 'x', ParentId: 'x' }]), /循环/);
+});
+
+test('3000 人跨 22 套系统分批，限制并发，超时只核对当批', async () => {
+    const users = Array.from({length:3000}, (_, i) => 'u' + i);
+    const inputs = Array.from({length:22}, (_, i) => ({ target: 't'+i, people: users, roleIds: [] }));
+    let active = 0, max = 0, writes = 0, checks = 0;
+    const results = await directoryAddMembers(inputs, { batch: true, requestIdFor: (t,id) => t + id,
+        call: async (action, {SourceUserIds}) => {
+            assert.ok(SourceUserIds.length <= 50);
+            if (action === 'ReadAssignments') checks++;
+            else if (++writes === 1) throw new Error('timeout');
+            max = Math.max(++active, max);
+            await Promise.resolve();
+            active--;
+            return SourceUserIds.map(SourceUserId => ({SourceUserId, Status:'existing'}));
+        } });
+    assert.equal(writes, 1320);
+    assert.equal(max, 3);
+    assert.equal(results.length, 66000);
+    assert.equal(checks, 1);
 });

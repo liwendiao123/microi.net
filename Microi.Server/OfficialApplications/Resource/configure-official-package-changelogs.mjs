@@ -33,13 +33,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.9",
+  "version": "v7.8.10",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
-  "title": "同步平台服务的数据库备份页面",
+  "title": "企业统一管理组织同步与批量授权",
   "changeType": "Update",
-  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
-  "releaseTime": "2026-12-13 04:18:00"
+  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
+  "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.15",
@@ -50,22 +50,22 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.5.7",
+  "version": "v9.5.8",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "同步平台服务的数据库备份页面",
+  "title": "企业统一管理组织同步与批量授权",
   "changeType": "Update",
-  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
-  "releaseTime": "2026-12-13 04:18:00"
+  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
+  "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v9.5.9",
+  "version": "v9.5.10",
   "serverMinVersion": "9.5.6",
   "clientMinVersion": "9.5.6",
-  "title": "数据库备份计划和记录显示",
+  "title": "企业统一管理组织同步与批量授权",
   "changeType": "Fix",
-  "content": "备份记录显示实际库名、SaaS 租户名称和 OsClient。检查计划是否注册及实际触发时间。新装时使用未启用的计划模板，不携带发布方的租户或执行记录，已配置的计划保留。同步平台服务 v2.0.61。",
-  "releaseTime": "2026-12-13 04:18:00"
+  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
+  "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -75,13 +75,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-05 16:50:00"
 }),
   "app.microi.sys_user.json": Object.freeze({
-  "version": "v8.7.28",
-  "serverMinVersion": "9.1.18",
+  "version": "v8.7.29",
+  "serverMinVersion": "9.5.9",
   "clientMinVersion": "9.1.18",
-  "title": "修复大组织的系统账号部门树",
+  "title": "企业组织独立同步与分批授权",
   "changeType": "Fix",
-  "content": "系统账号经原部门菜单权限分页读取组织数据，再组装父子节点。历史租户超过千条部门时可继续展开、搜索和按父部门筛选，保留租户个性化 Hook。",
-  "releaseTime": "2026-12-07 19:37:44"
+  "content": "支持按系统仅同步组织，成员分页查询，按组织跨页选人并分批授权。",
+  "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.sys-config.json": Object.freeze({
   "version": "v8.6.23",
@@ -93,13 +93,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-07 14:02:10"
 }),
   "app.microi.message-notification.json": Object.freeze({
-  "version": "v8.8.19",
+  "version": "v8.8.20",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.2",
-  "title": "同步平台服务的数据库备份页面",
+  "title": "企业统一管理组织同步与批量授权",
   "changeType": "Update",
-  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
-  "releaseTime": "2026-12-13 04:18:00"
+  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
+  "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.ai-engine.json": Object.freeze({
   "version": "v9.1.3",
@@ -110,12 +110,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-11-23 12:55:00"
 }),
   "app.microi.sys-log.json": Object.freeze({
-  "version": "v8.8.22",
+  "version": "v8.8.23",
   "serverMinVersion": "9.3.9",
-  "title": "同步平台服务的数据库备份页面",
+  "title": "企业统一管理组织同步与批量授权",
   "changeType": "Update",
-  "content": "同步平台服务 v2.0.61，备份记录显示数据库名称、租户名称、OsClient 和实际调度状态。",
-  "releaseTime": "2026-12-13 04:18:00"
+  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
+  "releaseTime": "2026-12-14 02:33:40"
 })
 });
 

@@ -1,4 +1,5 @@
 // Vue 3 + Vite + Pinia 入口文件
+import "./utils/wecom-return.js";
 import { createApp, nextTick, defineAsyncComponent, watch } from "vue";
 import packageInfo from "../package.json";
 // 延迟导入组件注册函数，只在需要时同步执行

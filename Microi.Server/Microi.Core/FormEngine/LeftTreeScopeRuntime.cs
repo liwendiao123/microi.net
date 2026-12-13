@@ -28,6 +28,8 @@ namespace Microi.net
             var candidates = db.FromSql("SELECT * FROM diy_LeftJoinRightView WHERE (IsDeleted IS NULL OR IsDeleted=0) AND GuanlianCD LIKE @Menu")
                 .AddInParameter("Menu", "%" + menuId + "%").ToList<dynamic>()
                 .Select(row => JObject.FromObject((object)row)).Where(row => Leaf(row["GuanlianCD"]) == menuId).ToList();
+            if (candidates.Count == 0 && OfficialDirectoryLayouts.ResolveMissing(db, menuId) is JObject fallback)
+                candidates.Add(fallback);
             if (candidates.Count != 1) return new DosResult(0, null, "当前菜单的左右结构配置必须唯一。");
             var config = candidates[0];
             if (!Enabled(config["RightLoadDescendants"])) return new DosResult(0, null, "当前左右结构未开启右侧加载子级数据。");

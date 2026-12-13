@@ -77,13 +77,23 @@
                 v-for="col in visibleColumns"
                 :key="col.Key"
                 :prop="col.Key"
-                :label="col.Label"
+                :label="uploadRules && col.Key === 'RoleIds' ? '授权角色' : col.Label"
                 :width="col.Width"
                 :min-width="col.MinWidth || 120"
             >
                 <template #default="scope">
+                    <el-select v-if="uploadRules && col.Key === 'RoleIds' && !GetFieldReadOnly(field)"
+                        :model-value="uploadRoleIds(scope.row.RoleIds)" multiple filterable clearable collapse-tags collapse-tags-tooltip
+                        :multiple-limit="64" aria-label="授权角色" placeholder="选择角色" :loading="roleLoading"
+                        @visible-change="loadUploadRoles" @update:model-value="handleCellValueUpdate(scope.row, col.Key, $event)">
+                        <el-option v-for="role in uploadRoles" :key="role.Id" :value="role.Id" :label="role.Name" />
+                    </el-select>
+                    <div v-else-if="uploadRules && col.Key === 'Path' && !GetFieldReadOnly(field)" class="upload-rule-path">
+                        <el-input v-model="scope.row.Path" aria-label="允许目录或通配符" placeholder="选择目录或输入规则" clearable @change="handleCellChange(scope.row, col.Key)" />
+                        <el-button @click="browseUploadPath(scope.row)">选择目录</el-button>
+                    </div>
                     <!-- 复杂组件显示编辑按钮 -->
-                    <template v-if="isComplexComponent(col.Component)">
+                    <template v-else-if="isComplexComponent(col.Component)">
                         <el-button 
                             v-if="!GetFieldReadOnly(field)"
                             link 
@@ -137,6 +147,29 @@
         </el-table>
 
         <!-- JSON表格列配置弹窗 -->
+        <el-dialog v-if="uploadRules" v-model="directory.open" title="选择上传目录" width="min(540px, 92vw)" align-center draggable append-to-body destroy-on-close>
+            <div class="upload-rule-tools">
+                <el-radio-group v-model="directory.privateBucket" @change="readUploadFolders('')">
+                    <el-radio-button :value="true">私有桶</el-radio-button>
+                    <el-radio-button :value="false">公有桶</el-radio-button>
+                </el-radio-group>
+                <el-button :disabled="!directory.parent || directory.loading" @click="readUploadFolders(directory.parent.split('/').slice(0,-1).join('/'))">上一级</el-button>
+            </div>
+            <p>当前目录 /{{ directory.parent }}</p>
+            <el-alert v-if="directory.error" :title="directory.error" type="error" :closable="false" />
+            <el-skeleton v-else-if="directory.loading" :rows="4" animated />
+            <el-scrollbar v-else max-height="300px">
+                <p v-if="!directory.options.length">当前目录下没有可选的子目录</p>
+                <div v-for="path in directory.options" :key="path" class="upload-rule-tools">
+                    <el-button link @click="readUploadFolders(path)">{{ path.split('/').at(-1) }} /</el-button>
+                    <el-button link type="primary" @click="selectUploadFolder(path)">选择</el-button>
+                </div>
+            </el-scrollbar>
+            <template #footer>
+                <el-button @click="directory.open = false">取消</el-button>
+                <el-button type="primary" :disabled="!directory.parent || directory.loading || !!directory.error" @click="selectUploadFolder(directory.parent)">选择当前目录</el-button>
+            </template>
+        </el-dialog>
         <el-dialog
             v-if="configDialogVisible"
             v-model="configDialogVisible"
@@ -355,6 +388,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount, getCurrentI
 import { Search, Rank, Edit, Setting, Download, DocumentCopy } from '@element-plus/icons-vue';
 import Sortable from 'sortablejs';
 import DiyDataSourceConfig from './shared/DiyDataSourceConfig.vue';
+import { uploadDirectories, uploadRoleIds } from './hdfs-upload-rule-options.js';
 import { createStableJsonTableColumnFieldResolver } from './json-table-column-field-runtime.js';
 
 export default {
@@ -854,6 +888,58 @@ export default {
             row[key] = value;
             syncToParent();
         };
+
+        const uploadRules = computed(() => props.field?.Name === 'HdfsUploadRules'
+            && (String(props.field.TableName || '').toLowerCase() === 'sys_config' || props.field.Id === '01M223PCHQ7H2929ERKK8M4XTB'));
+        const uploadRoles = ref([]);
+        const roleLoading = ref(false);
+        let roleTenant = '';
+        const loadUploadRoles = async (open) => {
+            const tenant = DiyCommon.GetOsClient();
+            if (!open || !tenant || roleLoading.value || roleTenant === tenant) return;
+            roleLoading.value = true;
+            uploadRoles.value = [];
+            try {
+                const result = await DiyCommon.PostAsync(DiyApi.GetSysRole(), { IsDeleted: 0 });
+                if (tenant !== DiyCommon.GetOsClient()) return;
+                if (result.Code !== 1 || !Array.isArray(result.Data)) throw new Error(result.Msg || '角色读取失败');
+                uploadRoles.value = result.Data.map(({ Id, Name }) => ({ Id, Name }));
+                roleTenant = tenant;
+            } catch (error) { DiyCommon.Tips(error.message || '角色读取失败，请重新打开列表', false); }
+            finally { roleLoading.value = false; }
+        };
+        const directory = reactive({ open: false, row: null, parent: '', options: [], privateBucket: true, loading: false, error: '' });
+        let folderRequest = 0;
+        const readUploadFolders = async (parent) => {
+            const request = ++folderRequest;
+            const tenant = String(DiyCommon.GetOsClient() || '').toLowerCase();
+            Object.assign(directory, { parent, loading: true, error: '', options: [], tenant });
+            try {
+                if (!tenant) throw new Error('当前租户尚未就绪。');
+                const result = await DiyCommon.PostAsync('/api/HDFS/ListObjects', {
+                    Path: tenant + '/' + (parent ? parent + '/' : ''), Limit: directory.privateBucket
+                });
+                if (request !== folderRequest || !directory.open || tenant !== String(DiyCommon.GetOsClient()).toLowerCase()) return;
+                if (result.Code !== 1) throw new Error(result.Msg || '目录读取失败');
+                directory.options = uploadDirectories(result.Data?.Folders, tenant, parent);
+            } catch (error) { if (request === folderRequest) directory.error = error.message || '目录读取失败，请重试'; }
+            finally { if (request === folderRequest) directory.loading = false; }
+        };
+        const browseUploadPath = (row) => {
+            Object.assign(directory, { open: true, row, privateBucket: true });
+            readUploadFolders('');
+        };
+        const selectUploadFolder = (path) => {
+            if (!GetFieldReadOnly(props.field) && directory.tenant === String(DiyCommon.GetOsClient()).toLowerCase()
+                && tableData.value.includes(directory.row) && path && (path === directory.parent || directory.options.includes(path))) {
+                // 选取公有桶中的同名目录不会自动扩大权限，“允许公有文件”仍由管理员独立确认。
+                handleCellValueUpdate(directory.row, 'Path', path);
+            }
+            directory.open = false;
+        };
+        watch(() => uploadRules.value && tableData.value.length > 0, (enabled) => {
+            if (enabled && !GetFieldReadOnly(props.field)) loadUploadRoles(true);
+        }, { immediate: true });
 
         // ==================== 数据源批量导入 ====================
         
@@ -1566,6 +1652,8 @@ export default {
             // data
             searchKeyword,
             tableData,
+            uploadRules, uploadRoleIds, uploadRoles, roleLoading, loadUploadRoles,
+            directory, browseUploadPath, readUploadFolders, selectUploadFolder,
             // 配置弹窗
             configDialogVisible,
             configColumns,
@@ -1752,4 +1840,10 @@ export default {
         direction: ltr !important;
     }
 }
+</style>
+
+<style scoped>
+.upload-rule-path, .upload-rule-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.upload-rule-tools { justify-content: space-between; padding: 6px 0; }
+.upload-rule-tools > :first-child { max-width: 82%; overflow-wrap: anywhere; white-space: normal; text-align: left; }
 </style>

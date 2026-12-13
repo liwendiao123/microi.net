@@ -34,11 +34,11 @@ AI 新增或修改 Microi 配置文件时，凡是面向开发者、部署人员
 - 修改后必须用源码测试扫描生产 `.cs`、API `appsettings.json` 及在线/离线 Compose，精确断言十项白名单。不能用注释约定代替自动化守卫。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=workspace-conventions-013 sha256=8cf7c9ab772137f8bc78155091da22f63b3f8e27f7ed070c4fc29451aaafe9a8 -->
+<!-- microi-progressive:chunk id=workspace-conventions-013 sha256=ec2969f20889fac6d446cf6ccf76191d7acdea7fe46ad8f96534d26ac540adb8 -->
 ## 身份、可逆业务秘密与敏感操作统一规范（强制）
 
 - DiyToken 是吾码多租户、多终端、V8 和低代码权限体系的唯一会话入口。新增密码、SSO、OAuth、Passkey、人脸或其它登录方式时，验证成功后必须继续签发 DiyToken，并复用现有角色、部门、菜单、表权限、数据范围、终端吊销和 Token 轮换；禁止整体替换为 ASP.NET Identity 或并行建立第二套用户/权限 Token。
-- 任何新登录密码都由可信后端使用带随机盐、可调成本的专用密码哈希，成组保存 `Pwd/PwdEncode`，包括账号创建和管理员重置。存量 DES 继续支持登录及可信管理员查看，普通 V8、FormEngine、匿名或访问密钥会话均无权查看。账号创建失败先按 `v8-security` 的系统账号密码参考排查，不猜测性改脚本或直接写密码表。
+- v9.5.9 起，平台管理员通过系统账号表单或受管 `platform-sys-user-admin` 新建账号、重置初始口令时，可信后端默认采用 DES，成组保存 `Pwd` 和 `PwdEncode=DES`，写入前校验解密回读。公开注册、本人改密、短信重置采用带随机盐、可调成本的专用密码哈希。存量 DES 继续支持登录及可信管理员查看，普通 V8、FormEngine、匿名或访问密钥会话均无权查看。账号创建失败先按 `v8-security` 的系统账号密码参考排查，不猜测性改脚本或直接写密码表。
 - 业务明确要求再次显示原文的设备口令、第三方业务账号密码等字段，允许使用吾码可逆加密兼容机制。保存只在可信后端加密；列表/导出默认掩码；显示明文走独立授权动作，校验 DiyToken、租户和业务权限，返回 `no-store`，记录不含明文的审计，失焦/超时后清除。
 - DES 是现有兼容格式，不得宣称能抵抗服务器所有者或代码执行者。新高价值秘密优先使用带版本的现代认证加密与集中密钥管理；基础设施密钥仍不得进入可编辑 V8。
 - 登录后的敏感操作优先用 `V8.Identity.Verify` 申请 Passkey、Authenticator TOTP 或严格人脸一次性票据，接口引擎从权威数据重算 `ActionHash` 后调用 `V8.Method.ConsumeIdentityVerificationTicket` 原子消费。票据不能代替菜单/表/行权限、状态机、幂等、事务或审计。

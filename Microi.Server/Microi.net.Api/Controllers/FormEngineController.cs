@@ -1011,6 +1011,13 @@ namespace Microi.net.Api
                 }
             };
             var result = await MicroiEngine.FormEngine.GetFormDataAsync(query);
+            // 只处理已授权菜单的缺记录结果，数据库异常和原有权限错误继续上报。
+            if (result?.Code == 2)
+            {
+                var db = OsClient.GetClient(param["OsClient"].Val<string>()).Db;
+                var fallback = OfficialDirectoryLayouts.ResolveMissing(db, menuId);
+                if (fallback != null) result = new DosResult<dynamic>(1, fallback);
+            }
             if (result?.Code == 1 && result.Data != null)
             {
                 var config = JObject.FromObject((object)result.Data);

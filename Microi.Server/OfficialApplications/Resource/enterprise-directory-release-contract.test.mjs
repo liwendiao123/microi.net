@@ -53,10 +53,10 @@ test('the lifecycle engine is reproducible from the published account package an
  const mother={DiyTables:original.DiyTables.filter(table=>table.Name.startsWith('mci_enterprise_directory_')),
   DiyFields:[],PhysicalColumns:[],DDLStatements:[],SysMenus:[],DataSets:[]};
  const releaseTime='2026-11-30 17:00:00';
- const model=configureEnterpriseDirectoryPackage(original,mother,sources,releaseTime,'v8.7.25');
- assert.equal(model.SysApiEngines.find(engine=>engine.ApiEngineKey===keys[0]).Version,'v1.0.8');
+ const model=configureEnterpriseDirectoryPackage(original,mother,sources,releaseTime,'v8.7.29');
+ assert.equal(model.SysApiEngines.find(engine=>engine.ApiEngineKey===keys[0]).Version,'v1.0.9');
  assert.ok(model.PackageInfo.RequiredPlatformCapabilities.includes('EnterpriseDirectory/Lifecycle2'));
- assert.deepEqual(configureEnterpriseDirectoryPackage(model,mother,sources,releaseTime,'v8.7.25'),model);
+ assert.deepEqual(configureEnterpriseDirectoryPackage(model,mother,sources,releaseTime,'v8.7.29'),model);
  assert.doesNotThrow(()=>validateEnterpriseDirectoryContract(name,model,digest));
  assert.doesNotThrow(()=>local(name,JSON.stringify(model)));
  assert.doesNotThrow(()=>live(name,JSON.stringify(model)));

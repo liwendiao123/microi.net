@@ -1277,11 +1277,11 @@ namespace Microi.net
                 if (!ColumnExists(context.Client.Db, "sys_user", "PwdEncode"))
                 {
                     return new DosResult(0, null,
-                        "当前租户缺少 PwdEncode 字段，无法安全写入单向密码哈希，请先升级平台。");
+                        "当前租户缺少 PwdEncode 字段，无法成对写入初始密码和编码，请先升级平台。");
                 }
 
                 var password = TenantAdminCredentialSecurity.GenerateRandomPassword();
-                var passwordHash = PasswordHashSecurity.HashPassword(password);
+                var issuedCredential = TenantAdminCredentialSecurity.EncodeIssuedPassword(password);
                 var assignments = new List<string>
                 {
                     "Pwd = @Password",
@@ -1305,8 +1305,8 @@ namespace Microi.net
                     var command = transaction.FromSql(
                             $"UPDATE sys_user SET {string.Join(", ", assignments)} "
                             + $"WHERE Id = @AdminId AND Account = @AdminAccount{deletedWhere}")
-                        .AddSensitiveInParameter("Password", passwordHash)
-                        .AddInParameter("PasswordEncoding", PasswordHashSecurity.EncodingName)
+                        .AddSensitiveInParameter("Password", issuedCredential)
+                        .AddInParameter("PasswordEncoding", "DES")
                         .AddInParameter("AdminId", context.AdminUser["Id"]?.ToString())
                         .AddInParameter("AdminAccount", "admin");
                     if (assignments.Any(item => item.StartsWith("UpdateTime", StringComparison.Ordinal)))
@@ -2649,6 +2649,8 @@ VALUES(@p0,@p1,@p1,@p2,@p2,@p3,@p4,1,@p5,@p6,0)")
                 {
                     throw new InvalidOperationException("导入后的空库缺少默认 admin 用户。");
                 }
+                // 仅针对官方空库。旧 CDN 压缩包可能带有左右布局菜单而缺少它引用的配置记录。
+                OfficialDirectoryLayouts.RestoreMissing(newDb);
                 Console.WriteLine("Microi：" + importResult.Summary + "，核心表和默认 admin 校验成功。");
                 return new DosResult(1, new
                 {
