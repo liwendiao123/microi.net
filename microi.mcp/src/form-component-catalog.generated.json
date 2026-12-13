@@ -3,7 +3,7 @@
   "sourceHashFormat": "UTF-8 with LF newlines",
   "boundary": "PC 前端静态配置目录。designerFieldType 是历史设计器默认值，不是服务器允许的建模类型。configPaths 为源码静态路径，动态键、外部 API 语义及跨端支持须查看 sourceFiles 和责任 Skill。defaultConfig 是源码字面量，不是业务推荐值，也不能整体覆盖存量字段。",
   "sources": {
-    "Microi.Client/src/utils/diy.common.js": "76471e585902f3b48ffa23e9711e2ff769bc75e5b1b57962d06ec3633322565c",
+    "Microi.Client/src/utils/diy.common.js": "77ca706cf32cf1462f0ee90c46236d4600dd514bf97e0ced3960c38ae3a169ec",
     "Microi.Client/src/utils/file-role-permission.js": "3e802215aa5c6bb06fa389c1f68db9818d53906f3aa4c0c52cd3bfd5461ddd7c",
     "Microi.Client/src/utils/form-switch-value.js": "ca59354805ab14d16b11e6283287ec525b54fb592adef0acecc7748a8a39ad19",
     "Microi.Client/src/views/form-engine/diy-field-component/AiChatPanel.vue": "5699abfe2e9145be5a5e807940a9fe6f85336e2a3f37e2f28d445e805b31f19f",
@@ -34,7 +34,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-input.vue": "d94144893f581f09369178367cd09b0f09bd904b88735899a2df588bde537c2d",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-joinform.vue": "699a3c793ea0bd422ddce1d883f7a1e7d734d305eaab6f5882a271528ab5b08a",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-jointable.vue": "e1c55902b19a081d7af9246c6ead8e13b365da3d37f42e3782636973e02afcf7",
-    "Microi.Client/src/views/form-engine/diy-field-component/diy-jsontable.vue": "a57bf53a6c5221ec86bfb4f715d3ec50c21d48dedcb975acce4e8faf7dd71e46",
+    "Microi.Client/src/views/form-engine/diy-field-component/diy-jsontable.vue": "5c3985780322801261e42bc785e69c7a8d81182ff9b8e4dd60db5783073eea33",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-map.vue": "90d25a5a76a340137eff2d9895e95d921ef34e1a1aa812645df5e55fbbbb33c9",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-opentable.vue": "8e4b4701725a6d1b7e1e2184c92be881ce3a609eb88665002cea9ccb2a85172f",
     "Microi.Client/src/views/form-engine/diy-field-component/diy-progress.vue": "f13fc81f259e93cda47861500d098fd93536e65a31c9efc69e9dd716fe1e6267",
@@ -56,6 +56,7 @@
     "Microi.Client/src/views/form-engine/diy-field-component/diy-upload-compact-summary.vue": "a64054069a338a0023e99d1cc67d336a2f293772b582c0d02eae47eafd2e8489",
     "Microi.Client/src/views/form-engine/diy-field-component/dos.fontawesome/Fontawesome.vue": "35515ca15ca64e98f5b0797cac3c30685ae01be5ce6c78b0dddec4fe649834de",
     "Microi.Client/src/views/form-engine/diy-field-component/field-data-load-fallback.js": "9b75b1e994d27d936a88a6b1fad2013adb71d7056546901dcec003159224e60d",
+    "Microi.Client/src/views/form-engine/diy-field-component/hdfs-upload-rule-options.js": "1a62ee432ae5cecb757c79b9c320d2a338fc0e0369b089a94769b146827bf6eb",
     "Microi.Client/src/views/form-engine/diy-field-component/image-crop-config.js": "4862136ca4eb7bca3e421b555a952b5dc1d3421b69465dab62444b18b3d3333e",
     "Microi.Client/src/views/form-engine/diy-field-component/json-table-column-field-runtime.js": "54e484edd75db09a2ec9dbb50453b449c5ec9ef99ffff44f00cb86beaeee0e15",
     "Microi.Client/src/views/form-engine/diy-field-component/map-runtime.js": "11190408642dd643a09aedf53c8377b30721e93d4f4c9142b80e9fb1ef907856",
@@ -2951,6 +2952,7 @@
       "designerFieldType": "mediumtext",
       "sourceFiles": [
         "Microi.Client/src/views/form-engine/diy-field-component/diy-jsontable.vue",
+        "Microi.Client/src/views/form-engine/diy-field-component/hdfs-upload-rule-options.js",
         "Microi.Client/src/views/form-engine/diy-field-component/json-table-column-field-runtime.js",
         "Microi.Client/src/views/form-engine/diy-field-component/shared/DiyDataSourceConfig.vue"
       ],
