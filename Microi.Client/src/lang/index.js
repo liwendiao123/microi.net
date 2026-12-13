@@ -1,5 +1,4 @@
-// Vue I18n v9 for Vue 3
-// 前端只内置简体中文 / 繁体中文 / 英语。其它语言从后端 diy_lang 缓存词条包加载。
+// Vue I18n：简中、繁中、英语和部分越南语界面词条内置，租户词包来自 diy_lang。
 import { createI18n } from "vue-i18n";
 import { isEmbeddedWebosWindowRuntime } from "../utils/webos-embedded-runtime.js";
 
@@ -16,7 +15,7 @@ import { platformUiMessages } from "./platform-ui";
 
 /**
  * 支持的语言列表。label 固定显示中文，避免在系统设置里看不懂目标语言。
- * 非 zh-CN / zh-TW / en 的固定词条由后端 diy_lang 语言包补齐。
+ * 各语言的固定词条由后端 diy_lang 语言包补齐。
  * 旧版菜单缓存兼容使用下标区分语言，新增语言放在列表末尾。
  */
 export const SUPPORTED_LOCALES = [
@@ -48,15 +47,62 @@ export const SUPPORTED_LOCALES = [
 
 export const DEFAULT_SYS_LOCALES = ["zh-CN", "zh-TW", "en"];
 
-const messages = {
+const builtInMessages = {
     "zh-CN": { ...zhLocale, ...elementZhLocale, Msg: { ...(zhLocale.Msg || {}), ...platformUiMessages["zh-CN"].Msg } },
     "zh-TW": { ...zhTwLocale, ...elementZhTwLocale, Msg: { ...(zhTwLocale.Msg || {}), ...platformUiMessages["zh-TW"].Msg } },
     en: { ...enLocale, ...elementEnLocale, Msg: { ...(enLocale.Msg || {}), ...platformUiMessages.en.Msg } },
     vi: { ...elementViLocale, ...platformUiMessages.vi }
 };
 
-function createFallbackLocaleMessage() {
-    return messages.en;
+const blockedMessageKeys = new Set(["__proto__", "prototype", "constructor"]);
+
+// 每份词包都是该语言的完整快照。只复制发生覆盖的分组，保留同级内置词条和其它语言的原始值。
+export function applyLocaleBundle(lang, bundle) {
+    if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) return false;
+    const locale = normalizeLocale(lang) || "zh-CN";
+    const base = builtInMessages[locale] || builtInMessages.en;
+    const messages = { ...base.Msg };
+    let applied = false;
+
+    function addMessage(path, value) {
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+            for (const [key, child] of Object.entries(value)) {
+                addMessage(`${path}.${key}`, child);
+            }
+            return;
+        }
+        // 旧接口缺译时可能原样返回 Msg.xxx。它和空白值都不能替换有效译文。
+        if (typeof value !== "string" || !value.trim() || value.trim() === `Msg.${path}`) return;
+        // 界面和打印模板按整段原文查词，原文里的点号（如 metrics.count）属于文本。
+        const literal = /^(PageEngine|PrintEngine)\.literal\.([\s\S]+)$/.exec(path);
+        const parts = literal ? [literal[1], "literal", literal[2]] : path.split(".");
+        if (parts.some(key => !key || blockedMessageKeys.has(key))) return;
+
+        let target = messages;
+        let defaults = base.Msg;
+        const leaf = parts.pop();
+        for (const part of parts) {
+            const group = Object.prototype.hasOwnProperty.call(target, part) ? target[part] : undefined;
+            if (group !== undefined && typeof group !== "object") return;
+            if (!group || group === defaults?.[part]) target[part] = { ...group };
+            target = target[part];
+            defaults = defaults?.[part];
+        }
+        // 旧词库可能把整个分组名存成字符串。分组只能由具体子项逐条覆盖。
+        if (typeof target[leaf] === "object") return;
+        target[leaf] = value;
+        applied = true;
+    }
+
+    if (bundle.Msg && typeof bundle.Msg === "object" && !Array.isArray(bundle.Msg)) {
+        for (const [key, value] of Object.entries(bundle.Msg)) addMessage(key, value);
+    }
+    for (const [key, value] of Object.entries(bundle)) {
+        if (key.startsWith("Msg.")) addMessage(key.slice(4), value);
+    }
+    if (!applied) return false;
+    i18n.global.setLocaleMessage(locale, { ...base, Msg: messages });
+    return true;
 }
 
 /**
@@ -228,8 +274,10 @@ export function translateEngineLiteral(namespace, value) {
 }
 
 const initLocale = getLanguage();
+// setLocaleMessage 会更新传入 Vue I18n 的语言表，内置基准需独立保存。
+const messages = { ...builtInMessages };
 if (!messages[initLocale]) {
-    messages[initLocale] = createFallbackLocaleMessage();
+    messages[initLocale] = builtInMessages.en;
 }
 
 const i18n = createI18n({
@@ -249,7 +297,7 @@ export function ensureLocaleMessage(locale) {
     try {
         const current = i18n.global.getLocaleMessage ? i18n.global.getLocaleMessage(n) : i18n.global.messages[n];
         if (!current || Object.keys(current).length === 0) {
-            const base = messages[n] || createFallbackLocaleMessage();
+            const base = builtInMessages[n] || builtInMessages.en;
             if (i18n.global.setLocaleMessage) {
                 i18n.global.setLocaleMessage(n, base);
             } else {
