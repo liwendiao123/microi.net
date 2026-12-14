@@ -22,7 +22,7 @@
         </view>
       </view>
 
-      <view v-if="!isInstall" class="section-band">
+      <view class="section-band">
         <view class="section-heading" hover-class="section-heading--pressed" @tap="toggleSection('resultPhotos')"><view class="section-heading__accent"></view><text class="result-photos-title">结果照片</text><text class="section-heading__hint">支持水印相机和相册</text><view class="section-heading__chevron" :class="{ open: sectionOpen.resultPhotos }"></view></view>
         <view v-show="sectionOpen.resultPhotos" class="section-body">
           <view class="upload-block"><mci-media-uploader v-model="form.JieguoTP" :max-count="9" :upload-path="uploadPath('result')" :file-context="photoFileContext('JieguoTP')" :readonly="isCompleted" /></view>
@@ -74,7 +74,7 @@
         </view>
       </view>
 
-      <view class="quality-note"><view></view><text>{{ isCompleted ? '该设备任务已完成，当前仅展示已提交的现场资料。' : isInstall ? '提交后该设备将标记为已完成，并同步安装分类照片到客户设备档案。' : '提交后该设备将标记为已完成，并同步结果照片到客户设备档案。' }}</text></view>
+      <view class="quality-note"><view></view><text>{{ isCompleted ? '该设备任务已完成，当前仅展示已提交的现场资料。' : isInstall ? '提交后该设备将标记为已完成，并同步结果照片和安装分类照片到客户设备档案。' : '提交后该设备将标记为已完成，并同步结果照片到客户设备档案。' }}</text></view>
       <view class="device-spacer"></view>
     </scroll-view>
 
@@ -240,7 +240,11 @@ export default {
           result.eventChannel.on('watermarkCaptured', async (data) => {
             if (!data || !data.path) return
             try {
-              const upload = await V8.uploadFile(data.path, { path: this.uploadPath('watermark'), preview: true })
+              const upload = await V8.uploadFile(data.path, {
+                path: this.uploadPath('watermark'),
+                preview: true,
+                formFieldContext: this.photoFileContext(this.pendingWatermarkField)
+              })
               const current = this.parseUpload(this.form[this.pendingWatermarkField])
               current.push(upload.Data)
               this.form[this.pendingWatermarkField] = JSON.stringify(current)
@@ -291,7 +295,6 @@ export default {
     openConsumables() { uni.navigateTo({ url: `/pages/task/consumable?deviceId=${encodeURIComponent(this.id)}&taskId=${encodeURIComponent(this.taskId)}&orderId=${encodeURIComponent(this.device.DingdanID || '')}` }) },
     async submit() {
       if (this.isCompleted || this.submitting || this.locating) return
-      // 安装按分类验收照片留档，不再要求已隐藏的通用结果照片。
       if (!this.isInstall && this.parseUpload(this.form.JieguoTP).length === 0) {
         const confirmed = await new Promise((resolve) => uni.showModal({ title: '尚未上传结果照片', content: '建议至少上传一张现场结果照片。确认仍要提交吗？', success: (result) => resolve(!!result.confirm), fail: () => resolve(false) }))
         if (!confirmed) return

@@ -750,8 +750,8 @@ const targets = [
   ...['安装', '维修', '换芯保养'].map((type, index) => ({
     name: `task-device-service-${index}`, route: `/#/pages/task/device?id=service-device&taskId=task-001&taskType=${encodeURIComponent(type)}`,
     selector: '.device-page .device-summary', selectorAfterClick: '.device-page', taskDeviceForm: type,
-    required: ['.device-remark', '.device-remark__input', '.bottom-bar'], expectedText: ['待安装', '重新定位', '备注'],
-    forbiddenText: type === '安装' ? ['处理结果', '结果照片'] : ['安装验收照片']
+    required: ['.device-remark', '.device-remark__input', '.bottom-bar', '.result-photos-title'], expectedText: ['待安装', '重新定位', '备注', '结果照片'],
+    forbiddenText: type === '安装' ? ['处理结果'] : ['安装验收照片']
   })),
   {
     name: 'home-header', route: '/#/pages/workspace/index', selector: '.home-page',
@@ -3237,8 +3237,9 @@ async function main() {
             return { remark: input?.value, headings };
           })()`, returnByValue: true });
           if (state.result.value?.remark !== '完工后检查进水阀与管路') fail(`任务设备备注未从档案回显: ${JSON.stringify(state.result.value)}`);
-          const headings = state.result.value.headings.join(' ');
-          if (target.taskDeviceForm === '安装' ? /处理结果|结果照片/.test(headings) || !headings.includes('安装验收照片') : !/处理结果/.test(headings) || !/结果照片/.test(headings)) fail(`任务处理区显隐错误: ${headings}`);
+          const headings = state.result.value.headings;
+          const expectedSections = target.taskDeviceForm === '安装' ? ['结果照片', '安装验收照片'] : ['处理结果', '结果照片'];
+          if (!expectedSections.every((label, index) => headings[index]?.includes(label))) fail(`任务处理区显隐或顺序错误: ${headings.join(' ')}`);
         }
         const renewalFlow = target.renewalFlow ? await testOrderRenewalFlow(cdp, viewport, { save: target.renewalSave === true }) : null;
         if (target.invokeMethod) {

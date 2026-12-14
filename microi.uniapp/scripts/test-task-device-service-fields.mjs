@@ -32,13 +32,17 @@ function taskRuntime(overrides = {}) {
   }
 }
 
-test('安装任务隐藏重复处理区，维修和换芯保养保留处理区，模板可编译', () => {
+test('安装任务在验收照片前显示共用的结果照片，处理结果文字仅用于其他服务类型', () => {
   const parsed = parse(pageSource)
   assert.deepEqual(parsed.errors, [])
   assert.deepEqual(compileTemplate({ source: parsed.descriptor.template.content, filename: 'device.vue', id: 'device-service-fields' }).errors, [])
-  const firstSections = [...pageSource.matchAll(/<view([^>]*)class="section-band"/g)].slice(0, 2)
-  assert.equal(firstSections.length, 2)
-  assert.ok(firstSections.every((section) => section[1].includes('v-if="!isInstall"')))
+  const sections = parsed.descriptor.template.content.split(/(?=<view[^>]*class="section-band")/)
+  const [, result, resultPhotos, acceptancePhotos] = sections
+  assert.match(result, /^<view v-if="!isInstall" class="section-band">[\s\S]*v-model="form\.ChuliJG"/)
+  assert.match(resultPhotos, /^<view class="section-band">[\s\S]*v-model="form\.JieguoTP"[^>]*:file-context="photoFileContext\('JieguoTP'\)"[^>]*:readonly="isCompleted"/)
+  assert.match(resultPhotos, /openWatermark\('JieguoTP'\)/)
+  assert.match(acceptancePhotos, /^<view v-if="isInstall" class="section-band">[\s\S]*安装验收照片/)
+  assert.equal(parsed.descriptor.template.content.match(/v-model="form\.JieguoTP"/g)?.length, 1)
   const page = loadPage()
   assert.equal(page.computed.isInstall.call({ taskType: '', device: { FuwuLX: '安装' } }), true)
   assert.equal(page.computed.isInstall.call({ taskType: '维修', device: {} }), false)
@@ -95,11 +99,13 @@ test('关联档案读取失败保留已有状态，真实空状态不伪造成�
   }
 })
 
-test('备注随草稿恢复，已完成任务只读并忽略未提交草稿', async () => {
+test('备注和结果照片随草稿恢复，已完成任务只读显示服务端记录', async () => {
   let draft = null
   let completed = false
+  const savedPhoto = '[{"Path":"/device/result.jpg"}]'
+  const draftPhoto = '[{"Path":"/device/draft.jpg"}]'
   const page = loadPage({
-    loadTaskDeviceDetail: async () => ({ Beizhu: '平台备注', FuwuZTZ: completed ? '1' : '0' }),
+    loadTaskDeviceDetail: async () => ({ Beizhu: '平台备注', JieguoTP: savedPhoto, FuwuZTZ: completed ? '1' : '0' }),
     writeTaskDraft: (key, value) => { draft = { ...value, savedAt: 1 } },
     readTaskDraft: () => draft, removeTaskDraft() {}
   })
@@ -109,12 +115,15 @@ test('备注随草稿恢复，已完成任务只读并忽略未提交草稿', as
   await page.methods.loadDevice.call(state)
   assert.equal(state.form.Beizhu, '平台备注')
   state.form.Beizhu = '工程师草稿'
+  state.form.JieguoTP = draftPhoto
   page.methods.saveDraft.call(state, false)
   await page.methods.loadDevice.call(state)
   assert.equal(state.form.Beizhu, '工程师草稿')
+  assert.equal(state.form.JieguoTP, draftPhoto)
   completed = true
   await page.methods.loadDevice.call(state)
   assert.equal(state.form.Beizhu, '平台备注')
+  assert.equal(state.form.JieguoTP, savedPhoto)
   assert.equal(state.draftRestored, false)
   assert.match(pageSource, /<text>服务类型<\/text>[\s\S]*?v-model="form\.Beizhu"[^>]*:disabled="isCompleted"/)
   assert.match(pageSource, /locating \? '定位中…' : '重新定位'/)
@@ -134,7 +143,7 @@ for (const note of ['售后现场备注', '', undefined]) test(`一次提交保�
     V8: { ApiEngine: { Run: async (key, request) => { writes.push({ key, request }); return { Code: 1, Data: completedReceipt } } } }
   })
   const save = vm.runInNewContext(`(function () { ${functionSource('saveTaskDevice', 'addTaskDevices')}; return saveTaskDevice })()`, context)
-  const values = { AnzhuangWZ: '一楼', DingdanID: 'ignored', FuwuZTZ: 'ignored' }
+  const values = { AnzhuangWZ: '一楼', JieguoTP: '[{"Path":"/device/result.jpg"}]', DingdanID: 'ignored', FuwuZTZ: 'ignored' }
   if (note !== undefined) values.Beizhu = note
   await save('task-device', values, taskScope)
   assert.equal(writes.length, 1)
@@ -145,6 +154,7 @@ for (const note of ['售后现场备注', '', undefined]) test(`一次提交保�
   assert.equal(details.SysMenuId, 'child-menu')
   assert.equal(details.TableChildAuth.ParentRowId, 'task')
   assert.equal(details.Remark, note)
+  assert.equal(details.Values.JieguoTP, values.JieguoTP)
   assert.equal(Object.hasOwn(details, 'Remark'), note !== undefined)
   assert.equal(Object.hasOwn(details.Values, 'Beizhu'), false)
   assert.equal(Object.hasOwn(details.Values, 'DingdanID'), false)
