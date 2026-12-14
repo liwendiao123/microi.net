@@ -17,11 +17,11 @@ function readChild(root,key){return spawnSync(process.execPath,['--input-type=mo
 const new905Keys=new Set(['platform-first-password-change','platform-left-tree-scope']);
 const independentlyPublishedTrial=new Set(['platform-ai-trial-apply']);
 const physicalTableImportKey='platform-physical-tables';
-test('精确52项声明中原资源、企业目录及媒体入口保持正式包完整正文一致，Hook仅带安全默认模板',async()=>{
+test('精确53项声明中原资源、企业目录及媒体入口保持正式包完整正文一致，Hook仅带安全默认模板',async()=>{
   const original=officialApiSourceEntries.filter(e=>!independentlyPublishedTrial.has(e.Key)&&e.Key!==physicalTableImportKey);
-  assert.equal(original.length,52);
-  assert.equal(officialApiSourceEntries.length,54);
-  const existing=original.filter(e=>!new905Keys.has(e.Key));assert.equal(existing.length,50);
+  assert.equal(original.length,53);
+  assert.equal(officialApiSourceEntries.length,55);
+  const existing=original.filter(e=>!new905Keys.has(e.Key));assert.equal(existing.length,51);
   const media=officialApiSourceEntries.filter(e=>e.Key==='platform-local-media-limits');
   assert.equal(media.length,1);assert.equal(media[0].Package,'app.microi.ai-engine.json');
   assert.equal(media[0].Version,'v1.2.0');assert.equal(media[0].File,'platform-local-media-limits.js');

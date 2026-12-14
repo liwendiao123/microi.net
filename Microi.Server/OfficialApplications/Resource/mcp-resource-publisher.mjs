@@ -1092,19 +1092,41 @@ export async function readCompleteApplicationSource(client, appIdOrKey) {
     return {...before,files};
 }
 
+// 网关 524 可能发生在服务端已经提交之后。使用同一官方连接重新读取全部资源，
+// 同时核对原文和独立摘要，任何一项仍为旧版、丢失或读取失败都保留原始发布错误。
+export async function verifyAmbiguousBatch(changes, error, readBack) {
+  if (!/(?:HTTP\s*524|Origin Time-out|timed?\s*out|timeout)/i.test(String(error?.message || ''))) throw error;
+  let verified;
+  try {
+    verified = await readBack(changes.map(change => change.name));
+  } catch (readError) {
+    throw new AggregateError([error, readError], '官方批量发布超时，独立回读失败，未重复提交。');
+  }
+  for (const { name, content } of changes) {
+    const row = verified.resources.get(name);
+    if (!row || row.ResourceName !== name || row.Content !== content ||
+        row.Sha256 !== createHash('sha256').update(content, 'utf8').digest('hex')) throw error;
+  }
+  return { configPath: verified.configPath, resourceCount: changes.length, recoveredByReadback: true };
+}
+
 export async function publishResourcesViaConfiguredMcp(changes, options = {}) {
   validatePublishChanges(changes);
-  return withConfiguredItDosMcp(options, async (client, configPath) => {
-    await callOfficialResourceEngine(client, {
-      Action: 'PublishBatch',
-      Resources: changes.map(item => ({
-        Name: item.name,
-        Content: item.content,
-        ExpectedRemoteSha256: item.expectedRemoteSha256,
-      })),
-    }, '发布官网升级资源');
-    return { configPath, resourceCount: changes.length };
-  });
+  try {
+    return await withConfiguredItDosMcp(options, async (client, configPath) => {
+      await callOfficialResourceEngine(client, {
+        Action: 'PublishBatch',
+        Resources: changes.map(item => ({
+          Name: item.name,
+          Content: item.content,
+          ExpectedRemoteSha256: item.expectedRemoteSha256,
+        })),
+      }, '发布官网升级资源');
+      return { configPath, resourceCount: changes.length };
+    });
+  } catch (error) {
+    return verifyAmbiguousBatch(changes, error, names => readResourcesViaConfiguredMcp(names, options));
+  }
 }
 
 export async function reconcilePublishedApiEnginesViaConfiguredMcp(snapshots, options = {}) {

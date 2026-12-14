@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "name": "app.microi.sys-config.json",
+  "sourceVersion": "v8.6.24",
+  "sourceSize": 528398,
+  "sourceSha256": "96fc358488c19d512c51b8f8bb9f6f536b2c88b33f5db9915c5cfd21d903559c",
+  "targetVersion": "v8.6.23",
+  "targetSize": 527602,
+  "targetSha256": "1e2afc3af3971a4084a1606bdaa9ec90a53f4dd4459aa2d60c96bd03bd9058fd",
+  "operations": [
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "Version"
+      ],
+      "value": "v8.6.23"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeHistory"
+      ],
+      "start": 0,
+      "remove": 74,
+      "insert": ""
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Version"
+      ],
+      "value": "v8.6.23"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Title"
+      ],
+      "value": "钉钉与飞书授权登录"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Content"
+      ],
+      "value": "增加应用标识、登录开关和入口显隐设置。配套新版前后端后，由用户先绑定本人账号，再通过钉钉或飞书登录。"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ReleaseTime"
+      ],
+      "value": "2026-12-07 14:02:10"
+    },
+    {
+      "op": "set",
+      "path": [
+        "DiyFields",
+        155,
+        "Data"
+      ],
+      "value": "[{\"Key\":\"Chat\",\"Value\":\"聊天\"},{\"Key\":\"BackgroundTasks\",\"Value\":\"后台任务\"},{\"Key\":\"Search\",\"Value\":\"搜索\"},{\"Key\":\"Language\",\"Value\":\"语言\"},{\"Key\":\"Theme\",\"Value\":\"主题设置\"},{\"Key\":\"AI\",\"Value\":\"AI助手\"},{\"Key\":\"Bluetooth\",\"Value\":\"蓝牙\"},{\"Key\":\"SystemStyle\",\"Value\":\"系统样式\"},{\"Key\":\"FullScreen\",\"Value\":\"全屏\"},{\"Key\":\"FrameworkStatusTop\",\"Value\":\"框架右上角状态区\"},{\"Key\":\"FrameworkStatusSidebar\",\"Value\":\"框架左下角状态区\"}]"
+    }
+  ]
+}

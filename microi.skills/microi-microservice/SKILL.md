@@ -7,6 +7,31 @@ description: Microi 前端微应用与后端微服务开发及交付指南。用
 
 # Microi 前端微服务
 
+### 让管理员配置按钮和列表范围
+
+后端、PC 与 SDK 使用 9.6.1 配套能力，更新模块引擎至 v8.4.16。模块设计选择微服务、页面和可选业务表，在数据权限中配置列表范围。在按钮页签登记行、页面或批量操作，填写唯一且稳定的操作标识。角色管理为相应角色勾选菜单读取和具体按钮。业务状态决定已授权按钮何时可用。已有微服务需在页面接入新版 SDK。
+
+```js
+// 在菜单进入、缓存页面重新显示和用户切换时重新绑定。失败时清空旧的按钮和数据。
+const orders = await V8.ModuleEngine.Bind('orders')
+const result = await orders.GetTableData({ _PageIndex: 1, _PageSize: 20 })
+const visible = orders.Can('order.finish', row)
+await orders.RunButton('order.finish', row, [], () => V8.ApiEngine.Run('order-finish', { Id: row.Id }))
+```
+
+`Buttons` 仅含已授权操作的 Id、Name、Icon 和 Group。`Can` 执行同步 `V8CodeShow`，例如 `return V8.Form.State === 'Open'`。`RunButton` 点击时重新核验，配置了 `V8Code` 时执行菜单代码，否则调用页面回调。行和选中集合分别来自 `V8.Form` 和 `V8.TableRowSelected`。每个列表绑定对应的表和模块，复杂页面的其他表使用各自已授权模块。列表筛选由后端执行，切勿先下载全部数据再按角色筛选。
+
+在业务接口开头用服务端固定的 Key 和按钮 Id 鉴权。授权成功后继续校验记录范围、状态、幂等和并发条件。
+
+```js
+var grant = V8.ApiEngine.Run('platform-module-actions', {
+  Action: 'Require', ModuleEngineKey: 'orders', ButtonId: 'order.finish'
+})
+if (!grant || grant.Code !== 1) return { Code: 0, Msg: '无权完成订单' }
+```
+
+源码同步前检查排除目录和清单字节数。依赖、缓存、构建目录及测试录像应从源码同步排除，运行产物只发布实际输出目录。排查迁移大小时以 `CommittedPublishVersionId` 对照 `mci_ai_app_version.TotalSize`、`FileCount`，再按 `mci_ai_app_file.VersionId`、`StorageScope`、`Size` 核对。归档版本、分片会话、源码和当前运行产物分别统计，物理占用需按存储对象实测。
+
 前端源码同步遇到已验证的编辑基线漂移时，可以在原工具调用内重新拉取并合并可自动处理的修改。若有重叠冲突，保留本地改动、远端正文和共同基线，解决后取得新的编辑回执。构建任务从已同步的合并源码重新生成产物。后端推送需同时核对构建对应的源码摘要和原编辑世代。
 
 > **每次修改前必做：** 在当前 MCP 连接调用 `microi_prepare_microservice_edit`，传入 `kind`、`appIdOrKey` 和工程绝对 `directory`。以本轮 `readyToEdit=true`、实际文件数、字节数、版本、`sourceSha256` 和 `verifiedAt` 为开工证据，保留 `editId`。工具完整下载、核验和三方合并后才编辑。只读清单、最新哈希或运行世代不能代替开工回执。

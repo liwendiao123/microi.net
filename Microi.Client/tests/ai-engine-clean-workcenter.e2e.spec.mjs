@@ -145,7 +145,11 @@ test("AI 对话清爽化、Markdown 安全渲染与工作中心表单模块全�
         expect(contrastRatio(titleRgb, backgroundRgb)).toBeGreaterThanOrEqual(4.5);
     }
 
+    // 桌面助手默认显示对话历史。通过真实收起入口核对原有清爽视图。
+    const collapse = assistant.getByTestId("unified-ai-history-collapse");
+    if (await collapse.isVisible()) await collapse.click();
     await expect(assistant.locator('.ai-engine-sidebar')).toHaveCount(0);
+    await expect(assistant.getByTestId("unified-ai-history-toggle")).toBeVisible();
     await expect(assistant.getByTestId('ai-capability-directory')).toBeVisible();
     await expect(assistant.locator('button[data-testid^="ai-image-tool-"]')).toHaveCount(29);
 
@@ -155,6 +159,7 @@ test("AI 对话清爽化、Markdown 安全渲染与工作中心表单模块全�
     expect(composerBox).not.toBeNull();
     expect(composerBox.height).toBeLessThan(150);
     await expect(assistant.getByTestId("unified-ai-settings")).toBeVisible();
+    await expect(assistant.getByRole('button', { name: '语音输入' })).toBeVisible();
     await expect(page.locator('[data-testid="unified-ai-model"]:visible')).toHaveCount(0);
     await assistant.getByTestId("unified-ai-settings").click();
     await expect(page.locator('[data-testid="unified-ai-model"]:visible').first()).toBeVisible({ timeout: 30_000 });
@@ -199,6 +204,21 @@ test("AI 对话清爽化、Markdown 安全渲染与工作中心表单模块全�
         path: path.join(SCREENSHOT_DIR, "01-ai-engine-clean-1640x900.png"),
         fullPage: false
     });
+
+    // 仅在专门授权的邮箱验收环境读取摘要，避免把主题或发件人写入报告和截图。
+    if (process.env.PW_CHECK_OWNED_MAIL === "1") {
+        const response = page.waitForResponse(item =>
+            /\/apiengine\/mci_ai_data_assistant(?:\?|$)/i.test(item.url())
+            && item.request().postData()?.includes("今天有哪些邮件要回"), { timeout: 45000 });
+        await assistant.locator("textarea:visible").first().fill("帮我看看今天有哪些邮件要回");
+        await assistant.getByTestId("unified-ai-send").click();
+        const result = await (await response).json();
+        expect(result.Code).toBe(1);
+        expect(result.Data.Analysis.CalculationSource).toBe("mci-email");
+        expect(result.Data.UsedAi).toBe(false);
+        await expect(assistant.getByRole("button", { name: "朗读", exact: true })).toBeVisible();
+        await expect(assistant.getByText("根据主题、标星和已发送记录初筛", {exact: false})).toBeVisible();
+    }
 
     await openRoute(page, "/mic-home-work-todo");
     await expect(page.getByRole("heading", { name: "我的工作", exact: true })).toBeVisible({ timeout: 45_000 });

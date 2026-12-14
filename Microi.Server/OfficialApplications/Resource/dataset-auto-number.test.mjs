@@ -33,6 +33,9 @@ function fixture(options = {}) {
         AddFormData(table, args, trans) {
           calls.push({ method: 'add', table, args: { ...args }, trans });
           if (options.addFailure) return { Code: 0, Msg: 'insert failed' };
+          if (options.legacyCollision && !args._NotSaveField?.includes('Number')) {
+            return { Code: 0, Msg: '[Number]已存在唯一值：PAGE2' };
+          }
           pending.push({ ...args, Number: `PAGE${pending.length + 1}` });
           return { Code: 1, Data: { ...pending.at(-1) } };
         },
@@ -71,6 +74,23 @@ test('InsertIfMissing 已有租户编号及配置值保持不变', () => {
 });
 test('InsertIfMissing 新种子也保留稳定编号', () => {
   const f = fixture(); f.run(undefined, 'InsertIfMissing'); assert.equal(f.rows()[0].Number, 'app-template');
+});
+test('旧节点生成的中间号撞到已迁入的原号时，在同一事务恢复本行原号', () => {
+  const f = fixture({ rows: [{ Id: 'first', Number: 'PAGE2' }], legacyCollision: true });
+  f.run({ Id: 'second', Number: 'PAGE1' });
+  assert.deepEqual(f.rows().map(row => row.Number), ['PAGE2', 'PAGE1']);
+  assert.ok(f.calls.every(call => call.trans === f.tx));
+  const adds = f.calls.filter(call => call.method === 'add');
+  assert.equal(adds.length, 2);
+  assert.deepEqual([...adds[1].args._NotSaveField], ['Number']);
+});
+test('真实原号冲突或未提供原号时不能略过唯一约束', () => {
+  for (const Number of ['PAGE2', '', null]) {
+    const f = fixture({ rows: [{ Id: 'first', Number: 'PAGE2' }], legacyCollision: true });
+    assert.throws(() => f.run({ Id: 'second', Number }), /唯一值/);
+    assert.equal(f.calls.filter(call => call.method === 'add').length, 1);
+    assert.equal(f.rows().length, 1);
+  }
 });
 test('未提供、空值及普通字段不触发强制更新', () => {
   for (const Number of [undefined, null, '']) { const f = fixture(); f.run({ Id: 'template', Number }); assert.equal(f.rows()[0].Number, 'PAGE1'); assert.ok(!f.calls.some(c => c.args._ForceUpt)); }

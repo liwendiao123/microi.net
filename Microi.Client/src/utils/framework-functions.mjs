@@ -1,4 +1,12 @@
-export const FRAMEWORK_FUNCTIONS = Object.freeze(['Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen', 'FrameworkStatusTop', 'FrameworkStatusSidebar']);
+export const FRAMEWORK_FUNCTIONS = Object.freeze([
+    'Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen',
+    'FrameworkStatusTop', 'FrameworkStatusSidebar', 'AiData', 'AiImage', 'AiVideo', 'AiMusic', 'AiBuilder',
+    'AiModels', 'AiStore', 'AiShortcuts', 'AiVoiceInput', 'AiReadAloud'
+]);
+
+export function assistantFeatureVisible(config, key) {
+    return !normalizeHiddenFrameworkFunctions(config?.HideFrameworkFunctions).includes('Ai' + key);
+}
 
 export function normalizeHiddenFrameworkFunctions(value) {
     let items = value;

@@ -162,7 +162,7 @@
                     <p>{{ $t("Msg.Mobile.ai.readyDescription") }}</p>
                 </div>
 
-                <div v-if="!messages.length && prompts.length" class="mobile-ai-prompts">
+                <div v-if="!messages.length && prompts.length && visible('Shortcuts') && visible('Data')" class="mobile-ai-prompts">
                     <button v-for="prompt in prompts" :key="prompt" type="button" @click="usePrompt(prompt)">
                         <span>{{ prompt }}</span><b>›</b>
                     </button>
@@ -200,11 +200,19 @@
                         >
                             <el-icon><CopyDocument /></el-icon>{{ $t("Msg.Mobile.ai.copy") }}
                         </button>
+                        <button v-if="visible('ReadAloud') && !message.loading && message.role === 'assistant' && message.text"
+                            type="button" class="mobile-ai-copy" @click="readAnswer(message.id, message.text)">
+                            <el-icon><Headset /></el-icon>{{ voiceState.playing === message.id ? '停止朗读' : '朗读' }}
+                        </button>
                     </div>
                 </article>
             </section>
 
             <form class="mobile-ai-composer" @submit.prevent="sendQuestion">
+                <button v-if="visible('VoiceInput')" type="button" class="mobile-ai-send" :disabled="sending" @click="dictate"
+                    :aria-label="voiceState.listening ? '停止录音' : '语音输入'" :aria-pressed="voiceState.listening">
+                    <el-icon><CircleClose v-if="voiceState.listening" /><Microphone v-else /></el-icon>
+                </button>
                 <el-input
                     v-model="question"
                     type="textarea"
@@ -333,6 +341,8 @@ import {
 } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { useDiyStore } from "@/pinia";
+import { Headset, Microphone, CircleClose } from "@element-plus/icons-vue";
+import { useAssistantVoice } from "../ai-engine/use-assistant-voice.js";
 import { DiyCommon } from "@/utils/diy.common";
 import { isMobileAiAssistantEnabled } from "@/components/MobileTabBar/mobile-ai-entry.js";
 import {
@@ -395,6 +405,8 @@ const sending = ref(false);
 const messages = ref([]);
 const messageList = ref(null);
 const conversationId = ref("");
+const { visible, voiceState, dictate, readAnswer, stopVoice } = useAssistantVoice(diyStore, question, 500, sending);
+watch(conversationId, stopVoice);
 const conversationTitle = ref(t("Msg.Mobile.ai.newConversation"));
 
 const historyVisible = ref(false);

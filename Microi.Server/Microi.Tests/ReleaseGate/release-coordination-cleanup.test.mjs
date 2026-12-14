@@ -584,6 +584,27 @@ test('发行核验只在同一轮复用分支读数，每个后续渠道都重�
     } finally { git(f.root, 'worktree', 'remove', candidate); }
 });
 
+test('批量提交图拒绝兄弟分支，合并后能识别第二父提交', t => {
+    const f = fixture(t);
+    const common = git(f.root, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(f.root, 'source.js'), 'published change\n');
+    commit(f.root, 'published change');
+    captureTaskDelivery(f.root, name, { files });
+    closeCoordinationTask(f.root, name);
+    const candidate = path.join(f.root, '.tmp', 'sibling');
+    git(f.root, 'worktree', 'add', '--detach', candidate, common);
+    try {
+        fs.writeFileSync(path.join(candidate, 'sibling.js'), 'independent\n');
+        git(candidate, 'add', 'sibling.js');
+        git(candidate, 'commit', '-m', 'sibling');
+        assert.throws(() => verifyReleaseCoordination(candidate, ['pc']), /发布候选未合入/);
+        git(candidate, 'merge', '--no-ff', '-m', 'combined', 'main');
+        assert.deepEqual(verifyReleaseCoordination(candidate, ['pc']), []);
+    } finally {
+        git(f.root, 'worktree', 'remove', candidate);
+    }
+});
+
 test('发行核验遇到一次旁路工作树变更时完整重读，持续变化或新增待验收任务仍阻止上传', t => {
     const f = fixture(t);
     const retired = path.join(f.root, '.tmp', 'closed-source');

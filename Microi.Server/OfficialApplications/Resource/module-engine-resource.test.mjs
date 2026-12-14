@@ -36,14 +36,14 @@ test("module configuration exposes multilevel headers and independent Banner swi
     }
 });
 
-test("CodeForm menu keeps table authorization while selecting a MicroService page", () => {
+for (const type of ['CodeForm', 'MicroService']) test(type + ' preserves its authorization table when selecting a page', () => {
     const choices = JSON.parse(field("OpenType").Data);
     assert.ok(choices.some((item) => item.Key === "CodeForm"));
     const event = resource.DiyTables.find((item) => item.Name === "sys_menu").InFormV8;
     assert.match(event, /openTypeKey == 'CodeForm'/);
-    assert.match(event, /GetOpenTypeKey\(v8\.Form\) != 'CodeForm'/);
-    assert.match(field("MicroServiceId").V8Code, /GetOpenTypeKey\(V8\.Form\) != 'CodeForm'/);
-    const form = { OpenType: "CodeForm", DiyTableId: "table-1", MicroServiceId: "" };
+    assert.doesNotMatch(event, /FormSet\('DiyTableId', ''\)/);
+    assert.doesNotMatch(field('MicroServiceId').V8Code, /FormSet\('DiyTableId', ''\)/);
+    const form = { OpenType: type, DiyTableId: "table-1", MicroServiceId: "" };
     const visibility = {};
     const v8 = {
         Form: form,
@@ -63,7 +63,7 @@ test("CodeForm menu keeps table authorization while selecting a MicroService pag
 
 test("WorkFlow menu exposes both the business table and bound flow selector", () => {
     const event = resource.DiyTables.find((item) => item.Name === "sys_menu").InFormV8;
-    assert.match(event, /openTypeKey == 'Diy' \|\| openTypeKey == 'CodeForm' \|\| openTypeKey == 'WorkFlow'/);
+    assert.match(event, /openTypeKey == 'Diy' \|\| isMicroService \|\| openTypeKey == 'WorkFlow'/);
     assert.match(event, /FieldSet\('FlowDesignId', 'Visible', openTypeKey == 'WorkFlow'\)/);
 });
 

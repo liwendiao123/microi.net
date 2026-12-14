@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.2.4
+ * Version: v3.2.5
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -11316,6 +11316,24 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
         }
     };
 
+    // 旧节点在 INSERT 前对临时生成的编号判重。只处理这一种明确的写前失败，
+    // 且必须确认包内原号不同、原号尚未占用。超时、真实冲突和复合唯一键均原样失败。
+    var retryLegacyTemporaryNumber = function (table, row, fields, failure) {
+        if (!V8.DbTrans || !failure || Number(failure.Code) !== 0) return failure;
+        var match = /^\[([a-zA-Z0-9_]+)\]已存在唯一值：(.+)$/.exec(String(failure.Msg || ''));
+        if (!match || fields.indexOf(match[1]) < 0) return failure;
+        var original = row[match[1]];
+        if ((typeof original !== 'string' && typeof original !== 'number')
+            || !String(original).trim() || String(original) === match[2]) return failure;
+        var owner = V8.FormEngine.GetFormData(table, {
+            _Where: [[match[1], '=', original]], _SelectFields: ['Id']
+        }, V8.DbTrans);
+        if (!isMissingDataResult(owner)) return failure;
+        // 仅跳过临时编号，随后 restoreDataSetAutoNumbers 仍负责强制写入和事务内回读。
+        var retryRow = Object.assign({}, row, { _NotSaveField: [match[1]] });
+        return V8.FormEngine.AddFormData(table, retryRow, V8.DbTrans);
+    };
+
     // DATASET_PARENT_BINDING_V1：配置子表种子按目标库真实父记录绑定，不能携带官方主库的记录 Id。
     // 只解析固定表/字段与参数化相等条件，并且只读取 Id；禁止任意 SQL、V8 或动态表达式。
     var resolveDataSetParentBinding = function (dataSet) {
@@ -11447,7 +11465,10 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
                 writeDataResult = V8.FormEngine.UptFormData(dataTableName, targetRow, V8.DbTrans);
                 if (writeDataResult && writeDataResult.Code == 1) stats.DataUpdated++;
             } else {
-                writeDataResult = V8.FormEngine.AddFormData(dataTableName, targetRow, V8.DbTrans);
+                writeDataResult = V8.FormEngine.AddFormData(dataTableName, Object.assign({}, targetRow), V8.DbTrans);
+                if (dataAutoNumberFields.length && writeDataResult && writeDataResult.Code == 0) {
+                    writeDataResult = retryLegacyTemporaryNumber(dataTableName, targetRow, dataAutoNumberFields, writeDataResult);
+                }
                 if (writeDataResult && writeDataResult.Code == 1) stats.DataInserted++;
                 if ((!writeDataResult || writeDataResult.Code != 1) && conflictPolicy == 'InsertIfMissing') {
                     var concurrentData = findExistingPackageData(dataTableName, sourceRow, conflictPolicy, conflictFields);

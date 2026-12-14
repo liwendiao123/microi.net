@@ -59,13 +59,13 @@ V8.OpenAppDialog({
 ---
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-menu-buttons-015 sha256=a796c29f763905954dbe712f80b5aa3921d57886142542749c1dda79ff6cdc4b -->
+<!-- microi-progressive:chunk id=v8-menu-buttons-015 sha256=67eebbec0618aecf0db3168b6298b4e2343f64aa2c932928dcbd262ce0bc6bf1 -->
 ## 11. ⚠️ `V8.CurrentUser` 拿不到的历史陷阱（必看）
 
 ### 现象
 `diy-form-full.vue`（弹窗 / 详情 / 全屏表单）的 `FormBtns` / `PageBtns` / `PageTabs` / `BatchSelectMoreBtns` / `ExportMoreBtns` 中：
 - 编写 `V8.CurrentUser._IsAdmin` 总是 `undefined`
-- `V8CodeShow` 里靠用户角色判断的隐藏逻辑全部失效
+- 历史按钮在显示条件中写了角色判断，迁移时须将授权移到角色管理
 - 但 `diy-table.vue` 的 `MoreBtns` 同样代码却**正常**
 
 ### 根因（2026-05 已修）
@@ -96,7 +96,7 @@ DiyCommon._V8BaseInstance = {
 3. 任何按钮组件（包括将来新增的 `PageBtns`、自定义 Tab 等）都**不需要**再单独 set `CurrentUser`，统一由 `_RefreshV8DynamicContext` 保证。
 
 ### AI 编写按钮时的检查清单
-- [ ] `V8CodeShow` 中读 `V8.CurrentUser.RoleName` / `V8.CurrentUser._IsAdmin` 之前，**不**做 `if (!V8.CurrentUser)` 容错回写——容错会反过来掩盖框架问题。
+- [ ] `V8CodeShow` 仅保留业务条件。角色、账号和管理员等级判断改为角色管理的菜单按钮授权，并验证无权用户直调业务接口被拒绝。
 - [ ] 不要在 `V8Code` 里 `Object.assign(V8, {...})`，避免再次覆盖动态字段。
 - [ ] 后端接口引擎/表单事件禁止用 `setTimeout` 把业务工作延伸到请求结束之后；可靠异步任务必须使用后台任务、MQ、定时任务或持久化 outbox，并具备幂等与失败恢复。
 - [ ] 前端按钮若确需 `setTimeout`，仅限当前页面生命周期内的短时 UI 延迟/防抖。必须保存定时器句柄，在弹窗关闭、组件卸载或租户切换时清理；回调执行前还要确认页面仍有效且 `OsClient` 未变化。前端定时器不能承担写库、同步、通知或其它可靠业务任务。

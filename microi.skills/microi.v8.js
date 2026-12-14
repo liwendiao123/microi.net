@@ -2321,6 +2321,73 @@ export function createMicroiV8(options = {}) {
 
   // 模块引擎和表单引擎沿用旧版命名，内部统一走 legacyPost。
   client.ModuleEngine = {
+    // 页面加载时一次性取得当前菜单的授权，不逐行请求。独立运行时使用可移植的模块 Key。
+    async Bind(moduleKey = '') {
+      const host = hasWindow() ? window.microApp?.getData?.()?.permissionContext : null;
+      const lookup = {
+        SysMenuId: String(host?.sysMenuId || ''),
+        ModuleEngineKey: String(moduleKey || host?.moduleEngineKey || '')
+      };
+      if (!lookup.SysMenuId && !lookup.ModuleEngineKey) throw new Error('请指定模块标识');
+      const load = async (buttonId = '') => {
+        const response = await apiEngineRun('platform-module-actions', {
+          ...lookup, Action: buttonId ? 'Require' : 'List', ButtonId: buttonId
+        });
+        const data = response?.Data;
+        if (response?.Code !== 1 || !data?.SysMenuId || !Array.isArray(data.Buttons)
+          || (lookup.SysMenuId && lookup.SysMenuId !== data.SysMenuId)) {
+          throw new Error(response?.Msg || '模块权限不可用');
+        }
+        return data;
+      };
+      const menu = await load();
+      lookup.SysMenuId = menu.SysMenuId;
+      const context = (row, selected) => Object.assign(Object.create(client), {
+        Form: row, TableRow: row, TableRowSelected: selected, SysMenuId: menu.SysMenuId,
+        ModuleEngineKey: menu.ModuleEngineKey, CurrentUser: getUser(), Result: undefined
+      });
+      // 显隐和可选执行代码均来自当前菜单。调用页面只传按钮标识、业务行和选中行。
+      const show = (button, row, selected) => {
+        if (!button || [false, 0, '0', 'false'].includes(button.IsVisible)) return false;
+        if (!button.V8CodeShow) return true;
+        try {
+          const V8 = context(row, selected);
+          const evaluate = new Function('V8', 'row', 'btn', button.V8CodeShow);
+          const value = evaluate(V8, row, button);
+          return !value?.then && value !== false && V8.Result !== false && (value === true || V8.Result === true);
+        } catch { return false; }
+      };
+      const buttons = new Map(menu.Buttons.map(item => [item.Id, item]));
+      return {
+        SysMenuId: menu.SysMenuId,
+        Buttons: menu.Buttons.map(({ Id, Name, Group, Icon }) => ({ Id, Name, Group, Icon })),
+        Can(id, row = {}, selected = []) {
+          return show(buttons.get(id), row, selected);
+        },
+        async RunButton(id, row = {}, selected = [], onAction) {
+          if (!buttons.has(id)) throw new Error('当前账号无此操作权限');
+          // 点击时重新授权，防止长期开启页面沿用已撤销权限。业务写入仍须服务端独立复核。
+          const current = await load(id);
+          const button = current.Buttons.find(item => item.Id === id);
+          if (!show(button, row, selected)) throw new Error('当前记录不允许此操作');
+          const V8 = context(row, selected);
+          if (!button.V8Code) {
+            if (typeof onAction !== 'function') throw new Error('请配置按钮代码或传入页面操作');
+            return onAction(V8);
+          }
+          const execute = new Function('V8', 'row', 'btn', 'return (async () => {\n' + button.V8Code + '\n})()');
+          return execute(V8, row, button);
+        },
+        GetTableData(query = {}) {
+          if (!menu.DiyTableId) throw new Error('请在模块设计中绑定数据表');
+          // 表和菜单均来自已授权的服务端绑定，不能被传入筛选对象替换。
+          return client.FormEngine.GetTableData({
+            ...query, FormEngineKey: menu.DiyTableId, _TableId: menu.DiyTableId,
+            _SysMenuId: menu.SysMenuId, ModuleEngineKey: menu.ModuleEngineKey
+          });
+        }
+      };
+    },
     Run(moduleKeyOrParam, dataOrCallback, callback) {
       const data = typeof moduleKeyOrParam === 'string'
         ? { ModuleEngineKey: moduleKeyOrParam, ...(dataOrCallback || {}) }

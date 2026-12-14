@@ -7,7 +7,7 @@
 统计都应来自真实字段或真实接口引擎；配置写 `diy_table`，禁止写入 `sys_menu`。即使用户
 没有逐项指定，也必须写入类型感知的合理默认值，不能交付空 Banner。
 
-<!-- microi-progressive:chunk id=microi-system-delivery-005 sha256=c85ae239b7d277bc100e083c31b0846b832f786b9734e9dbb21634c653c915be -->
+<!-- microi-progressive:chunk id=microi-system-delivery-005 sha256=861ac41d95e359c0d9aeb3e9d3dc80ccadd549316376bf64081214d9ca7a737a -->
 ## 完整系统开发默认交付清单（原推荐提示词 1–8）
 
 以下八项来自官网最后编号版推荐提示词，是完整系统新建/开发的默认交付要求。
@@ -232,6 +232,8 @@ Detail/Edit 自定义表单，不能用它关闭 List/Card 展示设计。
 - 需要二维码时优先用平台接口，例如 `/api/Os/CreateQRCodeImage` 或租户接口引擎生成 HDFS 图片。
 
 ### 5. V8 接口引擎与事件
+
+- 所有微服务列表与操作先完成模块绑定、角色管理授权和数据范围验收。先读 `v8-menu-buttons` 与 `microi-microservice`。显示条件只判断业务状态，禁止在显示或执行脚本中嵌入角色、账号或管理员等级。按真实账号验证授权、撤权与业务接口直调。
 
 - 接口引擎代码必须格式化、语义版本可追踪、可回读。
 - 保存后必须走 HTTP 稳定路径 `/apiengine/{ApiEngineKey}` 并通过 `osclient` Header 传租户做 smoke test；只用内部 run 通过不够。普通 POST/PUT/PATCH/DELETE 禁止追加 `--OsClient--...--`；只有调用方无法设置 Header/Query 的第三方回调才使用 `--OsClient--{OsClient}--`，可使用 Query 时固定为 `?OsClient=`。

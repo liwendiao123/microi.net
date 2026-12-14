@@ -378,22 +378,34 @@ function normalizeMenuJsonArray(fieldName, raw) {
         }
         const targetSysMenuId = getString(button, 'TargetSysMenuId', 'targetSysMenuId');
         const hasRelatedModule = fieldName === 'PageTabs' && !!targetSysMenuId;
-        if (!getString(button, 'V8Code', 'v8Code') && !getString(button, 'Url', 'url') && !(runBackground && apiEngineKey) && !hasRelatedModule) {
+        const nativeAction = fieldName !== 'PageTabs' && (button.ActionMode ?? button.actionMode) === 'Native';
+        if (nativeAction && !getString(button, 'Id', 'id'))
+            errors.push(`${fieldName}[${index}] 微服务原生操作必须提供稳定的按钮 Id`);
+        if (!nativeAction && !getString(button, 'V8Code', 'v8Code') && !getString(button, 'Url', 'url') && !(runBackground && apiEngineKey) && !hasRelatedModule) {
             errors.push(`${fieldName}[${index}] 必须配置 V8Code、Url、关联模块 TargetSysMenuId，或后台任务 ApiEngineKey`);
         }
         const id = getString(button, 'Id', 'id') || randomId();
         if (!getString(button, 'Id', 'id'))
             warnings.push(`${fieldName}[${index}] 未传 Id，已自动生成 ${id}`);
-        if (ids.has(id))
+        if (ids.has(id.toLowerCase()))
             errors.push(`${fieldName} 中存在重复 Id：${id}`);
-        ids.add(id);
+        ids.add(id.toLowerCase());
         const codeShow = getString(button, 'V8CodeShow', 'v8CodeShow');
+        const handler = getString(button, 'V8Code', 'v8Code');
+        // 显隐只判断业务状态。授权必须写在角色的菜单权限中，避免迁移后仍引用来源租户角色。
+        if (fieldName !== 'PageTabs' && /\b(?:RoleIds?|RoleNames?|RoleList|_RoleLimits|_IsAdmin|HasRole|IsInRole)\b|(?:currentUser|user)\s*(?:\??\.|\[\s*['"])\s*Level\b/i.test(codeShow)) {
+            errors.push(`${fieldName}[${index}].V8CodeShow 请只保留业务条件，按稳定按钮 Id 在角色管理中分配权限`);
+        }
+        if (fieldName !== 'PageTabs' && /\broleList\s*=\s*\[\s*['"]|(?:currentUser|user)\s*\??\.\s*(?:_IsAdmin|Level\s*(?:>=|>|===?)\s*9999|Role(?:Ids?|Names?)\s*\.\s*(?:includes|indexOf)\s*\(\s*['"])/i.test(handler)) {
+            errors.push(`${fieldName}[${index}].V8Code 禁止写死角色白名单或管理员等级，使用角色管理和服务端按钮授权`);
+        }
         if (codeShow && !codeShow.includes('V8.Result')) {
             warnings.push(`${fieldName}[${index}].V8CodeShow 建议显式赋值 V8.Result=true/false`);
         }
         return compactObject({
             ...button,
             Id: id,
+            ...(nativeAction ? { ActionMode: 'Native' } : {}),
             Sort: getNumber(button, 'Sort', 'sort') ?? index * 10,
             Name: name,
             Icon: getString(button, 'Icon', 'icon') || undefined,
@@ -401,7 +413,7 @@ function normalizeMenuJsonArray(fieldName, raw) {
             IsVisible: button.IsVisible ?? button.isVisible ?? true,
             ShowRow: fieldName === 'MoreBtns' ? (button.ShowRow ?? button.showRow ?? true) : (button.ShowRow ?? button.showRow),
             V8CodeShow: codeShow || undefined,
-            V8Code: getString(button, 'V8Code', 'v8Code') || undefined,
+            V8Code: handler || undefined,
             Url: getString(button, 'Url', 'url') || undefined,
             RunBackground: runBackground === undefined ? undefined : !!runBackground,
             BackgroundTask: button.BackgroundTask ?? button.backgroundTask ?? undefined,

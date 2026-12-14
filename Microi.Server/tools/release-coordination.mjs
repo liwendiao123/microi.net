@@ -14,6 +14,36 @@ const upstreamRepositories = {
 const gitOptions = { encoding: 'utf8', timeout: 5000, windowsHide: true };
 let immutableGitChecks;
 let releaseGitSnapshot;
+// 同轮发布的多个历史回执通常来自同一条提交链。只接受 git 实际返回的父子边，
+// 图不完整、浅克隆或检索失败时仍由逐项 merge-base 判断，不能从日期或列表顺序推断。
+function provenAncestor(directory, ancestor, descendant) {
+    const key = `parents:${directory}`;
+    if (!immutableGitChecks.has(key)) {
+        const graph = new Map();
+        const result = spawnSync('git', ['-C', directory, 'rev-list', '--parents', '--max-count=8192', '--all', descendant],
+            { ...gitOptions, maxBuffer: 4 * 1024 * 1024 });
+        if (result.status === 0) {
+            for (const line of result.stdout.trim().split(/\r?\n/)) {
+                const [id, ...parents] = line.split(' ');
+                graph.set(id, parents);
+            }
+        }
+        immutableGitChecks.set(key, graph);
+    }
+    const graph = immutableGitChecks.get(key);
+    if (!graph.has(ancestor) || !graph.has(descendant)) return false;
+    const visited = new Set();
+    const pending = [descendant];
+    while (pending.length) {
+        const id = pending.pop();
+        if (id === ancestor) return true;
+        if (visited.has(id)) continue;
+        visited.add(id);
+        for (const parent of graph.get(id) || []) pending.push(parent);
+    }
+    return false;
+}
+
 function runGit(directory, ...args) {
     // 同一轮只读核验中，同一原分支与工作树清单可能被几十份历史交付回执反复读取。
     // 先固定这些读数，返回成功前逐项重新执行并比较。不同包、标签和续发之间绝不复用。
@@ -33,6 +63,9 @@ function runGit(directory, ...args) {
         || args[0] === 'check-ref-format';
     const key = immutableGitChecks && immutable ? JSON.stringify([directory,...args]) : undefined;
     if (key && immutableGitChecks.has(key)) return immutableGitChecks.get(key);
+    if (key && args[0] === 'merge-base' && provenAncestor(directory, args[2], args[3])) {
+        return { status: 0, stdout: '' };
+    }
     const result = spawnSync('git', ['-C', directory, ...args], gitOptions);
     if (key && result.status === 0) immutableGitChecks.set(key,result);
     if (mutable && result.status === 0) snapshot.set(mutableKey, { directory, args, result });
@@ -45,9 +78,13 @@ const samePath = (left, right) => {
     return normalize(left) === normalize(right);
 };
 function releaseWorktrees(workspace) {
-    if (releaseLocks.releaseWorktrees) return releaseLocks.releaseWorktrees(workspace);
+    if (!releaseGitSnapshot && releaseLocks.releaseWorktrees) return releaseLocks.releaseWorktrees(workspace);
     // 原工作区可能尚未合入新版锁；收尾检查仍从 Git 的真实登记读取主工作树。
     const current = fs.realpathSync(workspace);
+    if (releaseGitSnapshot) {
+        const top = runGit(current, 'rev-parse', '--show-toplevel');
+        if (top.status !== 0 || !samePath(top.stdout.trim(), current)) return [current];
+    }
     const result = runGit(current, 'worktree', 'list', '--porcelain', '-z');
     if (result.status !== 0) throw new Error('无法核对任务所属的共享 Git 工作树。');
     const roots = result.stdout.split('\0').filter(value => value.startsWith('worktree ')).map(value => path.resolve(value.slice(9)));
@@ -111,6 +148,8 @@ function sourceGitBlob(root, relative, bytes, committedBlob) {
 }
 
 function committedRegularBlob(root, commit, relative) {
+    const verified = immutableGitChecks?.get(`blob:${root}\0${commit}\0${relative}`);
+    if (verified) return verified;
     const result = runGit(root, 'ls-tree', '-z', commit, '--', `:(literal)${relative}`);
     const entry = /^100(?:644|755) blob ([a-f0-9]{40})\t([^\0]+)\0$/.exec(result.stdout || '');
     if (result.status !== 0 || entry?.[2] !== relative) {
@@ -395,7 +434,11 @@ function verifyRecordedClosure(record, filename, completedSnapshot) {
             if (result.status !== 0) throw new Error(`无法读取已验收提交树：${group.deliveredHead}`);
             for (const row of result.stdout.split('\0')) {
                 const entry = /^100(?:644|755) blob ([a-f0-9]{40})\t([\s\S]+)$/.exec(row);
-                if (entry) group.blobs.set(entry[2], entry[1]);
+                if (entry) {
+                    group.blobs.set(entry[2], entry[1]);
+                    // 历史工作区保留证明与交付清单可能引用同一不可变树。仅复用上面已验证的普通文件。
+                    immutableGitChecks?.set(`blob:${group.root}\0${group.deliveredHead}\0${entry[2]}`, entry[1]);
+                }
             }
         }
     }

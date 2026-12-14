@@ -7,6 +7,12 @@ description: Microi 菜单按钮与 Tab V8 指南。用于配置 sys_menu MoreBt
 
 # v8-menu-buttons — 菜单按钮 / Tab / 批量操作 V8 写法
 
+## 角色授权与业务显隐
+
+用户指定“某角色可以操作”时，先回读目标菜单及 `MoreBtns`、`PageBtns`、`FormBtns`、`BatchSelectMoreBtns`、`ExportMoreBtns`，再按按钮原 `Id` 配置角色管理 → 菜单权限。授权同时勾选读取和对应操作，保留其他角色、既有按钮标识和权限。重名角色先核对身份。禁止将角色名称、角色 Id、人员账号、管理员等级判断或白名单写进 `V8CodeShow`、`V8Code` 或组件。`V8CodeShow` 只写业务判断，例如 `return V8.Form.State === 'Open'`。发现历史硬编码，先确认授权已落到角色管理，再移除角色判断，保留业务条件。
+
+微服务原生按钮用稳定 `Id`、`Name`、`ActionMode: 'Native'` 登记在所属菜单。每个菜单内 Id 唯一，避开 Read、Edit 等内置权限。业务写接口固定模块和动作，调用 `V8.ApiEngine.Run('platform-module-actions', { Action: 'Require', ModuleEngineKey: 'orders', ButtonId: 'order.finish' })`，仅 `Code === 1` 才继续，另查目标记录范围、业务状态与幂等。禁止让请求方选择授权模块和动作。用有权、无权、撤权用户及状态不符合的行验证原按钮和直接调用。
+
 用稳定按钮 Id 和角色管理分配菜单按钮权限。显隐脚本只写与行状态、表单模式及当前操作相关的业务条件。显示要求同时满足授予的按钮权限和业务条件，`return true` 不能代替角色授予。独立微服务中的按钮须接入自己使用的服务端权限与稳定操作 Id，不能依赖角色名或固定账号。
 
 系统帐号、角色、岗位的官方批量删除使用 `platform-directory-batch-delete`：固定 `Kind=User/Role/Job`，从 `V8.TableRowSelected` 收集 1–50 个 Id，确认后提交 `Ids` 并刷新列表；`DryRun=true` 仅校验。按钮显隐不能替代后端当前租户管理员校验。禁止批量删除当前帐号、admin 或平台管理员帐号/角色。帐号/角色复用原可信目录动作且逐项提交，必须展示 `DeletedCount/FailedCount/Results`；有失败不能提示整批成功，不得盲重试未知结果。不能让前端指定表名、SQL、身份或绕过权限。

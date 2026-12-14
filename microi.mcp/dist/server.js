@@ -74,7 +74,8 @@ const LEGACY_MICRO_SERVICE_SOURCE_MAX_BASE64_CHARACTERS = 4
     * Math.ceil(LEGACY_MICRO_SERVICE_SOURCE_MAX_BYTES / 3);
 const MICRO_SERVICE_SOURCE_EXCLUDED_DIRECTORIES = new Set([
     '.git', '.hg', '.svn', '.cache', '.codex-temp', '.next', '.nuxt', '.output', '.tmp', '.turbo', '.vite',
-    'coverage', 'dist', 'build', 'node_modules', SOURCE_EDIT_DIRECTORY,
+    'coverage', 'dist', 'build', 'node_modules', 'unpackage', '.pnpm-store', '.yarn-cache', '.parcel-cache',
+    '.nyc_output', 'playwright-report', 'test-results', '.vitepress-cache', '.angular', '.svelte-kit', SOURCE_EDIT_DIRECTORY,
 ]);
 const BACKEND_SOURCE_OUTPUT_DIRECTORIES = new Set(['.venv', '__pycache__', 'target', 'obj']);
 const MICRO_SERVICE_SOURCE_EXCLUDED_FILES = new Set([

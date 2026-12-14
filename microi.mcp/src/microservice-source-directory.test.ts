@@ -53,6 +53,20 @@ test('local source directory keeps one large source file intact and excludes gen
   });
 });
 
+test('nested framework caches, dependencies and browser recordings are not private source', async () => {
+  await withTemporaryProject(async directory => {
+    for (const folder of ['NODE_MODULES', 'test-results', '.pnpm-store', 'playwright-report', '.parcel-cache', 'unpackage']) {
+      const target = path.join(directory, 'web', folder);
+      fs.mkdirSync(target, { recursive: true });
+      fs.writeFileSync(path.join(target, 'generated.js'), 'generated');
+    }
+    fs.writeFileSync(path.join(directory, 'web', 'model.js'), 'export default 1');
+    const manifest = await buildLocalMicroServiceSourceManifest(directory);
+    assert.deepEqual(manifest.files.map(file => file.relativePath), ['web/model.js']);
+    assert.equal(manifest.skippedDirectories.length, 6);
+  });
+});
+
 test('descriptor SourceExcludes keeps runtime and installer trees out of private source sync', async () => {
   await withTemporaryProject(async directory => {
     fs.mkdirSync(path.join(directory, 'src'), { recursive: true });

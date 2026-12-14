@@ -489,6 +489,15 @@
       "Version": "v1.0.4",
       "Sha256": "554d06871bff9aa8fa515ce273ae3767eb4e1561253e9c82437624caf6b69d21",
       "Package": "app.microi.sys_user.json"
+    },
+    {
+      "Key": "platform-module-actions",
+      "Kind": "ApiEngine",
+      "SourceRole": "CanonicalReleaseSource",
+      "File": "platform-module-actions.js",
+      "Version": "v1.0.0",
+      "Sha256": "ac3783f2056c7e0a42936b704765e06713f2144ff505f3120c74e8f3292769a9",
+      "Package": "app.microi.module-engine.json"
     }
   ]
 }

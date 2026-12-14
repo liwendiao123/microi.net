@@ -342,6 +342,14 @@ Data、图、地址和密钥；旧已加载工具不保证自动热更新，须�
 
 ## 跨端 AI 助手与商城交付
 
+### 待回邮件、周期比较和语音
+
+输入“帮我看看今天有哪些邮件要回”，助手通过吾码邮箱的 `Overview` 和 `Messages` 读取本人已授权、已同步的收件及发件摘要。按主题中的时限、请求和标星排序。已读邮件仍可能需要处理，同主题的较晚发信标为可能已回。每个文件夹最多核对最近 500 封，超限时提示范围。邮件正文和附件不进入模型，邮件初筛结果只在当前会话展示。未绑定、无权限、同步异常与没有记录分别提示。
+
+在业务数据分析中可以问“上月订单数量环比”或“近7天订单金额按日趋势”。按同一授权域、模型和记录范围计算，日趋势最多 14 天。周期比较显示起止日期，当前自然周期可能尚未结束，基期为零时不计算变化率。
+
+点击“语音输入”或手机麦克风，授权后校对转写文字再发送。点击回复旁的“朗读”播放或停止。识别依赖浏览器语音服务和 HTTPS 或本机安全环境。系统设置 → 隐藏框架功能可分别收起 AI 数据分析、建模、图像、视频、音乐、引擎列表、商城、快捷问题、语音输入和朗读。界面显隐独立于后端授权。
+
 - PC 与移动端复用 `mci_ai_data_assistant`。`Bootstrap` 返回的 `Enabled`、`Models`、`AllowedDomains` 和 `Prompts` 是跨端共同事实源；快捷问题来自启用的 `mci_ai_data_domain.PromptExamples`，前端不能维护另一套固定文案。
 - 官方 AI助手应用归 `app.microi.ai-engine`，接口引擎保留 Managed `mci_ai_data_assistant`、Managed `platform-ai-account`、Managed `platform-ai-runtime` 和 CreateIfMissing `platform-ai-custom-hook` 四项，并声明 `V8.Method.ManageAiPlatform`、`V8.Method.RequireManagedProtocolContext` 与所需 `V8.AI` 能力。`RequiredPlatformCapabilities` 是发布与 CI 校验的包声明，不能声称安装器逐项探测运行能力。安装器 v3.1.1 或更新版本按 `ServerMinVersion` 读取真实 Core 版本并在写入前校验；AI 应用 v7.7.8 最低为平台 8.7.0。版本校验不能识别混装旧 AI 程序集，仍需部署匹配的 Core/AI/API，并实际调用管理动作和回读结构。
 - `ai_app_list`、`ai_app_detail`、`ai_app_get_file`、`ai_app_save_file`、`ai_app_create`、`ai_app_build`、`ai_app_preview`、`ai_app_download_source_zip`、`ai_app_download_build_zip`、`ai_app_moveobject_probe`、`ai_app_moveobject_exec_probe`、`ai_app_publish_store` 这 12 个 `ai_app_*` 归 `app.microi.store` 维护。AI助手包移除它们的资源选择和所有权声明，但不会删除目标租户既有运行时接口记录；既有记录继续由应用商城包升级。

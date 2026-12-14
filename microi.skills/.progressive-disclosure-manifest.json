@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-14T10:28:15.209Z",
+  "generatedAt": "2026-12-14T13:05:14.206Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -410,11 +410,11 @@
       ]
     },
     "microi-frontend-sdk": {
-      "originalSha256": "9a9c964521cec2dc588c7447a4dd4fd4399356a866dd7dea31d1b53a8aea13df",
-      "originalLines": 324,
-      "prefixSha256": "f64639b7e1c6cd7b2793d3506101cf1b91f77d306daabaae45599ecaefc551bb",
-      "prefixBytes": 936,
-      "entryLines": 219,
+      "originalSha256": "44defd27762e03a5ffb10348adc1b50cb5d832aa200ee4fbe4f5b47c46eb311d",
+      "originalLines": 326,
+      "prefixSha256": "7bb167039f603349ecd5d421d935dbf6f75b07f99abf37c10adf322d30aafa27",
+      "prefixBytes": 1265,
+      "entryLines": 221,
       "chunks": [
         {
           "id": "microi-frontend-sdk-000",
@@ -766,8 +766,8 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "8c12852b143b0042a7b02e9fe2afc2dc38515bcb48300b6c7c483ce43cf935aa",
-      "originalLines": 755,
+      "originalSha256": "7253b0db2119646756bdfcff3544466a048f1232c9547985a833dee979fe08cb",
+      "originalLines": 757,
       "prefixSha256": "d3ce6670723ab2f8385fbc72019a06d1bc97a7ea27a38b4090254c007be2eea9",
       "prefixBytes": 10655,
       "entryLines": 140,
@@ -816,8 +816,8 @@
           "id": "microi-system-delivery-005",
           "ordinal": 2,
           "destination": "microi-system-delivery/references/progressive-01-标准工作流.md",
-          "sha256": "c85ae239b7d277bc100e083c31b0846b832f786b9734e9dbb21634c653c915be",
-          "lines": 269,
+          "sha256": "861ac41d95e359c0d9aeb3e9d3dc80ccadd549316376bf64081214d9ca7a737a",
+          "lines": 271,
           "heading": "标准工作流"
         },
         {
@@ -2650,11 +2650,11 @@
       ]
     },
     "v8-menu-buttons": {
-      "originalSha256": "a367d2a6ae7329d64446f7bdf4e32f514bacd993e7bc432fc511ba2839a3f82a",
-      "originalLines": 694,
-      "prefixSha256": "bb03c273058fd9cbcadf0d80094d49f0fca92967f99562a2bc62e572bde9d0fe",
-      "prefixBytes": 1989,
-      "entryLines": 193,
+      "originalSha256": "75e06854ff95611c9bdb4e4cda6d41909f03cf13891cf7aa9da5f527cc8a5999",
+      "originalLines": 700,
+      "prefixSha256": "50af053933dfd1b3e84be80fdcf8ff6d4839db0942cbaa65f82b58a76f520504",
+      "prefixBytes": 3218,
+      "entryLines": 199,
       "chunks": [
         {
           "id": "v8-menu-buttons-000",
@@ -2780,7 +2780,7 @@
           "id": "v8-menu-buttons-015",
           "ordinal": 15,
           "destination": "v8-menu-buttons/references/progressive-03-10-反模式-避免.md",
-          "sha256": "a796c29f763905954dbe712f80b5aa3921d57886142542749c1dda79ff6cdc4b",
+          "sha256": "67eebbec0618aecf0db3168b6298b4e2343f64aa2c932928dcbd262ce0bc6bf1",
           "lines": 42,
           "heading": "11. ⚠️ `V8.CurrentUser` 拿不到的历史陷阱（必看）"
         }

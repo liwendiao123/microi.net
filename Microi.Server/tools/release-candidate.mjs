@@ -90,19 +90,30 @@ export async function snapshotCandidate(root=workspace,repos=repositories,option
   if(policy==='PlatformRelease'&&independentProduct(repository))continue;
   const cwd=path.resolve(root,repository);
   const names=execFileSync('git',['ls-files','--cached','--others','--exclude-standard','-z'],{cwd,encoding:'utf8',maxBuffer:32*1024*1024}).split('\0').filter(Boolean);
-  for(const name of [...new Set(names)].sort()){
+  const inputs = [...new Set(names)].sort().map(name => {
    const key=path.posix.join(repository.replaceAll('\\','/'),name.replaceAll('\\','/'));
-   if(policy==='PlatformRelease'&&independentProduct(key))continue;
+   if(policy==='PlatformRelease'&&independentProduct(key))return null;
    const buildRecipe=/\/bin\/Release\/(?:Dockerfile|default\.conf)$/.test(key);
-   if((generated.test(key)&&!buildRecipe)||independentMobileSource(key)||independentDesktopSource(key)||documentationOnly(key,includeDocumentation))continue;
-   try{
-    const sourcePath=path.resolve(cwd,name),stat=await lstat(sourcePath);
-    // Git 会把目录联接作为未跟踪输入列出；先验证路径类型，避免读目录抢先抛错而跳过私有契约边界。
-    if(stat.isSymbolicLink())throw Error(`Candidate source uses a symbolic link: ${key}`);
-    if(!stat.isFile())throw Error(`Candidate source must be a regular file: ${key}`);
-    files[key]=createHash('sha256').update(candidateBytes(key,await readFile(sourcePath))).digest('hex');
+   if((generated.test(key)&&!buildRecipe)||independentMobileSource(key)||independentDesktopSource(key)||documentationOnly(key,includeDocumentation))return null;
+   return {key, sourcePath:path.resolve(cwd,name)};
+  }).filter(Boolean);
+  // 有界并发读取小文件；按 Git 的稳定路径顺序落入指纹，保留逐个文件的类型与内容检查。
+  for (let start = 0; start < inputs.length; start += 8) {
+   const batch = inputs.slice(start, start + 8);
+   const hashes = await Promise.all(batch.map(async ({ key, sourcePath }) => {
+    try {
+     const stat = await lstat(sourcePath);
+     if(stat.isSymbolicLink())throw Error(`Candidate source uses a symbolic link: ${key}`);
+     if(!stat.isFile())throw Error(`Candidate source must be a regular file: ${key}`);
+     return createHash('sha256').update(candidateBytes(key,await readFile(sourcePath))).digest('hex');
+    } catch (error) {
+     if (error.code === 'ENOENT') return null;
+     throw error;
+    }
+   }));
+   for (const [index, entry] of batch.entries()) {
+    files[entry.key] = hashes[index];
    }
-   catch(error){if(error.code==='ENOENT')files[key]=null;else throw error;}
   }
  }
  // 绑定所选范围的完整测试输入；常规平台不引入未执行的 XJY 客户专项，Full 保留原要求。

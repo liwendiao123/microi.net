@@ -1,5 +1,6 @@
 // Pinia Store - Permission
 import { defineStore } from "pinia";
+import { useDiyStore } from "./diy";
 import { asyncRoutes, constantRoutes } from "@/router";
 import { portalNavigationRows, getPortalFrame } from "@/utils/saas-portal-frame.js";
 import { saasPortalRequest } from "@/utils/saas-portal-api.js";
@@ -622,6 +623,12 @@ export const usePermissionStore = defineStore("permission", {
 
         async refreshPortalRoutes(isCurrent = () => true) {
             if (getPortalFrame() || !DiyCommon.getToken()) return;
+            // SaaS 挂载目录仅接受主租户 PC 会话。移动登录后不要发起必然失败的桌面目录请求。
+            if (useDiyStore().IsPhoneView) {
+                this.portalRoutes = [];
+                this.routes = constantRoutes.concat(this.addRoutes);
+                return;
+            }
             const source = this.addRoutes;
             const request = new AbortController();
             const timeout = setTimeout(() => request.abort(), 5000);

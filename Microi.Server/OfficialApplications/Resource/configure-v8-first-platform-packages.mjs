@@ -862,7 +862,7 @@ export function configureAiDataAssistant(packageModel) {
   if (!engine) throw new Error('app.microi.ai-engine.json 缺少 mci_ai_data_assistant。');
   if (packageModel.PackageInfo?.Version === 'v9.1.0' && engine.Version === 'v1.1.9') return;
   engine.ApiV8Code = normalizeSource(fs.readFileSync(path.join(root, 'mci-ai-data-assistant.js'), 'utf8'));
-  engine.Version = 'v1.2.5';
+  engine.Version = 'v1.2.6';
   // OnlyGet 角色也可调用此受管接口；业务读权限仍由引擎按域与模型校验。
   engine.ApiRole = JSON.stringify(['$authenticated']);
   engine.AllowAnonymous = 0;
@@ -880,6 +880,7 @@ export function configureAiDataAssistant(packageModel) {
   );
   packageModel.ResourcePolicies ||= { SchemaVersion: 1, ApiEngines: {} };
   packageModel.ResourcePolicies.ApiEngines ||= {};
+  engine.ChangeHistory = prependOnce(engine.ChangeHistory, '2026-12-14 v1.2.6 通过本人获授权的邮箱和已发送记录汇总待回复线索。业务分析支持周期比较、变化率和最多十四天的按日趋势，逐期应用相同的数据权限。');
   packageModel.ResourcePolicies.ApiEngines.mci_ai_data_assistant = {
     Ownership: 'Platform',
     UpgradePolicy: 'Managed',

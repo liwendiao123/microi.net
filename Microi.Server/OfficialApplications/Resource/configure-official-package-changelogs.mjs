@@ -42,30 +42,30 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.module-engine.json": Object.freeze({
-  "version": "v8.4.15",
-  "serverMinVersion": "9.0.5",
-  "title": "手机列表编辑与删除按钮位置",
+  "version": "v8.4.16",
+  "serverMinVersion": "9.6.1",
+  "title": "微服务菜单的按钮与数据权限",
   "changeType": "Feature",
-  "content": "模块设计的按钮页签新增移动列表编辑、删除位置。可分别选择外部或更多，存量菜单默认更多。配合新版后台前端使用。",
-  "releaseTime": mobileRowButtonsReleaseTime
+  "content": "微服务菜单可选业务表，切换页面保留绑定。角色管理按稳定操作标识授权，模块设计可设置业务显隐和点击代码，支持页面原生操作。请先将 API 升级至 9.6.1。",
+  "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.5.9",
+  "version": "v9.6.0",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "升级工作首页时保留租户新增的导航和组件",
+  "title": "修复导入随包记录时的自动编号冲突",
   "changeType": "Fix",
-  "content": "先更新应用商城，再安装或重装 SaaS 引擎。官方工作首页按容器和组件编号同步，保留租户独有的区块、组件、页面编号及相对位置。",
-  "releaseTime": "2026-12-14 18:05:14"
+  "content": "导入随包数据时区分临时生成的编号和包内原号，保留原号并在安装事务内回读。真实唯一键冲突会终止安装。",
+  "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v9.5.10",
+  "version": "v9.5.11",
   "serverMinVersion": "9.5.6",
   "clientMinVersion": "9.5.6",
-  "title": "企业统一管理组织同步与批量授权",
-  "changeType": "Fix",
-  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
-  "releaseTime": "2026-12-14 02:33:40"
+  "title": "同步 AI 助手功能显示选项",
+  "changeType": "Feature",
+  "content": "新租户和存量租户可在隐藏框架功能中分别控制 AI 助手入口，保留原有选择。",
+  "releaseTime": "2026-12-14 20:43:28"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -84,13 +84,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.23",
+  "version": "v8.6.24",
   "serverMinVersion": "9.1.12",
   "clientMinVersion": "9.1.12",
-  "title": "钉钉与飞书授权登录",
+  "title": "支持按功能精简 AI 助手",
   "changeType": "Feature",
-  "content": "增加应用标识、登录开关和入口显隐设置。配套新版前后端后，由用户先绑定本人账号，再通过钉钉或飞书登录。",
-  "releaseTime": "2026-12-07 14:02:10"
+  "content": "隐藏框架功能增加 AI 数据分析、建模、图像、视频、音乐、引擎列表、应用商城、快捷问题、语音输入和朗读选项。",
+  "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.20",
@@ -102,12 +102,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.3",
+  "version": "v9.1.4",
   "serverMinVersion": "9.2.2",
-  "title": "本机媒体任务超时保护",
-  "changeType": "Fix",
-  "content": "为图片和视频分别增加可配置的等待与执行时限。超时仅取消已核验的原单，继续保留未确认回执及先完成的成果。",
-  "releaseTime": "2026-11-23 12:55:00"
+  "title": "邮箱待回复筛选和业务数据分析",
+  "changeType": "Feature",
+  "content": "通过本人获授权的邮箱和已发送记录汇总待回复线索。业务分析支持周期比较、变化率和最多十四天的按日趋势，逐期应用相同的数据权限。",
+  "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.23",

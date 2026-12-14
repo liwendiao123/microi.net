@@ -11,6 +11,17 @@ const portableModule = {
   microServiceRoutePath: '/overview',
 };
 
+test('微服务原生按钮需要稳定标识，禁止把角色授权写进显示条件', () => {
+  const normalize = (button: Record<string, unknown>) => normalizeAllMenuJson({ MoreBtns: [button] });
+  const action = { Name: '完成', Id: 'order.finish', ActionMode: 'Native', V8CodeShow: 'return V8.Form.State === 1' };
+  assert.equal(normalize(action).errors.length, 0);
+  assert.ok(normalize({ ...action, Id: '' }).errors.length);
+  assert.ok(normalize({ ...action, V8Code: "var roleList = ['role-a'];" }).errors.length);
+  for (const code of ['return user.Level >= 9999', 'return V8.CurrentUser.RoleIds.includes("a")', 'var roleList = ["a"]']) {
+    assert.ok(normalize({ ...action, V8CodeShow: code }).errors.some(message => message.includes('角色管理')));
+  }
+});
+
 test('module history tab titles normalize aliases, clear defaults and reject invalid input', () => {
   const normalized=normalizeAllMenuJson({dataLogTitle:' 审计 ',DataCommentTitle:'讨论',dataVersionTitle:null});
   assert.deepEqual(normalized.errors,[]);
