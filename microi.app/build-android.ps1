@@ -37,10 +37,27 @@ function Get-AndroidPackageInfo([string]$File) {
     $badging = & $Aapt2 dump badging $File
     if ($LASTEXITCODE -or $badging[0] -notmatch "^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'") { throw '读取 Android 清单失败' }
     $meta = @{Package=$Matches[1]; Code=[int]$Matches[2]; Version=$Matches[3]}
+    $meta.Icons = @{}
+    foreach ($row in $badging) {
+        if ($row -match "^application-icon-(240|320|480|640):'([^']+)'") {
+            $meta.Icons[$Matches[1]] = $Matches[2]
+        }
+    }
     $verify = & "$jdk/java.exe" -jar $signer verify --print-certs $File
-    if ($LASTEXITCODE -or ($verify -join "`n") -notmatch 'certificate SHA-256 digest: ([a-fA-F0-9]{64})') { throw 'APK 签名校验失败' }
-    $meta.Certificate = $Matches[1]
+    $signatures = [regex]::Matches(($verify -join "`n"), 'certificate SHA-256 digest: ([a-fA-F0-9]{64})')
+    if ($LASTEXITCODE -or $signatures.Count -ne 1) { throw '请核对 APK 签名和签名证书数量' }
+    $meta.Certificate = $signatures[0].Groups[1].Value
     return $meta
+}
+function Assert-HBuilderResult([string[]]$Lines, [int]$ExitCode) {
+    # 先剥离时分秒，避免把时间当作错误码，或把 dcloud_error.html 等正常资源名当作失败。
+    $messages = $Lines -replace '^\s*(?:\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\s+)?', ''
+    if ($messages -match 'user not login|登录过期|未登录') { throw '请在 HBuilderX 登录原 DCloud 账号，然后重试打包' }
+    if ($ExitCode -ne 0 -or $messages -match '^(?:制作结果|打包结果)\s*[:：]\s*(?:失败|fail|error)' -or
+        $messages -match '^(?:失败|打包失败|error\b|fail(?:ed|ure)?\b|\[error\])' -or
+        $messages -match '^[1-9]\d*:(?!\d\d:).*(?:失败|\berror\b|\bfail(?:ed|ure)?\b)') {
+        throw 'HBuilderX 命令失败'
+    }
 }
 function Invoke-HBuilderAction {
     # 云打包可能返回临时下载地址，终端只展示状态。
@@ -49,15 +66,36 @@ function Invoke-HBuilderAction {
         if ($line -notmatch '(?i)password|certPass|token|@') { Write-Host ($line -replace 'https?://\S+','[下载地址]') }
         $line
     }
-    if ($lines -match 'user not login|登录过期|未登录') { throw '请在 HBuilderX 登录原 DCloud 账号，然后重试打包' }
-    if ($LASTEXITCODE -or ($lines -match '^\s*[1-9]\d*:\w+.*(失败|error|fail)')) { throw 'HBuilderX 命令失败' }
+    Assert-HBuilderResult $lines $LASTEXITCODE
     return $lines
+}
+function Test-AndroidIcon($Entry, [string]$ExpectedPath) {
+    if (!$Entry) { return $false }
+    # aapt2 会重新压缩 PNG，核对解码后的图标，避免把旧 Logo 的同版包复用给客户。
+    $stream = $Entry.Open()
+    $expected = $null
+    $actual = $null
+    try {
+        $expected = [Drawing.Bitmap]::new($ExpectedPath)
+        $actual = [Drawing.Bitmap]::new($stream)
+        if ($actual.Width -ne $expected.Width -or $actual.Height -ne $expected.Height) { return $false }
+        for ($y = 0; $y -lt $actual.Height; $y++) {
+            for ($x = 0; $x -lt $actual.Width; $x++) {
+                if ($actual.GetPixel($x, $y).ToArgb() -ne $expected.GetPixel($x, $y).ToArgb()) { return $false }
+            }
+        }
+        return $true
+    } finally {
+        if ($actual) { $actual.Dispose() }
+        if ($expected) { $expected.Dispose() }
+        $stream.Dispose()
+    }
 }
 $old = Get-AndroidPackageInfo $PreviousApk
 if ($PackageName -cne $old.Package -or $VersionCode -le $old.Code) { throw '包名与原包不同或版本码没有递增' }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $output = Join-Path $OutputDirectory "$AppName.$Version.apk"
-if (!$PrepareOnly -and (Test-Path -LiteralPath $output)) { throw "目标已存在，需指定新版本 $output" }
+$existing = Test-Path -LiteralPath $output -PathType Leaf
 $androidJar = Join-Path $PSScriptRoot 'unpackage/cache/android-4.1.1.4.jar'
 if (!(Test-Path -LiteralPath $androidJar)) {
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($androidJar)) | Out-Null
@@ -119,16 +157,19 @@ try {
         return
     }
 
-    # 独占目录只放运行资源，排除历史 APK、签名文件及测试夹具。
-    $null = Invoke-HBuilderAction project open --path $stage
-    $imported = $true
-    $log = Invoke-HBuilderAction pack --project $stage --platform android --android.packagename $PackageName `
-        --android.androidpacktype 3 --safemode true --iscustom false --splashads false --rpads false --unimpads false
-    $apk = Get-ChildItem -LiteralPath "$stage/unpackage/release" -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue |
-        Select-Object -First 1 -ExpandProperty FullName
-    if (!$apk -and ($log -join "`n") -match '(https://[\w.-]+\.dcloud\.(?:net\.cn|io)/[^\s]+?\.apk(?:\?[^\s]*)?)') {
-        $apk = Join-Path $work 'release.apk'
-        Invoke-WebRequest -Uri $Matches[1] -OutFile $apk -TimeoutSec 180
+    # 同版重复执行先按本次源码核对现有成品。只有新版本才提交云任务。
+    $apk = $output
+    if (!$existing) {
+        $null = Invoke-HBuilderAction project open --path $stage
+        $imported = $true
+        $log = Invoke-HBuilderAction pack --project $stage --platform android --android.packagename $PackageName `
+            --android.androidpacktype 3 --safemode true --iscustom false --splashads false --rpads false --unimpads false
+        $apk = Get-ChildItem -LiteralPath "$stage/unpackage/release" -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+        if (!$apk -and ($log -join "`n") -match '(https://[\w.-]+\.dcloud\.(?:net\.cn|io)/[^\s]+?\.apk(?:\?[^\s]*)?)') {
+            $apk = Join-Path $work 'release.apk'
+            Invoke-WebRequest -Uri $Matches[1] -OutFile $apk -TimeoutSec 180
+        }
     }
     if (!$apk) { throw 'HBuilderX 未返回可校验的 APK' }
     $built = Get-AndroidPackageInfo $apk
@@ -137,6 +178,21 @@ try {
     }
     $zip = [IO.Compression.ZipFile]::OpenRead($apk)
     try {
+        $runtime = $zip.GetEntry("assets/apps/$($manifest.id)/www/manifest.json")
+        if (!$runtime) { throw 'APK 缺少运行清单' }
+        $reader = [IO.StreamReader]::new($runtime.Open())
+        try { $config = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        if ($config.id -cne $manifest.id -or $config.name -cne $AppName -or $config.launch_path -cne $manifest.launch_path -or
+            $config.version.code -ne $VersionCode -or $config.version.name -cne $Version -or
+            (Compare-Object $manifest.permissions.PSObject.Properties.Name $config.permissions.PSObject.Properties.Name)) {
+            throw 'APK 的应用标识、版本、入口或模块清单与工程不一致'
+        }
+        foreach ($density in @('240','320','480','640')) {
+            $size = [int]$density * 48 / 160
+            if (!(Test-AndroidIcon $zip.GetEntry($built.Icons[$density]) "$icons/${size}x${size}.png")) {
+                throw "APK 的 ${size}px 图标与本次 Logo 不一致"
+            }
+        }
         foreach ($file in @('index.html','printer-bridge.js','printer.dex')) {
             $entry = $zip.GetEntry("assets/apps/$($manifest.id)/www/$file")
             if (!$entry) { throw "缺少 $file" }
@@ -147,7 +203,8 @@ try {
         }
     } finally { $zip.Dispose() }
     [IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
-    [IO.File]::Copy($apk,$output,$false)
+    if (!$existing) { [IO.File]::Copy($apk,$output,$false) }
+    else { Write-Host '同版 APK 已核验，复用已有签名安装包' }
     Get-FileHash -LiteralPath $output
 } finally {
     if ($imported) {
