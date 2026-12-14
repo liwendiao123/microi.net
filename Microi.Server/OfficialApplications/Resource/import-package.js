@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: import-microi-store-package
- * Version: v3.2.3
+ * Version: v3.2.4
  * Function:
  * - 导入应用安装包，按可信资源策略管理官方能力；管理员角色从当前租户数据库账号与角色关系动态识别，歧义时失败关闭。
  * - 组合包运行应用严格应用源IsPublic/IsApprove；旧包新建默认私有、旧目标保持公开范围、未审批源保持0；非法声明在包资源写入前失败，保留拥有者、源码授权和工作流严格门禁。
@@ -11181,6 +11181,82 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
         }
         return { Exists: false, Match: '', Result: existingByConflict };
     };
+    // 只合并 SaaS 官方工作首页。不能对任意业务 JSON 做数组下标合并，尤其不能把旧脚本拼回官方组件。
+    var mergePlatformHome = function (target, local, original) {
+        var parseHome = function (value) {
+            var page = typeof value == 'string' ? JSON.parse(value) : value;
+            if (!page || !Array.isArray(page.wrapperList)) throw new Error('首页容器列表无效，已停止覆盖');
+            return page;
+        };
+        var incoming = parseHome(target.JsonObj);
+        var previous = parseHome(local.JsonObj);
+        // 保留历史发布过的编号，避免可选公告已因目标菜单缺失而移除，又被误作租户扩展放回。
+        var managedWrappers = {93001:true, 93002:true, 93003:true, 93004:true, 93005:true};
+        var managedWidgets = {94001:true, 94002:true, 94003:true, 94004:true, 94005:true};
+        var keyOf = function (node, option) {
+            var number = node && node[option] && node[option].number;
+            if (typeof number != 'number' && typeof number != 'string') throw new Error('首页组件缺少稳定编号');
+            var key = String(number).trim();
+            if (!/^[A-Za-z0-9_-]{1,128}$/.test(key)) throw new Error('首页组件编号无效');
+            return key;
+        };
+        var indexNodes = function (nodes, option) {
+            var index = Object.create(null);
+            if (!Array.isArray(nodes)) throw new Error('首页组件列表无效');
+            for (var i = 0; i < nodes.length; i++) {
+                var key = keyOf(nodes[i], option);
+                if (index[key]) throw new Error('首页组件编号重复：' + key);
+                index[key] = nodes[i];
+            }
+            return index;
+        };
+        var declared = parseHome(original.JsonObj);
+        for (var w = 0; w < declared.wrapperList.length; w++) {
+            var wrapper = declared.wrapperList[w];
+            managedWrappers[keyOf(wrapper, 'wrapperOption')] = true;
+            var widgets = wrapper.widgetList || [];
+            for (var k = 0; k < widgets.length; k++) managedWidgets[keyOf(widgets[k], 'widgetOption')] = true;
+        }
+        // 以紧随其后的官方节点作位置锚点。官方节点可重排，客户前插、居中和尾部新增均保持相对次序。
+        var mergeNodes = function (oldList, newList, option, managed) {
+            var oldIndex = indexNodes(oldList, option);
+            var newIndex = indexNodes(newList, option);
+            var before = Object.create(null), pending = [], merged = [];
+            for (var i = 0; i < oldList.length; i++) {
+                var key = keyOf(oldList[i], option);
+                if (newIndex[key]) {
+                    before[key] = pending;
+                    pending = [];
+                } else if (!Object.prototype.hasOwnProperty.call(managed, key)) {
+                    pending.push(oldList[i]);
+                }
+            }
+            for (var j = 0; j < newList.length; j++) {
+                var next = newList[j];
+                var nextKey = keyOf(next, option);
+                var existing = oldIndex[nextKey];
+                if (option == 'wrapperOption' && existing) {
+                    next.widgetList = mergeNodes(existing.widgetList || [], next.widgetList || [], 'widgetOption', managedWidgets);
+                }
+                var additions = before[nextKey] || [];
+                for (var a = 0; a < additions.length; a++) merged.push(additions[a]);
+                merged.push(next);
+            }
+            return merged.concat(pending);
+        };
+        incoming.wrapperList = mergeNodes(previous.wrapperList, incoming.wrapperList, 'wrapperOption', managedWrappers);
+        var retainOptions = function (from, to) {
+            if (!from || !to) return;
+            for (var key in from) {
+                if (Object.prototype.hasOwnProperty.call(from, key) && !(key in to)) to[key] = from[key];
+            }
+        };
+        retainOptions(previous.formConfig, incoming.formConfig);
+        retainOptions(previous, incoming);
+        target.JsonObj = JSON.stringify(incoming);
+        // 旧租户可能已有不同的自动编号，现有导航和嵌入页面仍按此编号引用。
+        if (local.Number) target.Number = local.Number;
+    };
     var protectedDataRowFields = {
         osclient: true,
         createtime: true,
@@ -11362,6 +11438,12 @@ function planAtomicPasswordStateColumns(tableName, columns, targetColumns, quote
 
             var writeDataResult;
             if (existingData.Exists) {
+                if (lowerDataTableName == 'mic_page'
+                    && String(Package.PackageInfo && Package.PackageInfo.AppId || '').toLowerCase() == 'app.microi.saas-engine'
+                    && targetRow.Id.toLowerCase() == 'd50ea9ce-c4d1-445f-b1f6-1e456bd4cd90'
+                    && existingData.Result.Data.JsonObj) {
+                    mergePlatformHome(targetRow, existingData.Result.Data, sourceRows[dataRowIndex]);
+                }
                 writeDataResult = V8.FormEngine.UptFormData(dataTableName, targetRow, V8.DbTrans);
                 if (writeDataResult && writeDataResult.Code == 1) stats.DataUpdated++;
             } else {

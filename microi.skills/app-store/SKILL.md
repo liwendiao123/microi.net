@@ -328,6 +328,8 @@ HTTP 使用既有严格 SSRF 原子禁用自动重定向，只接受 200；
 
 ## 安装流程
 
+涉及官方工作首页定制时，先导出 `mic_page`，核对目标导入器 `import-microi-store-package` 至少为 v3.2.4（应用商城 v9.5.9），再更新 SaaS 引擎。官方首页按固定 Id 匹配并保留当地页面编号。同编号容器和组件以包为准，租户新增区块用独立的 `wrapperOption.number` 和 `widgetOption.number`。检查升级前后自定义区块数量、顺序、正文摘要与重复安装结果，不能仅核对官方包已发布。
+
 旧 MySQL 平台表的物理行格式与重复覆盖安装约束见 [平台表行格式](references/platform-row-format.md)。
 
 1. 校验签名/哈希、包版本、平台兼容性、依赖和磁盘/配额。

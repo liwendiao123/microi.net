@@ -1,6 +1,11 @@
 <template>
     <div class="form-right-panel" :class="{ 'is-mobile-drawer': isMobileDrawer }"
         :aria-busy="recordPending ? 'true' : undefined" :inert="recordPending">
+        <button v-if="innerActiveTab && innerActiveTab !== 'WorkFlow'" class="panel-refresh" type="button"
+            :disabled="recordPending || activeLoading" :aria-label="$t ? $t('Msg.Refresh') : '刷新'"
+            :title="$t ? $t('Msg.Refresh') : '刷新'" @click="RefreshCurrentTab">
+            <el-icon :class="{ 'is-loading': activeLoading }"><Refresh /></el-icon>
+        </button>
         <el-tabs v-model="innerActiveTab" class="form-right-tabs mci-tabs mci-tabs--right-panel"
             :stretch="availableTabs.length > 1" @update:model-value="OnTabChange">
             <el-tab-pane v-if="openDiyFormWorkFlow" name="WorkFlow">
@@ -33,24 +38,7 @@
                         <span class="mci-tab-badge">{{ GetRelatedCount('DataLog') }}</span>
                     </span>
                 </template>
-                <div class="panel-card">
-                    <div class="panel-toolbar">
-                        <div class="panel-toolbar-title">
-                            <el-icon><Document /></el-icon>
-                            <span>{{ GetRelatedTitle('DataLog') }}</span>
-                        </div>
-                        <el-tooltip :content="$t ? $t('Msg.Refresh') || '刷新' : '刷新'" placement="top">
-                            <el-button
-                                circle
-                                size="small"
-                                :aria-label="$t ? $t('Msg.Refresh') : '刷新'"
-                                :loading="dataLogListLoading"
-                                @click="OnRefreshDataLog"
-                            >
-                                <el-icon v-if="!dataLogListLoading"><Refresh /></el-icon>
-                            </el-button>
-                        </el-tooltip>
-                    </div>
+                <div class="panel-card related-panel" :aria-label="GetRelatedTitle('DataLog')">
                     <div class="datalog-timeline" v-mci-loading:list="dataLogListLoading">
                         <el-timeline v-if="dataLogList && dataLogList.length > 0">
                             <el-timeline-item
@@ -58,15 +46,23 @@
                                 :key="item.Id"
                                 type="primary"
                                 size="large"
-                                :timestamp="item.CreateTime"
                             >
                                 <template #dot>
-                                    <el-avatar :size="28" :src="item.Avatar"></el-avatar>
+                                    <el-avatar v-if="item.Avatar && !String(item.Avatar).includes('icon/personal.png')" :size="24" :src="item.Avatar">
+                                        <el-icon><Document /></el-icon>
+                                    </el-avatar>
+                                    <el-icon v-else class="log-marker"><Document /></el-icon>
                                 </template>
-                                <div class="log-card">
-                                    <div class="log-title">{{ item.Title || GetVersionActionText(item.Type) }}</div>
+                                <div class="log-card" :data-log-id="item.Id">
+                                    <div class="log-title">
+                                        <span>{{ item.Title || GetVersionActionText(item.Type) }}</span>
+                                        <time>{{ item.CreateTime }}</time>
+                                    </div>
                                     <div v-if="item.HistoryContentMode === 'MetadataOnly'" class="history-availability-note">仅显示操作记录，历史字段原文未开放。</div>
-                                    <el-button v-if="item.HistoryContentMode === 'OnDemand'" size="small" text type="primary" :loading="item.ContentLoading" @click="$emit('read-data-log', item)">查看变更</el-button>
+                                    <template v-if="item.HistoryContentMode === 'OnDemand'">
+                                        <button v-if="item.ContentError" type="button" class="log-retry" :disabled="loadingLogs >= 2" @click="$emit('read-data-log', item)">读取失败，重试</button>
+                                        <div v-else class="log-placeholder" aria-label="正在读取变更" aria-busy="true"></div>
+                                    </template>
                                     <div v-if="item.HistoryContentMode === 'Authorized' && (!item.Content || item.Content.length === 0)" class="history-availability-note">此记录没有当前权限可读的字段变更。</div>
                                     <div
                                         v-for="log in item.Content"
@@ -88,11 +84,11 @@
                                             </el-button>
                                         </template>
                                         <template v-else>
-                                            <span class="log-field">{{ log.Label }}</span>
+                                            <span class="log-field" :title="log.Label || log.Name">{{ log.Label || log.Name }}</span>
                                             <span class="log-arrow">
-                                                <span class="log-old">{{ GetDisplayValue(log.OVal) }}</span>
+                                                <span class="log-old" :title="GetDisplayValue(log.OVal)">{{ GetDisplayValue(log.OVal) }}</span>
                                                 <el-icon><ArrowRight /></el-icon>
-                                                <span class="log-new">{{ GetDisplayValue(log.NVal) }}</span>
+                                                <span class="log-new" :title="GetDisplayValue(log.NVal)">{{ GetDisplayValue(log.NVal) }}</span>
                                             </span>
                                         </template>
                                     </div>
@@ -117,23 +113,7 @@
                         <span class="mci-tab-badge">{{ GetRelatedCount('DataComment') }}</span>
                     </span>
                 </template>
-                <div class="panel-card">
-                    <div class="panel-toolbar">
-                        <div class="panel-toolbar-title">
-                            <el-icon><ChatDotRound /></el-icon>
-                            <span>{{ GetRelatedTitle('DataComment') }}</span>
-                        </div>
-                        <el-tooltip :content="$t ? $t('Msg.Refresh') || '刷新' : '刷新'" placement="top">
-                            <el-button
-                                circle
-                                size="small"
-                                :loading="dataCommentListLoading"
-                                @click="OnRefreshDataComment"
-                            >
-                                <el-icon v-if="!dataCommentListLoading"><Refresh /></el-icon>
-                            </el-button>
-                        </el-tooltip>
-                    </div>
+                <div class="panel-card related-panel" :aria-label="GetRelatedTitle('DataComment')">
                     <el-alert v-if="CommentUnavailableMessage" :title="CommentUnavailableMessage" type="info" :closable="false" show-icon />
                     <div v-if="!CommentUnavailableMessage" class="comment-input-wrapper">
                         <div v-if="replyComment" class="comment-reply-target">
@@ -158,7 +138,7 @@
                         </div>
                         <el-input
                             type="textarea"
-                            :rows="3"
+                            :autosize="{ minRows: 2, maxRows: 6 }"
                             :placeholder="replyComment ? ($t ? $t('Msg.EnterReplyContent') : '请输入回复内容') : ($t ? $t('Msg.EnterCommentContent') : '请输入评论内容')"
                             :model-value="commentContent"
                             @update:model-value="$emit('update:commentContent', $event)"
@@ -184,13 +164,15 @@
                                 :key="item.Id"
                                 type="primary"
                                 size="large"
-                                :timestamp="item.CreateTime"
                             >
                                 <template #dot>
-                                    <el-avatar :size="28" :src="item.Avatar"></el-avatar>
+                                    <el-avatar :size="24" :src="item.Avatar"><el-icon><User /></el-icon></el-avatar>
                                 </template>
                                 <div class="log-card">
-                                    <div class="log-title">{{ GetCommentAuthor(item) }}</div>
+                                    <div class="log-title">
+                                        <span>{{ GetCommentAuthor(item) }}</span>
+                                        <time>{{ item.CreateTime }}</time>
+                                    </div>
                                     <div v-if="HasCommentQuote(item)" class="comment-quote">
                                         <div class="comment-quote-title">{{ $t ? $t('Msg.Reply') : '回复' }} {{ item.ReplyToUserName || ($t ? $t('Msg.PreviousComment') : '上一条评论') }}</div>
                                         <div class="comment-quote-content">
@@ -233,52 +215,30 @@
                         <span class="mci-tab-badge">{{ GetRelatedCount('DataVersion') }}</span>
                     </span>
                 </template>
-                <div class="panel-card">
-                    <div class="panel-toolbar">
-                        <div class="panel-toolbar-title">
-                            <el-icon><Clock /></el-icon>
-                            <span>{{ GetRelatedTitle('DataVersion') }}</span>
-                        </div>
-                        <el-tooltip :content="$t ? $t('Msg.Refresh') || '刷新' : '刷新'" placement="top">
-                            <el-button
-                                circle
-                                size="small"
-                                :aria-label="$t ? $t('Msg.Refresh') : '刷新'"
-                                :loading="dataVersionListLoading"
-                                @click="OnRefreshDataVersion"
-                            >
-                                <el-icon v-if="!dataVersionListLoading"><Refresh /></el-icon>
-                            </el-button>
-                        </el-tooltip>
-                    </div>
+                <div class="panel-card related-panel" :aria-label="GetRelatedTitle('DataVersion')">
                     <div class="version-list" v-mci-loading:list="dataVersionListLoading">
                         <div v-if="dataVersionList && dataVersionList.length > 0">
+                            <div v-if="dataVersionList.some(item => item.HistoryContentMode === 'MetadataOnly')" class="history-availability-note">仅显示当前权限可读的版本信息。</div>
                             <div v-for="item in dataVersionList" :key="item.Id" class="version-card">
                                 <div class="version-card-main">
                                     <div class="version-title">
-                                        <el-tag size="small" type="primary" effect="dark">{{ item.Version || '1.0.0' }}</el-tag>
-                                        <el-tag size="small" :type="GetVersionActionType(item.Action)" effect="plain">{{ GetVersionActionText(item.Action) }}</el-tag>
+                                        <strong>{{ item.Version || '1.0.0' }}</strong>
+                                        <span>{{ GetVersionActionText(item.Action) }}</span>
+                                        <span class="version-author">{{ item.UserName || item.CreateUser }}</span>
                                     </div>
-                                    <div class="version-meta">
-                                        <span>{{ item.CreateTime }}</span>
-                                        <span>{{ item.UserName || item.CreateUser || item.UserId }}</span>
-                                    </div>
+                                    <time>{{ item.CreateTime }}</time>
                                 </div>
                                 <div class="version-actions" v-if="CanReadVersionContent(item)">
-                                    <el-button size="small" type="primary" plain @click="$emit('preview-data-version', item)">
-                                        <el-icon><View /></el-icon>
-                                        {{ $t ? $t('Msg.Preview') : '预览' }}
-                                    </el-button>
-                                    <el-button size="small" plain @click="$emit('diff-data-version', item)">
-                                        <el-icon><Document /></el-icon>
-                                        {{ $t ? $t('Msg.ViewDiff') : '查看差异' }}
-                                    </el-button>
-                                    <el-button size="small" type="warning" plain @click="$emit('load-data-version', item)">
-                                        <el-icon><RefreshLeft /></el-icon>
-                                        {{ $t ? $t('Msg.Load') : '加载' }}
-                                    </el-button>
+                                    <button v-for="action in versionActions" :key="action.event" type="button"
+                                        :title="action.label" :aria-label="action.label + ' ' + (item.Version || '1.0.0')"
+                                        @click="$emit(action.event, item)">
+                                        <el-icon>
+                                            <View v-if="action.icon === 'View'" />
+                                            <Document v-else-if="action.icon === 'Document'" />
+                                            <RefreshLeft v-else />
+                                        </el-icon>
+                                    </button>
                                 </div>
-                                <div v-else class="history-availability-note">当前权限可查看版本记录；历史正文需管理员权限，敏感或已脱敏字段不会开放。</div>
                             </div>
                         </div>
                         <div v-else-if="!dataVersionListLoading" class="panel-empty">
@@ -352,6 +312,7 @@ export default {
         "callback-get-form-data",
         "callback-field-set",
         "refresh-data-log",
+        "read-data-log",
         "refresh-data-comment",
         "refresh-data-version",
         "preview-data-version",
@@ -365,10 +326,24 @@ export default {
             innerActiveTab: this.modelValue || "WorkFlow",
             showLogDiffDialog: false,
             currentLogDiff: null,
-            expandedCommentQuotes: {}
+            expandedCommentQuotes: {},
+            visibleLogIds: []
         };
     },
     computed: {
+        activeLoading() {
+            return { DataLog: this.dataLogListLoading, DataComment: this.dataCommentListLoading, DataVersion: this.dataVersionListLoading }[this.innerActiveTab];
+        },
+        versionActions() {
+            return [
+                { icon: "View", label: this.$t ? this.$t("Msg.Preview") : "预览", event: "preview-data-version" },
+                { icon: "Document", label: this.$t ? this.$t("Msg.ViewDiff") : "查看差异", event: "diff-data-version" },
+                { icon: "RefreshLeft", label: this.$t ? this.$t("Msg.Load") : "加载", event: "load-data-version" }
+            ];
+        },
+        loadingLogs() {
+            return this.dataLogList.filter(item => item.ContentLoading).length;
+        },
         CommentUnavailableMessage() {
             return this.relatedCounts?.DataCommentUnavailableMessage || "";
         },
@@ -391,6 +366,10 @@ export default {
         }
     },
     watch: {
+        innerActiveTab: { handler: "ObserveLogs", flush: "post" },
+        dataLogList: { handler: "ObserveLogs", flush: "post" },
+        dataLogListLoading: { handler: "ObserveLogs", flush: "post" },
+        loadingLogs: { handler: "ReadVisibleLogs", flush: "post" },
         modelValue(tabName) {
             this.SetActiveTab(tabName, true);
         },
@@ -408,12 +387,74 @@ export default {
         },
         recordPending(pending) {
             if (!pending) this.EnsureActiveTab();
+            this.$nextTick(this.ObserveLogs);
         }
     },
     mounted() {
         this.EnsureActiveTab();
+        this.ObserveLogs();
+    },
+    beforeUnmount() {
+        this._logObserver?.disconnect();
+        this._logObserver = null;
     },
     methods: {
+        ObserveLogs() {
+            this._logObserver?.disconnect();
+            this._logObserver = null;
+            this.visibleLogIds = [];
+            if (this.recordPending || this.innerActiveTab !== "DataLog" || this.dataLogListLoading || !this.$el?.querySelectorAll) return;
+            const cards = this.$el.querySelectorAll("[data-log-id]");
+            if (!cards.length) return;
+            // 观察真实滚动口，折叠面板和后台页签不下载历史正文。
+            if (typeof IntersectionObserver === "undefined") {
+                // 旧 WebView 也按滚动位置分批读取。销毁时一并解绑捕获阶段的滚动监听。
+                const update = () => {
+                    this.visibleLogIds = Array.from(cards).filter(card => {
+                        const rect = card.getBoundingClientRect();
+                        return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+                    }).map(card => card.dataset.logId);
+                    this.ReadVisibleLogs();
+                };
+                window.addEventListener("scroll", update, true);
+                window.addEventListener("resize", update);
+                this._logObserver = { disconnect() {
+                    window.removeEventListener("scroll", update, true);
+                    window.removeEventListener("resize", update);
+                } };
+                update();
+                return;
+            }
+            const observer = new IntersectionObserver(entries => {
+                if (this._logObserver !== observer) return;
+                const visible = new Set(this.visibleLogIds);
+                for (const entry of entries) {
+                    const id = entry.target.dataset.logId;
+                    if (entry.isIntersecting) visible.add(id);
+                    else visible.delete(id);
+                }
+                this.visibleLogIds = Array.from(visible);
+                this.ReadVisibleLogs();
+            });
+            this._logObserver = observer;
+            cards.forEach(card => observer.observe(card));
+        },
+        ReadVisibleLogs() {
+            if (this.recordPending || this.innerActiveTab !== "DataLog" || this.dataLogListLoading) return;
+            const visible = new Set(this.visibleLogIds);
+            let slots = 2 - this.dataLogList.filter(item => item.ContentLoading).length;
+            for (const item of this.dataLogList) {
+                if (slots <= 0) break;
+                if (!item.Id || !visible.has(String(item.Id)) || item.HistoryContentMode !== "OnDemand" || item.ContentLoading || item.ContentError) continue;
+                this.$emit("read-data-log", item);
+                slots--;
+            }
+        },
+        RefreshCurrentTab() {
+            if (this.innerActiveTab === "DataLog") this.OnRefreshDataLog();
+            if (this.innerActiveTab === "DataComment") this.OnRefreshDataComment();
+            if (this.innerActiveTab === "DataVersion") this.OnRefreshDataVersion();
+        },
         GetRelatedTitle(type) {
             const custom = this[{ DataLog: "dataLogTitle", DataComment: "dataCommentTitle", DataVersion: "dataVersionTitle" }[type]];
             if (typeof custom === "string" && custom.trim()) return custom.trim();
@@ -460,16 +501,6 @@ export default {
             } else if (tabName === "DataVersion" && !this.dataVersionListLoading && (!this.dataVersionList || this.dataVersionList.length === 0)) {
                 this.$emit("refresh-data-version");
             }
-        },
-        GetVersionActionType(action) {
-            var map = {
-                Add: "success",
-                Update: "primary",
-                Delete: "danger",
-                Restore: "warning",
-                Rollback: "info"
-            };
-            return map[action] || "info";
         },
         GetVersionActionText(action) {
             var map = {
@@ -614,7 +645,55 @@ export default {
 
 <style lang="scss" scoped>
 .form-right-panel {
-    padding: 0px 0;
+    position: relative;
+    min-width: 0;
+    container-type: inline-size;
+
+    .panel-refresh, .version-actions button, .log-retry {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 0;
+        border-radius: var(--mci-shape-button, 5px);
+        background: transparent;
+        box-shadow: none;
+        color: var(--el-text-color-regular);
+        padding: 0;
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+        &:hover, &:active, &:focus-visible {
+            color: var(--mci-text-link, var(--el-color-primary));
+            background: var(--el-fill-color-light);
+        }
+        &:focus-visible { outline: 2px solid var(--el-color-primary); }
+        &:disabled { cursor: wait; color: var(--el-text-color-secondary); }
+    }
+    .panel-refresh {
+        position: absolute;
+        right: 0;
+        top: 2px;
+        width: 30px;
+        height: 30px;
+        z-index: 2;
+    }
+    .panel-refresh + .form-right-tabs :deep(> .el-tabs__header) { margin-right: 34px; }
+    .log-retry { font-size: 12px; min-height: 28px; }
+    .log-placeholder {
+        width: 72%;
+        height: 12px;
+        margin: 6px 0;
+        border-radius: var(--mci-shape-input, 4px);
+        background: var(--el-fill-color);
+    }
+    time {
+        font-size: 12px;
+        line-height: 18px;
+        font-weight: 400;
+        color: var(--el-text-color-regular);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
 
     .history-availability-note {
         margin-top: 6px;
@@ -663,57 +742,11 @@ export default {
         padding: var(--mci-space-2, 8px);
     }
 
-    .panel-card:has(.panel-empty):not(:has(.comment-input-wrapper)) {
-        position: relative;
-        padding: 0;
-
-        .panel-toolbar {
-            position: absolute;
-            inset-block-start: var(--mci-space-1, 4px);
-            inset-inline-end: var(--mci-space-1, 4px);
-            z-index: 1;
-            margin: 0;
-
-            .panel-toolbar-title { display: none; }
-            :deep(.el-button) {
-                border-color: transparent;
-                background: transparent;
-            }
-        }
-
-        .panel-empty {
-            min-height: calc(126px * var(--mci-ui-scale, 1));
-            padding: 0;
-        }
-    }
-
-    .panel-toolbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 10px;
-        min-height: 28px;
-
-        .panel-toolbar-title {
-            min-width: 0;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            color: var(--el-text-color-primary, #303133);
-            font-size: 13px;
-            font-weight: 600;
-
-            .el-icon {
-                color: var(--el-color-primary, #409eff);
-            }
-        }
-
-        :deep(.el-button.is-circle) {
-            width: 28px;
-            height: 28px;
-            flex: 0 0 28px;
-        }
+    .related-panel {
+        padding: 4px 6px;
+        min-width: 0;
+        border: 0;
+        background: transparent;
     }
 
     .panel-empty {
@@ -732,7 +765,7 @@ export default {
     }
 
     .comment-input-wrapper {
-        margin-bottom: 16px;
+        margin-bottom: 6px;
         .comment-reply-target {
             position: relative;
             margin-bottom: 10px;
@@ -772,43 +805,41 @@ export default {
             font-size: 13px;
         }
         .comment-actions {
-            margin-top: 8px;
+            margin-top: 5px;
             text-align: right;
+            :deep(.el-button) { box-shadow: none; min-height: 28px; border-radius: var(--mci-shape-button, 5px); }
         }
     }
 
     .datalog-timeline {
-        :deep(.el-timeline) {
-            padding-left: 4px;
-            padding-top: 4px;
+        .log-marker {
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            color: var(--mci-text-link, var(--el-color-primary));
+            background: var(--el-color-primary-light-9);
         }
-        :deep(.el-timeline-item) {
-            padding-bottom: 16px;
-        }
-        :deep(.el-timeline-item__timestamp) {
-            font-size: 12px;
-            color: var(--el-text-color-secondary, #909399);
-        }
+        :deep(.el-timeline) { padding: 4px 0 0 6px; margin: 0; }
+        :deep(.el-timeline-item) { padding-bottom: 12px; }
+        :deep(.el-timeline-item__wrapper) { padding-left: 27px; top: 0; }
+        :deep(.el-timeline-item__dot) { left: -6px; top: 0; }
+        :deep(.el-timeline-item__tail) { border-color: var(--el-border-color-lighter); }
     }
-
-    .log-card,
-    .version-card {
-        background: var(--el-fill-color-light, #f5f7fa);
-        border: 1px solid transparent;
-        border-radius: 8px;
-        padding: 8px 10px;
-    }
-
     .log-card {
-        margin-top: 4px;
-
+        min-width: 0;
         .log-title {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 2px 6px;
+            line-height: 22px;
             font-weight: 600;
             font-size: 13px;
-            color: var(--el-text-color-primary, #303133);
-            margin-bottom: 6px;
+            color: var(--el-text-color-primary);
+            margin-bottom: 2px;
+            overflow-wrap: anywhere;
         }
-
         .log-row {
             display: flex;
             align-items: center;
@@ -836,11 +867,11 @@ export default {
                 flex: 1;
                 color: var(--el-text-color-regular, #606266);
                 .log-old {
-                    color: var(--el-text-color-placeholder, #a8abb2);
+                    color: var(--el-text-color-regular);
                     text-decoration: line-through;
                 }
                 .log-new {
-                    color: var(--el-color-danger, #f56c6c);
+                    color: var(--el-text-color-primary);
                     font-weight: 500;
                 }
                 .log-old,
@@ -950,9 +981,11 @@ export default {
         .comment-item-actions {
             display: flex;
             justify-content: flex-end;
-            margin-top: 6px;
+            margin-top: 0;
 
             :deep(.el-button) {
+                background: transparent;
+                box-shadow: none;
                 padding: 2px 4px;
             }
         }
@@ -963,46 +996,44 @@ export default {
     }
 
     .version-card {
-        margin-bottom: 10px;
-        transition: border-color 0.16s ease, background-color 0.16s ease;
-
-        &:hover {
-            border-color: var(--el-border-color, #dcdfe6);
-            background: var(--el-fill-color-blank, #fff);
-        }
-
-        .version-card-main {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 9px 0;
+        border-bottom: 1px solid var(--el-border-color-lighter);
+        &:last-child { border-bottom: 0; }
+        .version-card-main { flex: 1; min-width: 0; }
+        .version-title {
             display: flex;
-            flex-direction: column;
-            gap: 6px;
-        }
-
-        .version-title,
-        .version-meta,
-        .version-actions {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 6px;
-        }
-
-        .version-meta {
-            color: var(--el-text-color-secondary, #909399);
+            align-items: baseline;
+            gap: 7px;
             font-size: 12px;
-            line-height: 1.4;
-        }
-
-        .version-actions {
-            justify-content: flex-end;
-            margin-top: 8px;
-
-            :deep(.el-button) {
-                margin-left: 0;
-                min-width: 62px;
-                padding: 5px 8px;
-                border-radius: 6px;
+            line-height: 20px;
+            white-space: nowrap;
+            color: var(--el-text-color-regular);
+            strong {
+                color: var(--el-text-color-primary);
+                font-size: 14px;
+                font-variant-numeric: tabular-nums;
+                overflow: hidden;
+                text-overflow: ellipsis;
             }
         }
+        .version-author { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+        .version-actions {
+            display: flex;
+            flex: none;
+            button { width: 30px; height: 32px; }
+        }
+    }
+    @container (max-width: 339px) {
+        :deep(.form-right-tabs .tab-label .el-icon) { display: none; }
+        .version-card time { font-size: 11px; white-space: normal; }
+    }
+    @media (pointer: coarse) {
+        .version-card .version-actions button { width: 44px; height: 44px; }
+        .panel-refresh { top: 0; width: 44px; height: 44px; }
+        .panel-refresh + .form-right-tabs :deep(> .el-tabs__header) { margin-right: 46px; min-height: 44px; }
     }
 }
 

@@ -1180,7 +1180,7 @@ function runDataSetImportFixture(options = {}) {
     ...(options.row || {}),
   };
   const dataSet = options.dataSet ?? {
-    TableName: "diy_schedule_job",
+    TableName: options.tableName || "diy_schedule_job",
     ConflictPolicy: options.conflictPolicy || "InsertIfMissing",
     ConflictFields: options.conflictFields || ["JobName"],
     ...(options.metadataFieldsIfExists
@@ -1189,7 +1189,7 @@ function runDataSetImportFixture(options = {}) {
     Rows: [row],
   };
   const fixtureContext = {
-    Package: { DataSets: [dataSet] },
+    Package: { PackageInfo: { AppId: options.appId }, DataSets: [dataSet] },
     V8: {
       OsClient: "target-tenant",
       FormEngine: {
@@ -1243,6 +1243,38 @@ function runDataSetImportFixture(options = {}) {
   vm.runInNewContext(`${extractNamedFunction(source, 'isEmptySharedTablePrerequisite')}\n${retirementSource}\n(function () { ${dataSetImportSource[0]} }).call(this);`, fixtureContext);
   return { calls, stats: fixtureContext.stats, debugLog: fixtureContext.debugLog };
 }
+
+test("official home install preserves tenant sections, widget order and local number across reinstalls", async () => {
+  const page = JSON.parse(await readFile(new URL("./platform-home-page.json", import.meta.url), "utf8"));
+  const incoming = { ...page, JsonObj: JSON.stringify(page.JsonObj) };
+  const local = structuredClone(page.JsonObj);
+  const extra = { type: "html", widgetOption: {number: 98001}, widgetParams: [{value: "tenant only"}] };
+  const section = { type: "pannel", wrapperOption: {number: 98000}, widgetList: [extra] };
+  local.wrapperList.unshift(section);
+  local.wrapperList[1].label = "old";
+  local.wrapperList[1].widgetList.push({type: "text", widgetOption: { number: 98002 }});
+  local.formConfig.preferredTab = "custom";
+  const install = (before, row = incoming, appId = "app.microi.saas-engine") => runDataSetImportFixture({
+    tableName: "mic_page", appId, row, conflictPolicy: "UpsertById", conflictFields: ["Id"],
+    idResults: [{Code:1, Data:{Id:page.Id, Number:"PAGE11", JsonObj:JSON.stringify(before)}}]
+  }).calls.update[0];
+  const result = install(local);
+  const merged = JSON.parse(result.JsonObj);
+  assert.equal(result.Number, "PAGE11");
+  assert.deepEqual(merged.wrapperList[0], section);
+  assert.equal(merged.wrapperList[1].label, page.JsonObj.wrapperList[0].label);
+  assert.equal(merged.wrapperList[1].widgetList[1].widgetOption.number, 98002);
+  assert.equal(merged.formConfig.preferredTab, "custom");
+  assert.deepEqual(install(merged), result);
+  assert.equal(install(local, incoming, "other").JsonObj, incoming.JsonObj);
+  assert.equal(install(local, {...incoming,Id:"other"}).JsonObj, incoming.JsonObj);
+  assert.throws(() => install({wrapperList: [section, section]}), /编号重复/);
+  assert.throws(() => install({wrapperList: null}), /首页/);
+  const withoutNotice = structuredClone(page.JsonObj);
+  withoutNotice.wrapperList.pop();
+  const reduced = JSON.parse(install(local, {...incoming,JsonObj:JSON.stringify(withoutNotice)}).JsonObj);
+  assert.equal(reduced.wrapperList.some(row => row.wrapperOption.number === 93005), false);
+});
 
 test("PageTabs only preserves a real multi-tab target", () => {
   const cases = [

@@ -43,7 +43,7 @@ import {
 const BLE_STORAGE_KEY = "microi_ble_info";
 const LOG_PREFIX = "Microi：【蓝牙打印】";
 const RECONNECT_DELAYS = [0, 1000, 2500, 5000, 10000, 30000];
-const SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB";
+const SPP_STORAGE_KEY = "microi_spp_info_v2";
 const PLUS_PRINT_MTU = 183; // 继续协商 183 MTU 供诊断；佳博实际发送使用已验证的 100 字节稳定档。
 // 5+ 的确认回调不等同于 Android GATT 队列完全空闲；给下一包留出一个很短的保护窗口，
 // 避免连续调用在真实设备上触发 10008/“发送中断”，同时不回到原先每包 20ms 的长尾。
@@ -170,8 +170,11 @@ function saveBLEInfo(info) {
     [getStorage("localStorage"), getStorage("sessionStorage")].forEach(function (storage) {
         if (!storage) return;
         try {
-            if (normalized) storage.setItem(BLE_STORAGE_KEY, JSON.stringify(normalized));
-            else storage.removeItem(BLE_STORAGE_KEY);
+            // 旧网页会在启动时同步连接 SPP，单独保存可避免回退网页后再触发阻塞。
+            const spp = normalized?.transport === "spp";
+            if (normalized) storage.setItem(spp ? SPP_STORAGE_KEY : BLE_STORAGE_KEY, JSON.stringify(normalized));
+            if (!normalized || spp) storage.removeItem(BLE_STORAGE_KEY);
+            if (!spp) storage.removeItem(SPP_STORAGE_KEY);
         } catch (e) { }
     });
 }
@@ -181,7 +184,7 @@ function restoreBLEInfo() {
     for (var i = 0; i < storages.length; i++) {
         if (!storages[i]) continue;
         try {
-            var value = storages[i].getItem(BLE_STORAGE_KEY);
+            var value = storages[i].getItem(BLE_STORAGE_KEY) || storages[i].getItem(SPP_STORAGE_KEY);
             var normalized = value ? normalizeBLEInfo(JSON.parse(value)) : null;
             if (normalized) return normalized;
         } catch (e) { }
@@ -227,8 +230,10 @@ function isLikelyGprinterSppName(name) {
     return /(?:gprinter|gp[-_\s]?m322|printer[_\-\s])/i.test(String(name || ""));
 }
 
-function shouldDeferAutomaticPlusBleReconnect(info) {
-    if (!isPlusApp() || !info || info.transport !== "ble" || !isPlusAndroidSppSupported()) return false;
+function shouldDeferAutomaticPlusReconnect(info) {
+    if (!info || !isPlusAndroidSppSupported()) return false;
+    // 进入“我的”、前台恢复和聚焦只展示记忆，打印或手工选择才发起经典蓝牙握手。
+    if (info.transport === "spp") return true;
     var profile = resolvePrinterProfile(info.deviceName, info.profileMode || "auto");
     return isAndroidSppPrinterProfile(profile.id) || isLikelyGprinterSppName(info.deviceName);
 }
@@ -315,7 +320,7 @@ function updateConnectionState(Print, status, detail) {
         profileId: current ? current.profileId : currentPrinterProfile(Print, current).id,
         profileName: currentPrinterProfile(Print, current).name,
         commandLanguage: currentPrinterProfile(Print, current).commandLanguage,
-        autoReconnect: !!remembered && !Print._manualDisconnect,
+        autoReconnect: !!remembered && !Print._manualDisconnect && !shouldDeferAutomaticPlusReconnect(remembered),
         error: Object.prototype.hasOwnProperty.call(detail, "error") ? String(detail.error || "") : "",
         changedAt: Date.now(),
     };
@@ -464,20 +469,18 @@ function closeSupersededPlusConnection(Print, deviceId, connectionGeneration) {
 
 function closePlusSppConnection(Print) {
     if (!Print) return;
-    try { if (Print._plusSppOutput && typeof Print._plusSppOutput.flush === "function") Print._plusSppOutput.flush(); } catch (e) { }
-    try { if (Print._plusSppOutput && typeof Print._plusSppOutput.close === "function") Print._plusSppOutput.close(); } catch (e) { }
-    try { if (Print._plusSppSocket && typeof Print._plusSppSocket.close === "function") Print._plusSppSocket.close(); } catch (e) { }
-    Print._plusSppOutput = null;
+    const socket = Print._plusSppSocket;
     Print._plusSppSocket = null;
+    if (socket) socket.close();
 }
 
 function isPlusSppConnected(Print) {
-    if (!Print || !Print._plusSppSocket || !Print._plusSppOutput) return false;
+    if (!Print || !Print._plusSppSocket) return false;
     try { return !!Print._plusSppSocket.isConnected(); } catch (e) { return false; }
 }
 
 function getPairedPlusSppDevices(profileMode) {
-    if (!isPlusAndroidSppSupported()) return [];
+    if (!isPlusAndroidSppSupported() || !window.MicroiSpp?.open) return [];
     var mode = normalizeProfileMode(profileMode || "auto");
     if (mode !== "auto" && !isAndroidSppPrinterProfile(mode)) return [];
     try {
@@ -531,45 +534,6 @@ function findPairedPlusSppDevice(device, profileMode) {
     }) || null;
 }
 
-function connectPlusSppSocket(android, nativeDevice, uuid) {
-    var failures = [];
-
-    function connectSocket(socket, label) {
-        if (!socket) throw new Error(label + "未创建 Socket");
-        android.importClass(socket);
-        try {
-            socket.connect();
-            if (!socket.isConnected()) throw new Error(label + "未建立连接");
-            return socket;
-        } catch (error) {
-            try { socket.close(); } catch (e) { }
-            throw error;
-        }
-    }
-
-    // 厂家 Demo 实际使用隐藏的 createRfcommSocket(1)，优先保持同款握手方式。
-    try {
-        var vendorSocket = typeof android.invoke === "function"
-            ? android.invoke(nativeDevice, "createRfcommSocket", 1)
-            : (typeof nativeDevice.createRfcommSocket === "function" ? nativeDevice.createRfcommSocket(1) : null);
-        return connectSocket(vendorSocket, "RFCOMM 通道 1");
-    } catch (vendorError) {
-        failures.push("RFCOMM 通道 1: " + (vendorError.message || vendorError));
-    }
-
-    // 某些 Android/固件不允许调用隐藏方法，继续尝试标准 SPP UUID。
-    try {
-        var standardSocket = typeof nativeDevice.createInsecureRfcommSocketToServiceRecord === "function"
-            ? nativeDevice.createInsecureRfcommSocketToServiceRecord(uuid)
-            : nativeDevice.createRfcommSocketToServiceRecord(uuid);
-        return connectSocket(standardSocket, "标准 SPP UUID");
-    } catch (standardError) {
-        failures.push("标准 SPP UUID: " + (standardError.message || standardError));
-    }
-
-    throw new Error("经典蓝牙连接失败（" + failures.join("；") + "）");
-}
-
 async function connectPlusSppDevice(Print, device, options) {
     options = options || {};
     if (!isPlusAndroidSppSupported()) throw new Error("当前 5+App 终端不支持 Android 经典蓝牙 SPP");
@@ -581,35 +545,30 @@ async function connectPlusSppDevice(Print, device, options) {
     if (!isAndroidSppPrinterProfile(profile.id)) {
         throw new Error("经典蓝牙 SPP 当前仅对 GP-M322 或 ZICOX CC4 开放");
     }
+    if (!window.MicroiSpp?.open) throw new Error("经典蓝牙需升级 Android 安装包，也可选择 BLE 通道");
     if (Print.isConnected() && Print.BLEInformation.transport === "spp" && Print.BLEInformation.deviceId === deviceId) return true;
 
     updateConnectionState(Print, options.reconnecting ? "reconnecting" : "connecting", { error: "" });
     if (typeof options.onStatus === "function") options.onStatus((options.reconnecting ? "正在重新连接 " : "正在通过经典蓝牙连接 ") + deviceName + "...", "searching");
-    await delay(0);
-
+    const generation = ++Print._plusConnectionGeneration;
     try {
+        await requestPlusAndroidBluetoothPermissions();
+        if (generation !== Print._plusConnectionGeneration) return false;
         if (Print._plusConnected && Print.BLEInformation.deviceId) {
             Print._suppressDisconnectUntil = Date.now() + 1500;
             try { window.plus.bluetooth.closeBLEConnection({ deviceId: Print.BLEInformation.deviceId }); } catch (e) { }
             Print._plusConnected = false;
         }
         closePlusSppConnection(Print);
-        var android = window.plus.android;
-        var BluetoothAdapter = android.importClass("android.bluetooth.BluetoothAdapter");
-        var UUID = android.importClass("java.util.UUID");
-        var adapter = BluetoothAdapter.getDefaultAdapter();
-        if (!adapter || !adapter.isEnabled()) throw new Error("蓝牙未开启");
-        android.importClass(adapter);
-        adapter.cancelDiscovery();
-        var nativeDevice = adapter.getRemoteDevice(deviceId);
-        if (!nativeDevice) throw new Error("找不到已配对的经典蓝牙设备");
-        android.importClass(nativeDevice);
-        var uuid = UUID.fromString(SPP_UUID);
-        var socket = connectPlusSppSocket(android, nativeDevice, uuid);
-        var output = socket.getOutputStream();
-        android.importClass(output);
+        // Native.js 同步调用放进 Promise 仍会阻塞界面。握手、写入及关闭全部交给原生工作线程。
+        const socket = window.MicroiSpp.open(deviceId);
         Print._plusSppSocket = socket;
-        Print._plusSppOutput = output;
+        await socket.ready;
+        if (generation !== Print._plusConnectionGeneration || socket !== Print._plusSppSocket) {
+            socket.close();
+            return false;
+        }
+        if (!socket.isConnected()) throw new Error("经典蓝牙连接失败");
         Print._plusWriteCandidates = [];
         Print._plusWriteCandidateIndex = -1;
 
@@ -623,23 +582,19 @@ async function connectPlusSppDevice(Print, device, options) {
         console.log(LOG_PREFIX + " [spp] 经典蓝牙连接成功");
         return true;
     } catch (error) {
+        if (generation !== Print._plusConnectionGeneration) return false;
         closePlusSppConnection(Print);
         updateConnectionState(Print, "disconnected", { error: error.message || error });
         throw error;
     }
 }
 
-function writePlusSppChunk(Print, chunk) {
-    if (!isPlusSppConnected(Print)) return Promise.reject(new Error("经典蓝牙 SPP 连接已断开"));
+async function writePlusSppChunk(Print, chunk) {
+    if (!isPlusSppConnected(Print)) throw new Error("经典蓝牙 SPP 连接已断开");
     try {
-        var binary = "";
-        for (var i = 0; i < chunk.length; i++) binary += String.fromCharCode(chunk[i]);
-        var nativeBytes = window.plus.android.invoke(binary, "getBytes", "ISO-8859-1");
-        Print._plusSppOutput.write(nativeBytes);
-        Print._plusSppOutput.flush();
-        return Promise.resolve();
+        await Print._plusSppSocket.write(chunk);
     } catch (error) {
-        return Promise.reject(new Error("经典蓝牙写入失败: " + (error.message || error)));
+        throw new Error("经典蓝牙写入失败: " + (error.message || error));
     }
 }
 
@@ -1019,11 +974,15 @@ async function connectPlusPrinterUnsafe(Print, device, options) {
     var isGprinterProfile = profile.id === "gprinter-gp-m322" || isLikelyGprinterSppName(device && device.name);
     var profileName = isGprinterProfile ? PRINTER_PROFILES["gprinter-gp-m322"].name : profile.name;
     if (device && device.transportHint === "spp") {
+        if (!window.MicroiSpp?.open && isGprinterProfile && window.plus.bluetooth.createBLEConnection) {
+            // 老壳没有工作线程，双模佳博沿用异步 BLE。只在发送第一包之前选择通道。
+            return connectPlusDevice(Print, device, Object.assign({}, options, { profileMode: profileMode }));
+        }
         return connectPlusSppDevice(Print, device, Object.assign({}, options, { profileMode: profileMode }));
     }
 
     // GP-M322 同时暴露 BLE 与经典 SPP。5+ 的 plus.bluetooth 只有确认写，
-    // Android 上会把一张标签拖到十几秒；自动恢复时优先使用已配对的 SPP，
+    // Android 上会把一张标签拖到十几秒；确需恢复打印时优先使用已配对的 SPP，
     // 手工在连接页选择 BLE 时仍尊重用户选择（preferSpp=false）。
     if (options.preferSpp !== false && isPlusAndroidSppSupported()
         && (isAndroidSppPrinterProfile(profile.id) || isGprinterProfile)) {
@@ -1057,8 +1016,10 @@ async function connectPlusPrinterUnsafe(Print, device, options) {
 async function connectPlusPrinter(Print, device, options) {
     // 自动重连、连接页点击和打印前恢复可能在同一毫秒进入；5+ 原生层不允许
     // 同一个 deviceId 并行 create/close GATT，否则会把后续请求变成 10012。
+    const requestedDevice = Print._rememberedInfo;
     var previous = Print._plusConnectionPromise || Promise.resolve();
     var current = previous.catch(function () { }).then(function () {
+        if (options?.reconnecting && (Print._manualDisconnect || Print._rememberedInfo !== requestedDevice)) return false;
         return connectPlusPrinterUnsafe(Print, device, options);
     });
     Print._plusConnectionPromise = current;
@@ -1695,7 +1656,6 @@ function createV8Print(V8) {
         _plusWriteCandidateIndex: -1,
         _plusWriteCandidateValidated: false,
         _plusSppSocket: null,
-        _plusSppOutput: null,
         _webDevice: null,
         _webServer: null,
         _webWriteChar: null,
@@ -1819,7 +1779,7 @@ function createV8Print(V8) {
                     return false;
                 }
                 var connected = await Print.reconnect({ silent: true });
-                if (!connected && !shouldDeferAutomaticPlusBleReconnect(Print._rememberedInfo)) {
+                if (!connected && !shouldDeferAutomaticPlusReconnect(Print._rememberedInfo)) {
                     Print._scheduleReconnect("恢复上次连接的蓝牙打印机失败");
                 }
                 return connected;
@@ -1838,12 +1798,10 @@ function createV8Print(V8) {
                 return Promise.resolve(false);
             }
 
-            // Android 的 GP-M322/CC4 如果上次记住的是 BLE，不在页面后台静默重连。
-            // 5+ BLE 的残留 GATT 很容易返回 10012；用户打开连接页后可明确选择
-            // 已配对的 SPP（高速稳定）或重新选择 BLE。
-            if (options.silent && shouldDeferAutomaticPlusBleReconnect(remembered)) {
+            // SPP 等用户发起打印再恢复；双模设备残留的 BLE 授权仍由连接页确认。
+            if (options.silent && shouldDeferAutomaticPlusReconnect(remembered)) {
                 updateConnectionState(Print, "disconnected", {
-                    error: "Android 蓝牙打印机请在连接页重新选择 SPP 或 BLE 通道",
+                    error: remembered.transport === "spp" ? "" : "Android 蓝牙打印机请在连接页重新选择 SPP 或 BLE 通道",
                 });
                 return Promise.resolve(false);
             }
@@ -1860,8 +1818,7 @@ function createV8Print(V8) {
                         }, {
                             reconnecting: true,
                             profileMode: remembered.profileMode,
-                            // 静默恢复已在上方对 Android SPP 型号单独延后；显式恢复时尊重
-                            // 用户上次选定的 BLE，不应在发起 BLE 前又偷偷改走已配对 SPP。
+                            // 用户上次明确选择 BLE 时保留该通道。
                             preferSpp: remembered.transport !== "ble",
                         });
                     }
@@ -1886,7 +1843,7 @@ function createV8Print(V8) {
 
         _scheduleReconnect: function (reason) {
             if (Print._manualDisconnect || !Print._rememberedInfo || Print.isConnected()) return;
-            if (shouldDeferAutomaticPlusBleReconnect(Print._rememberedInfo)) return;
+            if (shouldDeferAutomaticPlusReconnect(Print._rememberedInfo)) return;
             if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
             if (Print._reconnectTimer || Print._reconnectPromise) return;
             if (Print._reconnectAttempt >= RECONNECT_DELAYS.length) {
@@ -1915,7 +1872,7 @@ function createV8Print(V8) {
             var run = async function () {
                 if (!Print.isConnected()) {
                     if (Print._tipHandler) Print._tipHandler("蓝牙未连接，正在尝试恢复打印机连接", false);
-                    var restored = await Print.reconnect({ silent: true });
+                    var restored = await Print.reconnect({ silent: Print._rememberedInfo?.transport !== "spp" });
                     if (!restored) await Print.OpenBluetoothPage();
                     if (!Print.isConnected()) throw new Error("蓝牙未连接");
                 }
@@ -2045,7 +2002,7 @@ function createV8Print(V8) {
         profileId: currentPrinterProfile(Print, rememberedInfo).id,
         profileName: currentPrinterProfile(Print, rememberedInfo).name,
         commandLanguage: currentPrinterProfile(Print, rememberedInfo).commandLanguage,
-        autoReconnect: !!rememberedInfo,
+        autoReconnect: !!rememberedInfo && !shouldDeferAutomaticPlusReconnect(rememberedInfo),
         error: "",
         changedAt: Date.now(),
     };

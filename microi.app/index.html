@@ -570,6 +570,7 @@
         // ===== 配置 =====
         var APP_CONFIG = {
             serverUrl: MICROI_SERVER_URL,
+            printerBridge: false,
             plusReadyTimeout: 5000
         };
 
@@ -813,6 +814,12 @@
 
             try { _log('initApp, OS=' + plus.os.name); } catch(e) {}
 
+            // 仅启用由 Android 构建脚本配套生成的打印桥，旧壳和 iOS 继续使用 BLE。
+            try {
+                if (APP_CONFIG.printerBridge && plus.os.name === 'Android') {
+                    plus.webview.currentWebview().appendJsFile('_www/printer-bridge.js');
+                }
+            } catch (e) { _log('当前基座仅支持 BLE'); }
             try { plus.navigator.closeSplashscreen(); } catch(e) {}
             try {
                 // 手机继续沿用深色启动页的沉浸式状态栏；仅平板 PC 布局避让。

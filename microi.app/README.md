@@ -14,6 +14,20 @@ APK 启动后，通过 WebView 直接导航（`location.replace`）到远程服�
 - ✅ 支持所有 `plus` API（蓝牙、扫码、定位等）
 - ✅ 远程页面运行在 launcher webview 中，`window.plus` 及返回键事件完全可用
 
+### 在 Windows 上生成同签名 Android 升级包
+
+在 HBuilderX 登录原 DCloud 账号，使用 PowerShell 7 运行 `build-android.ps1`。脚本用独立目录生成站点配置、图标和 Android 打印工作线程，调用 HBuilderX 云端证书打包，并检查旧包与新包的签名、包名、版本码和内置资源。运行环境使用 HBuilderX 的 JDK、apksigner 及 Android Gradle Plugin 提供的 D8 和 aapt2，可用 `-HBuilderX`、`-D8Jar`、`-Aapt2` 指定路径。首次使用从 Maven Central 读取固定摘要的 Android 编译依赖。
+
+```powershell
+./build-android.ps1 -Server https://mobile.example.org/ -PackageName org.example.mobile `
+    -AppName '移动工作台' -Logo ./logo.png -Version v1.0.1 -VersionCode 101 `
+    -PreviousApk ./previous.apk -OutputDirectory ./unpackage/release
+```
+
+加 `-PrepareOnly` 可导出可导入 HBuilderX 的工程 ZIP。手工发行仍需沿用原包名、AppID 和证书。账号过期时先在 HBuilderX 重新登录。手机使用的服务器可从【我的】核对，已手动选择过服务器的设备会优先使用本地设置。
+
+Android 8 及以上的 SPP 工作线程随签名 APK 分发，只加载包内固定资源。与新版 `Microi.Client` 配套使用，进入【我的】和恢复前台仅显示记忆，显式连接或打印才执行握手。旧壳继续提供 BLE。排查无响应时先核对线上客户端版本、已记忆的通道和设备电源，并采集对应时间的 ANR 堆栈。
+
 ### 蓝牙位图打印变慢的排查
 
 App 的原生发送由远程 `Microi.Client/src/utils/v8-print.js` 负责，浏览器使用 Web Bluetooth。

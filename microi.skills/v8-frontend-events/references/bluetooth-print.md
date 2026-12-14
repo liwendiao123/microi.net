@@ -121,8 +121,12 @@ Android SPP 与厂家 Demo 一致，优先 RFCOMM 通道 1，再以标准 UUID
 `commandLanguage`；前端展示可以使用，打印判断仍使用 `isConnected()`。
 
 `OpenBluetoothPage()` 不是“连接成功事件”；用户连上设备后仍要关闭弹窗，调用方才能继续。
-设备元数据会写入 `localStorage` 与兼容用 `sessionStorage`。应用初始化、页面恢复、重新获得
-焦点和意外断线时会做有限次数自动重连：5+App 使用设备 ID；Web 端只有浏览器保留授权且
+设备元数据写入 `localStorage` 与兼容用的 `sessionStorage`。Android SPP 在进入页面、聚焦、恢复前台时只展示设备记忆，
+手工连接或打印时由 `microi.app` 的 `MicroiSpp` 工作线程握手，连接和单包写入分别限时 12 秒、8 秒。
+5+ 在线壳需要同时更新 Web 和 Android 包，Android 8 以下或缺少工作线程时使用 BLE。不要在 Native.js 界面线程调用
+`BluetoothSocket.connect`、`write`、`flush` 或 `close`，也不能用 `setTimeout` 或 Promise 包住同步调用模拟后台线程。
+离线打印机、连续切页、握手中取消、写入超时后禁止重发、真机出纸均需验收。系统 ANR 根因需以同一时段线程堆栈为准。
+其它支持恢复的设备可有限次数自动重连。Web 端只有浏览器保留授权且
 支持 `navigator.bluetooth.getDevices()` 时才可无弹窗恢复。系统蓝牙、浏览器权限、设备电源、
 休眠、距离等仍会造成真实断线；重试结束后必须让用户从全局入口重新选择。
 

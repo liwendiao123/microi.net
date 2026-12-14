@@ -50,14 +50,14 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 同部署【切换系统】放在用户名下拉、【个人中心】之后，`EnterpriseSystemSwitcher`只负责弹层，不能把触发器放在下拉内部导致弹层随菜单关闭卸载。每次打开重新读取Systems并清空旧列表，失败保持原会话；运行`enterprise-system-switcher.spec.mjs`并真实点击菜单验收。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-001 sha256=14f5f54111ea6a59bbce9997288c2d40135b0f4c62827387c83688ad6e6eb7c9 -->
+<!-- microi-progressive:chunk id=microi-client-frontend-001 sha256=4e4302844979d8ccd3ee3dc8a1536c0dd233c998b99d2e0ba40073ad81d4518c -->
 ## 1. 技术栈和源码入口
 
 ### 详情评论、日志与版本的按需读取
 
 - 评论用 `/api/FormEngine/AddFormComment`，只传 `ParentFormEngineKey/ParentTableRowId/_SysMenuId/Content/ParentCommentId/RequestId`。服务端固定作者、父表及回复上下文；同一提交重试必须复用 RequestId，兼容 GUID 与平台 `DiyCommon.NewGuid()` 实际生成的 ULID。
 - 评论归属为 `diy_comment.ParentTableId + TableRowId`，新表字段与复合索引通过表单引擎应用交付，主库回读保证写后可见。已有 TableId 绑定兼容，空归属历史评论禁止仅按记录 Id 自动猜测或后台回填。
-- `/api/FormEngine/GetFormRelatedData` 的日志和版本列表只含元信息；`HistoryContentMode=OnDemand` 时，点击动作再传 `LogId/VersionId` 读取一条，并要求返回 `Authorized`。不要预取全部正文或将版本 Data 装入列表长期缓存。
+- `/api/FormEngine/GetFormRelatedData` 的日志和版本列表只含元信息。`HistoryContentMode=OnDemand` 的日志进入可见区域后自动按 `LogId` 读取，最多并行两条，失败时行内重试。版本只在预览、查看差异或加载时传 `VersionId`。历史正文必须校验 `Authorized` 和当前记录归属，日志还需校验返回 Id。隐藏页签和 `MetadataOnly` 记录不预取正文。
 - 历史正文单独复核当前主库有效管理员、父菜单/表/记录，普通用户与 AccessKey 会话不能仅凭当前行可读获得历史原文。代码继续使用代码字段白名单，普通数据使用当前元数据和正常 Client 读取前后未改变的字段交集；字段被任意 DataFilter、文件/模块权限隐藏、删除或改写时，不开放其历史值。密码控件、加密列、嵌套凭据及连接等敏感配置继续排除；SaaS 配置历史只允许明确安全字段白名单。
 - 历史读取观察既有父记录管线，不重新执行历史 V8，不新读业务原行、不触发业务写入。局部版本比较/加载只涉及可读快照字段，保存继续走正常表单鉴权和事件。
 - 表、记录、菜单、ApiBase/OsClient 或表单代次变化时同步清空列表、计数、评论/回复与历史弹窗，并作废旧响应。头像解析和按需正文 Promise 恢复后再次核归属；同一记录重新打开也要生成新代次，不能用列表非空代替当前记录已加载。

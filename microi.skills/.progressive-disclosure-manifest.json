@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-13T18:39:45.680Z",
+  "generatedAt": "2026-12-14T10:28:15.209Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,7 +169,7 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "1f8765aa3d1cca05699d0e756ca6fbd0e9dc18e439f0cb487f4bf5629498e67d",
+      "originalSha256": "2ecbf6001c2054f7853310ba730647b9b8c5972a96055d2888e47d9405fb9f5c",
       "originalLines": 803,
       "prefixSha256": "79c16a9bcc1a24b3ba13115d5654c9fabcd34382b9466bf31ecaa539be6a27d5",
       "prefixBytes": 2446,
@@ -187,7 +187,7 @@
           "id": "microi-client-frontend-001",
           "ordinal": 1,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "14f5f54111ea6a59bbce9997288c2d40135b0f4c62827387c83688ad6e6eb7c9",
+          "sha256": "4e4302844979d8ccd3ee3dc8a1536c0dd233c998b99d2e0ba40073ad81d4518c",
           "lines": 30,
           "heading": "1. 技术栈和源码入口"
         },

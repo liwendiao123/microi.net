@@ -1,0 +1,190 @@
+/* PDA 的旧 WebView 可能不支持容器查询。仅约束嵌入式工作首页，独立 AI 工作区保留完整布局。 */
+@media screen and (max-width: 768px) {
+    .box-card.is-ai-engine-panel .el-card__body {
+        padding: 4px !important;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact {
+        width: 100%;
+        height: auto;
+        min-height: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto;
+        scrollbar-gutter: auto;
+        padding: 0 6px 6px;
+        border: 0;
+        box-shadow: none;
+        box-sizing: border-box;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .ai-engine-header {
+        position: static;
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: space-between;
+        min-height: 44px;
+        gap: 4px;
+        padding: 0;
+        border: 0;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .header-left {
+        flex: 1 1 auto;
+        width: auto;
+        min-width: 0;
+        gap: 6px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .workspace-heading h2 {
+        font-size: 15px;
+        letter-spacing: 0;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .header-tools {
+        flex: 0 0 auto;
+        width: auto;
+        margin: 0;
+        gap: 4px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .header-tools .el-button {
+        width: auto;
+        height: 44px;
+        min-width: 0;
+        padding: 0 3px;
+        font-size: 12px;
+        background: transparent;
+        box-shadow: none;
+        border: 0;
+        color: var(--mci-text-link, var(--el-color-primary));
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .full-assistant-btn {
+        flex-direction: row-reverse;
+        gap: 3px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .full-assistant-btn span {
+        margin: 0;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact.is-empty-chat .empty-hero,
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .creation-category > header > div,
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .workspace-trust {
+        display: none;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer {
+        width: 100%;
+        max-width: 100%;
+        margin: 0;
+        padding: 0 0 8px;
+        box-sizing: border-box;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-box {
+        width: 100%;
+        padding: 0;
+        min-width: 0;
+        box-sizing: border-box;
+        border: 1px solid var(--ai-border);
+        border-radius: var(--mci-shape-input, 8px);
+        box-shadow: none;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-box:focus-within {
+        border-color: var(--el-color-primary);
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-footer {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: nowrap;
+        gap: 4px;
+        padding: 0 6px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-left,
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-right {
+        flex: 0 0 auto;
+        width: auto;
+        flex-wrap: nowrap;
+        gap: 2px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-settings-trigger small {
+        display: none;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-footer .el-button {
+        margin: 0;
+        min-width: 40px;
+        min-height: 40px;
+        padding: 0 6px;
+        box-shadow: none;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .ai-generation-disclaimer {
+        padding: 2px 10px 6px;
+        white-space: normal;
+        flex-wrap: wrap;
+        gap: 2px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact.is-empty-chat .creation-category-grid {
+        width: 100%;
+        display: block;
+        border-radius: var(--mci-shape-card, 8px);
+        background: var(--ai-panel);
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact.is-empty-chat .ai-engine-main .creation-category {
+        display: grid;
+        grid-template-columns: 28px minmax(0, 1fr);
+        grid-template-rows: auto;
+        gap: 6px;
+        align-items: center;
+        min-height: 44px;
+        margin: 0 8px;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        box-shadow: none;
+        transform: none;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .creation-category + .creation-category {
+        border-top: 1px solid var(--ai-border);
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .creation-category > div {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .creation-category.is-audio > div {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .creation-category button {
+        min-width: 0;
+        min-height: 44px;
+        justify-content: space-between;
+        padding: 0 6px;
+        font-size: 13px;
+        color: var(--ai-text);
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        text-align: left;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .creation-category button:active {
+        background: var(--el-fill-color-light);
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact.is-empty-chat .compact-tool-row {
+        width: 100%;
+        gap: 4px;
+        margin-top: 8px;
+        padding: 0;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .compact-tool-row button {
+        min-width: 0;
+        gap: 4px;
+        padding: 4px;
+        min-height: 44px;
+        font-size: 12px;
+        white-space: normal;
+    }
+    .ai-composer-settings-popper.el-popover { max-width: calc(100vw - 24px); box-sizing: border-box; }
+}
