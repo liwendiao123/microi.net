@@ -1,9 +1,9 @@
 /*
     * Microi Loading Animation Script
     注意：修改此文件一定要去【Microi.Client\index.html】修改
-    【/static/js/microi.loading.js?d=2026091001】时间戳，防止浏览器缓存不更新
+    【/static/js/microi.loading.js?d=2026121401】时间戳，防止浏览器缓存不更新
 */
-var isApkEnv = !!(window.plus || navigator.userAgent.indexOf('Html5Plus') > -1);
+var isApkEnv = !!(window.plus || /Html5Plus|MicroiApp/i.test(navigator.userAgent));
 var loadingRate = window.__microi_apk_start || 0;
 var firstLoginCover = true;
 var isNeedLogin = false;
@@ -22,7 +22,7 @@ var lastWaitingSecond = -1;
 function updateLoadUI(rate) {
     if (startupFailed) return;
     var r = Math.min(rate, 100);
-    if (rateEl) rateEl.textContent = r + '%';
+    if (rateEl && !rateEl.classList.contains('is-status')) rateEl.textContent = r + '%';
     if (barEl) barEl.style.width = r + '%';
 }
 
@@ -46,7 +46,7 @@ function updateWaitingCopy(waited) {
     if (seconds === lastWaitingSecond) return;
     lastWaitingSecond = seconds;
     if (!appMounted) {
-        setStartupCopy('正在启动应用', '正在等待页面脚本加载…', '启动中');
+        setStartupCopy('正在启动应用', '正在加载页面脚本…', seconds >= 8 ? '启动中' : '');
         return;
     }
     if (seconds < 8) {
@@ -88,6 +88,9 @@ function finishLoading() {
     // 直接在 app-ready 事件里移除遮罩会让用户看到“进度未满 -> 白屏”的闪烁。
     loadingRate = 100;
     startupFailed = false;
+    var loading = document.getElementById('microi_loading');
+    if (loading) loading.classList.remove('startup-failed');
+    if (barEl) barEl.style.background = '';
     updateLoadUI(100);
     if (rateEl) {
         rateEl.classList.remove('is-status');
@@ -152,6 +155,7 @@ function showStartupFailure(kind) {
     if (loadEl) loadEl.classList.add('startup-failed');
     var isServiceFailure = kind === 'service';
     var isRouteFailure = kind === 'route';
+    var isMobile = isApkEnv || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
     var isDatabaseFailure = isServiceFailure && /数据库连接失败|Database connection is temporarily unavailable|DatabaseHostInvalid|DatabaseEndpointUnreachable/i.test(appBootError || '');
     if (subtitleEl) subtitleEl.textContent = isRouteFailure
         ? '登录状态或菜单加载失败'
@@ -164,9 +168,10 @@ function showStartupFailure(kind) {
         ? (isDatabaseFailure
             ? '系统无法读取当前租户配置，请查看下方错误详情。'
             : '系统初始化尚未完成，请检查服务后重新加载。')
-        : '页面脚本未能完成挂载，请刷新或更换浏览器后重试。';
+        : '页面脚本未能启动，请重新加载。';
     if (rateEl) {
-        rateEl.textContent = isRouteFailure ? '加载失败' : (isDatabaseFailure ? '数据库连接失败' : '连接失败');
+        rateEl.textContent = isRouteFailure ? '加载失败' : isDatabaseFailure ? '数据库连接失败'
+            : isServiceFailure ? '连接失败' : '启动失败';
         rateEl.classList.add('is-status');
     }
     if (barEl) {
@@ -181,6 +186,8 @@ function showStartupFailure(kind) {
             ? (isDatabaseFailure
                 ? detail + '若故障持续，请提供发生时间和诊断编号供管理员查询。'
                 : detail + '请检查后端服务与网络连接后重试。页面不会再停留在无提示的空白状态。')
+            : isMobile
+            ? detail + '请点下方“重新加载”。若仍失败，请将截图和应用版本发给管理员。'
             : detail + getBrowserCoreDescription()
                 + '请先按 Ctrl+F5 强制刷新；如仍无法打开，请升级到此电脑可安装的较新 Chrome，'
                 + '或将 360 安全浏览器切换到较新的极速内核。';
@@ -195,7 +202,6 @@ function showStartupFailure(kind) {
 function waitForAppReady() {
     if (completionStarted) return;
     completionStarted = true;
-    updateLoadUI(100);
     bootWaitStartedAt = Date.now();
     if (isMicroiAppReady()) {
         finishLoading();
@@ -212,32 +218,33 @@ function waitForAppReady() {
         appMounted = appMounted || window.__MICROI_APP_MOUNTED__ === true;
         waited = Date.now() - bootWaitStartedAt;
         updateWaitingCopy(waited);
-        // 只有页面脚本始终没有挂载才判定为启动故障；后端慢响应则持续展示可理解的等待状态。
-        if (!appMounted && waited >= 15000) {
+        // 保留弱网下载的原有等待预算。确切的入口错误由事件立即报告，后端慢响应不算脚本故障。
+        if (!appMounted && waited >= 45000) {
             showStartupFailure('script');
         }
     }, 250);
 }
 
 function LoadRate(step, t) {
-    if (loadingRate < 100) {
+    // 兼容 main.js 和存量页面的增量调用，只有首屏 ready 才能达到 100%。
+    if (loadingRate < 95 && !startupFailed) {
         var tTimer = setInterval(function () {
-            loadingRate = loadingRate + 1;
-            updateLoadUI(loadingRate > 100 ? 100 : loadingRate);
-            step--;
-            if (step <= 0 || loadingRate >= 100) {
+            if (startupFailed || loadingRate >= 95) {
                 clearInterval(tTimer);
-                if (loadingRate >= 100) {
-                    setTimeout(waitForAppReady, 10);
-                }
+                return;
             }
+            updateLoadUI(++loadingRate);
+            if (--step <= 0 || loadingRate >= 95) clearInterval(tTimer);
         }, t != undefined ? t : 10);
     }
 }
 
 window.addEventListener('microi:app-mounted', function () {
     appMounted = true;
-    if (completionStarted) updateWaitingCopy(Date.now() - bootWaitStartedAt);
+    if (startupFailed || isMicroiAppReady()) return;
+    bootWaitStartedAt = Date.now();
+    lastWaitingSecond = -1;
+    updateWaitingCopy(0);
 });
 window.addEventListener('microi:app-ready', function () {
     window.__MICROI_APP_READY__ = true;
@@ -247,12 +254,21 @@ window.addEventListener('microi:app-ready', function () {
 window.addEventListener('microi:app-boot-failed', function (event) {
     var detail = event && event.detail;
     appBootError = (detail && detail.message) || window.__MICROI_APP_BOOT_ERROR__ || appBootError;
-    showStartupFailure(detail && detail.kind === 'route' ? 'route' : 'service');
+    showStartupFailure(detail && (detail.kind === 'route' || detail.kind === 'script') ? detail.kind : 'service');
 });
 window.addEventListener('error', function (event) {
-    if (isMicroiAppReady()) return;
-    appBootError = (event && (event.message || (event.error && event.error.message))) || appBootError;
-});
+    if (isMicroiAppReady() || appMounted || startupFailed) return;
+    // 模块下载失败时 target 为脚本节点，模块解析失败时浏览器在 window 上报告 filename。
+    // 只对当前入口结束等待，图片、可选 SDK 和其它页面脚本出错不应打断启动。
+    var scripts = document.querySelectorAll('script[type="module"][src]');
+    for (var i = 0; i < scripts.length; i++) {
+        if (event.target === scripts[i] || event.filename === scripts[i].src) {
+            appBootError = event.message || '入口脚本下载失败。';
+            showStartupFailure('script');
+            return;
+        }
+    }
+}, true);
 window.addEventListener('unhandledrejection', function (event) {
     if (isMicroiAppReady()) return;
     var reason = event && event.reason;
@@ -262,14 +278,9 @@ window.addEventListener('unhandledrejection', function (event) {
 // 初始显示
 updateLoadUI(loadingRate);
 
-// APK: 从20%开始(hbuilder-app已完成0-20%)，浏览器: 从0%开始
-if (isApkEnv) {
-    LoadRate(20, 100);  // 20->40 快速阶段
-    LoadRate(60, 500);  // 40->100 慢速阶段
-} else {
-    LoadRate(20, 100);  // 0->20 快速阶段
-    LoadRate(80, 500);  // 20->100 慢速阶段
-}
+// 进度展示与故障判断各自运行，启动不再依赖百分比动画走完。
+waitForAppReady();
+LoadRate(20, 50);
 
 if (typeof module === 'object') { window.jQuery = window.$ = module.exports; };
 function IEVersion() {

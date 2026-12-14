@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-14T13:05:14.206Z",
+  "generatedAt": "2026-12-14T15:42:06.360Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -537,8 +537,8 @@
       ]
     },
     "microi-mobile-app-quality": {
-      "originalSha256": "9e5762f029f51f60b63f54d7b52e4489e1737075add0817141fd715518cc9497",
-      "originalLines": 566,
+      "originalSha256": "867596775ec48d1af5569906b1ac50f2b1081e6b019a65e2a17b43ab6aabebd6",
+      "originalLines": 572,
       "prefixSha256": "89e15029ce98c664e0184a66289db9e456c9d0bf4ba31c90e4a42775fea3eae7",
       "prefixBytes": 2151,
       "entryLines": 206,
@@ -723,8 +723,8 @@
           "id": "microi-mobile-app-quality-022",
           "ordinal": 22,
           "destination": "microi-mobile-app-quality/references/mobile-first-delivery.md",
-          "sha256": "2654c16ea78aaccf6a6e742c84ac7e4faac86b7bad6ad51341aa6cda09a61b88",
-          "lines": 70,
+          "sha256": "a72d5f15530076abce7b1c89c92c061d686b11c093cd1211bcf56ffdf7531d68",
+          "lines": 76,
           "heading": "开发前固定事实源和首版范围"
         }
       ],
