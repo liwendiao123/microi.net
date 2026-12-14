@@ -58,23 +58,27 @@ test("standard list puts category tabs next to the table and collapses absent he
             if (key === "filters" && !hasFilters || key === "tabs" && !hasTabs) return "";
             return sections[key];
         });
-        const banner = hasBanner ? '<section class="module-presentation-header module-presentation-header--desktop">接口引擎</section>' : "";
+        const banner = hasBanner ? '<section class="module-presentation-header module-presentation-header--desktop"><div class="module-presentation-copy">接口引擎</div></section>' : "";
         await page.setContent(`<!doctype html><style>${styles}body{margin:0}.module-presentation-header{animation:none!important}</style>
             <main class="diy-table">${banner}<div class="table-list-shell"><div class="box-card-table-row-list el-card"><div class="el-card__body">${items.join("")}</div></div></div></main>`);
         const geometry = await page.locator(".diy-table").evaluate((root, scope) => {
-            [root, ...root.querySelectorAll("*")].forEach(node => node.setAttribute(scope, ""));
+            // 卡片正文由 ElCard 内部渲染，只有根节点和插槽内容带有 DiyTable 的作用域标记。
+            [root, ...root.querySelectorAll(":not(.el-card__body)")].forEach(node => node.setAttribute(scope, ""));
             const blocks = [...root.querySelectorAll(".module-presentation-header, .table-list-toolbar, .search-outside, .table-rowlist-tabs, .diy-table-batch-drag-host")]
                 .filter(node => !!node.getClientRects().length)
                 .map(node => node.getBoundingClientRect());
             return {
                 count: blocks.length,
                 firstTop: blocks[0].top - root.getBoundingClientRect().top,
+                bannerLeft: root.querySelector(".module-presentation-copy")?.getBoundingClientRect().left,
+                addLeft: root.querySelector(".search-action-group button")?.getBoundingClientRect().left,
                 gaps: blocks.slice(1).map((box, i) => box.top - blocks[i].bottom),
                 tabPanelHidden: !root.querySelector(".el-tabs__content") || getComputedStyle(root.querySelector(".el-tabs__content")).display === "none"
             };
         }, scopeId);
         expect(geometry.count).toBe(1 + [hasBanner, hasFilters, hasTabs, hasToolbar].filter(Boolean).length);
         expect(geometry.firstTop, JSON.stringify(geometry)).toBeCloseTo(0, 1);
+        if (hasBanner && hasToolbar) expect(geometry.bannerLeft).toBeCloseTo(geometry.addLeft, 1);
         expect(geometry.gaps.every(gap => Math.abs(gap - 4) < 0.2), JSON.stringify(geometry)).toBe(true);
         expect(geometry.tabPanelHidden).toBe(true);
     }
@@ -206,6 +210,8 @@ test("我的工作跨表 PageTabs 在同一模块实例内切换并显示稳定�
     const skeletonHeroBox = await page.locator(".module-shell-skeleton").boundingBox();
     expect(skeletonHeroBox).not.toBeNull();
     expect(before.heroBox).not.toBeNull();
+    expect(skeletonHeroBox.x).toBeCloseTo(before.heroBox.x, 1);
+    expect((await skeleton.boundingBox()).x).toBeCloseTo(skeletonHeroBox.x, 1);
     expect(Math.abs(skeletonHeroBox.y - before.heroBox.y)).toBeLessThanOrEqual(2);
     expect(Math.abs(skeletonHeroBox.height - before.heroBox.height)).toBeLessThanOrEqual(4);
     await page.screenshot({

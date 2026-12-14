@@ -18,10 +18,10 @@
         --mci-list-section-gap: var(--mci-space-1, 4px);
     }
 
-    // Banner 与正常列表/骨架之间只留一个间距，隐藏 Banner 后内容自然上移。
+    // Banner 和加载骨架与列表工具栏左右对齐，区块之间只留一个纵向间距。
     .diy-table > .module-presentation-header--desktop {
         margin-block: 0 var(--mci-list-section-gap);
-        margin-inline: 8px;
+        margin-inline: 0;
     }
 
     .table-list-shell > .box-card-table-row-list > :deep(.el-card__body) {
@@ -57,7 +57,7 @@
     }
 
     .diy-table > .module-page-tabs-skeleton {
-        margin-inline: 8px;
+        margin-inline: 0;
 
         .module-page-tabs-skeleton__panel {
             padding: 0;
