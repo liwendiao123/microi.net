@@ -115,6 +115,54 @@ public sealed class ProcessMemoryEnvironmentTests
         Assert.Equal(ProcessMemoryPressureLevel.Normal, options.Evaluate(512 * MiB));
     }
 
+    [Theory]
+    [InlineData(2143875072L)]
+    [InlineData(2355453952L)]
+    [InlineData(2812538880L)]
+    public void SharedHostRecoversWhenAvailableMemoryStabilizesWithoutStalls(long available)
+    {
+        var sample = new ProcessMemoryEnvironmentSnapshot
+        {
+            HostTotalBytes = 32688967680L, HostAvailableBytes = available,
+            HostMemorySomeAvg10 = 0, HostMemoryFullAvg10 = 0
+        };
+        Assert.Empty(sample.AdmissionPressureReason());
+        Assert.Empty(sample.AdmissionPressureReason(recovering: true));
+        sample.HostMemorySomeAvg10 = null;
+        sample.HostMemoryFullAvg10 = null;
+        Assert.Empty(sample.AdmissionPressureReason(recovering: true));
+    }
+
+    [Fact]
+    public void HostReserveNeedsMemoryStallsExceptAtCriticalHeadroom()
+    {
+        var sample = new ProcessMemoryEnvironmentSnapshot { HostTotalBytes = 32 * GiB, HostAvailableBytes = 1500 * MiB };
+        Assert.Empty(sample.AdmissionPressureReason());
+        sample.HostMemorySomeAvg10 = 1.5;
+        Assert.Equal("HostMemoryPressure", sample.AdmissionPressureReason());
+        sample.HostMemorySomeAvg10 = 0;
+        sample.HostMemoryFullAvg10 = 0.5;
+        Assert.Equal("HostMemoryPressure", sample.AdmissionPressureReason());
+        sample.HostAvailableBytes = 2300 * MiB;
+        Assert.Empty(sample.AdmissionPressureReason(recovering: true));
+        sample.HostMemoryFullAvg10 = 0;
+        sample.HostAvailableBytes = 450 * MiB;
+        Assert.Equal("HostMemoryPressure", sample.AdmissionPressureReason());
+        sample.HostAvailableBytes = 550 * MiB;
+        Assert.Equal("HostMemoryPressure", sample.AdmissionPressureReason(recovering: true));
+        sample.HostAvailableBytes = 750 * MiB;
+        Assert.Empty(sample.AdmissionPressureReason(recovering: true));
+    }
+
+    [Fact]
+    public void SmallHostStillHasAProportionalEmergencyReserve()
+    {
+        var sample = new ProcessMemoryEnvironmentSnapshot { HostTotalBytes = GiB, HostAvailableBytes = 24 * MiB };
+        Assert.Equal("HostMemoryPressure", sample.AdmissionPressureReason());
+        sample.HostAvailableBytes = 90 * MiB;
+        Assert.Empty(sample.AdmissionPressureReason(recovering: true));
+    }
+
     [Fact]
     public void SharedPoolPressure_UsesAncestorCurrent_NotApiRss()
     {

@@ -14,11 +14,26 @@ export function readApiServiceBusy(response) {
     const message = typeof data.Msg === "string" ? data.Msg.trim() : "";
     const seconds = Number(append.RetryAfterSeconds);
     return {
-        reason: message || (append.LimitType === "ProcessMemory"
+        reason: message || (append.LimitType === "ProcessMemory" || append.LimitType === "NodeMemory"
             ? "当前服务节点内存压力较高，已暂时停止接收新请求，请稍后重试。"
             : httpFailureMessages[503]),
         retryAfterSeconds: Number.isFinite(seconds) && seconds > 0 ? Math.min(300, Math.ceil(seconds)) : 0
     };
+}
+
+let lastMemoryNotice;
+
+export function shouldNotifyApiError(error, apiBase, osClient, now = Date.now()) {
+    const response = error?.response;
+    const busy = readApiServiceBusy(response);
+    const limit = response?.data?.DataAppend?.LimitType;
+    if (!busy || (limit !== "ProcessMemory" && limit !== "NodeMemory")) return true;
+
+    // 启动及授权页会并行读取多个资源。同一租户在退避期内只提示一次，业务回调仍逐个收到失败。
+    if (lastMemoryNotice?.apiBase === apiBase && lastMemoryNotice?.osClient === osClient &&
+        lastMemoryNotice?.limit === limit && now < lastMemoryNotice.until) return false;
+    lastMemoryNotice = { apiBase, osClient, limit, until: now + Math.min(30, busy.retryAfterSeconds || 10) * 1000 };
+    return true;
 }
 
 export function formatApiErrorMessage(error) {

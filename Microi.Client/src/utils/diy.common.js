@@ -25,7 +25,7 @@ import { createV8Http } from "./v8-http.js";
 import { createV8AI } from "./v8-ai.js";
 import { reportApiServiceFailure, reportApiServiceRecovered } from "./api-service-status.js";
 import { DEFAULT_PAGE_SIZES } from "./page-size-config.js";
-import { formatApiErrorMessage } from "./api-error-message.js";
+import { formatApiErrorMessage, shouldNotifyApiError } from "./api-error-message.js";
 import { applyLegacySysMenuConfigFallback } from "./sys-menu-legacy-compat.js";
 import { prepareCodeEditorTransport } from "./code-editor-transport.js";
 import { decodeLegacyDiyFieldSources, decodeLegacyFieldSource } from "./field-source-codec.js";
@@ -2500,7 +2500,8 @@ var DiyCommon = {
                     }
                     if (!suppressErrorNotification
                         && !DiyCommon.IsRedisManagerRoute()
-                        && !(error.response.status == 401 && DiyCommon.IsLoginEntryRoute())) {
+                        && !(error.response.status == 401 && DiyCommon.IsLoginEntryRoute())
+                        && shouldNotifyApiError(error, DiyCommon.GetApiBase(), DiyCommon.GetOsClient())) {
                         DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                     }
                 } else {
@@ -2646,7 +2647,7 @@ var DiyCommon = {
                         if (!isRedisManagerRoute) {
                             DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                         }
-                    } else {
+                    } else if (shouldNotifyApiError(error, DiyCommon.GetApiBase(), DiyCommon.GetOsClient())) {
                         DiyCommon.Tips(formatApiErrorMessage(error), false, undefined, { plainText: true });
                     }
                 } else {

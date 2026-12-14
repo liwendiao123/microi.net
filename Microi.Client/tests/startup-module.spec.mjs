@@ -67,6 +67,19 @@ test('入口模块严格模式错误立即显示手机重试，忽略后续进�
     assert.equal(app.reloads(), 1);
 });
 
+test('内存保护时启动页面展示业务原因和后端退避时间', () => {
+    const app = startup();
+    app.callbacks['microi:app-boot-failed']({ detail: {
+        kind: 'service', message: '当前服务节点内存压力较高', busy: true, retryAfterSeconds: 10
+    } });
+    assert.equal(app.elements.loadPercent.textContent, '服务繁忙');
+    assert.match(app.elements.startupErrorMessage.textContent, /内存压力/);
+    assert.match(app.elements.startupStatus.textContent, /10 秒/);
+    assert.doesNotMatch(app.elements.startupErrorMessage.textContent, /网络连接/);
+    app.elements.startupRetry.onclick();
+    assert.equal(app.reloads(), 1);
+});
+
 test('模块下载和动态导入失败归到脚本，桌面保留刷新提示', () => {
     const app = startup('Chrome/150.0');
     app.callbacks.error({ target: entry });

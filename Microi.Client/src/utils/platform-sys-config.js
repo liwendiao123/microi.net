@@ -1,4 +1,5 @@
 import { readPlatformDatabaseFailure } from "./platform-bootstrap-diagnostics.js";
+import { readApiServiceBusy } from "./api-error-message.js";
 
 const PLATFORM_SYS_CONFIG_URL = "/apiengine/platform-sys-config";
 const LEGACY_SYS_CONFIG_URL = "/api/FormEngine/GetSysConfig";
@@ -61,20 +62,34 @@ function anonymousRequest(url, data) {
 export async function postPlatformBootstrapRead(diyCommon, request,
     delay = ms => new Promise(resolve => setTimeout(resolve, ms))) {
     const startedAt = Date.now();
-    const result = await diyCommon.PostAsync(request);
-    if (Number(result?.Code) === 1) return result;
-    const failure = readPlatformDatabaseFailure(result);
-    if (!failure || !RETRYABLE_DATABASE_READS.has(failure.errorCode)
-        || failure.retryAfterSeconds <= 0 || failure.retryAfterSeconds > 5) return result;
+    let result;
+    let busyError;
+    let seconds;
+    try {
+        result = await diyCommon.PostAsync(request);
+        if (Number(result?.Code) === 1) return result;
+        const failure = readPlatformDatabaseFailure(result);
+        if (!failure || !RETRYABLE_DATABASE_READS.has(failure.errorCode)
+            || failure.retryAfterSeconds <= 0 || failure.retryAfterSeconds > 5) return result;
+        seconds = failure.retryAfterSeconds;
+    } catch (error) {
+        const busy = readApiServiceBusy(error?.response);
+        if (!busy || !request.skipAuthorization || busy.retryAfterSeconds <= 0 || busy.retryAfterSeconds > 15
+            || ![PLATFORM_SYS_CONFIG_URL, LEGACY_SYS_CONFIG_URL, "/apiengine/platform-os-client-by-domain"].includes(request.url)) throw error;
+        seconds = busy.retryAfterSeconds;
+        busyError = error;
+    }
 
     // 仅启动阶段的只读请求按后端短暂退避自动尝试一次，沿用原请求的总时间预算。
-    const wait = failure.retryAfterSeconds * 1000 + Math.floor(Math.random() * 250);
+    const wait = seconds * 1000 + Math.floor(Math.random() * 250);
     const deadline = startedAt + request.timeout;
-    if (deadline - Date.now() <= wait) return result;
-    await delay(wait);
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) return result;
-    return diyCommon.PostAsync({ ...request, timeout: Math.min(remaining, 10000) });
+    if (deadline - Date.now() > wait) {
+        await delay(wait);
+        const remaining = deadline - Date.now();
+        if (remaining > 0) return diyCommon.PostAsync({ ...request, timeout: Math.min(remaining, 10000) });
+    }
+    if (busyError) throw busyError;
+    return result;
 }
 
 export async function getPlatformSysConfig(diyCommon, data) {

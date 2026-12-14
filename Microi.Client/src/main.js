@@ -1,5 +1,4 @@
 // Vue 3 + Vite + Pinia 入口文件
-import "./utils/wecom-return.js";
 import { createApp, nextTick, defineAsyncComponent, watch } from "vue";
 import packageInfo from "../package.json";
 // 延迟导入组件注册函数，只在需要时同步执行
@@ -46,6 +45,7 @@ import { initializeUiDensity } from "./utils/ui-density.js";
 import axios from "axios";
 import { DiyOsClient } from "./utils/itdos.osclient";
 import { completePlatformBootstrap } from "./utils/runtime-endpoint-query.js";
+import { readApiServiceBusy } from "./utils/api-error-message.js";
 import {
     primeApiServiceStatus,
     reportApiServiceFailure,
@@ -631,9 +631,12 @@ initApp().then(async function () {
         osClient: failedOsClient,
         url: error?.config?.url || (failedApiBase ? failedApiBase + "/apiengine/platform-sys-config" : "")
     });
-    window.__MICROI_APP_BOOT_ERROR__ = error?.message || String(error || "应用初始化失败");
+    const busy = readApiServiceBusy(error?.response);
+    window.__MICROI_APP_BOOT_ERROR__ = busy?.reason || error?.message || String(error || "应用初始化失败");
     dispatchMicroiBootEvent("microi:app-boot-failed", {
         message: window.__MICROI_APP_BOOT_ERROR__,
+        busy: Boolean(busy),
+        retryAfterSeconds: busy?.retryAfterSeconds,
         kind: error?.bootstrapStage ? "route" : "service",
         apiBase: failedApiBase,
         osClient: failedOsClient

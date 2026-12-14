@@ -135,7 +135,7 @@ function getBrowserCoreDescription() {
     return '';
 }
 
-function showStartupFailure(kind) {
+function showStartupFailure(kind, failure) {
     if (loadingFinished || isMicroiAppReady()) {
         finishLoading();
         return;
@@ -197,6 +197,14 @@ function showStartupFailure(kind) {
             window.location.reload(true);
         };
     }
+    if (failure && failure.busy === true) {
+        if (rateEl) rateEl.textContent = '服务繁忙';
+        if (subtitleEl) subtitleEl.textContent = '服务器暂缓接收新请求';
+        if (statusEl) statusEl.textContent = failure.retryAfterSeconds > 0
+            ? '请在 ' + failure.retryAfterSeconds + ' 秒后点击“重新加载”。'
+            : '请稍后点击“重新加载”。';
+        if (messageEl) messageEl.textContent = appBootError;
+    }
 }
 
 function waitForAppReady() {
@@ -254,7 +262,7 @@ window.addEventListener('microi:app-ready', function () {
 window.addEventListener('microi:app-boot-failed', function (event) {
     var detail = event && event.detail;
     appBootError = (detail && detail.message) || window.__MICROI_APP_BOOT_ERROR__ || appBootError;
-    showStartupFailure(detail && (detail.kind === 'route' || detail.kind === 'script') ? detail.kind : 'service');
+    showStartupFailure(detail && (detail.kind === 'route' || detail.kind === 'script') ? detail.kind : 'service', detail);
 });
 window.addEventListener('error', function (event) {
     if (isMicroiAppReady() || appMounted || startupFailed) return;
