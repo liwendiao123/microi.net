@@ -16,7 +16,7 @@ APK 启动后，通过 WebView 直接导航（`location.replace`）到远程服�
 
 ### 在 Windows 上生成同签名 Android 升级包
 
-在 HBuilderX 登录原 DCloud 账号，使用 PowerShell 7 运行 `build-android.ps1`。脚本用独立目录生成站点配置、图标和 Android 打印工作线程，调用 HBuilderX 云端证书打包，并检查旧包与新包的签名、包名、版本码和内置资源。运行环境使用 HBuilderX 的 JDK、apksigner 及 Android Gradle Plugin 提供的 D8 和 aapt2，可用 `-HBuilderX`、`-D8Jar`、`-Aapt2` 指定路径。首次使用从 Maven Central 读取固定摘要的 Android 编译依赖。
+在 HBuilderX 登录原 DCloud 账号，使用 PowerShell 7 运行 `build-android.ps1`。脚本用独立目录生成站点配置、图标和 Android 打印工作线程，打开 HBuilderX，检查 Android 排队状态，再调用云端证书打包。成品会核对签名、包名、版本码、5+ 注入时机和内置资源。运行环境使用 HBuilderX 的 JDK、apksigner 及 Android Gradle Plugin 提供的 D8 和 aapt2，可用 `-HBuilderX`、`-D8Jar`、`-Aapt2` 指定路径。首次使用从 Maven Central 读取固定摘要的 Android 编译依赖。
 
 ```powershell
 ./build-android.ps1 -Server https://mobile.example.org/ -PackageName org.example.mobile `
@@ -26,9 +26,17 @@ APK 启动后，通过 WebView 直接导航（`location.replace`）到远程服�
 
 加 `-PrepareOnly` 可导出可导入 HBuilderX 的工程 ZIP。手工发行仍需沿用原包名、AppID 和证书。账号过期时先在 HBuilderX 重新登录。手机使用的服务器可从【我的】核对，已手动选择过服务器的设备会优先使用本地设置。
 
+安心打包期间保持 HBuilderX 运行。连接中断后先从【发行 → 查看云打包状态】核对提交时间和任务进度。安心打包的原生包还需要 HBuilderX 在本地合入页面资源并签名。以脚本校验通过的 APK 为交付文件。
+
 同一输出目录再次运行同版本命令时，脚本会重新生成资源并检查已有 APK 的签名、版本、应用模块、四档图标、启动页和打印桥，通过后直接返回文件路径与 SHA-256。资源发生变化时，请以已交付的 APK 作为 `-PreviousApk`，同时递增 `-Version` 和 `-VersionCode`。HBuilderX 打包日志中可能包含 `dcloud_error.html`，请以命令退出码、制作结果及 APK 校验为准。
 
 Android 8 及以上的 SPP 工作线程随签名 APK 分发，只加载包内固定资源。与新版 `Microi.Client` 配套使用，进入【我的】和恢复前台仅显示记忆，显式连接或打印才执行握手。旧壳继续提供 BLE。排查无响应时先核对线上客户端版本、已记忆的通道和设备电源，并采集对应时间的 ANR 堆栈。
+
+### 启动与模块兼容性
+
+`plus.launchwebview.plusrequire` 使用 `normal`。5+ 在页面加载时独立注入原生能力，远程页面同时兼容 `window.plus` 已存在和稍后触发 `plusready` 两种时序。`ahead` 可能将带 `javascript:` 标签的函数声明拼入严格模式的 ES 模块，导致启动页长时间等待后显示 `In strict mode code`。修改注入时机需要重新打包。
+
+在仓库根目录运行 `node --test microi.app/tests/launcher-startup.spec.mjs Microi.Client/tests/startup-module.spec.mjs`。再将最终签名 APK 覆盖安装到有旧版的 Android 测试设备上，实测冷启动、重新打开、登录页输入和返回键。记录 WebView 版本、首屏可交互时间和首条控制台异常。
 
 ### 蓝牙位图打印变慢的排查
 

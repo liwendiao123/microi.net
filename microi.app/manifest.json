@@ -21,7 +21,7 @@
         "popGesture" : "close",
         "launchwebview" : {
             "render" : "always",
-            "plusrequire" : "ahead",
+            "plusrequire" : "normal",
             "backButtonAutoControl" : "none",
             "titleNView" : false,
             "dock" : "bottom",

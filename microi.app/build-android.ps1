@@ -53,10 +53,19 @@ function Assert-HBuilderResult([string[]]$Lines, [int]$ExitCode) {
     # 先剥离时分秒，避免把时间当作错误码，或把 dcloud_error.html 等正常资源名当作失败。
     $messages = $Lines -replace '^\s*(?:\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\s+)?', ''
     if ($messages -match 'user not login|登录过期|未登录') { throw '请在 HBuilderX 登录原 DCloud 账号，然后重试打包' }
+    if ($messages -match '未检测到已打开的HBuilder|connection closed unexpectedly') {
+        throw 'HBuilderX 连接中断。已提交的任务可能仍在云端排队，请先查看云打包状态。'
+    }
     if ($ExitCode -ne 0 -or $messages -match '^(?:制作结果|打包结果)\s*[:：]\s*(?:失败|fail|error)' -or
         $messages -match '^(?:失败|打包失败|error\b|fail(?:ed|ure)?\b|\[error\])' -or
         $messages -match '^[1-9]\d*:(?!\d\d:).*(?:失败|\berror\b|\bfail(?:ed|ure)?\b)') {
         throw 'HBuilderX 命令失败'
+    }
+}
+function Assert-AndroidQueueAvailable([string[]]$Lines) {
+    # 重新打开 HBuilderX 后，之前的云任务可能仍在运行。只看 Android 任务状态行，避免重复提交。
+    if ($Lines -match '类型[:：]\s*Android.*(?:准备打包|队列中|排队中|打包中|正在打包)') {
+        throw '此应用已有 Android 云打包任务，请在 HBuilderX 查看云打包状态。'
     }
 }
 function Invoke-HBuilderAction {
@@ -110,6 +119,8 @@ $imported = $false
 try {
     [IO.Directory]::CreateDirectory($icons) | Out-Null
     $manifest = Get-Content -LiteralPath "$PSScriptRoot/manifest.json" -Encoding utf8 -Raw | ConvertFrom-Json
+    # 提前注入会把原生脚本拼进远程 ES 模块。提交云任务前和回读签名包时都核对加载时机。
+    if ($manifest.plus.launchwebview.plusrequire -cne 'normal') { throw '5+ 启动窗口必须使用 normal 独立加载原生脚本' }
     $manifest.name = $AppName
     $manifest.version.name = $Version
     $manifest.version.code = $VersionCode
@@ -160,8 +171,11 @@ try {
     # 同版重复执行先按本次源码核对现有成品。只有新版本才提交云任务。
     $apk = $output
     if (!$existing) {
+        $null = Invoke-HBuilderAction open
         $null = Invoke-HBuilderAction project open --path $stage
         $imported = $true
+        $status = Invoke-HBuilderAction pack status --project $stage
+        Assert-AndroidQueueAvailable $status
         $log = Invoke-HBuilderAction pack --project $stage --platform android --android.packagename $PackageName `
             --android.androidpacktype 3 --safemode true --iscustom false --splashads false --rpads false --unimpads false
         $apk = Get-ChildItem -LiteralPath "$stage/unpackage/release" -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue |
@@ -182,6 +196,9 @@ try {
         if (!$runtime) { throw 'APK 缺少运行清单' }
         $reader = [IO.StreamReader]::new($runtime.Open())
         try { $config = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        if ($config.plus.launchwebview.plusrequire -cne $manifest.plus.launchwebview.plusrequire) {
+            throw '签名包内的 5+ 脚本注入时机与工程不一致'
+        }
         if ($config.id -cne $manifest.id -or $config.name -cne $AppName -or $config.launch_path -cne $manifest.launch_path -or
             $config.version.code -ne $VersionCode -or $config.version.name -cne $Version -or
             (Compare-Object $manifest.permissions.PSObject.Properties.Name $config.permissions.PSObject.Properties.Name)) {
