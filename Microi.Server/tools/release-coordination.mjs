@@ -149,8 +149,11 @@ function verifyPreservedWorkingCopy(root, relative, proof) {
 }
 
 function taskRecord(workspace, filename) {
+    return primaryTaskRecord(releaseWorktrees(workspace)[0], filename);
+}
+
+function primaryTaskRecord(primary, filename) {
     if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.json$/.test(filename || '')) throw new Error('任务记录文件名无效。');
-    const primary = releaseWorktrees(workspace)[0];
     const file = requireRegularPath(primary, `.tmp/microi-release-coordination/${filename}`);
     return { primary, file, ...readJson(file) };
 }
@@ -348,7 +351,10 @@ export function captureTaskDelivery(workspace, filename, { files, temporaryPaths
 
 /** 独立回读原分支源码和工作树登记。目录消失或测试通过都不能单独证明任务已收尾。 */
 export function verifyTaskClosure(workspace, filename, { completedSnapshot = false } = {}) {
-    const record = taskRecord(workspace, filename);
+    return verifyRecordedClosure(taskRecord(workspace, filename), filename, completedSnapshot);
+}
+
+function verifyRecordedClosure(record, filename, completedSnapshot) {
     const delivery = record.content.delivery;
     if (delivery?.schema !== 'microi.task.delivery.v1' || !Array.isArray(delivery.sourceFiles)
         || !delivery.sourceFiles.length || !Array.isArray(delivery.temporaryPaths)
@@ -521,21 +527,32 @@ function nextBatchReview(workspace, sessionFile) {
 }
 
 export function verifyReleaseCoordination(workspace, channels, sessionFile) {
-    immutableGitChecks = new Map();
-    const snapshot = releaseGitSnapshot = new Map();
-    let records;
-    try { records = checkReleaseRecords(workspace, channels, sessionFile); }
-    finally { immutableGitChecks = undefined; releaseGitSnapshot = undefined; }
-    for (const { directory, args, result } of snapshot.values()) {
-        const current = runGit(directory, ...args);
-        if (current.status !== 0 || current.stdout !== result.stdout)
+    // 并行任务可能在核验期间增删或锁定自己的工作树。只读清单变动时允许从头复核一次，
+    // 重读任务记录、合入证明及所有分支。分支移动、Git 出错和第二次漂移仍立即拦截。
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        immutableGitChecks = new Map();
+        const snapshot = releaseGitSnapshot = new Map();
+        let records;
+        try { records = checkReleaseRecords(workspace, channels, sessionFile); }
+        finally { immutableGitChecks = undefined; releaseGitSnapshot = undefined; }
+        let retry = false;
+        for (const { directory, args, result } of snapshot.values()) {
+            const current = runGit(directory, ...args);
+            if (current.status === 0 && current.stdout === result.stdout) continue;
+            if (current.status === 0 && args[0] === 'worktree' && attempt === 1) {
+                retry = true;
+                continue;
+            }
             throw new Error(`交付核验期间分支或工作树发生变化，请重新核对：${directory}`);
+        }
+        if (!retry) return records;
     }
-    return records;
 }
 
 function checkReleaseRecords(workspace, channels, sessionFile) {
-    const shared = path.join(releaseWorktrees(workspace)[0], '.tmp', 'microi-release-coordination');
+    // 每轮固定同一主工作区，避免按历史任务逐次启动 Git 查找它。各仓登记仍在本轮结束前回读。
+    const primary = releaseWorktrees(workspace)[0];
+    const shared = path.join(primary, '.tmp', 'microi-release-coordination');
     if (!fs.existsSync(shared)) return [];
     const proofFile = path.join(shared, 'proofs', 'included.json');
     const proofs = fs.existsSync(proofFile) ? readJson(proofFile).content : {};
@@ -553,7 +570,7 @@ function checkReleaseRecords(workspace, channels, sessionFile) {
                 || record.content.completion.sourceManifestSha256 !== record.content.delivery?.sourceManifestSha256) {
                 throw new Error(`任务收尾缺少执行回执：${filename}。`);
             }
-            const closure = verifyTaskClosure(workspace, filename, { completedSnapshot: true });
+            const closure = verifyRecordedClosure(primaryTaskRecord(primary, filename), filename, true);
             if (closure.recordSha256 !== record.sha256) throw new Error(`发布核验期间任务记录发生变化：${filename}。`);
             // 历史回执在原工作区核验，发布工作树还必须逐仓包含当时已验收的原分支提交。
             for (const [repo, deliveredHead] of Object.entries(closure.sourceHeads)) {

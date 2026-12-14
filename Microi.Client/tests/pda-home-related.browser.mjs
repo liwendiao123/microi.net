@@ -121,8 +121,10 @@ test('PDA home fits a 320px viewport and keeps composer tools aligned when resiz
     await page.evaluate(primaryImageTools => {
         window.mountFixture({template: '<div class="aiengine-widget"><Fixture /></div>'}, {
             setup: () => ElementPlusIconsVue,
-            methods: { handleEnter() {} },
+            // 模板夹具不会启动真实助手。让全部入口可见，按工具栏最拥挤的状态验收窄屏。
+            methods: { handleEnter() {}, visible() { return true; } },
             data: () => ({
+                voiceState: { listening: false, playing: null },
                 activeWorkspace: 'chat', messages: [], compact: true, embedded: true,
                 isLanding: true, workspaceTitle: 'AI 创作中心', selectedFiles: [], quickPrompts: [],
                 primaryImageTools,
