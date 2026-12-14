@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import { resolveListReadApi, queryMonthValue } from '../src/platform/configured-read-api.mjs'
-import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
+import { resolveStatusOptions, reconcileStatusSelection } from './lib/related-list-test-functions.mjs'
 // 现有 check:related-tab-full-list 入口同时覆盖页面恢复和小程序分包规则。
 import '../tests/related-tab-recovery.test.mjs'
 import '../tests/wechat-package-boundaries.test.mjs'

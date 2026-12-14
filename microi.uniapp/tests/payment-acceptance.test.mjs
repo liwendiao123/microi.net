@@ -8,7 +8,7 @@ import workspacePaths from '../scripts/lib/workspace-paths.js'
 import { composeDetailPhoneRows, readDetailPhoneBindings } from '../src/platform/detail-contact-phone.mjs'
 import * as fieldVisibility from '../src/platform/native-field-visibility.mjs'
 import * as treeOptions from '../src/platform/native-tree-options.mjs'
-import { paymentResultForDisplay } from '../src/tenants/xjy/payment-progress.mjs'
+import { paymentResultForDisplay } from '../src/pages/task/utils/payment-progress.mjs'
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url))
 const engine = key => new Function('V8', fs.readFileSync(workspacePaths.findSyncedXjyEngine(appRoot, key), 'utf8'))

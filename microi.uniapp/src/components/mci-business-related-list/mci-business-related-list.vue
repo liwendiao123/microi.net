@@ -500,7 +500,6 @@
 </template>
 
 <script>
-import { resolveStatusOptions, reconcileStatusSelection } from '@/platform/status-filter-options.mjs'
 import { businessModules } from '@/platform/business.js'
 import {
   findMenu,
@@ -529,15 +528,12 @@ import { dateFilterSpec } from '@/platform/list-filter-date.mjs'
 import { buildTableChildDefaultValues } from '@/platform/table-child-defaults.js'
 import { deleteTenantRelatedRecord, loadTenantRelatedRows, getTenantRelatedCardNotice, resolveRelatedFormNavigation } from '@/platform/native-table.js'
 import { resolveListReadApi, queryMonthValue } from '@/platform/configured-read-api.mjs'
-import { tableChildRequiresModuleQuery } from '@/platform/table-child-query-target.mjs'
-import { relatedListOrder } from '@/platform/related-list-order.mjs'
 import { childDraftGroup } from '@/platform/child-form-drafts.mjs'
-import { loadRelatedListSummary, formatRelatedSummaryMoney } from '@/platform/related-list-summary.mjs'
 import { V8, getUser, post } from '@/utils/request.js'
 import MciBusinessCard from '@/components/mci-business-card/mci-business-card.vue'
 import MciTaskCard from '@/components/mci-task-card/mci-task-card.vue'
 import { hydrateTaskCardRows, normalizeTask } from '@/utils/xjy-task.js'
-import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { taskStateLabel } from '@/tenants/xjy/task-card-actions.mjs'
 import MciNativeField from '@/components/mci-native-field/mci-native-field.vue'
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 import {
@@ -566,6 +562,106 @@ import {
   openInstallationPositionDevice,
   loadApprovalOpinions
 } from '@/tenants/xjy/row-actions.js'
+
+const RELATED_ORDER_FIELD = /^[a-z_][a-z0-9_]*$/i
+const orderDirection = value => String(value || '').toUpperCase()
+
+// 关联列表重新读取枚举时以最新配置为准，避免已删除的选项被旧缓存重新带入。
+function resolveStatusOptions(preferred, fallback = []) {
+  const options = Array.isArray(preferred) && preferred.length ? preferred : fallback
+  return [...new Set((Array.isArray(options) ? options : []).filter(value => value !== '' && value != null))]
+}
+
+function reconcileStatusSelection(value, options = []) {
+  if (!value || !options.length) return value || ''
+  return options.some(option => String(option) === String(value)) ? value : ''
+}
+
+function relatedListOrder(menu = {}, fields = [], fallback = {}) {
+  const raw = menu?.DefaultOrderBy
+  let configured = raw
+  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try {
+      configured = JSON.parse(raw)
+    } catch {
+      configured = []
+    }
+  }
+  const entries = Array.isArray(configured) ? configured : [{ Name: configured, Type: menu?.DefaultOrderByType || 'DESC' }]
+  const order = new Map()
+  for (const entry of entries) {
+    const field = entry?.Name || fields.find(item => item.Id && item.Id === entry?.Id)?.Name
+    const type = orderDirection(entry?.Type)
+    if (typeof field === 'string' && RELATED_ORDER_FIELD.test(field) && ['ASC', 'DESC'].includes(type)) {
+      order.set(field, type)
+    }
+  }
+  if (!order.size) {
+    const fallbackField = RELATED_ORDER_FIELD.test(fallback.defaultOrderBy || '') ? fallback.defaultOrderBy : 'CreateTime'
+    order.set(fallbackField, orderDirection(fallback.defaultOrderType) === 'ASC' ? 'ASC' : 'DESC')
+  }
+  const [[field, type]] = order
+  // 排序相同的记录也需要固定次序，否则翻页可能漏行或重复。
+  if (![...order.keys()].some(name => name.toLowerCase() === 'id')) order.set('Id', type)
+  return { _OrderBy: field, _OrderByType: type, _OrderBys: Object.fromEntries(order) }
+}
+
+function formatRelatedSummaryMoney(value) {
+  const number = Number(value)
+  const absolute = Math.abs(number)
+  if (absolute >= 100000000) return `¥${(number / 100000000).toFixed(2).replace(/\.00$/, '')}亿`
+  if (absolute >= 10000) return `¥${(number / 10000).toFixed(2).replace(/\.00$/, '')}万`
+  return `¥${number.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
+}
+
+// 关联统计与列表共用父记录、筛选和授权链；状态单独传递，保留其它状态角标。
+async function loadRelatedListSummary({ config, menuId, filters, tableChildAuth, selectedStatus = '', validOnly = true, run }) {
+  if (!config?.relatedSummary?.apiEngineKey || (!menuId && !tableChildAuth)) throw new Error('缺少关联统计授权上下文')
+  const response = await run(config.relatedSummary.apiEngineKey, {
+    SysMenuId: menuId || '',
+    ...(tableChildAuth ? { _TableChildAuth: tableChildAuth } : {}),
+    Filters: { ...filters, SelectedStatus: selectedStatus, ValidOnly: validOnly }
+  })
+  if (Number(response?.Code) !== 1) throw new Error(response?.Msg || '关联统计加载失败')
+  const { Metrics: metrics, StatusCounts: statusCounts, IncompleteMetrics: incomplete = {} } = response.Data || {}
+  if (!metrics || !statusCounts || !Number.isInteger(statusCounts.All) || statusCounts.All < 0 ||
+      Object.values(statusCounts).some(value => !Number.isInteger(value) || value < 0)) throw new Error('关联统计响应不完整')
+  const warnings = []
+  for (const metric of config.relatedMetrics || []) {
+    const value = metrics[metric.key]
+    if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) throw new Error('关联金额响应不完整')
+    if (Number.isInteger(incomplete[metric.key]) && incomplete[metric.key] > 0) warnings.push(`${metric.label}${incomplete[metric.key]}项待核对，合计仅含已获取金额`)
+  }
+  return { metrics, statusCounts, warning: warnings.join('；') }
+}
+
+function parseArrayConfig(value) {
+  if (Array.isArray(value)) return value
+  if (typeof value !== 'string' || !value.trim()) return []
+  try {
+    const parsed = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed : []
+  } catch (error) {
+    return []
+  }
+}
+
+function normalizedId(value) {
+  return String(value || '').trim().toLowerCase()
+}
+
+function tableChildRequiresModuleQuery(menuModel = {}, primaryTableId = '') {
+  if (typeof menuModel.SqlJoin === 'string' && menuModel.SqlJoin.trim()) return true
+  if (parseArrayConfig(menuModel.JoinTables).length) return true
+
+  const primaryId = normalizedId(primaryTableId || menuModel.DiyTableId)
+  if (!primaryId) return false
+  return parseArrayConfig(menuModel.SelectFields).some((field) => {
+    if (!field || typeof field !== 'object') return false
+    const fieldTableId = normalizedId(field.TableId || field.DiyTableId || field.tableId)
+    return Boolean(fieldTableId && fieldTableId !== primaryId)
+  })
+}
 
 const LAYOUT_COMPONENTS = new Set(['Divider', 'CollapseGroup', 'Tabs', 'Alert', 'StaticText', 'Html'])
 const RANGE_FIELD_TYPES = /^(int|integer|long|short|float|double|decimal|number|numeric|money)$/i

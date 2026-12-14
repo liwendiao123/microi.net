@@ -267,7 +267,7 @@
 </template>
 
 <script>
-import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { taskStateLabel } from '@/tenants/xjy/task-card-actions.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { V8, getToken, getUser, post } from '@/utils/request.js'
@@ -293,8 +293,8 @@ import { loadApiModuleDefinition, loadModuleDefinition } from '@/platform/module
 import { cardFieldKey, filterVisibleCardLines } from '@/platform/card-field-policy.mjs'
 import { composeCardPhoneLines, cardPhoneRequiredFields } from '@/platform/card-contact-phone.mjs'
 import { requiresAuthorizedMenuContext } from '@/platform/menu-resolution.mjs'
-import { readListEntryPeriod } from '@/platform/list-entry-period.mjs'
-import { resolveStatusOptions, reconcileStatusSelection } from '@/platform/status-filter-options.mjs'
+import { readListEntryPeriod } from './utils/list-entry-period.mjs'
+import { resolveStatusOptions, reconcileStatusSelection } from './utils/status-filter-options.mjs'
 import {
   buildListFilterWhere,
   hasListFilterValue,

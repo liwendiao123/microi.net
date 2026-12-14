@@ -10,7 +10,7 @@ import { compileModuleFilterFields } from '../src/platform/list-filter-fields.mj
 import { mergeModuleFilterFields, buildListFilterWhere } from '../src/platform/list-filter-fields.mjs'
 import * as visibility from '../src/platform/native-field-visibility.mjs'
 import * as treeOptions from '../src/platform/native-tree-options.mjs'
-import { reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
+import { reconcileStatusSelection } from '../src/pages/business/utils/status-filter-options.mjs'
 
 const enginePath = process.env.DIRECTORY_ENGINE_TEST_FILE || workspacePaths.findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), 'get-sysUser-list')
 const engine = Function('V8', readFileSync(enginePath, 'utf8'))

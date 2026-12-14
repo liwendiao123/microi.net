@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import { appendSystemAuditFields, moduleProjectionFields, resolveConfiguredFields, resolveConfiguredFieldNames } from '../src/platform/card-field-policy.mjs'
-import { tableChildRequiresModuleQuery } from '../src/platform/table-child-query-target.mjs'
-import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
+import { tableChildRequiresModuleQuery, resolveStatusOptions, reconcileStatusSelection } from './lib/related-list-test-functions.mjs'
 
 const read = file => readFileSync(new URL(file, import.meta.url), 'utf8')
 const stripImports = source => source.replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')

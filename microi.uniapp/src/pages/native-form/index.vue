@@ -367,7 +367,6 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	import { isReadOnlyTable } from '@/platform/configured-read-api.mjs'
 	import { findMenu } from '@/platform/business-runtime.js'
 	import { buildFormSubsections } from './utils/form-subsections.mjs'
-	import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 	import { createChildDraftSession, disposeChildDraftSession, flushChildDrafts } from '@/platform/child-form-drafts.mjs'
 	import { buildTableChildDefaultValues } from '@/platform/table-child-defaults.js'
 	import { V8 } from '@/utils/request.js'
@@ -619,7 +618,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return this.standaloneRelatedTabs.find((item) => item.type === 'child') || null
 			},
 			standaloneListMode() {
-				return !this.loading && !this.error && isStandaloneChildLayout(this.groups, this.standaloneRelatedTabs)
+				const tabs = this.standaloneRelatedTabs
+				return !this.loading && !this.error && !this.groups.length && tabs.length === 1 && tabs[0].type === 'child'
 			},
 			tenantFormPresentation() {
 				return getTenantFormPresentation(this.tenantFormContext())

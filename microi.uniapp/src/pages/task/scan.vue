@@ -64,7 +64,7 @@
 </template>
 
 <script>
-import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { taskStateLabel } from '@/tenants/xjy/task-card-actions.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { getUser } from '@/utils/request.js'
