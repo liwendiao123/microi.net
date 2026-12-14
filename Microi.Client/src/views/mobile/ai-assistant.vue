@@ -202,7 +202,7 @@
                         </button>
                         <button v-if="visible('ReadAloud') && !message.loading && message.role === 'assistant' && message.text"
                             type="button" class="mobile-ai-copy" @click="readAnswer(message.id, message.text)">
-                            <el-icon><Headset /></el-icon>{{ voiceState.playing === message.id ? '停止朗读' : '朗读' }}
+                            <el-icon><Headset /></el-icon>{{ voiceState.playing === message.id ? $t('Msg.Mobile.ai.stopReading') : $t('Msg.Mobile.ai.readAloud') }}
                         </button>
                     </div>
                 </article>
@@ -210,7 +210,7 @@
 
             <form class="mobile-ai-composer" @submit.prevent="sendQuestion">
                 <button v-if="visible('VoiceInput')" type="button" class="mobile-ai-send" :disabled="sending" @click="dictate"
-                    :aria-label="voiceState.listening ? '停止录音' : '语音输入'" :aria-pressed="voiceState.listening">
+                    :aria-label="voiceState.listening ? $t('Msg.Mobile.ai.stopRecording') : $t('Msg.Mobile.ai.voiceInput')" :aria-pressed="voiceState.listening">
                     <el-icon><CircleClose v-if="voiceState.listening" /><Microphone v-else /></el-icon>
                 </button>
                 <el-input

@@ -1568,6 +1568,9 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
         Microi.Server/Microi.Tests/V8/home-header.test.mjs \
         || print_fail "内部解决方案或 UniApp 运行依赖预检失败，请核对隔离工作树的输入后续发。"
     # 桌面壳与详情态复用同一个弹窗入口，前移原行为检查，避免在全量回归末尾发现漂移。
+    # 移动助手和语言资源改动先核对模板及词条，避免完成整套编译后才发现未翻译按钮。
+    run_release_command node --test Microi.Client/tests/mobile-page-print-i18n.spec.mjs Microi.Client/tests/mobile-ai-assistant.spec.mjs \
+        || print_fail "移动助手的模板与语言包验收未通过，请修复后续发。"
     run_release_command node --test Microi.Client/tests/webos-layout.spec.mjs Microi.Client/tests/table-child-create-mode.spec.mjs \
         || print_fail "桌面壳和子表弹窗的交互契约未通过，请修复后续发。"
     # 版本日志在本阶段已写入。前移官网大纲门禁，避免包和镜像已上传后才发现日志版式错误。

@@ -185,6 +185,12 @@ test("dedicated page exposes stable automation hooks and persistent capability c
     assert.match(pageSource, /\$t\("Msg\.Mobile\.ai\.disclaimer"\)/);
     assert.equal(platformUiMessages["zh-CN"].Msg.Mobile.ai.disclaimer, "内容由人工智能生成，请注意甄别");
     assert.equal(platformUiMessages.en.Msg.Mobile.ai.disclaimer, "AI-generated content may be inaccurate");
+    for (const key of ['voiceInput', 'stopRecording', 'readAloud', 'stopReading']) {
+        assert.ok(pageSource.includes('Msg.Mobile.ai.' + key));
+        for (const locale of ['zh-CN', 'zh-TW', 'en', 'vi']) {
+            assert.ok(platformUiMessages[locale].Msg.Mobile.ai[key], `${locale} missing ${key}`);
+        }
+    }
     assert.match(pageSource, /const assistantName = computed\(\(\) => t\("Msg\.Mobile\.message\.aiAssistant"\)\)/);
     assert.match(pageSource, /data-testid="mobile-ai-avatar"/);
     assert.match(pageSource, /src="\/static\/mci\/ai\/assistant-robot\.png"/);
