@@ -1394,6 +1394,8 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUN
         || print_fail "本机发行配置预检失败。隔离工作树请将 MICROI_PLATFORM_RELEASE_PROFILE 指向主工作区已授权的私有 profile.json。"
 fi
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+    node "$MICROI_RELEASE_BUDGET_TOOL" space "$MICROI_RELEASE_SESSION" \
+        || print_fail "发行输出盘空间预检未通过，处理后请沿本次会话续发。"
     node microi.mcp/scripts/generate-form-component-catalog.mjs --check \
         || print_fail "控件目录依赖指纹与当前源码不一致。"
     node --test --test-name-pattern='生成器configure-platform-auth-resource.mjs|the publication control and the installer agree on DDL identities' \
@@ -1804,6 +1806,10 @@ if release_stage_needed backend; then
 # ─── 阶段（条件）: 编译后端解决方案 ──────────────────────
 if [ "$BUILD_BACKEND" = true ]; then
     print_phase "编译后端解决方案"
+    if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+        node "$MICROI_RELEASE_BUDGET_TOOL" space "$MICROI_RELEASE_SESSION" \
+            || print_fail "后端编译前输出盘空间不足或不可用，请保留已完成阶段并沿本次会话续发。"
+    fi
 
     # Microi.net 是可独立发布的私有源码子仓，当它不在主解决方案项目清单中时，
     # 只通过 ProjectReference 参与解决方案编译可能仅刷新 Debug 输出。发布和打包会读取

@@ -10,6 +10,50 @@ const epoch=()=>Date.now()/1000;
 const validEpoch=value=>Number.isFinite(value)&&value>0;
 const ps=script=>execute('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,timeout:15000,maxBuffer:4096});
 
+function outputVolume(directory){
+ let current=path.resolve(directory);
+ while(!fs.lstatSync(current,{throwIfNoEntry:false})){
+  const parent=path.dirname(current);
+  if(parent===current)throw Error(`Cannot resolve release output: ${directory}`);
+  current=parent;
+ }
+ const real=fs.realpathSync.native(current),stat=fs.statSync(real);
+ if(!stat.isDirectory())throw Error(`Release output is not a directory: ${real}`);
+ const {bavail,bsize}=fs.statfsSync(real);
+ return {device:stat.dev,real,availableMiB:Math.floor(bavail*bsize/1048576)};
+}
+
+export function checkReleaseSpace(root,gate,stages,volume=outputVolume){
+ const volumes=new Map();
+ function reserve(directory,sizeMiB,temporary=false){
+  const {device,real,availableMiB}=volume(directory);
+  if(!Number.isSafeInteger(availableMiB)||availableMiB<0)throw Error(`Cannot measure free space: ${real}`);
+  const entry=volumes.get(device)??{real,availableMiB,tests:0,build:0};
+  entry.availableMiB=Math.min(entry.availableMiB,availableMiB);
+  if(temporary)entry.tests+=sizeMiB;
+  else entry.build+=sizeMiB;
+  volumes.set(device,entry);
+ }
+ if(!stages.tests)reserve(gate,4096,true);
+ if(!stages.client)reserve(path.join(root,'Microi.Client/bin/Release/dist'),512);
+ if(!stages.backend){
+  const server=path.join(root,'Microi.Server');
+  reserve(server,768);
+  reserve(path.join(server,'Microi.Tests/bin/Release'),1792);
+  reserve(path.join(server,'Microi.Tests/Fixtures/MemoryDiagnosticsNode/bin/Release'),704);
+  const project=path.join(server,'Microi.net.Api');
+  const framework=fs.readFileSync(path.join(project,'Microi.net.Api.csproj'),'utf8').match(/<TargetFramework>(net\d+\.\d+)<\/TargetFramework>/)?.[1];
+  if(!framework)throw Error('Cannot identify the release API target framework');
+  reserve(path.join(project,'bin/Release',framework),1024);
+  reserve(path.join(project,'bin/Release/publish'),1280);
+ }
+ if(!stages.docs)reserve(path.join(root,'microi.doc/docs/.vitepress/dist'),768);
+ const report=Array.from(volumes.values(),entry=>({...entry,requiredMiB:Math.max(entry.tests,entry.build)+512}));
+ const low=report.filter(entry=>entry.availableMiB<entry.requiredMiB);
+ if(low.length)throw Error(low.map(entry=>`${entry.real} 可用 ${entry.availableMiB} MiB，预计需 ${entry.requiredMiB} MiB`).join('\n'));
+ return report;
+}
+
 // Windows 的 PID 可以复用；只记录本次 spawn 的启动时间，不枚举或输出命令行/环境。
 async function startedTicks(pid){
  const {stdout}=await ps(`$p=Get-Process -Id ${pid} -ErrorAction SilentlyContinue;if($p){$p.StartTime.ToUniversalTime().Ticks.ToString()}`);
@@ -121,9 +165,18 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     child.once('error',()=>resolve(127));child.once('close',code=>resolve(code??1));
    });
   }
+  else if(mode==='space'){
+   const state=JSON.parse(fs.readFileSync(args[0],'utf8'));
+   for(const entry of checkReleaseSpace(state.root,state.gateDir,state.stages)){
+    console.log(`发行磁盘预检 ${entry.real} 可用 ${entry.availableMiB} MiB，预计需 ${entry.requiredMiB} MiB`);
+   }
+  }
   else if(mode==='run')process.exitCode=await runReleaseBudget(Number(args[0]),args[1],args.slice(2));
   else if(mode==='run-target')process.exitCode=await runReleaseTarget(Number(args[0]),args[1],args.slice(2));
   else if(mode==='record'){recordReleasePhase(args[0],Number(args[1]),args[2],Number(args[3]));process.exitCode=0;}
   else throw Error('Usage');
- }catch{process.stderr.write('Usage: release-budget.mjs run-target <targetEpochSeconds> <command> [...args] | run <deadlineEpochSeconds> <command> [...args] | record <absolute-jsonl> <startedEpochSeconds> <phase> <exitCode>\n');process.exitCode=2;}
+ }catch(error){
+  process.stderr.write(mode==='space'?`发行磁盘预检失败 ${error.message}\n`:'Usage: release-budget.mjs space <session> | run-target <targetEpochSeconds> <command> [...args] | run <deadlineEpochSeconds> <command> [...args] | record <absolute-jsonl> <startedEpochSeconds> <phase> <exitCode>\n');
+  process.exitCode=2;
+ }
 }
