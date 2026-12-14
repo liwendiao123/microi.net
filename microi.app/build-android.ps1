@@ -64,7 +64,7 @@ function Assert-HBuilderResult([string[]]$Lines, [int]$ExitCode) {
 }
 function Assert-AndroidQueueAvailable([string[]]$Lines) {
     # 重新打开 HBuilderX 后，之前的云任务可能仍在运行。只看 Android 任务状态行，避免重复提交。
-    if ($Lines -match '类型[:：]\s*Android.*(?:准备打包|队列中|排队中|打包中|正在打包)') {
+    if ($Lines -match '类型[:：]\s*Android.*(?:准备打包|队列中|排队中|打包中|正在(?:云端)?打包|正在本地生成安装包)') {
         throw '此应用已有 Android 云打包任务，请在 HBuilderX 查看云打包状态。'
     }
 }
@@ -178,8 +178,9 @@ try {
         Assert-AndroidQueueAvailable $status
         $log = Invoke-HBuilderAction pack --project $stage --platform android --android.packagename $PackageName `
             --android.androidpacktype 3 --safemode true --iscustom false --splashads false --rpads false --unimpads false
-        $apk = Get-ChildItem -LiteralPath "$stage/unpackage/release" -Recurse -Filter '*.apk' -ErrorAction SilentlyContinue |
-            Select-Object -First 1 -ExpandProperty FullName
+        # 中断恢复时目录里可能还有只含 manifest 的原生包，优先取本轮合成的成品并逐项校验。
+        $apk = Get-ChildItem -LiteralPath "$stage/unpackage/release" -Recurse -File -Filter '*.apk' -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 -ExpandProperty FullName
         if (!$apk -and ($log -join "`n") -match '(https://[\w.-]+\.dcloud\.(?:net\.cn|io)/[^\s]+?\.apk(?:\?[^\s]*)?)') {
             $apk = Join-Path $work 'release.apk'
             Invoke-WebRequest -Uri $Matches[1] -OutFile $apk -TimeoutSec 180

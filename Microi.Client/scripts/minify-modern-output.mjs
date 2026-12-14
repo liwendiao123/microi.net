@@ -111,6 +111,9 @@ export async function minifyModernOutput({
             charset: 'utf8',
             drop: ['console', 'debugger'],
             supported: {
+                // 部分 PDA 的 WebView 能加载 ES 模块，但遇到 ||=、&&= 或 ??= 会在挂载前解析失败。
+                // 在最后一道压缩中降级，防止压缩器重新合并出这些运算符。
+                'logical-assignment': false,
                 'dynamic-import': true,
                 'import-meta': true
             }

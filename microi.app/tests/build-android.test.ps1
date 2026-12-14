@@ -36,10 +36,10 @@ foreach ($case in @(
     if (!$failure -or !$failure.Contains($case.Expected)) { throw "状态判断有误 $($case.Line)" }
 }
 Assert-AndroidQueueAvailable @('类型: Android云端证书  打包成功', '类型: iOS  队列中')
-foreach ($state in @('准备打包','队列中','正在打包')) {
+foreach ($state in @('准备打包','队列中','正在打包','正在云端打包','正在本地生成安装包')) {
     $failure = $null
     try { Assert-AndroidQueueAvailable @("23:26:44.461 时间: 2026-12-14 23:17:58 类型: Android云端证书    $state") }
     catch { $failure = $_.Exception.Message }
     if ($failure -notlike '*已有 Android 云打包任务*') { throw "未能识别 $state" }
 }
-Write-Output 'HBuilderX 12 项打包输出和排队状态回归通过'
+Write-Output 'HBuilderX 14 项打包输出和排队状态回归通过'
