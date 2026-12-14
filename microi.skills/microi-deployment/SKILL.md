@@ -93,6 +93,8 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ### 普通吾码发布固定流程（30 分钟）
 
+Gitee 开启提交邮箱校验时，冻结前核对当前登录账号的登记邮箱与本次待推送提交的作者邮箱。`git push --dry-run` 只能预演本地检查。实际推送返回 `only push commits that were committed with your registered email` 时，先回读原分支，再通过当前账号和同一作者的已关联历史提交核实登记邮箱。仅对本任务尚未被远端接受的提交使用单次 `git -c user.email=... commit`，逐笔比对新旧提交的树对象、受保护路径和原分支，推送后回读完整提交号。
+
 Windows 重启后，先核对原会话、锁持有进程、Docker Linux 引擎和已封存的渠道。`交付核验期间分支或工作树发生变化` 出现在上传命令之前时，检查报错仓库的原分支、`git worktree list --porcelain` 和本次上传回执。协作器遇到单次工作树清单变化会重读整批记录和合入证明一次。分支移动、Git 读取失败或持续变化时，查明并行任务状态，待核验通过后用原会话续发。日志中的“推送”只表示准备发送，NuGet 以上传命令成功为准，Docker 逐标签核对摘要。
 
 同时交付 Android 在线壳时，在长时间编译前核对 HBuilderX 云打包登录。`cli user info` 可以返回已过期会话的账号，打包返回 `user not login` 或日志出现 `3011` 时，需要在本机 HBuilderX 重新登录原 DCloud 账号。覆盖安装前用 `aapt2` 和 `apksigner` 核对包名、递增版本码及新旧签名证书 SHA-256。独立验收包使用独立包名、文件提供程序授权名和可辨识的应用名。
