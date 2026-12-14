@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Dos.ORM;
 using Microi.net;
 using MySql.Data.MySqlClient;
@@ -45,8 +46,14 @@ public class RuntimeTableStorageFormatTests
             var values = string.Join(",", Enumerable.Repeat("@payload", 10));
             var insert = "INSERT INTO sys_menu(Id,Name," + fields + ") VALUES('new',@name," + values + ") ON DUPLICATE KEY UPDATE Config0=@payload";
             var payload = new string('中', 2000);
-            var error = Assert.Throws<MySqlException>(() => db.FromSql(insert).AddInParameter("name", new string('中', 255)).AddInParameter("payload", payload).ExecuteNonQuery());
-            Assert.Equal(1118, error.Number);
+            var error = Assert.ThrowsAny<DbException>(() =>
+                db.FromSql(insert).AddInParameter("name", new string('中', 255)).AddInParameter("payload", payload).ExecuteNonQuery());
+            Assert.Equal(1118, error switch
+            {
+                MySqlException legacy => legacy.Number,
+                MySqlConnector.MySqlException connector => connector.Number,
+                _ => -1
+            });
             var client = new OsClientSecret { OsClient = name, Db = db, DbRead = db };
             Assert.False(RuntimeTableStorageFormat.Ready(client));
             Assert.Equal(1, RuntimeTableStorageFormat.EnsureUnderLease(client));

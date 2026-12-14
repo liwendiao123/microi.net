@@ -5,6 +5,8 @@ import path from 'node:path';
 import {buildBrowserFixtureConfig,parseFixtureConnection,prepareBrowserFixtureConfig} from './prepare-browser-fixture.mjs';
 import {runAllBrowserTests,discoverBrowserTests} from './platform-all-tests.mjs';
 const root=path.resolve(import.meta.dirname,'../../..');
+// Windows 的 nvm 入口可能经过目录联接。模拟解释器使用实际二进制路径，生产夹具仍拒绝重解析点。
+const fixtureExecutable=fs.realpathSync(process.execPath);
 const scope={task:'contract-fixture-owner',authorization:'human-test-fixture-scope',databases:['owned_fixture'],mysql:{host:'127.0.0.1',port:16306,user:'fixture',password:'test;quoted'}};
 const settings={OsClient:'fixture',OsClientDbType:'MySQL',OsClientDbConn:'Server=127.0.0.1;Port=16306;Database=owned_fixture;User Id=fixture;Password="test;quoted";'};
 function scratch(){
@@ -12,7 +14,7 @@ function scratch(){
  return {directory,cleanup(){assert.equal(path.dirname(directory),parent);assert.ok(path.basename(directory).startsWith('browser-fixture-contract-'));assert.ok(!fs.lstatSync(directory).isSymbolicLink());fs.rmSync(directory,{recursive:true});}};
 }
 function save(file,value){fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(value),{mode:0o600});return file;}
-function existing(directory){const config=save(path.join(directory,'existing.json'),buildBrowserFixtureConfig(scope,settings,'fixture'));return {MICROI_TEST_ALLOW_WRITES:'YES',MICROI_TEST_OSCLIENT:'fixture',MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON:process.execPath,PW_RICHTEXT_FIXTURE_CONFIG:config,MICROI_TEST_UI_FIXTURE_APPSETTINGS:save(path.join(directory,'appsettings.json'),{AppSettings:settings})};}
+function existing(directory){const config=save(path.join(directory,'existing.json'),buildBrowserFixtureConfig(scope,settings,'fixture'));return {MICROI_TEST_ALLOW_WRITES:'YES',MICROI_TEST_OSCLIENT:'fixture',MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON:fixtureExecutable,PW_RICHTEXT_FIXTURE_CONFIG:config,MICROI_TEST_UI_FIXTURE_APPSETTINGS:save(path.join(directory,'appsettings.json'),{AppSettings:settings})};}
 test('quoted connection delimiters remain intact and duplicate aliases fail closed',()=>{
  assert.equal(parseFixtureConnection(settings.OsClientDbConn).password,'test;quoted');
  assert.throws(()=>parseFixtureConnection(settings.OsClientDbConn+'Uid=other'),/Ambiguous/);
@@ -42,7 +44,7 @@ test('private ACL rejection or wrong database owner never yields a runnable fixt
 });
 test('existing authorized source creates a private snapshot and verifies ownership without provisioning',()=>{
  const f=scratch();try{
-  const env={MICROI_TEST_ALLOW_WRITES:'YES',MICROI_TEST_OSCLIENT:'fixture',MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON:process.execPath,MICROI_TEST_UI_FIXTURE_SCOPE:save(path.join(f.directory,'scope.json'),scope),MICROI_TEST_UI_FIXTURE_APPSETTINGS:save(path.join(f.directory,'appsettings.json'),{AppSettings:settings})},calls=[];
+  const env={MICROI_TEST_ALLOW_WRITES:'YES',MICROI_TEST_OSCLIENT:'fixture',MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON:fixtureExecutable,MICROI_TEST_UI_FIXTURE_SCOPE:save(path.join(f.directory,'scope.json'),scope),MICROI_TEST_UI_FIXTURE_APPSETTINGS:save(path.join(f.directory,'appsettings.json'),{AppSettings:settings})},calls=[];
   const result=prepareBrowserFixtureConfig(root,f.directory,env,(exe,args,options)=>{calls.push({exe,args,input:options.input});return {status:0,stdout:options.input?'{"ownerVerified":true}':''};});
   assert.deepEqual(JSON.parse(fs.readFileSync(result.environment.PW_RICHTEXT_FIXTURE_CONFIG)),buildBrowserFixtureConfig(scope,settings,'fixture'));
   assert.equal(calls.filter(call=>call.input).length,1);assert.equal(JSON.parse(calls.find(call=>call.input).input).action,'verify');

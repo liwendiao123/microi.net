@@ -37,6 +37,7 @@ for(const scenario of [
  {name:'independent registry cached credential unavailable',cache:false,passed:false},
  {name:'published website digest is unconfirmed',denyConfirm:true,passed:false}
 ])test(`documentation registry credentials: ${scenario.name}`,()=>{
+ fs.mkdirSync(path.join(root,'.tmp'),{recursive:true});
  const directory=fs.mkdtempSync(path.join(root,'.tmp','docs registry credential '));
  const password=scenario.password??'fictional-docs-password-$"\'\\\nonly-fixture';
  const username=scenario.user??'fixture-config-user',region=scenario.region??'hangzhou';

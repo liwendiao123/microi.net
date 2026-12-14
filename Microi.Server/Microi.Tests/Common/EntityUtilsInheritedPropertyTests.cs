@@ -74,6 +74,47 @@ public sealed class EntityUtilsInheritedPropertyTests
         Assert.Equal("child", row.Name);
     }
 
+    [Fact]
+    public async Task ScalarReadersKeepProviderNumericConversionsAndNulls()
+    {
+        var table = new DataTable();
+        table.Columns.Add("Amount", typeof(long));
+        table.Rows.Add(17L);
+        table.Rows.Add(DBNull.Value);
+
+        using var syncReader = table.CreateDataReader();
+        Assert.Equal(new int?[] { 17, null }, EntityUtils.ReaderToEnumerable<int?>(syncReader).ToArray());
+
+        using var asyncReader = table.CreateDataReader();
+        Assert.Equal(new int?[] { 17, null }, await EntityUtils.ReaderToListAsync<int?>(asyncReader));
+    }
+
+    [Fact]
+    public void CachedMappingsHonorTheSelectedColumnOffsetAndMissingRowPolicy()
+    {
+        var direct = new DataTable();
+        direct.Columns.Add("Value", typeof(string));
+        direct.Rows.Add("first");
+        using var firstReader = direct.CreateDataReader();
+        var mapper = EntityUtils.GetDeserializer(typeof(MappingValue), firstReader, 0, 1, false);
+        Assert.True(firstReader.Read());
+        Assert.Equal("first", Assert.IsType<MappingValue>(mapper(firstReader)).Value);
+
+        var offset = new DataTable();
+        offset.Columns.Add("Extra", typeof(string));
+        offset.Columns.Add("Value", typeof(string));
+        offset.Rows.Add("ignore", "second");
+        offset.Rows.Add("ignore", DBNull.Value);
+        using var secondReader = offset.CreateDataReader();
+        var shifted = EntityUtils.GetDeserializer(typeof(MappingValue), secondReader, 1, 1, false);
+        var nullable = EntityUtils.GetDeserializer(typeof(MappingValue), secondReader, 1, 1, true);
+        Assert.True(secondReader.Read());
+        Assert.Equal("second", Assert.IsType<MappingValue>(shifted(secondReader)).Value);
+        Assert.True(secondReader.Read());
+        Assert.Null(nullable(secondReader));
+        Assert.IsType<MappingValue>(shifted(secondReader));
+    }
+
     [Theory]
     [InlineData("NativeDiyFieldInsert")]
     [InlineData("nativeDiyFieldInsert")]
@@ -110,5 +151,10 @@ public sealed class EntityUtilsInheritedPropertyTests
     public sealed class MappingChild : MappingBase
     {
         public string? Name { get; set; }
+    }
+
+    public sealed class MappingValue
+    {
+        public string? Value { get; set; }
     }
 }

@@ -1,6 +1,7 @@
 using Dos.ORM;
 using Microi.net;
 using MySql.Data.MySqlClient;
+using System.Data.Common;
 using System.Reflection;
 
 namespace Microi.Tests.Common;
@@ -65,10 +66,8 @@ public class RuntimeColumnNullabilityTests
                 INSERT INTO sys_osclients (Id) VALUES ('existing-tenant');").ExecuteNonQuery();
             database.FromSql(Upgrade25.BuildCreateGateTransitionAuditTableSql(Upgrade25.SchemaDialect.MySql)).ExecuteNonQuery();
             Assert.Equal(1, database.FromSql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mci_app_stream_gate_transition' AND IS_NULLABLE='NO'").ToScalar<int>());
-            var scalarDefaultError = Assert.Throws<MySqlException>(() => database.FromSql("SELECT DEFAULT(Dropped) FROM sys_apiengine LIMIT 0").ToScalar());
-            Assert.Equal(1364, scalarDefaultError.Number);
-            var textDefaultError = Assert.Throws<MySqlException>(() => database.FromSql("SELECT DEFAULT(Details) FROM sys_apiengine LIMIT 0").ToScalar());
-            Assert.Equal(1364, textDefaultError.Number);
+            AssertMissingDefault(database, "SELECT DEFAULT(Dropped) FROM sys_apiengine LIMIT 0");
+            AssertMissingDefault(database, "SELECT DEFAULT(Details) FROM sys_apiengine LIMIT 0");
             var client = new OsClientSecret { OsClient = "nullable_fixture", Db = database, DbRead = database };
             Assert.False(RuntimeColumnNullability.Ready(client));
             Assert.Equal(9, RuntimeColumnNullability.EnsureUnderLease(client));
@@ -96,5 +95,16 @@ public class RuntimeColumnNullabilityTests
         {
             master.FromSql("DROP DATABASE `" + databaseName + "`").ExecuteNonQuery();
         }
+    }
+
+    private static void AssertMissingDefault(DbSession database, string sql)
+    {
+        var error = Assert.ThrowsAny<DbException>(() => database.FromSql(sql).ToScalar());
+        Assert.Equal(1364, error switch
+        {
+            MySqlException legacy => legacy.Number,
+            MySqlConnector.MySqlException connector => connector.Number,
+            _ => -1
+        });
     }
 }

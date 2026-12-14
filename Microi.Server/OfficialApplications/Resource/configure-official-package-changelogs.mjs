@@ -50,13 +50,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": mobileRowButtonsReleaseTime
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.5.8",
+  "version": "v9.5.9",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "企业统一管理组织同步与批量授权",
-  "changeType": "Update",
-  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
-  "releaseTime": "2026-12-14 02:33:40"
+  "title": "升级工作首页时保留租户新增的导航和组件",
+  "changeType": "Fix",
+  "content": "先更新应用商城，再安装或重装 SaaS 引擎。官方工作首页按容器和组件编号同步，保留租户独有的区块、组件、页面编号及相对位置。",
+  "releaseTime": "2026-12-14 18:05:14"
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v9.5.10",

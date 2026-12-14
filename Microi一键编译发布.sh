@@ -2726,11 +2726,21 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_fail "官方网站文档配置所属 Docker 镜像仓库登录失败"
     fi
     # 两个地域可属于不同账号。禁止用一个地域的凭据覆盖另一个地域的有效登录。
+    # 各地域单独核验。不可读的目标没有基线，禁止上传；已经核验的目标继续并保留同版摘要回执。
+    _doc_unreadable=()
     _doc_remote_plans=()
     for _doc_target in "${_doc_targets[@]}"; do
         if ! release_stage_needed "docker:$_doc_target"; then _doc_remote_plans+=(""); continue; fi
-        if ! run_release_command docker manifest inspect "$_doc_target" >/dev/null; then
-            print_fail "官方网站文档仓库读取失败：$_doc_target，请检查该地域已有 Docker 凭据和权限"
+        if ! _doc_access_error=$(run_release_command docker manifest inspect "$_doc_target" 2>&1 >/dev/null); then
+            # 仅隔离服务端明确拒绝的地域，工具、网络或凭据助手异常仍立即中止。
+            case "$_doc_access_error" in
+                *"denied: requested access"*|*"insufficient_scope"*) ;;
+                *) print_fail "官方网站文档仓库读取失败：$_doc_target，请检查 Docker 与该地域凭据。" ;;
+            esac
+            print_warning "官网仓库暂不可读：$_doc_target，先处理其他已核验地域。"
+            _doc_unreadable+=("$_doc_target")
+            _doc_remote_plans+=("")
+            continue
         fi
         _doc_receipt="$MICROI_RELEASE_GATE_DIR/doc-remote-${START_TIME}-$$-${#_doc_remote_plans[@]}-${RANDOM}.json"
         _doc_template="${_doc_target##*/}"
@@ -2756,6 +2766,9 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_success "$_doc_target（远端摘要已确认）"
     done
 
+    if [ "${#_doc_unreadable[@]}" -gt 0 ]; then
+        print_fail "官方网站文档仓库读取失败：${_doc_unreadable[*]}，请恢复该地域凭据与权限后沿原会话续发。"
+    fi
     print_success "官方网站文档发布成功"
 fi
 
