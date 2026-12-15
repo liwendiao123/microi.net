@@ -142,10 +142,17 @@
       </button>
     </view>
 
-    <view v-if="!loading && readOnly && canEditArchive" class="bottom-bar" slot="fixed">
-      <button v-if="!archiveEditing" class="primary-button primary-button--icon" hover-class="primary-button--pressed" @tap="beginArchiveEdit">
-        <view class="edit-pencil edit-pencil--white" /><text>修改服务档案</text>
-      </button>
+    <view v-if="!loading && readOnly && (canExportPdf || canEditArchive)" class="bottom-bar" slot="fixed">
+      <view v-if="!archiveEditing" :class="{ 'archive-action-grid': canExportPdf && canEditArchive }">
+        <button v-if="canExportPdf" class="secondary-button" :loading="exportingPdf" :disabled="exportingPdf"
+          hover-class="secondary-button--pressed" @tap="exportPdf">
+          <view v-if="!exportingPdf" class="archive-export-icon" /><text>{{ exportingPdf ? '正在生成 PDF' : '导出 PDF' }}</text>
+        </button>
+        <button v-if="canEditArchive" class="primary-button primary-button--icon" :disabled="exportingPdf"
+          hover-class="primary-button--pressed" @tap="beginArchiveEdit">
+          <view class="edit-pencil edit-pencil--white" /><text>修改服务档案</text>
+        </button>
+      </view>
       <view v-else class="archive-action-grid">
         <button class="secondary-button" :disabled="submitting" hover-class="secondary-button--pressed" @tap="cancelArchiveEdit"><view class="cancel-icon" /><text>取消</text></button>
         <button class="primary-button primary-button--icon" :loading="submitting" :disabled="submitting || archivePhotoUploadBlocked" hover-class="primary-button--pressed" @tap="saveArchiveEdit"><view class="save-icon" /><text>{{ archivePhotoUploadBlocked ? '照片处理中' : '保存修改' }}</text></button>
@@ -182,12 +189,16 @@ import { themeMixin } from '@/utils/theme.js'
 import { getUser, post, V8 } from '@/utils/request.js'
 import { callApiEngine, formatFieldValue, formatRegion, requireLogin } from '@/platform/business-runtime.js'
 import { initializeAuthenticatedPage } from '@/platform/login-navigation.mjs'
+import { hasExactMenuPermission } from '@/platform/menu-permission.js'
+import { openPdfFile } from '@/platform/pdf-file.js'
 import {
   buildServiceRecordUpdatePayload,
   cloneServiceRecordEditState,
   normalizeServiceRecordSnapshots,
   serviceRecordPhotoContext
 } from './utils/service-record-view.mjs'
+
+const SERVICE_RECORD_MENU_ID = '1630dad9-48ad-4729-a31b-2ca25c77dade'
 
 function today() {
   const now = new Date()
@@ -216,6 +227,7 @@ export default {
       authInitialized: false,
       authInitializing: false,
       submitting: false,
+      exportingPdf: false,
       readOnly: false,
       canEditArchive: false,
       archiveEditing: false,
@@ -245,6 +257,10 @@ export default {
     }
   },
   computed: {
+    canExportPdf() {
+      return this.readOnly && Boolean(this.recordId) && this.generatedCount !== null &&
+        hasExactMenuPermission(SERVICE_RECORD_MENU_ID, ['Export', '导出'], getUser())
+    },
     pageTitle() {
       if (this.readOnly) return this.archiveEditing ? '修改服务档案' : '服务档案'
       return this.recordId ? '编辑服务记录表' : '生成服务记录表'
@@ -280,6 +296,27 @@ export default {
   onUnload() { clearTimeout(this.customerSearchTimer) },
   methods: {
     initializeAfterLogin() { return initializeAuthenticatedPage(this, requireLogin, this.initialize) },
+    async exportPdf() {
+      if (!this.canExportPdf || this.archiveEditing || this.exportingPdf) return
+      this.exportingPdf = true
+      let message = ''
+      try {
+        uni.showLoading({ title: '正在生成 PDF', mask: true })
+        const result = await V8.ApiEngine.RunDirect('xjy_export_service_record_pdf', { RecordId: this.recordId }, {
+          checkCode: false, silentError: true, timeout: 120000
+        })
+        if (Number(result?.Code) !== 1 || !result?.Data?.FileByteBase64) throw new Error(result?.Msg || 'PDF 生成失败')
+        uni.hideLoading()
+        await openPdfFile(result.Data, '服务档案')
+        if (Number(result.Data.WarningCount) > 0) message = '部分照片不可用，详见 PDF'
+      } catch (error) {
+        message = error?.Msg || error?.message || error?.errMsg || 'PDF 导出失败'
+      } finally {
+        uni.hideLoading()
+        this.exportingPdf = false
+      }
+      if (message) uni.showToast({ title: message, icon: 'none', duration: 3500 })
+    },
     customerMeta(item) {
       return formatRegion(item.Chengshi) || formatFieldValue(item.XiangxiDZ || item.LianxiR, '', { empty: '' }) || '合作客户'
     },
@@ -604,6 +641,8 @@ export default {
 .archive-photo-uploader { display: block; margin-top: 14rpx; }.archive-photo-help { display: block; margin-top: 12rpx; color: #526b75; font-size: 20rpx; line-height: 1.5; }
 .empty-text, .loading-more { padding: 46rpx 20rpx; color: #90a1a8; font-size: 23rpx; text-align: center; }.bottom-space { height: 30rpx; }
 .bottom-bar { position: fixed; right: 0; bottom: 0; left: 0; z-index: 20; padding: 16rpx 24rpx calc(16rpx + var(--mci-safe-bottom)); border-top: 1rpx solid #dde7eb; background: rgba(255,255,255,.97); }
+.archive-export-icon { position: relative; box-sizing: border-box; width: 23rpx; height: 28rpx; border: 2rpx solid currentColor; border-radius: 3rpx; }
+.archive-export-icon::after { position: absolute; top: 7rpx; right: 4rpx; left: 4rpx; height: 2rpx; background: currentColor; box-shadow: 0 6rpx currentColor; content: ''; }
 .primary-button { height: 82rpx; margin: 0; border-radius: 8rpx; background: #087fbd; color: #fff; font-size: 27rpx; font-weight: 650; line-height: 82rpx; }.primary-button::after { border: none; }.primary-button[disabled] { background: #9bbcc9; color: #fff; }
 .primary-button--icon, .secondary-button { display: flex; align-items: center; justify-content: center; gap: 14rpx; line-height: 1; transition: transform .14s ease, background-color .14s ease; }.primary-button--pressed, .secondary-button--pressed { transform: scale(.985); }.archive-action-grid { display: grid; grid-template-columns: minmax(0,.72fr) minmax(0,1.28fr); gap: 14rpx; }.secondary-button { height: 82rpx; margin: 0; border: 1rpx solid #bfd0d6; border-radius: 8rpx; background: #fff; color: #35525c; font-size: 26rpx; font-weight: 650; }.secondary-button::after { border: none; }.edit-pencil { position: relative; width: 28rpx; height: 9rpx; border-radius: 3rpx; background: #087fbd; transform: rotate(-42deg); }.edit-pencil::after { position: absolute; right: -7rpx; top: 0; width: 0; height: 0; border-top: 5rpx solid transparent; border-bottom: 5rpx solid transparent; border-left: 8rpx solid #087fbd; content: ''; }.edit-pencil--white { background: #fff; }.edit-pencil--white::after { border-left-color: #fff; }.cancel-icon { position: relative; width: 25rpx; height: 25rpx; }.cancel-icon::before, .cancel-icon::after { position: absolute; left: 11rpx; top: 0; width: 3rpx; height: 27rpx; border-radius: 2rpx; background: #526b75; content: ''; transform: rotate(45deg); }.cancel-icon::after { transform: rotate(-45deg); }.save-icon { position: relative; box-sizing: border-box; width: 28rpx; height: 28rpx; border: 3rpx solid #fff; border-radius: 3rpx; }.save-icon::before { position: absolute; right: 3rpx; bottom: 3rpx; left: 3rpx; height: 7rpx; border: 2rpx solid #fff; border-radius: 1rpx; content: ''; }
 .picker-mask { position: fixed; inset: 0; z-index: 80; display: flex; align-items: flex-end; background: rgba(16,35,43,.42); }

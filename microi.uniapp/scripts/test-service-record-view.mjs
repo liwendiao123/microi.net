@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { compileTemplate, parse } from '@vue/compiler-sfc'
 import {
   buildServiceRecordUpdatePayload,
   cloneServiceRecordEditState,
@@ -90,4 +92,45 @@ assert.match(archivePageSource, /if \(!this\.readOnly\) throw error\s+this\.serv
 assert.match(archivePageSource, /toggleService\(value\) \{\s+if \(this\.readOnly\) return/,
   '只读模式下即使设备意外派发点击也不能修改服务项目')
 
-console.log('service record view tests: 21/21')
+const parsedArchive = parse(archivePageSource).descriptor
+assert.deepEqual(compileTemplate({ source: parsedArchive.template.content, filename: 'service-record.vue', id: 'service-record' }).errors, [])
+assert.match(parsedArchive.template.content, /v-if="canExportPdf"[^>]*@tap="exportPdf"/)
+const calls = []
+let allowed = true
+let response = { Code: 1, Data: { FileByteBase64: 'JVBER', WarningCount: 0 } }
+const archivePage = runInNewContext(
+  `(function () { ${parsedArchive.script.content.slice(parsedArchive.script.content.indexOf('const SERVICE_RECORD_MENU_ID')).replace('export default', 'return')} })()`,
+  {
+    themeMixin: {}, getUser: () => ({ Id: 'staff' }),
+    hasExactMenuPermission(menu, permissions) {
+      assert.equal(menu, '1630dad9-48ad-4729-a31b-2ca25c77dade')
+      assert.ok(permissions.includes('Export'))
+      return allowed
+    },
+    V8: { ApiEngine: { RunDirect: async (...request) => { calls.push(request); return response } } },
+    openPdfFile: async (file) => { calls.push(file.FileByteBase64) },
+    uni: { showLoading() {}, hideLoading() {}, showToast({ title }) { calls.push(title) } }
+  }
+)
+const viewState = { readOnly: true, generatedCount: 5, recordId: 'saved-record' }
+const canExport = archivePage.computed.canExportPdf
+assert.equal(canExport.call(viewState), true)
+assert.equal(canExport.call({ ...viewState, generatedCount: null }), false)
+assert.equal(canExport.call({ ...viewState, readOnly: false }), false)
+allowed = false
+assert.equal(canExport.call(viewState), false)
+allowed = true
+const exportState = { ...viewState, canExportPdf: true, archiveEditing: false, exportingPdf: false }
+await Promise.all([archivePage.methods.exportPdf.call(exportState), archivePage.methods.exportPdf.call(exportState)])
+assert.deepEqual(JSON.parse(JSON.stringify(calls[0].slice(0, 2))), ['xjy_export_service_record_pdf', { RecordId: 'saved-record' }])
+assert.equal(calls[1], 'JVBER')
+assert.equal(calls.length, 2)
+assert.equal(exportState.exportingPdf, false)
+response = { Code: 0, Msg: '没有导出权限' }
+await archivePage.methods.exportPdf.call(exportState)
+assert.equal(calls.at(-1), '没有导出权限')
+assert.equal(exportState.exportingPdf, false)
+await archivePage.methods.exportPdf.call({ ...exportState, archiveEditing: true })
+assert.equal(calls.length, 4)
+
+console.log('service record view and PDF export checks passed')

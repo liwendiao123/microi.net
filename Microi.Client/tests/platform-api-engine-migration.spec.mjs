@@ -286,7 +286,7 @@ test("XJY service records render text before private image URLs finish", async f
     assert.match(serviceRecordSource, /NormalizeArray\(value\)/);
     assert.match(serviceRecordSource, /value === undefined \|\| value === null \|\| value === ""/);
     assert.match(serviceRecordSource, /this\.NormalizeArray\(normalizedDevice\.JieguoTP\)/);
-    assert.match(serviceRecordSource, /this\.formData = rows;[\s\S]{0,160}this\.ResolveRowsImages\(this\.formData, currentVersion\)/);
+    assert.match(serviceRecordSource, /this\.formData = rows;[\s\S]*?\n\s+this\.ResolveRowsImages\(this\.formData, currentVersion, recordId, capabilities\)/);
     assert.match(serviceRecordSource, /const timeoutId = setTimeout\(\(\) => finish\(""\), 10000\)/);
     assert.match(serviceRecordSource, /\(\) => finish\(""\)/);
     assert.match(serviceRecordSource, /暂无符合条件的服务记录/);
