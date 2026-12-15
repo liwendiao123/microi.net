@@ -60,6 +60,30 @@ printf 'CONTINUED\\n'
   /docker manifest inspect "\$_doc_target"[\s\S]+?print_fail "官方网站文档仓库读取失败/);
 });
 
+test('a denied website region preserves the other digest and fails until that region can resume', () => {
+ const plan = section('    _doc_unreadable=()', '    print_success "官方网站文档发布成功"');
+ for (const resume of [false, true]) {
+  const result = spawnSync(bash, ['--noprofile', '--norc', '-s'], {
+   cwd: root, encoding: 'utf8', timeout: 15000, input: [
+    'set -e', '_doc_targets=(denied/doc:latest allowed/doc:latest)',
+    'DOC_IMAGE_TAG=local', 'MICROI_RELEASE_GATE_DIR=gate', 'MICROI_RELEASE_SESSION=session',
+    'MICROI_RELEASE_SESSION_TOOL=session-tool', 'print_step() { :; }', 'print_success() { :; }',
+    'print_warning() { :; }', 'print_fail() { echo "FAIL $1"; exit 23; }',
+    resume ? 'release_stage_needed() { [[ "$1" != docker:allowed* ]]; }' : 'release_stage_needed() { return 0; }',
+    'node() { echo "SEAL $*"; }',
+    'run_release_command() { echo "RUN $*"; ' + (resume ? 'return 0;' : 'if [[ "$*" == "docker manifest inspect denied/doc:latest" ]]; then echo "denied: requested access to the resource is denied" >&2; return 1; fi; return 0;') + ' }',
+    plan
+   ].join('\n')
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, resume ? 0 : 23, result.stdout + result.stderr);
+  const target = resume ? 'denied/doc:latest' : 'allowed/doc:latest';
+  assert.deepEqual(result.stdout.split(/\r?\n/).filter(line => line.startsWith('RUN docker push')), ['RUN docker push ' + target]);
+  assert.ok(result.stdout.includes('docker-confirm ') && result.stdout.includes('SEAL session-tool seal-tag session ' + target));
+  if (!resume) assert.match(result.stdout, /FAIL .*denied\/doc:latest/);
+ }
+});
+
 // 回放真正的 Bash 参数解析与测试 argv，防止“完整渠道”又隐式追加扩展浏览器验收。
 for(const scenario of [
  {name:'default complete publication keeps basic tests',args:'--platform-release',complete:true,expected:0},

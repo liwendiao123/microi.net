@@ -17,7 +17,6 @@ public sealed class RedisCompareDeleteStringRedisTests
     [Fact]
     public async Task ActualRedisPreservesReplacementOwnersAndNonStringsAcrossTwoConnections()
     {
-        Assert.Equal("YES", Environment.GetEnvironmentVariable("MICROI_TEST_CACHE_COMPARE_WRITES"));
         var fixture = Environment.GetEnvironmentVariable("MICROI_TEST_SCHEDULE_REDIS");
         var options = new ConfigurationOptions {
             AbortOnConnectFail = true, ConnectTimeout = 10000, SyncTimeout = 10000, AsyncTimeout = 10000,
@@ -26,6 +25,7 @@ public sealed class RedisCompareDeleteStringRedisTests
         var tenant = "fixture";
         if (string.IsNullOrWhiteSpace(fixture))
         {
+            Assert.Equal("YES", Environment.GetEnvironmentVariable("MICROI_TEST_CACHE_COMPARE_WRITES"));
             var project = Path.Combine(FindRoot(), "Microi.Server", "Microi.net.Api");
             var environment = File.ReadAllText(Path.Combine(project, ".microi-local")).Trim();
             Assert.Matches("^[A-Za-z0-9_-]+$", environment);
@@ -38,6 +38,8 @@ public sealed class RedisCompareDeleteStringRedisTests
         }
         else
         {
+            // Full 已授权写入隔离夹具。连接后还会回读归属，核验通过才创建短期测试键。
+            Assert.Equal("YES", Environment.GetEnvironmentVariable("MICROI_TEST_ALLOW_WRITES"));
             options.EndPoints.Add("127.0.0.1", ScheduleFixtureGuard.ValidateRedisEndpoint(fixture));
         }
         using var firstConnection = await ConnectionMultiplexer.ConnectAsync(options);

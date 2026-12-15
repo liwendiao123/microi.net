@@ -1394,6 +1394,8 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${MICROI_PLATFORM_RUN
         || print_fail "本机发行配置预检失败。隔离工作树请将 MICROI_PLATFORM_RELEASE_PROFILE 指向主工作区已授权的私有 profile.json。"
 fi
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+    node "$MICROI_RELEASE_BUDGET_TOOL" space "$MICROI_RELEASE_SESSION" \
+        || print_fail "发行输出盘空间预检未通过，处理后请沿本次会话续发。"
     node microi.mcp/scripts/generate-form-component-catalog.mjs --check \
         || print_fail "控件目录依赖指纹与当前源码不一致。"
     node --test --test-name-pattern='生成器configure-platform-auth-resource.mjs|the publication control and the installer agree on DDL identities' \
@@ -1568,6 +1570,9 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
         Microi.Server/Microi.Tests/V8/home-header.test.mjs \
         || print_fail "内部解决方案或 UniApp 运行依赖预检失败，请核对隔离工作树的输入后续发。"
     # 桌面壳与详情态复用同一个弹窗入口，前移原行为检查，避免在全量回归末尾发现漂移。
+    # 移动助手和语言资源改动先核对模板及词条，避免完成整套编译后才发现未翻译按钮。
+    run_release_command node --test Microi.Client/tests/mobile-page-print-i18n.spec.mjs Microi.Client/tests/mobile-ai-assistant.spec.mjs \
+        || print_fail "移动助手的模板与语言包验收未通过，请修复后续发。"
     run_release_command node --test Microi.Client/tests/webos-layout.spec.mjs Microi.Client/tests/table-child-create-mode.spec.mjs \
         || print_fail "桌面壳和子表弹窗的交互契约未通过，请修复后续发。"
     # 版本日志在本阶段已写入。前移官网大纲门禁，避免包和镜像已上传后才发现日志版式错误。
@@ -1801,6 +1806,10 @@ if release_stage_needed backend; then
 # ─── 阶段（条件）: 编译后端解决方案 ──────────────────────
 if [ "$BUILD_BACKEND" = true ]; then
     print_phase "编译后端解决方案"
+    if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ]; then
+        node "$MICROI_RELEASE_BUDGET_TOOL" space "$MICROI_RELEASE_SESSION" \
+            || print_fail "后端编译前输出盘空间不足或不可用，请保留已完成阶段并沿本次会话续发。"
+    fi
 
     # Microi.net 是可独立发布的私有源码子仓，当它不在主解决方案项目清单中时，
     # 只通过 ProjectReference 参与解决方案编译可能仅刷新 Debug 输出。发布和打包会读取
@@ -2726,11 +2735,21 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_fail "官方网站文档配置所属 Docker 镜像仓库登录失败"
     fi
     # 两个地域可属于不同账号。禁止用一个地域的凭据覆盖另一个地域的有效登录。
+    # 各地域单独核验。不可读的目标没有基线，禁止上传；已经核验的目标继续并保留同版摘要回执。
+    _doc_unreadable=()
     _doc_remote_plans=()
     for _doc_target in "${_doc_targets[@]}"; do
         if ! release_stage_needed "docker:$_doc_target"; then _doc_remote_plans+=(""); continue; fi
-        if ! run_release_command docker manifest inspect "$_doc_target" >/dev/null; then
-            print_fail "官方网站文档仓库读取失败：$_doc_target，请检查该地域已有 Docker 凭据和权限"
+        if ! _doc_access_error=$(run_release_command docker manifest inspect "$_doc_target" 2>&1 >/dev/null); then
+            # 仅隔离服务端明确拒绝的地域，工具、网络或凭据助手异常仍立即中止。
+            case "$_doc_access_error" in
+                *"denied: requested access"*|*"insufficient_scope"*) ;;
+                *) print_fail "官方网站文档仓库读取失败：$_doc_target，请检查 Docker 与该地域凭据。" ;;
+            esac
+            print_warning "官网仓库暂不可读：$_doc_target，先处理其他已核验地域。"
+            _doc_unreadable+=("$_doc_target")
+            _doc_remote_plans+=("")
+            continue
         fi
         _doc_receipt="$MICROI_RELEASE_GATE_DIR/doc-remote-${START_TIME}-$$-${#_doc_remote_plans[@]}-${RANDOM}.json"
         _doc_template="${_doc_target##*/}"
@@ -2756,6 +2775,9 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_success "$_doc_target（远端摘要已确认）"
     done
 
+    if [ "${#_doc_unreadable[@]}" -gt 0 ]; then
+        print_fail "官方网站文档仓库读取失败：${_doc_unreadable[*]}，请恢复该地域凭据与权限后沿原会话续发。"
+    fi
     print_success "官方网站文档发布成功"
 fi
 

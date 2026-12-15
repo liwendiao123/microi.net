@@ -332,3 +332,63 @@ test('packaged default switch and canonical engine retain metadata and source cl
   assert.ok(p.DDLStatements.find(x => x.TableName === 'mic_ai').DDL.includes('`AllowAllRolesChat`'));
   assert.ok(!p.DataSets.some(x => ['mic_ai', 'mci_ai_role_policy'].includes(x.TableName)));
 });
+
+test('邮箱待办按授权收件箱、已发送线索和日期筛选，不调用模型或读取正文', async () => {
+  const f = fixture({ user: roleUser });
+  const run = f.V8.ApiEngine.Run;
+  const seen = [];
+  f.V8.ApiEngine.Run = (key, args) => {
+    if (key !== 'mci-email') return run(key, args);
+    seen.push(args);
+    if (args.Action === 'Overview') return { Code: 1, Data: { Accounts: [{ Id: 'mine', IsEnabled: 1 }] } };
+    assert.equal(args.Action, 'Messages');
+    const message = { AccountId: 'mine', SentAt: '2026-12-14 10:00:00', Subject: '请确认交期', IsRead: 1 };
+    const items = args.FolderKind === 'sent' ? [{ ...message, Subject: 'Re: 请审核', SentAt: '2026-12-14 11:00:00' }] : [
+      message, { ...message, Subject: '请审核' }, { ...message, Subject: '无需回复的通知' },
+      { ...message, Subject: '昨日', SentAt: '2026-12-13 23:59:59' }, { ...message, AccountId: 'other', Subject: '别人的邮件' }
+    ];
+    return { Code: 1, Data: { Total: items.length, Items: items } };
+  };
+  const answer = await f.run({ Question: '帮我看看2026-12-14有哪些邮件要回', RequestId: 'mail-read' });
+  assert.equal(answer.Code, 1);
+  assert.equal(answer.Data.Analysis.ReplyCandidates, 1);
+  assert.equal(answer.Data.Analysis.PossiblyReplied, 1);
+  assert.match(answer.Data.Answer, /请确认交期/);
+  assert.doesNotMatch(answer.Data.Answer, /别人的邮件|昨日|请审核/);
+  assert.equal(f.posted.length, 0);
+  assert.equal(seen.length, 3);
+  assert.ok(!JSON.stringify(f.records).includes('请确认交期'));
+});
+
+test('邮箱不可用和未绑定要明确区分，写指令不进入邮箱查询', async () => {
+  for (const result of [{ Code: 0, Msg: 'server detail' }, { Code: 1, Data: { Accounts: [] } }]) {
+    const f = fixture();
+    const run = f.V8.ApiEngine.Run;
+    let queries = 0;
+    f.V8.ApiEngine.Run = (key, args) => {
+      if (key !== 'mci-email') return run(key, args);
+      queries++;
+      return result;
+    };
+    const answer = await f.run({ Question: '帮我看看今天有哪些邮件要回', Mode: 'chat' });
+    assert.match(answer.Data.Answer, result.Code ? /绑定/ : /权限/);
+    assert.doesNotMatch(answer.Data.Answer, /server detail/);
+    assert.equal((await f.run({ Question: '帮我看看今天的邮件并发送回复' })).Code, 0);
+    assert.equal(queries, 1);
+    assert.equal(f.posted.length, 0);
+  }
+});
+
+test('上月环比及七日趋势使用同一授权范围，拒绝无界逐日查询', async () => {
+  const f = fixture({ user: roleUser, policies: [policy()] });
+  const compare = await f.run({ Question: '上月 orders 数量环比', Mode: 'data' });
+  assert.equal(compare.Data.Analysis.Comparison.length, 2);
+  assert.match(compare.Data.Answer, /基期为零/);
+  const trend = await f.run({ Question: '近7天 orders 数量按日趋势', Mode: 'data' });
+  assert.equal(trend.Data.Analysis.Series.length, 7);
+  const long = await f.run({ Question: '近90天 orders 数量按日趋势', Mode: 'data' });
+  assert.equal(long.Data.AnalysisState, 'needs-clarification');
+  const calls = f.calls.filter(item => item.table === 'business_orders');
+  assert.equal(calls.length, 9);
+  assert.ok(calls.every(call => JSON.stringify(call.params._Where).includes('OwnerId')));
+});

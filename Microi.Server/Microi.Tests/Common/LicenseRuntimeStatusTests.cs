@@ -84,7 +84,10 @@ public class LicenseRuntimeStatusTests
     [InlineData("Enterprise", 90, true, false, "Enterprise")]
     [InlineData("Enterprise", -1, true, false, "OpenSource")]
     [InlineData("Enterprise", 90, false, false, "OpenSource")]
-    [InlineData("Enterprise", 90, true, true, "OpenSource")]
+    [InlineData("Enterprise", 90, true, true, "Enterprise")]
+    [InlineData("Personal", 90, true, true, "Personal")]
+    [InlineData("Enterprise", 90, false, true, "OpenSource")]
+    [InlineData("Enterprise", -1, true, true, "OpenSource")]
     public void ActiveRecordControlsTermEditionAndReplacement(string edition, int remainingDays, bool sameGrant, bool foreignIssuer, string expected)
     {
         var type = KernelType("LicenseStatusDecision");
@@ -93,7 +96,7 @@ public class LicenseRuntimeStatusTests
             ProductType = edition, ExpirationDate = Now.AddDays(remainingDays), UpdateExpirationDate = Now.AddDays(remainingDays) };
         var matched = (bool)type.GetMethod("MatchIssuedGrant", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(decision, new object[] { signed, sameGrant ? Grant : Nonce, Now })!;
-        Assert.Equal(sameGrant && !foreignIssuer, matched);
+        Assert.Equal(sameGrant, matched);
         Assert.Equal(expected, type.GetProperty("Edition")!.GetValue(decision));
         if (matched) Assert.Equal(signed.ExpirationDate, type.GetProperty("ExpirationUtc")!.GetValue(decision));
     }
@@ -102,14 +105,82 @@ public class LicenseRuntimeStatusTests
     [InlineData(null, OfficialIssuer, true)]
     [InlineData("", Issuer, true)]
     [InlineData(Issuer, Issuer, true)]
-    [InlineData(Issuer, OfficialIssuer, false)]
-    [InlineData(OfficialIssuer, Issuer, false)]
+    [InlineData(Issuer, OfficialIssuer, true)]
+    [InlineData(OfficialIssuer, Issuer, true)]
+    [InlineData(OfficialIssuer, OfficialIssuer, true)]
+    [InlineData("https://invalid.example", OfficialIssuer, false)]
+    [InlineData("https://api.chongstech.com.invalid.example", Issuer, false)]
+    [InlineData(Issuer, "https://invalid.example", false)]
+    [InlineData(null, "https://invalid.example", false)]
     [InlineData("https://invalid.example", "https://invalid.example", false)]
-    public void ConfiguredAuthorityAcceptsLegacyEvidenceAndRejectsAnExplicitForeignIssuer(
+    public void ConfiguredAuthorityAcceptsBothOfficialSignersAndLegacyEvidenceOnly(
         string? signer, string deployment, bool expected)
     {
         var method = KernelType("LicenseStatusDecision").GetMethod("IssuedBy", BindingFlags.NonPublic | BindingFlags.Static)!;
         Assert.Equal(expected, (bool)method.Invoke(null, new object?[] { signer, deployment })!);
+    }
+
+    [Theory]
+    [InlineData(Issuer, OfficialIssuer, false, OfficialIssuer)]
+    [InlineData(OfficialIssuer, Issuer, false, Issuer)]
+    [InlineData(OfficialIssuer, OfficialIssuer, false, null)]
+    [InlineData(Issuer, null, false, OfficialIssuer)]
+    [InlineData(OfficialIssuer, null, false, Issuer)]
+    [InlineData(Issuer, null, true, null)]
+    [InlineData(OfficialIssuer, Issuer, true, null)]
+    public void OnlyTheSelectedAuthorityCanConsultItsPeerOnce(
+        string deployment, string? source, bool localOnly, string? expected)
+    {
+        var request = new LicenseRuntimeRequest {
+            HID = Hid, Challenge = Nonce, GrantId = source == null ? LegacyDocument().Grant : Grant,
+            GrantIssuer = source, LocalOnly = localOnly
+        };
+        var route = typeof(LicenseRuntimeRequest).GetMethod("PeerForMissingGrant", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Assert.Equal(expected, route.Invoke(request, new object[] { deployment }));
+    }
+
+    [Theory]
+    [InlineData("Issued", 1, "")]
+    [InlineData("Issued", 0, "broken")]
+    [InlineData("Issued", 0, "")]
+    [InlineData("Rejected", 0, "")]
+    [InlineData("Pending", 0, "")]
+    public async Task ExplicitDenialAndDamagedRecordsNeverTriggerPeerRecovery(string status, int revoked, string content)
+    {
+        var request = new LicenseRuntimeRequest { HID = Hid, Challenge = Nonce, GrantId = LegacyDocument().Grant };
+        var row = JObject.FromObject(new { Status = status, Revoked = revoked, LicenseContent = content });
+        var resolve = typeof(LicenseIssuerOperations).GetMethod("ResolveStatusAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var response = (Task)resolve.Invoke(null, new object[] { request, row })!;
+        Assert.True(response.IsCompletedSuccessfully);
+        await response;
+        var decision = JObject.FromObject(response.GetType().GetProperty("Result")!.GetValue(response)!);
+        Assert.Equal("OpenSource", decision.Value<string>("Edition"));
+        Assert.Null(decision.Value<DateTime?>("ExpirationUtc"));
+        Assert.Equal(Nonce, decision.Value<string>("Challenge"));
+    }
+
+    [Fact]
+    public async Task InvalidIssuerHintAndAnonymousPeerRequestsAreRejectedBeforeSending()
+    {
+        using var client = new HttpClient(new Handler(_ => throw new Xunit.Sdk.XunitException("Unexpected request")));
+        foreach (var request in new[] {
+            new LicenseRuntimeRequest { HID=Hid, Challenge=Nonce, GrantId=Grant, GrantIssuer="https://invalid.example" },
+            new LicenseRuntimeRequest { HID=Hid, Challenge=Nonce, LocalOnly=true },
+            new LicenseRuntimeRequest { HID=Hid, Challenge=Nonce, GrantIssuer=Issuer }
+        }) {
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                QueryIssuer(request, OfficialIssuer, client, client, _ => throw new InvalidOperationException()));
+        }
+    }
+
+    [Fact]
+    public async Task PeerRequiresAnAuthenticatedRuntimeDecisionAndCannotFallBackToFileDownload()
+    {
+        var request = new LicenseRuntimeRequest { HID=Hid, Challenge=Nonce, GrantId=Grant, LocalOnly=true };
+        using var modern = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var legacy = new HttpClient(new Handler(_ => throw new InvalidOperationException("Unexpected file download")));
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            QueryIssuer(request, Issuer, modern, legacy, _ => throw new InvalidOperationException()));
     }
 
     [Theory]
@@ -164,7 +235,7 @@ public class LicenseRuntimeStatusTests
         var result = await QueryIssuer(request, Issuer, modern, legacy, _ => LicenseValidationResult.Success(new LicenseInfo
         {
             HID = rejection == "other-hardware" ? Nonce : Hid,
-            Issuer = rejection == "foreign-issuer" ? OfficialIssuer : "",
+            Issuer = rejection == "foreign-issuer" ? "https://invalid.example" : "",
             ProductType = "Enterprise",
             ExpirationDate = DateTime.UtcNow.AddDays(rejection == "expired" ? -1 : 30),
             UpdateExpirationDate = DateTime.UtcNow.AddDays(30)

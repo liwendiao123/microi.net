@@ -583,3 +583,69 @@ test('发行核验只在同一轮复用分支读数，每个后续渠道都重�
         assert.deepEqual(verifyReleaseCoordination(candidate, ['pc']), []);
     } finally { git(f.root, 'worktree', 'remove', candidate); }
 });
+
+test('批量提交图拒绝兄弟分支，合并后能识别第二父提交', t => {
+    const f = fixture(t);
+    const common = git(f.root, 'rev-parse', 'HEAD');
+    fs.writeFileSync(path.join(f.root, 'source.js'), 'published change\n');
+    commit(f.root, 'published change');
+    captureTaskDelivery(f.root, name, { files });
+    closeCoordinationTask(f.root, name);
+    const candidate = path.join(f.root, '.tmp', 'sibling');
+    git(f.root, 'worktree', 'add', '--detach', candidate, common);
+    try {
+        fs.writeFileSync(path.join(candidate, 'sibling.js'), 'independent\n');
+        git(candidate, 'add', 'sibling.js');
+        git(candidate, 'commit', '-m', 'sibling');
+        assert.throws(() => verifyReleaseCoordination(candidate, ['pc']), /发布候选未合入/);
+        git(candidate, 'merge', '--no-ff', '-m', 'combined', 'main');
+        assert.deepEqual(verifyReleaseCoordination(candidate, ['pc']), []);
+    } finally {
+        git(f.root, 'worktree', 'remove', candidate);
+    }
+});
+
+test('发行核验遇到一次旁路工作树变更时完整重读，持续变化或新增待验收任务仍阻止上传', t => {
+    const f = fixture(t);
+    const retired = path.join(f.root, '.tmp', 'closed-source');
+    const other = path.join(f.root, '.tmp', 'parallel-task');
+    captureTaskDelivery(f.root, name, { files, temporaryPaths: [retired] });
+    closeCoordinationTask(f.root, name);
+    const exists = fs.existsSync;
+    let visits = 0;
+    let mutate;
+    // 在读取 Git 登记后、复核临时路径时触发并行操作，避免依赖定时器碰撞。
+    const probe = t.mock.method(fs, 'existsSync', file => {
+        if (file === retired) mutate(++visits);
+        return exists(file);
+    });
+    try {
+        mutate = visit => {
+            if (visit === 1) git(f.root, 'worktree', 'add', '--quiet', '--detach', other);
+        };
+        assert.deepEqual(verifyReleaseCoordination(f.root, ['pc']), []);
+        assert.equal(visits, 2);
+
+        visits = 0;
+        mutate = visit => git(f.root, 'worktree', visit === 1 ? 'lock' : 'unlock', other);
+        assert.throws(() => verifyReleaseCoordination(f.root, ['pc']), /交付核验期间/);
+        assert.equal(visits, 2);
+
+        visits = 0;
+        mutate = visit => {
+            if (visit !== 1) return;
+            git(f.root, 'worktree', 'remove', other);
+            fs.writeFileSync(path.join(path.dirname(f.record), 'new-task.json'),
+                JSON.stringify({ state: 'developing', channels: ['pc'] }));
+        };
+        assert.throws(() => verifyReleaseCoordination(f.root, ['pc']), /同批任务尚未完成验收/);
+    } finally {
+        probe.mock.restore();
+        if (exists(other)) {
+            if (git(f.root, 'worktree', 'list', '--porcelain').includes('\nlocked')) {
+                git(f.root, 'worktree', 'unlock', other);
+            }
+            git(f.root, 'worktree', 'remove', other);
+        }
+    }
+});

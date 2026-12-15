@@ -6,6 +6,7 @@
 
 <script setup name="aiengine-widget">
 import { defineAsyncComponent, onBeforeUnmount, shallowRef } from 'vue'
+import './ai-home-mobile.css'
 
 defineProps({
   widgetObj: {

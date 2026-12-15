@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci_ai_data_assistant
- * Version: v1.2.5
+ * Version: v1.2.6
  * Function:
  * - 所有已登录账号默认支持常规对话；业务分析独立校验角色、业务域、数据范围与模型白名单，按账号隔离保存会话。
  */
@@ -292,6 +292,23 @@ function resolvePeriod(question) {
 }
 
 function explicitComparison(question) {
+  // 只推导完整的自然周期。按日趋势与多日期分别解析，避免把跨期问题解释为累计值。
+  if (/同比|环比/.test(question) && !/同比.*环比|环比.*同比/.test(question)) {
+    var range = resolvePeriod(question);
+    if (!range.start || !range.end || !/^(本月|上月|本周|上周|今年|去年|今天|昨天|前天)$/.test(range.label)) return null;
+    if (/同比/.test(question) && /周/.test(range.label)) return null;
+    var parts = range.start.substring(0, 10).split('-').map(Number);
+    var start = new Date(parts[0], parts[1] - 1, parts[2]);
+    var previous = new Date(start);
+    if (/同比/.test(question) || /年/.test(range.label)) previous.setFullYear(start.getFullYear() - 1);
+    else if (/月/.test(range.label)) previous.setMonth(start.getMonth() - 1);
+    else previous = addDays(start, /周/.test(range.label) ? -7 : -1);
+    if (previous.getDate() !== start.getDate() && /同比/.test(question)) return null;
+    var end = /年/.test(range.label) ? new Date(previous.getFullYear() + 1, 0, 1)
+      : /月/.test(range.label) ? new Date(previous.getFullYear(), previous.getMonth() + 1, 1)
+      : addDays(previous, /周/.test(range.label) ? 7 : 1);
+    return [range, { start: dateText(previous), end: dateText(end), label: /同比/.test(question) ? '去年同期' : '上一周期' }];
+  }
   if (!/对比|比较|分别|各是|相差|相比/.test(question) || /同比|环比/.test(question)) return null;
   var periods = question.match(/上个?月|本月|这个月|当月|上周|本周|这周|本星期|去年|今年|本年/g) || [];
   if (periods.length !== 2) return null;
@@ -303,6 +320,30 @@ function explicitComparison(question) {
   var extra = resolvePeriod(remainder);
   if (extra.invalid || extra.start || first.start === second.start) return null;
   return [first, second];
+}
+
+function dailyRanges(range) {
+  if (!range.start || !range.end) return [];
+  var parts = range.start.substring(0, 10).split('-').map(Number);
+  var day = new Date(parts[0], parts[1] - 1, parts[2]);
+  var ranges = [];
+  // 限制每次会话的数据库往返次数。长时间区间先澄清，不能截断后展示成全量。
+  while (dateText(day) < range.end) {
+    if (ranges.length === 14) return [];
+    var next = addDays(day, 1);
+    ranges.push({ label: dateText(day).slice(0, 10), start: dateText(day), end: dateText(next) });
+    day = next;
+  }
+  return ranges;
+}
+
+function comparePeriods(results) {
+  var values = results.map(function (row) { return row.operation === 'sum' ? row.aggregate : String(row.total); });
+  if (values.some(function (value) { return String(value).replace(/\D/g, '').length > 15; })) return '';
+  var baseline = Number(values[1]);
+  if (baseline === 0) return '\n\n基期为零，无法计算变化率。';
+  var rate = 100 * (Number(values[0]) - baseline) / Math.abs(baseline);
+  return '\n\n第一期相对第二期' + (rate === 0 ? '持平' : (rate > 0 ? '增加 ' : '减少 ') + Math.abs(rate).toFixed(2) + '%') + '。';
 }
 
 function safeIdentifier(value) {
@@ -526,7 +567,8 @@ async function planAnalysis(question, mode, allowed, currentUser, conversationId
     var choices = domains.length ? domains : allowed;
     return { mode: 'clarify', message: '你想分析哪类业务？可以选 ' + choices.slice(0, 6).map(function (domain) { return domain.label; }).join('、') + '。' };
   }
-  if (/同比|环比|排名|排行|趋势|分别按|按(?:地区|部门|客户|产品|销售|人员|时间|日|周|月|季|年)|分(?:地区|部门|客户|产品|组)/.test(question)) {
+  var daily = /按日|逐日|每天|每日|趋势/.test(question);
+  if ((!comparison && /同比|环比/.test(question)) || /排名|排行|分别按|按(?:地区|部门|客户|产品|销售|人员|时间|周|月|季|年)|分(?:地区|部门|客户|产品|组)/.test(question)) {
     return { mode: 'clarify', message: '这项对比或分组需要明确的指标和维度。请先指定一个时间段的总数、金额或状态分布。' };
   }
   if (/(?:平均|均值|客单价|中位数|最大值|最小值|占比|百分比|完成率|增长率|去重|不重复)/.test(question)) {
@@ -547,7 +589,11 @@ async function planAnalysis(question, mode, allowed, currentUser, conversationId
   }
   if (context && !period.start && !period.end && context.period && /^(\d{4}-\d{2}-\d{2} 00:00:00)?$/.test(context.period.start) &&
     /^(\d{4}-\d{2}-\d{2} 00:00:00)?$/.test(context.period.end)) period = context.period;
-  return { mode: 'data', domain: domains[0], period: period, operation: operation, metric: metric, comparison: comparison };
+  var series = daily ? dailyRanges(period) : null;
+  if (daily && (comparison || !series.length || (operation !== 'sum' && operation !== 'count'))) {
+    return { mode: 'clarify', message: '请指定 14 天以内的总数或金额趋势，例如“近7天订单金额按日趋势”。' };
+  }
+  return { mode: 'data', domain: domains[0], period: period, operation: operation, metric: metric, comparison: comparison, series: series };
 }
 
 function countOf(result) {
@@ -932,6 +978,7 @@ function safeConversationTitle(value) {
 function isExplicitWriteRequest(value) {
   var text = String(value || '').replace(/\s+/g, ' ').trim();
   if (!text) return false;
+  if (/邮件|邮箱|收件箱|来信/.test(text) && /(?:帮我|替我|请|然后|之后|再|并且|顺便|并|^)\s*(?:直接|自动|批量)?(?:发送|转发|删除|标记|清空|回复|回一封)/.test(text)) return true;
 
   // Read-only questions often contain words such as “新增”“创建”“修改” as
   // data attributes (for example, “分析本月新增数据最多的业务表”).  Those
@@ -1032,6 +1079,101 @@ function recentChatHistory(userId, conversationId, generalOnly) {
   return messages.slice(Math.max(0, messages.length - 10)).map(function (item) {
     return { role: item.Role === 'assistant' ? 'assistant' : 'user', content: String(item.Content || '').substring(0, 3000) };
   });
+}
+
+function asksMailbox(question) {
+  return /邮箱|邮件|收件箱|来信|电邮|e-?mails?/i.test(question)
+    && /看看|查|有哪些|多少|几封|要回|待回|需.*回|未读|未回|重要|整理|汇总|收到了|列出|优先|未处理/.test(question)
+    && !/怎么写|如何写|撰写|写一封|写个|模板|怎么配置/.test(question);
+}
+
+async function mailboxSummary(question) {
+  var period = resolvePeriod(question);
+  if (period.invalid) return { Answer: period.invalid, AnalysisState: 'needs-clarification' };
+  if (!period.start) period = resolvePeriod('今天');
+  var unavailable = { Answer: '无法读取当前账号的邮箱。请检查邮箱应用、访问权限和同步状态。', AnalysisState: 'unavailable' };
+  // 只经过邮箱应用的所有权校验。禁止根据问题指定用户、账号或任意动作，正文和附件均不读取。
+  var overview;
+  try { overview = await V8.ApiEngine.Run('mci-email', { Action: 'Overview' }); }
+  catch (error) { return unavailable; }
+  if (!overview || Number(overview.Code) !== 1 || !overview.Data || !overview.Data.Accounts) return unavailable;
+  var accounts = toArray(overview.Data.Accounts).filter(function (item) {
+    return item && item.Id && (item.IsEnabled === true || Number(item.IsEnabled) === 1);
+  });
+  if (!accounts.length) return { Answer: '当前账号没有启用的邮箱。请在邮箱系统绑定并同步工作邮箱。', AnalysisState: 'unconfigured' };
+  var owners = accounts.map(function (account) { return String(account.Id); });
+  var partial = false;
+  var unreadOnly = /未读/.test(question);
+  async function readFolder(kind) {
+    var items = [];
+    for (var page = 1; page <= 5; page++) {
+      var response = await V8.ApiEngine.Run('mci-email', {
+        Action: 'Messages', FolderKind: kind, PageSize: 100, PageIndex: page, UnreadOnly: kind === 'inbox' && unreadOnly
+      });
+      if (!response || Number(response.Code) !== 1 || !response.Data || !response.Data.Items) throw new Error('邮箱列表不可用');
+      var batch = toArray(response.Data.Items);
+      var reachedStart = false;
+      for (var i = 0; i < batch.length; i++) {
+        var item = batch[i];
+        if (owners.indexOf(String(item.AccountId)) < 0) continue;
+        var timestamp = String(item.SentAt || '').replace('T', ' ').slice(0, 19);
+        if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(timestamp)) { partial = true; continue; }
+        if (timestamp < period.start) { reachedStart = true; continue; }
+        if (kind === 'inbox' && timestamp >= period.end) continue;
+        var subject = String(item.Subject || '').replace(/[\u0000-\u001f<>\[\]`*_!#|\\]/g, ' ').trim().slice(0, 120);
+        var sender = String(item.FromText || '').replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f<>]/g, ' ').trim();
+        items.push({ account: String(item.AccountId), time: timestamp, subject: subject,
+          sender: sender.replace(/@.+$/, '').replace(/["']/g, '').slice(0, 48),
+          topic: subject.replace(/^(?:(?:re|回复|答复)\s*[:：]\s*)+/i, '').toLowerCase(),
+          unread: Number(item.IsRead) === 0, star: Number(item.IsStarred) === 1,
+          automated: /no[-_]?reply|mailer-daemon|do[-_]?not[-_]?reply/i.test(String(item.FromText || '')) });
+      }
+      if (reachedStart || page * 100 >= Number(response.Data.Total)) break;
+      if (!batch.length || page === 5) { partial = true; break; }
+    }
+    return items;
+  }
+  var inbox, sent;
+  try {
+    inbox = await readFolder('inbox');
+    sent = inbox.length ? await readFolder('sent') : [];
+  } catch (error) { return unavailable; }
+  // 同主题只作为线索，不把已读当成已回。邮件主题仅作文本展示，不进入提示词或工具参数。
+  var latest = Object.create(null);
+  sent.forEach(function (item) {
+    var key = item.account + '/' + item.topic;
+    if (item.topic && (!latest[key] || latest[key] < item.time)) latest[key] = item.time;
+  });
+  var possible = 0;
+  var candidates = [];
+  var review = [];
+  inbox.forEach(function (item) {
+    if (item.automated || /无需回复|请勿回复|验证码|退订|自动回复|do not reply/i.test(item.subject)) return;
+    if (latest[item.account + '/' + item.topic] > item.time) { possible++; return; }
+    var urgent = /紧急|截止|尽快|今天|今日|逾期|urgent|asap/i.test(item.subject);
+    var request = /[?？]|请|确认|回复|反馈|审批|审核|报价|询价|催办|待处理|需要|求助|request|please|confirm|action required/i.test(item.subject);
+    item.reason = urgent ? '有时限' : request ? '有明确请求' : item.star ? '已标星' : item.unread ? '未读，需核实' : '需核实';
+    item.priority = urgent ? 3 : request ? 2 : item.star ? 1 : 0;
+    (item.priority ? candidates : review).push(item);
+  });
+  candidates.sort(function (a, b) { return b.priority - a.priority; });
+  var replyOnly = /待回|要回|需.*回|未回|优先/.test(question);
+  var displayed = (replyOnly ? candidates.concat(review.slice(0, 3)) : inbox).slice(0, 10);
+  var lines = [period.label + '已同步' + (unreadOnly ? '未读' : '') + '收件中' + (partial ? '，在已检查的范围内' : '') +
+    '共 ' + inbox.length + ' 封。建议优先查看 ' + candidates.length + ' 封，另有 ' + review.length + ' 封需核实。'];
+  displayed.forEach(function (item, index) {
+    lines.push((index + 1) + '. ' + item.time.slice(5, 16) + ' ' + (item.sender ? item.sender + ' · ' : '') +
+      (item.subject || '（无主题）') + (item.reason ? ' · ' + item.reason : ''));
+  });
+  if (possible) lines.push('另有 ' + possible + ' 封在同一账号下有较晚的同主题发信，可能已回复。');
+  lines.push('根据主题、标星和已发送记录初筛，详见邮箱系统。');
+  if (partial) lines.push('仅检查每个文件夹最近 500 封以内且时间可识别的记录，结果可能不完整。');
+  if (accounts.some(function (account) { return account.LastError || String(account.LastSyncStatus).toLowerCase() === 'failed'; }))
+    lines.push('部分邮箱同步异常，请先在邮箱系统核实。');
+  return { Answer: lines.join('\n\n'), AnalysisState: partial ? 'partial' : 'completed', PeriodLabel: period.label,
+    Analysis: { DomainKey: 'mail', Operation: 'triage', Total: inbox.length, ReplyCandidates: candidates.length,
+      PossiblyReplied: possible, RowsShown: displayed.length, IsSampled: partial, CalculationSource: 'mci-email',
+      PeriodStart: period.start, PeriodEndExclusive: period.end } };
 }
 
 function fallbackAnswer(period, policy, results) {
@@ -1200,6 +1342,16 @@ try {
   conversationId = conversationId || newConversationId();
   var requestId = validateConversationId(V8.Param.RequestId || V8.Param.requestId) || String(V8.Method.NewUlid ? V8.Method.NewUlid() : V8.Method.NewGuid()).replace(/[^A-Za-z0-9]/g, '');
   var title = safeConversationTitle(V8.Param.Title || question);
+  // 邮件结果只回到本次登录会话。每次查询重验邮箱权限，避免历史消息保留私人主题。
+  if (!asksForCredential && !explicitWriteCommand && asksMailbox(question)) {
+    var mail = await mailboxSummary(question);
+    mail.RequestId = requestId;
+    mail.ConversationId = conversationId;
+    mail.Mode = 'data';
+    mail.UsedAi = false;
+    mail.ScopeLabel = '本人已授权邮箱';
+    return { Code: 1, Data: mail };
+  }
   var savedResponse = getSavedAssistant(currentUser.Id, requestId);
   if (savedResponse) {
     if (savedResponse.Blocked === true || Number(savedResponse.Blocked || 0) === 1) {
@@ -1282,7 +1434,13 @@ try {
 
   var results = [];
   var scopedPolicy = plan.domain && domainPolicyFor(policy, plan.domain.key, selectedModel.Id);
-  if (plan.mode === 'data') {
+  if (plan.series) {
+    results = plan.series.map(function (range) {
+      return queryDomain(plan.domain, domainDefinitions, scopedPolicy, {
+        operation: plan.operation, metric: plan.metric, period: range
+      }, currentUser, identity, question);
+    });
+  } else if (plan.mode === 'data') {
     results.push(queryDomain(plan.domain, domainDefinitions, scopedPolicy, plan, currentUser, identity, question));
     if (plan.comparison) {
       results.push(queryDomain(plan.domain, domainDefinitions, scopedPolicy, {
@@ -1296,7 +1454,12 @@ try {
       var range = plan.comparison[index];
       return fallbackAnswer(range, scopedPolicy, [item]) + '（' + range.start.substring(0, 10) + ' 至 ' +
         range.end.substring(0, 10) + '，不含结束日）';
-    }).join('\n\n');
+    }).join('\n\n') + comparePeriods(results);
+  } else if (plan.series) {
+    fallback = plan.domain.label + ' · ' + period.label + ' · ' + scopeLabel(scopedPolicy.scope) + '\n\n' +
+      results.map(function (item, index) {
+        return plan.series[index].label + '  ' + item.total + ' 条' + (item.operation === 'sum' ? '，' + item.metricLabel + ' ' + item.aggregate : '');
+      }).join('\n\n');
   }
   var ai = generalOnly || plan.operation === 'detail'
     ? await aiAnswer(question, scopedPolicy || policy, identity, period, results, selectedModel, fallback, runtimeModel, previousMessages, effort, generalOnly)
@@ -1338,7 +1501,14 @@ try {
       CalculationSource: summary.calculationSource, IsSampled: summary.operation === 'detail' && summary.loaded < summary.total };
     if (metric) responseData.Analysis.Metric = { Key: metric.Key, Name: metric.Name, ModelKey: metric.ModelKey,
       VersionId: metric.VersionId, VersionHash: metric.VersionHash, Definition: metric.Description };
-    if (plan.comparison) {
+    if (plan.series) {
+      responseData.Analysis.Series = results.map(function (item, index) {
+        return { Date: plan.series[index].label, Total: item.total, Aggregate: item.aggregate };
+      });
+      responseData.Analysis.Total = results.reduce(function (sum, item) { return sum + item.total; }, 0);
+      responseData.Analysis.Aggregate = null;
+      responseData.Domains = [{ Key: summary.key, Label: summary.label, Total: responseData.Analysis.Total }];
+    } else if (plan.comparison) {
       responseData.Analysis.Comparison = results.map(function (item, index) {
         var range = plan.comparison[index];
         return { PeriodLabel: range.label, PeriodStart: range.start, PeriodEndExclusive: range.end,

@@ -494,11 +494,11 @@
          * 【核心架构】: location.replace 直接跳转模式
          * 不再使用子 WebView，而是将 launcher webview 直接导航到远程地址。
          * 这样远程页面运行在 launcher webview 中，manifest.json 配置的：
-         *   - plusrequire: 'ahead'         → window.plus 在远程页面可用
+         *   - plusrequire: 'normal'        → 页面加载时独立注入，避免将 5+ 的带标签函数拼入严格模式模块
          *   - backButtonAutoControl: 'none' → backbutton 事件正常派发
          * 从根本上解决了子 WebView 中 backbutton 事件不可靠的问题。
          *
-         * 返回键处理在 microi.web/index.html 中实现（远程页面自己处理）。
+         * 远程页面由 Microi.Client/index.html 在 plusready 时绑定返回键。
          */
 
         // ===== 主题初始化（默认亮色多彩、跟随系统、支持 localStorage 持久化） =====
@@ -570,10 +570,11 @@
         // ===== 配置 =====
         var APP_CONFIG = {
             serverUrl: MICROI_SERVER_URL,
+            printerBridge: false,
             plusReadyTimeout: 5000
         };
 
-        var _state = { plusReady: false, redirected: false, retryCount: 0 };
+        var _state = { plusReady: false, redirected: false };
 
         function _log(msg) { console.log('[MCI Splash] ' + msg); }
 
@@ -582,56 +583,7 @@
             try { document.getElementById('serverUrl').textContent = APP_CONFIG.serverUrl; } catch(e) {}
         })();
 
-        // ===== 模拟加载进度动画 =====
-        // 真实的资源加载发生在 location.replace 之后，
-        // 此处通过模拟进度给用户视觉反馈
-        var _loadAnim = (function() {
-            var percentEl = document.getElementById('loadPercent');
-            var barEl = document.getElementById('progressBar');
-            var percent = 0;
-            var timer = null;
-            var running = false;
-
-            function tick() {
-                if (percent < 10) percent += Math.random() * 3 + 1;
-                else if (percent < 20) percent += Math.random() * 1.5 + 0.3;
-                if (percent > 20) percent = 20;
-                var p = Math.floor(percent);
-                if (percentEl) percentEl.textContent = p + '%';
-                if (barEl) barEl.style.width = p + '%';
-            }
-
-            return {
-                start: function() {
-                    if (running) return;
-                    running = true;
-                    timer = setInterval(tick, 200);
-                },
-                finish: function() {
-                    clearInterval(timer); running = false;
-                    percent = 100;
-                    if (percentEl) percentEl.textContent = '100%';
-                    if (barEl) barEl.style.width = '100%';
-                },
-                stop: function() {
-                    clearInterval(timer); running = false;
-                },
-                reset: function() {
-                    clearInterval(timer); running = false;
-                    percent = 0;
-                    if (percentEl) percentEl.textContent = '0%';
-                    if (barEl) barEl.style.width = '0%';
-                }
-            };
-        })();
-
-        // ===== UI 控制 =====
-        function _updateStatus(text) {
-            try { document.getElementById('loadSpeed').textContent = text; } catch(e) {}
-        }
-
         function _showError(msg) {
-            _loadAnim.stop();
             try {
                 document.getElementById('progressWrap').style.display = 'none';
                 document.getElementById('loadPercent').style.display = 'none';
@@ -642,7 +594,6 @@
         }
 
         function _resetUI() {
-            _loadAnim.reset();
             try {
                 document.getElementById('progressWrap').style.display = '';
                 document.getElementById('loadPercent').style.display = '';
@@ -667,22 +618,18 @@
             if (_state.redirected) return;
             _state.redirected = true;
             _log('跳转到: ' + APP_CONFIG.serverUrl);
-            _loadAnim.stop();
             try {
                 document.getElementById('loadPercent').textContent = '20%';
                 document.getElementById('progressBar').style.width = '20%';
-                document.getElementById('loadSpeed').textContent = '正在进入应用...';
             } catch(e) {}
-            setTimeout(function() {
-                location.replace(APP_CONFIG.serverUrl);
-            }, 300);
+            // 原生桥已注册，直接启动网络请求。远程页面接手后继续展示加载状态。
+            location.replace(APP_CONFIG.serverUrl);
         }
 
         // ===== 重试 =====
         function retryLoad() {
-            _state.redirected = false;
             _resetUI();
-            setTimeout(function() { navigateToApp(); }, 500);
+            startLoad();
         }
 
         // ===== 启动加载 =====
@@ -691,11 +638,7 @@
                 _showError('无网络连接，请检查网络设置');
                 return;
             }
-            _updateStatus('正在连接服务器...');
-            _loadAnim.start();
-            setTimeout(function() {
-                navigateToApp();
-            }, 800);
+            navigateToApp();
         }
 
         // ===== Android 平板 PC 布局顶部安全区 =====
@@ -813,6 +756,12 @@
 
             try { _log('initApp, OS=' + plus.os.name); } catch(e) {}
 
+            // 仅启用由 Android 构建脚本配套生成的打印桥，旧壳和 iOS 继续使用 BLE。
+            try {
+                if (APP_CONFIG.printerBridge && plus.os.name === 'Android') {
+                    plus.webview.currentWebview().appendJsFile('_www/printer-bridge.js');
+                }
+            } catch (e) { _log('当前基座仅支持 BLE'); }
             try { plus.navigator.closeSplashscreen(); } catch(e) {}
             try {
                 // 手机继续沿用深色启动页的沉浸式状态栏；仅平板 PC 布局避让。
@@ -831,12 +780,7 @@
             initApp();
         }, false);
 
-        setTimeout(function() {
-            if (!_state.plusReady && typeof window.plus === 'object') {
-                _log('plus 已存在，主动初始化');
-                initApp();
-            }
-        }, 300);
+        if (window.plus && window.plus.webview) initApp();
 
         setTimeout(function() {
             if (!_state.plusReady) {

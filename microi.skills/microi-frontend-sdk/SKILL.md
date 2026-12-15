@@ -9,6 +9,8 @@ description: Microi 前端 SDK 使用规范，适用于 Vue 3、uni-app、H5、P
 
 所有 Vue 3 前端项目都应使用 `microi.skills/microi.v8.js` 作为统一的 Microi 前端 SDK。新项目不要复制旧版 Vue2/Vuex 请求封装，也不要重新手写 token、上传、文件 URL、ApiEngine 或 FormEngine 层。
 
+菜单式微服务优先 `const page = await V8.ModuleEngine.Bind(moduleKey)`。用 `page.GetTableData(query)`、`page.Can(id, row)` 和 `page.RunButton(id, row, selected, callback)`。页面绑定失败应清空旧数据并提示，禁止移除菜单参数重试。完整授权与接口复核示例见 `microi-microservice`。
+
 <!-- microi-progressive:begin -->
 <!-- microi-progressive:chunk id=microi-frontend-sdk-000 sha256=06f944bc009a4e773ae6d5496d435d3e4a4fdb23d59107dac9cedffcfdf18f86 -->
 ## 必须采用的模式

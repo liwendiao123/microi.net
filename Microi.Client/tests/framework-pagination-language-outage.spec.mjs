@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { compileTemplate, parse } from "@vue/compiler-sfc";
 import elementViLocale from "element-plus/dist/locale/vi.mjs";
 import { resolvePageSizeConfig } from "../src/utils/page-size-config.js";
-import { formatApiErrorMessage, readApiServiceBusy } from "../src/utils/api-error-message.js";
+import { formatApiErrorMessage, readApiServiceBusy, shouldNotifyApiError } from "../src/utils/api-error-message.js";
 import { getLocalizedMenuProjection, refreshDynamicMenuRoutes } from "../src/utils/dynamic-menu-routes.js";
 import { hasCustomJoinSql } from "../src/utils/data-permission-config.js";
 import { platformUiMessages } from "../src/lang/platform-ui.js";
@@ -143,6 +143,19 @@ test("structured memory pressure and proxy failures have distinct readable messa
     assert.match(formatApiErrorMessage({ response: { status: 504 } }), /等待后端 API 服务响应超时/);
     assert.match(formatApiErrorMessage({ response: { status: 503 } }), /暂时不可用/);
     assert.match(formatApiErrorMessage({ code: "ERR_NETWORK" }), /检查网络/);
+});
+
+test("concurrent node pressure notifications share one retry window per deployment", () => {
+    const response = { status: 503, data: { Code: 0, DataAppend: { Busy: true, LimitType: "NodeMemory", RetryAfterSeconds: 10 } } };
+    assert.match(formatApiErrorMessage({ response }), /内存压力/);
+    const notify = time => shouldNotifyApiError({ response }, "https://api.example", "tenant", time);
+    assert.equal(notify(1000), true);
+    assert.equal(notify(1001), false);
+    assert.equal(notify(10999), false);
+    assert.equal(shouldNotifyApiError({ response: { status: 401 } }, "https://api.example", "tenant", 5000), true);
+    assert.equal(notify(11000), true);
+    assert.equal(shouldNotifyApiError({ response }, "https://api.example", "other", 11001), true);
+    assert.equal(shouldNotifyApiError({ response }, "https://other.example", "other", 11002), true);
 });
 
 test("legacy notifications treat API messages as text", async () => {

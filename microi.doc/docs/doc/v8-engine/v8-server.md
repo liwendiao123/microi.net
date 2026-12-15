@@ -6,6 +6,8 @@
 
 ## 📌 介绍
 
+`V8.Method.ResolveModuleActions(menuId, moduleKey, buttonId)` 供受管接口 `platform-module-actions` 使用。业务接口调用 `V8.ApiEngine.Run('platform-module-actions', { Action: 'Require', ModuleEngineKey: 'orders', ButtonId: 'order.finish' })`，使用服务器固定标识，失败时终止。列表权限仍由 FormEngine 处理，写入需独立核对目标行与当前状态。
+
 - 服务器端 V8 引擎代码与前端 V8 的编程语言均为 JavaScript 语法
 - 服务器端 V8 引擎支持 ES6 语法
 - 集成了后端对象、方法，可使用 JS 调用后端方法（非 HTTP）

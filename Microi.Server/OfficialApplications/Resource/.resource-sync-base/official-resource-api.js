@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: get-microi-upgrade-resource
- * Version: v1.6.5
+ * Version: v1.6.7
  * Function:
  * - 官方固定资源发布控制面。发布前用安装器相同的 DDL 语法核对索引依赖。
  */
@@ -402,7 +402,22 @@ function validatePlatform905ManagedPackageContract(name, packageModel, digest) {
     throw new Error('Platform905ManagedPackageContract: exact source/identity/policy/minimum mismatch '+name);
   if(name==='app.microi.module-engine.json') {
     var actual=engines.map(function(e){return e.ApiEngineKey;}).sort();
-    if(JSON.stringify(actual)!==JSON.stringify(['mci-tree-drag-sort',contract.key].sort()))
+    var expected=['mci-tree-drag-sort',contract.key];
+    // 新版本必须包含完整的按钮授权能力。历史包继续按原两项所有权校验。
+    if (versionAtLeast(info.Version,'v8.4.16')) {
+      var actionKey='platform-module-actions';
+      var action=engines.filter(function(item){return item.ApiEngineKey===actionKey;})[0];
+      var actionPolicy=packageModel.ResourcePolicies.ApiEngines[actionKey];
+      if (!action || action.Id!=='69997af0-a33a-4064-a6df-55b6e5fbc178' || action.Version!=='v1.0.0'
+          || action.ApiAddress!=='/apiengine/'+actionKey || action.ApiRoutes!==null || action.AllowAnonymous!==0
+          || action.StopHttp!==0 || action.IsEnable!==1 || action.ApiRole!=='["$authenticated"]' || action.EnableLog!==0
+          || !actionPolicy || actionPolicy.Ownership!=='Platform' || actionPolicy.UpgradePolicy!=='Managed'
+          || !versionAtLeast(info.ServerMinVersion,'9.6.1') || capabilities.indexOf('V8.Method.ResolveModuleActions')<0
+          || capabilities.indexOf('ApiEngine:'+actionKey+'@v1.0.0')<0 || digest(action.ApiV8Code)!=='ac3783f2056c7e0a42936b704765e06713f2144ff505f3120c74e8f3292769a9')
+        throw new Error('Platform905ManagedPackageContract: module action ownership mismatch');
+      expected.push(actionKey);
+    }
+    if(JSON.stringify(actual)!==JSON.stringify(expected.sort()))
       throw new Error('Platform905ManagedPackageContract: module exact owner closure mismatch');
   }
   return contract.key;
@@ -513,8 +528,8 @@ function validateEnterpriseDirectoryContract(name, model, digest) {
   var directAdoption = packageVersion >= 8007022;
   var definitions = [
     {key:'platform-enterprise-directory',id:'01M7JZVY16T2TBWWNB27VVR1XB',
-      version:lifecycle?'v1.0.8':localCredentialFallback?'v1.0.7':directAdoption?'v1.0.6':domainSwitch?'v1.0.5':'v1.0.4',
-      sha:lifecycle?'dba933718ac6d78885323a419784cead76afee51ae171aeb60e1706fde8c313a'
+      version:packageVersion>=8007029?'v1.0.9':lifecycle?'v1.0.8':localCredentialFallback?'v1.0.7':directAdoption?'v1.0.6':domainSwitch?'v1.0.5':'v1.0.4',
+      sha:packageVersion>=8007029?'ae685d391d151f88c38e062738813786a595beea9d07f7332fcae51766d81ff1':lifecycle?'dba933718ac6d78885323a419784cead76afee51ae171aeb60e1706fde8c313a'
         :localCredentialFallback?'4133b68aeaf5433e7a74a93099c65e877848a1b288436ce9730fda2987a6612d'
         :directAdoption?'d806dc433585b4a148de3c596f0528408c6e7a4730f8b51e9783c0edfc59e2af'
         :domainSwitch?'74119fe9f60b08e2b42077d7511ad0fb05dbf7ed46b8f2042e2f7764bdbc887f'
@@ -529,6 +544,8 @@ function validateEnterpriseDirectoryContract(name, model, digest) {
     throw new Error('EnterpriseDirectoryPackageContract: premature owner, incomplete closure, or minimum version mismatch');
   if (domainSwitch && (version(info.Version)<8007020 || version(info.ServerMinVersion)<9001018 || version(info.ClientMinVersion)<9001018))
     throw new Error('EnterpriseDirectoryPackageContract: domain switch requires the matching platform version');
+  if (packageVersion >= 8007029 && (!lifecycle || version(info.ServerMinVersion)<9005009))
+    throw new Error('EnterpriseDirectoryPackageContract: paging requires lifecycle and server 9.5.9');
   if (lifecycle && (packageVersion <= 8007024 || !domainSwitch))
     throw new Error('EnterpriseDirectoryPackageContract: lifecycle requires a new system account package');
   ['EnterpriseDirectory/1','V8.Method.EnterpriseDirectoryAtom','V8.Method.EnterpriseDirectorySessionAtom'].forEach(function(c) {

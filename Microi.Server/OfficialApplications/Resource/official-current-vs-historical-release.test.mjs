@@ -12,9 +12,9 @@ const definition=packageDefinitions.find(x=>x.file==='app.microi.ai-engine.json'
 test('current media pool retains previous AI resources and the historical two-table migration floor',()=>{
  const complete=ai();assert.deepEqual(validateGeneratorAiTrialPackage(complete),['platform-ai-trial-apply']);
  assert.equal(complete.SysApiEngines.length,7);assert.equal(complete.DiyTables.length,24);
- const x=withoutReviewedTrial(complete);assert.equal(releases['app.microi.ai-engine.json'].version,'v9.1.3');assert.equal(releases['app.microi.ai-engine.json'].serverMinVersion,'9.2.2');
+ const x=withoutReviewedTrial(complete);assert.equal(releases['app.microi.ai-engine.json'].version,'v9.1.4');assert.equal(releases['app.microi.ai-engine.json'].serverMinVersion,'9.2.2');
  assert.equal(aiLocalMediaMigrationFloor.version,'v9.0.3');assert.equal(aiLocalMediaMigrationFloor.serverMinVersion,'9.0.2');
- assert.equal(x.PackageInfo.Version,'v9.1.3');assert.equal(x.PackageInfo.TableCount,23);assert.equal(x.PackageInfo.FieldCount,330);assert.equal(x.PackageInfo.DDLCount,33);assert.equal(x.PackageInfo.PhysicalColumnCount,623);
+ assert.equal(x.PackageInfo.Version,'v9.1.4');assert.equal(x.PackageInfo.TableCount,23);assert.equal(x.PackageInfo.FieldCount,330);assert.equal(x.PackageInfo.DDLCount,33);assert.equal(x.PackageInfo.PhysicalColumnCount,623);
  // V2 新增一张可信声明表；明确核对增量，保留先前资源计数合同。
  const claim=x.DiyTables.find(t=>t.Name==='mci_ai_gpu_claim');assert.ok(claim);assert.equal(claim.ReadPrimary,1);
  assert.equal(x.DiyFields.filter(f=>f.TableId===claim.Id).length,24);
@@ -56,6 +56,6 @@ for(const [name,configure] of [['AiApiKey',configureSysUserAiApiKey],['HomeUsage
   assert.throws(()=>configure(source),/Duplicate reviewed sys_user layout/);
  });
 }
-for(const [name,key,version,minimum] of [['sys_user','platform-first-password-change','v8.7.29','9.5.9'],['module-engine','platform-left-tree-scope','v8.4.15','9.0.5']])test(name+' owns exactly one new905 Managed entry without changing normal anonymous boundaries',()=>{
+for(const [name,key,version,minimum] of [['sys_user','platform-first-password-change','v8.7.29','9.5.9'],['module-engine','platform-left-tree-scope','v8.4.16','9.6.1']])test(name+' owns exactly one new905 Managed entry without changing normal anonymous boundaries',()=>{
  const model=load('./app.microi.'+name+'.json'),entry=model.SysApiEngines.filter(e=>e.ApiEngineKey===key);assert.equal(model.PackageInfo.Version,version);assert.equal(model.PackageInfo.ServerMinVersion,minimum);assert.equal(releases['app.microi.'+name+'.json'].version,version);assert.equal(entry.length,1);assert.equal(entry[0].Version,'v1.0.0');assert.equal(entry[0].EnableLog,0);assert.equal(entry[0].StopHttp,0);assert.equal(entry[0].AllowAnonymous,name==='sys_user'?1:0);assert.deepEqual(model.ResourcePolicies.ApiEngines[key],{Ownership:'Platform',UpgradePolicy:'Managed'});
 });

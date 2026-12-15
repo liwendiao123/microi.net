@@ -86,7 +86,11 @@ test('all literal official-package ApiEngine dependencies are inside the same te
         const optionalAnalysisCatalog = engine.ApiEngineKey === 'mci_ai_data_assistant'
           && dependency === 'platform-business-model'
           && /async function authorizedAnalysisMetrics\(domains\) \{[\s\S]*?try \{[\s\S]*?Run\('platform-business-model', \{ Action: 'AnalysisCatalog' \}\);[\s\S]*?Number\(result\.Code\) !== 1[\s\S]*?return \[\];[\s\S]*?\} catch \(ignore\) \{\s*return \[\];/.test(code);
-        if (!keys.has(dependency) && !optionalAnalysisCatalog) {
+        // 邮箱为独立应用。仅允许本人的只读列表和概览，缺失或权限错误必须有明确降级结果。
+        const optionalMail = engine.ApiEngineKey === 'mci_ai_data_assistant' && dependency === 'mci-email'
+          && /^\s*\{\s*Action: '(Overview|Messages)'/.test(code.slice(match.index + match[0].length + 1))
+          && code.includes("AnalysisState: 'unavailable'") && code.includes('catch (error) { return unavailable; }');
+        if (!keys.has(dependency) && !optionalAnalysisCatalog && !optionalMail) {
           missing.push(`${appName}:${engine.ApiEngineKey} -> ${match[1]}`);
         }
       }

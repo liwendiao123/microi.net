@@ -12,6 +12,50 @@ const dialog=load(source('mixins/diy-form-full-dialog.mixin.js')).methods;
 const data=load(source('mixins/diy-form-full-data.mixin.js')).methods;
 const panel=load(parse(panelSource).descriptor.script.content);
 
+test('visible log entries load automatically, with two in flight and no fetching hidden tabs', () => {
+  const rows = Array.from({length: 6}, (_, index) => ({Id: String(index), HistoryContentMode: 'OnDemand'}));
+  rows[0].HistoryContentMode = 'MetadataOnly';
+  rows[1].ContentError = true;
+  const calls = [];
+  const ctx = {
+    dataLogList: rows, innerActiveTab: 'DataLog', visibleLogIds: ['0','1','2','3','4'],
+    $emit(event, item) { assert.equal(event, 'read-data-log'); calls.push(item.Id); item.ContentLoading = true; }
+  };
+  const pump = () => panel.methods.ReadVisibleLogs.call(ctx);
+  pump();
+  pump();
+  assert.deepEqual(calls, ['2','3']);
+  rows[2].ContentLoading = false;
+  rows[2].HistoryContentMode = 'Authorized';
+  ctx.innerActiveTab = 'DataVersion';
+  pump();
+  assert.equal(calls.length, 2);
+  ctx.innerActiveTab = 'DataLog';
+  pump();
+  assert.deepEqual(calls, ['2','3','4']);
+  assert.doesNotMatch(panelSource,/查看变更/);
+});
+
+test('a mismatched log detail cannot be rendered, and failure is retryable', async () => {
+  let resultId = 'other';
+  const item = {Id:'log',HistoryContentMode:'OnDemand'};
+  const ctx = {
+    EnsureDataLogContent: data.EnsureDataLogContent,
+    GetFormRelatedData(type, done, extra) {
+      assert.equal(extra.LogId, item.Id);
+      done({Code:1,DataAppend:{HistoryContentMode:'Authorized'},Data:[{Id:resultId,Content:'[{"Name":"Status","OVal":0,"NVal":1}]'}]});
+    }
+  };
+  await data.LoadDataLogContent.call(ctx, item);
+  assert.equal(item.ContentError, true);
+  assert.equal(item.Content, undefined);
+  resultId = item.Id;
+  await data.LoadDataLogContent.call(ctx, item);
+  assert.equal(item.ContentError, false);
+  assert.equal(item.Content[0].OVal, 0);
+  assert.equal(item.HistoryContentMode, 'Authorized');
+});
+
 test('logs recognize role arrays from the form and JSON from prefetched metadata', () => {
   for (const [roles, expected] of [
     [['log-reader'], true],

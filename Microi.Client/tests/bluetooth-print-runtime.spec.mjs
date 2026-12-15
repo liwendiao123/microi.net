@@ -73,6 +73,20 @@ Object.defineProperty(globalThis, "navigator", { configurable: true, value: {
 
 const { createV8Print, initV8Print } = await import("../src/utils/v8-print.js");
 
+// 用异步的壳接口复现原机逐包写入，厂商通道握手由 Android 端负责。
+function pairedChannelFixture(android, device, socket) {
+    return { open(address) {
+        assert.match(address, /^00:11:22:33:44:/);
+        const ready = Promise.resolve().then(() => {
+            try { android.invoke(device, "createRfcommSocket", 1).connect(); }
+            catch (error) { throw new Error("经典蓝牙连接失败：" + error.message); }
+        });
+        return { ready, isConnected: () => socket.isConnected(), close: () => socket.close(),
+            async write(bytes) { socket.getOutputStream().write(bytes); }
+        };
+    } };
+}
+
 function rememberDevice(overrides = {}) {
     localStorage.setItem("microi_ble_info", JSON.stringify({
         deviceId: device.id,
@@ -90,6 +104,67 @@ function flattenWrites(items = writes) {
 function decodeGb18030(bytes) {
     return new encode.TextDecoder("gb18030").decode(new Uint8Array(bytes));
 }
+
+test("Android 已记住的 SPP 打印机离线时，启动、切到我的和重新聚焦都不进入同步 Socket", async (t) => {
+    localStorage.clear();
+    sessionStorage.clear();
+    rememberDevice({deviceName: "GP-M322-DFF1", transport: "spp"});
+    const listeners = {};
+    let nativeLookups = 0;
+    globalThis.window = {
+        plus: {os: {name: "Android"}, bluetooth: {}, android: {
+            importClass() { nativeLookups++; throw new Error("不能在界面线程握手"); }
+        }},
+        addEventListener(name, callback) { listeners[name] = callback; }
+    };
+    const printer = createV8Print();
+    t.after(() => { printer.disconnect(); delete globalThis.window; });
+    await Promise.all([printer.initializeConnection(), printer.initializeConnection()]);
+    listeners.focus();
+    listeners.pageshow();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(nativeLookups, 0);
+    assert.equal(printer._reconnectTimer, null);
+    assert.equal(printer.getConnectionState().remembered, true);
+    assert.equal(printer.getConnectionState().status, "disconnected");
+    assert.equal(await printer.reconnect(), false);
+    assert.equal(nativeLookups, 0);
+});
+
+test("SPP 打印前才恢复，握手中主动断开后迟到结果不能复活设备或写出标签", async t => {
+    localStorage.clear();
+    sessionStorage.clear();
+    rememberDevice({deviceName: "GP-M322", transport: "spp"});
+    let release;
+    const ready = new Promise(resolve => { release = resolve; });
+    let opens = 0;
+    let writes = 0;
+    let closed = false;
+    globalThis.window = {
+        plus: {os: {name: "Android"}, android: {}, bluetooth: {}},
+        addEventListener() {},
+        MicroiSpp: {
+            open() {
+                opens++;
+                return {ready, close() { closed = true; }, isConnected: () => true, write() { writes++; }};
+            }
+        }
+    };
+    const printer = createV8Print();
+    t.after(() => { printer.disconnect(); delete globalThis.window; });
+    assert.equal(await printer.initializeConnection(), false);
+    assert.equal(opens, 0);
+    const pending = printer.reconnect();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(opens, 1);
+    printer.disconnect();
+    release();
+    assert.equal(await pending, false);
+    assert.equal(closed, true);
+    assert.equal(writes, 0);
+    assert.equal(printer.getConnectionState().remembered, false);
+    assert.equal(printer.isConnected(), false);
+});
 
 test("连接状态可恢复、可订阅，并在意外断线后自动重连", async () => {
     localStorage.clear();
@@ -601,6 +676,7 @@ test("CC4 首包 BLE 候选返回 10007 时安全切到同设备 SPP 且首包�
         }
     };
     globalThis.window = {
+        MicroiSpp: pairedChannelFixture(plusAndroid, nativeDevice, socket),
         plus: {
             os: { name: "Android" },
             android: plusAndroid,
@@ -633,14 +709,15 @@ test("CC4 首包 BLE 候选返回 10007 时安全切到同设备 SPP 且首包�
     assert.equal(printer.getConnectionState().transport, "spp");
     assert.match(decodeGb18030(firstCopy), /T 24 0 20 20 BLE TO SPP\r\n/);
 
-    const localRemembered = JSON.parse(localStorage.getItem("microi_ble_info"));
-    const sessionRemembered = JSON.parse(sessionStorage.getItem("microi_ble_info"));
+    const localRemembered = JSON.parse(localStorage.getItem("microi_spp_info_v2"));
+    const sessionRemembered = JSON.parse(sessionStorage.getItem("microi_spp_info_v2"));
     assert.equal(localRemembered.transport, "spp");
     assert.equal(sessionRemembered.transport, "spp");
     assert.equal(localRemembered.deviceId, "00:11:22:33:44:55");
 
     const restoredPrinter = createV8Print();
-    assert.equal(await restoredPrinter.initializeConnection(), true);
+    assert.equal(await restoredPrinter.initializeConnection(), false);
+    assert.equal(await restoredPrinter.reconnect(), true);
     assert.equal(restoredPrinter.getConnectionState().transport, "spp");
     assert.equal(restoredPrinter.isConnected(), true);
     restoredPrinter.disconnect();
@@ -706,6 +783,7 @@ test("CC4 首包 BLE 与 SPP 均失败时保持断开并返回两段可操作错
         }
     };
     globalThis.window = {
+        MicroiSpp: pairedChannelFixture(plusAndroid, nativeDevice, failedSocket),
         plus: {
             os: { name: "Android" },
             android: plusAndroid,
@@ -837,6 +915,7 @@ test("5+App 中 CC4 的 BLE 不可用时可用厂家同款 RFCOMM/SPP 通道发�
         }
     };
     globalThis.window = {
+        MicroiSpp: pairedChannelFixture(plusAndroid, nativeDevice, socket),
         plus: {
             os: { name: "Android" },
             android: plusAndroid,
@@ -856,7 +935,8 @@ test("5+App 中 CC4 的 BLE 不可用时可用厂家同款 RFCOMM/SPP 通道发�
     }));
 
     const printer = createV8Print();
-    assert.equal(await printer.initializeConnection(), true);
+    assert.equal(await printer.initializeConnection(), false);
+    assert.equal(await printer.reconnect(), true);
     assert.equal(printer.isConnected(), true);
     assert.equal(printer.getConnectionState().transport, "spp");
     printer.setOneTimeData(512);

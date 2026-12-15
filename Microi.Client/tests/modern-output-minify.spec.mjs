@@ -54,7 +54,16 @@ try {
     const modernPath = path.join(modernDir, 'app.js');
     const classicPath = path.join(modernDir, 'microi.loading.js');
     const legacyPath = path.join(legacyDir, 'legacy.js');
-    const source = 'const value = 1 + 2; console.log(value); export { value };';
+    const source = `
+        const value = 1 + 2;
+        console.log(value);
+        export { value };
+        export function applyDefaults(state, fallback) {
+            state.count ||= fallback();
+            state.note ??= 'empty';
+            state.active &&= Boolean(state.count);
+        }
+    `;
     const classicSource = await readFile(
         path.join(projectDir, 'public', 'static', 'js', 'microi.loading.js'),
         'utf8'
@@ -84,6 +93,13 @@ try {
     assert.doesNotMatch(modernOutput, /console/);
     assert.match(modernOutput, /export/);
     assert.ok(modernOutput.length < source.length);
+    // WebView 83 在链接入口依赖时就会拒绝逻辑赋值，必须在最终压缩输出上检查。
+    assert.doesNotMatch(modernOutput, /\|\|=|&&=|\?\?=/);
+    const { applyDefaults } = await import(`data:text/javascript;base64,${Buffer.from(modernOutput).toString('base64')}`);
+    const state = { count: 0, note: '', active: true };
+    applyDefaults(state, () => 3);
+    assert.deepEqual(state, { count: 3, note: '', active: true });
+    applyDefaults(state, () => assert.fail('已有值时应保持短路求值'));
     assert.doesNotMatch(classicOutput, /\bexport\s+(?:default|\{|const|let|var|function|class|\*)/);
     assert.doesNotMatch(classicOutput, /console/);
     assert.match(classicOutput, /function LoadRate\b/);

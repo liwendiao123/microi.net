@@ -78,6 +78,12 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ## 发布测试范围
 
+### 源码任务推送前核对在途的平台发布
+
+向原分支提交移动壳、工具、文档或 Skills 时，即使任务只登记了 source 和 apk，只要涉及同一平台仓库，推送前也要按 Git 主工作树检查 API、PC、官网发布锁和当前会话。用本次冻结清单、任务开始时间和实际待推送提交树核对交集。若另一批已冻结，先保留本地提交并登记到下一批，等待其推送渠道结束，再抓取最新原分支、合并、复测和推送。尤其要检查启动页面和后端内嵌 Skill，这些文件会改变 PC 或 DLL 字节。
+
+上传提示后出现“候选未合入”或“分支或工作树发生变化”时，先从原会话逐项核实已接受的包名和哈希。工作树短暂变化恢复稳定后按原会话续发。原分支确实前进时，记录冻结点、后续提交、受影响的输入、已接受和待发清单。已有 NuGet 成功回执时保留冻结工作树，禁止手改会话、覆盖已接受包、跳过上游检查或混发新旧制品。需要改动发行输入时，先由发布负责人决定后续版本与渠道，不能把版本文件已提交视为所有渠道成功。
+
 ### 同批任务等待与发布防回退（强制）
 
 本节适用于共用吾码发行渠道或构建输入的任务，涵盖平台源码、内置微服务、MCP、Skills、应用和官网。即使各任务在不同 Git 工作树开发，也要从同一主工作区 `.tmp/microi-release-coordination/` 读写共享记录。独立产品和租户任务按实际影响范围参与。
@@ -92,6 +98,14 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 共享登记、等待、领取发布权和发布后的验收由各会话依本节执行。原生协调器 `Microi.Server/tools/release-coordination.mjs` 负责校验，正式入口在冻结及渠道写入前调用它。校验要求 `ready`、`validated-local` 或 `audit-verified` 等已有就绪状态，以及以任务记录文件名登记在 `proofs/included.json` 中的 `recordSha256` 和 `commits`。`commits` 的键是仓库相对路径，根仓用 `.`。合入证明以确切任务记录字节和候选提交可达性为准，成员或记录变更后重新核对。批次交接、定向测试和公网回读分别保留证据。
 
 ### 普通吾码发布固定流程（30 分钟）
+
+同批任务准备时先核对已收尾记录中的额外独立仓库，再创建或复用对应的只读工作树。其他批次在核验期间新增工作树会触发清单变化，先看原会话成功阶段与锁归属，清单稳定后由原会话续发。逐包核对耗时较高时统计 Git 子进程次数。同一轮用真实提交图批量证明祖先关系，缺边时回退逐项核验，原分支、工作树和候选哈希在每次上传前重新核对。
+
+Gitee 开启提交邮箱校验时，冻结前核对当前登录账号的登记邮箱与本次待推送提交的作者邮箱。`git push --dry-run` 只能预演本地检查。实际推送返回 `only push commits that were committed with your registered email` 时，先回读原分支，再通过当前账号和同一作者的已关联历史提交核实登记邮箱。仅对本任务尚未被远端接受的提交使用单次 `git -c user.email=... commit`，逐笔比对新旧提交的树对象、受保护路径和原分支，推送后回读完整提交号。
+
+Windows 重启后，先核对原会话、锁持有进程、Docker Linux 引擎和已封存的渠道。`交付核验期间分支或工作树发生变化` 出现在上传命令之前时，检查报错仓库的原分支、`git worktree list --porcelain` 和本次上传回执。协作器遇到单次工作树清单变化会重读整批记录和合入证明一次。分支移动、Git 读取失败或持续变化时，查明并行任务状态，待核验通过后用原会话续发。日志中的“推送”只表示准备发送，NuGet 以上传命令成功为准，Docker 逐标签核对摘要。
+
+同时交付 Android 在线壳时，在长时间编译前核对 HBuilderX 云打包登录。`cli user info` 可以返回已过期会话的账号，打包返回 `user not login` 或日志出现 `3011` 时，需要在本机 HBuilderX 重新登录原 DCloud 账号。覆盖安装前用 `aapt2` 和 `apksigner` 核对包名、递增版本码及新旧签名证书 SHA-256。独立验收包使用独立包名、文件提供程序授权名和可辨识的应用名。
 
 隔离工作树同时发两个 CLI 时，在发布子进程分别绑定 `NPM_TOKEN` 与 `CSWORK_NPM_TOKEN`，先执行 `node Microi.Agent/publish.js --cli-only --with-cswork --preflight-only`，逐包检查 `whoami` 和同一发布者。单包成功或末行通用成功提示可能掩盖另一包 E401。共享运行时的 `--application-version` 从正式包 `Application.CurrentVersion` 递增，在线源码世代只用于协作锁，二者可能不同。
 
@@ -179,7 +193,7 @@ Windows 发布机已通过本机系统代理成功上传 NuGet 大包时，下�
 
 Windows 使用 Docker Desktop 的发布机，在整套测试前检查 `docker desktop status`、当前 Linux context 和两个配置地域的仓库连接。使用标准输入执行有超时的实际登录预检。若仓库与凭据助手正常，`docker version` 能应答，但 Desktop 持续显示 `starting`、登录超时，检查 WSL 启动与转发日志。反复出现 `/run/host-services/backend.sock` 缺失时，核对运行中的容器、构建任务和 WSL 发行版归属，先尝试正常退出并启动 Desktop。仅当确认没有运行中的容器、构建或其他 WSL 工作，而且退出 Desktop 后仍只剩已核实的故障 WSL 虚拟机，才由本机管理员按宿主计算服务枚举到的精确虚拟机标识恢复；重新验证存储健康、引擎和私有仓库登录。随后从原会话续发，复用已完成的测试、加密、冒烟和 NuGet 上传记录。
 
-完整发布在冻结候选和整套回归前，用本轮实际 Docker context 与凭据分别回读官网北京 `registry.cn-beijing.aliyuncs.com/itdos/microi.doc:latest` 和杭州 `registry.cn-hangzhou.aliyuncs.com/microios/microi-doc:latest` 的 manifest。`docker login` 成功只确认仓库服务接受了登录。若 `docker manifest inspect` 对具体仓库返回 `denied` 或 `insufficient_scope`，核对该地域凭据助手登记的账号及其在目标仓库的拉取、推送授权。保留原会话和官网构建回执。目标仓库的 manifest 恢复可读后，用原 `--resume` 继续，复用已完成的测试、构建、NuGet 和 Docker 回执。
+完整发布在冻结候选和整套回归前，用本轮实际 Docker context 与凭据分别回读官网北京 `registry.cn-beijing.aliyuncs.com/itdos/microi.doc:latest` 和杭州 `registry.cn-hangzhou.aliyuncs.com/microios/microi-doc:latest` 的 manifest。`docker login` 成功只确认仓库服务接受了登录。若 `docker manifest inspect` 对具体仓库返回 `denied` 或 `insufficient_scope`，核对该地域凭据助手登记的账号及其在目标仓库的拉取、推送授权。保留原会话和官网构建回执。仓库服务明确返回 `denied: requested access` 或 `insufficient_scope` 时，该地域停止上传，其余已核验地域逐个推送并封存摘要。工具与凭据助手故障仍中止上传。任一目标缺少摘要时整轮保留失败状态。恢复对应地域权限后用原 `--resume` 续发，复用已完成的测试、构建、NuGet 和 Docker 回执。
 
 官网 VitePress 构建前核对当前发行进程继承的 `NODE_OPTIONS` 和实际可用内存。测试阶段设置的低堆上限可能导致官网构建退出 `134`。确认日志为 `JavaScript heap out of memory` 后，按当前机器余量只调整本轮发行进程的 Node 堆上限，并用原会话续发。保留官网全部检查，已推送的 API 和 PC 标签只回读摘要。
 
@@ -395,6 +409,10 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 - AuthSecret 在全部节点保持一致；轮换必须有明确的全节点策略，否则现有 JWT 会失效。
 
 ## 构建资源保护
+
+正式发布在回归前和后端编译前执行 `node Microi.Server/tools/release-budget.mjs space <会话文件>`。按工作树、测试回执和各实际输出目录解析后的卷分别计算余量。`Microi.Tests`、`MemoryDiagnosticsNode` 夹具和 API 编译输出曾分别占用约 1.6、0.6 和 0.9 GiB，另计发布目录、其他项目、PC 和官网。测试输出随回归结束回收，同卷按顺序阶段取峰值。续发只预算未完成阶段。Docker Desktop 的数据盘和临时下载盘仍须单独核对。
+
+遇到 `MSB4018` 先核对内层异常及报错文件所在卷。空间不足时，保留原会话、已封存产物及受 Git 跟踪的 `bin/Release/Dockerfile`。只清理已核验闲置的编译中间目录。回执目录换盘不会改变工作树输出位置。确需分盘时，只在独占工作树对未封存的具体输出目录建立并登记联接，校验目标卷后沿原 `--resume` 续发，核对阶段复用和加密产物冒烟。
 
 启动 Node/Vite/dotnet/Docker build 前检查物理内存和同类进程。默认只运行一个重任务。
 吾码PC使用上文专用准入和97%暂停/95%稳定恢复策略；其余任务的启动门槛按“当前阶段进程树预算 + `max(1.5GB, 物理内存 5%)` 系统安全余量”计算，

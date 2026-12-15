@@ -170,10 +170,10 @@
                     <el-button v-if="embedded" class="full-assistant-btn" plain :icon="ArrowRight" @click="goFullAiAssistant">
                         完整AI助手
                     </el-button>
-                    <el-button v-if="!embedded" class="store-link-btn" type="primary" plain :icon="ShoppingBag" @click="goMicroiStore">
+                    <el-button v-if="!embedded && visible('Store')" class="store-link-btn" type="primary" plain :icon="ShoppingBag" @click="goMicroiStore">
                         应用商城
                     </el-button>
-                    <el-button v-if="!embedded && isAiAdmin" :icon="Grid" @click="openModelDrawer">AI引擎列表</el-button>
+                    <el-button v-if="!embedded && isAiAdmin && visible('Models')" :icon="Grid" @click="openModelDrawer">AI引擎列表</el-button>
                 </div>
             </header>
 
@@ -181,40 +181,38 @@
             <section ref="messageWrapRef" class="message-wrap">
                 <div v-if="messages.length === 0" class="empty-state">
                     <div class="empty-hero">
-                        <span class="hero-kicker">AI CREATION SPACE</span>
-                        <h1>{{ embedded ? '今天，想让 AI 帮你完成什么？' : '从一个想法，开始完整创作' }}</h1>
-                        <p>描述目标、粘贴需求或上传文件；对话、数据洞察、图像、音乐与视频能力都从这里开始。</p>
+                        <h1>今天，想让 AI 帮你完成什么？</h1>
                     </div>
                     <div class="creation-category-grid" data-testid="ai-capability-directory" aria-label="AI 能力大类">
                         <section class="creation-category is-assistant">
                             <header><span><el-icon><Cpu /></el-icon></span><div><strong>智能助手</strong><small>理解、分析与执行</small></div></header>
                             <div>
                                 <button type="button" data-testid="ai-capability-chat" @click="openChatWorkspace('chat')">AI 对话 <el-icon><ArrowRight /></el-icon></button>
-                                <button type="button" data-testid="ai-capability-data" @click="openChatWorkspace('data')">数据分析 <el-icon><ArrowRight /></el-icon></button>
+                                <button v-if="visible('Data')" type="button" data-testid="ai-capability-data" @click="openChatWorkspace('data')">数据分析 <el-icon><ArrowRight /></el-icon></button>
                             </div>
                         </section>
-                        <section class="creation-category is-visual">
+                        <section v-if="visible('Image') || visible('Video')" class="creation-category is-visual">
                             <header><span><el-icon><Picture /></el-icon></span><div><strong>视觉创作</strong><small>生成、编辑与视频</small></div></header>
                             <div>
-                                <button type="button" data-testid="ai-capability-image" @click="openImageWorkspace()">AI 图像 <el-icon><ArrowRight /></el-icon></button>
-                                <button type="button" data-testid="ai-capability-video" @click="openVideoWorkspace">AI 视频 <el-icon><ArrowRight /></el-icon></button>
+                                <button v-if="visible('Image')" type="button" data-testid="ai-capability-image" @click="openImageWorkspace()">AI 图像 <el-icon><ArrowRight /></el-icon></button>
+                                <button v-if="visible('Video')" type="button" data-testid="ai-capability-video" @click="openVideoWorkspace">AI 视频 <el-icon><ArrowRight /></el-icon></button>
                             </div>
                         </section>
-                        <section class="creation-category is-audio">
+                        <section v-if="visible('Music')" class="creation-category is-audio">
                             <header><span><el-icon><Headset /></el-icon></span><div><strong>声音创作</strong><small>灵感、配乐与试听</small></div></header>
                             <div>
                                 <button type="button" data-testid="ai-capability-music" @click="openMusicWorkspace">AI 音乐 <el-icon><ArrowRight /></el-icon></button>
                             </div>
                         </section>
-                        <section class="creation-category is-platform">
+                        <section v-if="visible('Models') || visible('Store')" class="creation-category is-platform">
                             <header><span><el-icon><Grid /></el-icon></span><div><strong>模型与扩展</strong><small>引擎配置与应用</small></div></header>
                             <div>
-                                <button type="button" data-testid="ai-capability-models" @click="openModelDrawer">AI 引擎列表 <el-icon><ArrowRight /></el-icon></button>
-                                <button type="button" @click="goMicroiStore">应用商城 <el-icon><ArrowRight /></el-icon></button>
+                                <button v-if="visible('Models')" type="button" data-testid="ai-capability-models" @click="openModelDrawer">AI 引擎列表 <el-icon><ArrowRight /></el-icon></button>
+                                <button v-if="visible('Store')" type="button" @click="goMicroiStore">应用商城 <el-icon><ArrowRight /></el-icon></button>
                             </div>
                         </section>
                     </div>
-                    <div v-if="!compact" class="image-tools-overview" data-testid="ai-image-tool-directory">
+                    <div v-if="!compact && visible('Image')" class="image-tools-overview" data-testid="ai-image-tool-directory">
                         <div class="directory-heading">
                             <div>
                                 <span>IMAGE CREATION TOOLBOX</span>
@@ -245,7 +243,7 @@
                             </section>
                         </div>
                     </div>
-                    <div v-else class="compact-tool-row" data-testid="ai-home-primary-tools">
+                    <div v-else-if="visible('Image')" class="compact-tool-row" data-testid="ai-home-primary-tools">
                         <button
                             v-for="tool in primaryImageTools"
                             :key="tool.id"
@@ -255,14 +253,14 @@
                             <span>{{ tool.badge }}</span>{{ tool.label }}
                         </button>
                     </div>
-                    <div v-if="isAiAdmin" class="platform-stats" v-mci-loading:stats="statsLoading">
+                    <div v-if="isAiAdmin && visible('Shortcuts')" class="platform-stats" v-mci-loading:stats="statsLoading">
                         <div v-for="stat in statCards" :key="stat.key" class="platform-stat" :data-stat="stat.key">
                             <span>{{ stat.label }}</span>
                             <strong>{{ stat.value }}</strong>
                             <small>{{ stat.desc }}</small>
                         </div>
                     </div>
-                    <div class="quick-prompts">
+                    <div v-if="visible('Shortcuts') && quickPrompts.length" class="quick-prompts">
                         <button
                             v-for="prompt in quickPrompts"
                             :key="prompt.key || prompt.title"
@@ -307,6 +305,10 @@
                                 <el-tag v-if="message.reasoningEffort && message.reasoningEffort !== 'auto'" size="small" effect="plain">
                                     {{ reasoningEffortName(message.reasoningEffort) }}
                                 </el-tag>
+                                <button v-if="visible('ReadAloud') && message.role === 'assistant' && message.content && !message.streaming"
+                                    type="button" class="message-copy-btn" @click="readAnswer(message.id, message.content)">
+                                    <el-icon><Headset /></el-icon>{{ voiceState.playing === message.id ? '停止朗读' : '朗读' }}
+                                </button>
                                 <button
                                     v-if="message.content || message.code"
                                     type="button"
@@ -339,8 +341,9 @@
                                 <em>正在思考</em>
                             </div>
 
+                            <div v-if="message.privateSummary" class="message-text" style="white-space: pre-wrap">{{ message.content }}</div>
                             <div
-                                v-if="message.content"
+                                v-else-if="message.content"
                                 v-safe-html="renderAiMarkdown(message.content)"
                                 class="message-text message-markdown"
                                 :class="{ streaming: message.streaming }"
@@ -592,12 +595,16 @@
                                             </el-tag>
                                         </el-tooltip>
                                     </div>
-                                    <AiMediaModelSelect v-model="chatImageModel" capability="image" :disabled="sending" />
-                                    <AiMediaModelSelect v-model="chatMusicModel" capability="music" :disabled="sending" />
+                                    <AiMediaModelSelect v-if="visible('Image')" v-model="chatImageModel" capability="image" :disabled="sending" />
+                                    <AiMediaModelSelect v-if="visible('Music')" v-model="chatMusicModel" capability="music" :disabled="sending" />
                                 </div>
                             </el-popover>
                         </div>
                         <div class="composer-right">
+                            <el-button v-if="!sending && visible('VoiceInput')" :icon="Microphone" :aria-pressed="voiceState.listening"
+                                :type="voiceState.listening ? 'danger' : 'default'" @click="dictate">
+                                {{ voiceState.listening ? '停止录音' : '语音输入' }}
+                            </el-button>
                             <el-button v-if="sending" class="stop-btn" :icon="CircleClose" @click="cancelRequest">停止</el-button>
                             <el-button
                                 v-else
@@ -801,6 +808,9 @@ import { readAiHistoryPage, readAiConversation, readMcpHistoryPage, readMcpConve
 import { computed, defineAsyncComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useDiyStore } from "@/pinia";
+import { Microphone } from "@element-plus/icons-vue";
+import { useAssistantVoice } from "./use-assistant-voice.js";
+import { isMailboxQuestion } from "./assistant-intent.js";
 import { generateMiniMaxImage } from "./minimax-image-task.js";
 import { generateMiniMaxMusic } from "./minimax-music-task.js";
 import { consumeBuilderStream } from "./ai-builder-stream.js";
@@ -915,6 +925,8 @@ const currentConversationId = ref(makeId("chat"));
 const currentConversationSource = ref(SOURCE);
 const inputText = ref("");
 const sending = ref(false);
+const { visible, voiceState, dictate, readAnswer, stopVoice } = useAssistantVoice(diyStore, inputText, 8000, sending);
+watch(currentConversationId, stopVoice);
 const messageWrapRef = ref(null);
 const fileInputRef = ref(null);
 const selectedFiles = ref([]);
@@ -926,6 +938,13 @@ const aiModelTableId = ref("");
 const aiModelSysMenuId = ref("");
 const modelDrawerVisible = ref(false);
 const activeWorkspace = ref("chat");
+const modeFeatures = { data: "Data", "secure-data": "Data", image: "Image", video: "Video", music: "Music", builder: "Builder", project: "Builder", code: "Builder" };
+const modeVisible = mode => !modeFeatures[mode] || visible(modeFeatures[mode]);
+watch(() => diyStore.SysConfig?.HideFrameworkFunctions, () => {
+    if (!modeVisible(activeWorkspace.value)) activeWorkspace.value = "chat";
+    if (!modeVisible(semanticMode.value)) semanticMode.value = "auto";
+    stopVoice();
+}, { deep: true });
 const historyPanelVisible = ref(!diyStore.IsPhoneView);
 const isLanding = computed(() => activeWorkspace.value === "chat" && messages.value.length === 0);
 const showHistorySidebar = computed(() => !embedded.value && activeWorkspace.value === "chat" && historyPanelVisible.value);
@@ -1002,7 +1021,7 @@ const semanticModeOptions = computed(() => [
     { label: "高级数据查询", value: "data" },
     { label: canUseMcpBuilder.value ? "低代码建模" : "低代码建模（需 Level ≥ 9999）",
         value: "builder", disabled: !canUseMcpBuilder.value }
-]);
+].filter(item => modeVisible(item.value)));
 
 const reasoningEffortOptions = [
     { label: "模型默认", value: "auto" },
@@ -1044,7 +1063,9 @@ const quickPrompts = computed(() => {
         }
     ];
 
-    return [...securePromptItems, ...defaultPromptItems].slice(0, 4);
+    return [...securePromptItems, ...defaultPromptItems]
+        .filter(item => item.mode === "secure-data" || item.key === "data-analysis" ? visible("Data") : visible("Builder"))
+        .slice(0, 4);
 });
 watch(videoMediaModel, model => { videoForm.model = model?.Model || ''; });
 
@@ -1269,6 +1290,7 @@ function modeName(mode) {
     const map = {
         auto: "自动识别",
         chat: "AI对话",
+        mail: "我的邮箱",
         image: "AI绘图",
         music: "AI音乐",
         code: "V8 编程",
@@ -2283,6 +2305,7 @@ async function redirectLegacyAiAppWorkspace() {
 
 function applyRequestedWorkspace() {
     const workspace = String(route.query.workspace || "").trim().toLowerCase();
+    if (!modeVisible(workspace)) return;
     const tool = String(route.query.tool || "").trim();
     if (workspace === "image") {
         openImageWorkspace(tool);
@@ -2299,7 +2322,8 @@ async function sendMessage() {
     if (teamConversationReadOnly.value) return;
     const text = inputText.value.trim();
     if (sendDisabled.value) return;
-    if (!selectedAiModel.value?.Id || !selectedRuntimeModelId.value) {
+    const mailRequest = !selectedFiles.value.length && isMailboxQuestion(text);
+    if (!mailRequest && (!selectedAiModel.value?.Id || !selectedRuntimeModelId.value)) {
         ElMessage.warning("请先选择 AI 模型");
         return;
     }
@@ -2361,7 +2385,7 @@ async function sendMessage() {
         assistantMessage.mode = mode;
         assistantMessage.thinking = "正在组织回答...";
         switchConversationSourceForMode(mode);
-        if (mode === "secure-data") {
+        if (mode === "secure-data" || mode === "mail") {
             persistedBySecureAssistant = true;
         } else {
             await saveMessage(userMessage);
@@ -2377,7 +2401,15 @@ async function sendMessage() {
             return;
         }
 
-        if (mode === "secure-data") {
+        if (mode === "mail") {
+            const reply = await sendMobileAiQuestion(DiyCommon, {
+                Question: visibleText, Mode: "data", RequestId: makeMobileAiId("mail")
+            });
+            assistantMessage.content = assistantMessage.rawContent = String(reply.Answer || "");
+            assistantMessage.privateSummary = true;
+            assistantMessage.thinking = "";
+            assistantMessage.modelId = "";
+        } else if (mode === "secure-data") {
             await sendSecureDataQuestion(visibleText, assistantMessage);
         } else if (mode === "image") {
             await sendImageQuestion(visibleText, assistantMessage);
@@ -2414,7 +2446,7 @@ async function sendMessage() {
             }
             await saveMessage(assistantMessage);
             refreshCurrentConversationTitle(userMessage);
-        } else {
+        } else if (assistantMessage.mode !== "mail") {
             await loadHistory();
         }
         sending.value = false;
@@ -2473,6 +2505,8 @@ function buildIntentAttachmentSummary(attachments = []) {
 
 async function resolveSemanticMode(text, attachments = []) {
     const manualMode = normalizeWorkMode(semanticMode.value);
+    // 私人邮件优先进入只读工具，跳过通用模型的意图识别与历史拼接。
+    if (!attachments.length && isMailboxQuestion(text)) return "mail";
     if (manualMode && manualMode !== "auto") {
         return manualMode;
     }
@@ -2519,6 +2553,7 @@ function validateModePermission(mode) {
 }
 
 function getModePermissionDeniedText(mode) {
+    if (!modeVisible(mode)) return "此功能已在系统设置中隐藏。";
     if (mode === "secure-data" && !secureAssistantAvailable.value) {
         return secureAssistantError.value || "当前角色尚未配置安全业务数据权限，请联系管理员配置 AI 数据策略。";
     }
@@ -2535,7 +2570,7 @@ function getModePermissionDeniedText(mode) {
 }
 
 function switchConversationSourceForMode(mode) {
-    const targetSource = mode === "secure-data" ? SECURE_DATA_SOURCE : SOURCE;
+    const targetSource = mode === "secure-data" || mode === "mail" ? SECURE_DATA_SOURCE : SOURCE;
     if (currentConversationSource.value === targetSource) return;
     currentConversationSource.value = targetSource;
     currentConversationId.value = targetSource === SECURE_DATA_SOURCE ? "" : makeId("chat");
@@ -3168,7 +3203,7 @@ function parseCodeResponse(text) {
 
 function buildChatHistoryPayload() {
     const contentMessages = messages.value
-        .filter((item) => item && item.content && !item.streaming)
+        .filter((item) => item && item.content && !item.streaming && item.mode !== "mail")
         .slice(0, -1)
         .slice(-20);
     return contentMessages.map((item) => ({

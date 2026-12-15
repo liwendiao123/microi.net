@@ -6,6 +6,8 @@
 
 ## 📌 介绍
 
+独立前端 SDK 的 `V8.ModuleEngine.Bind(moduleKey)` 返回当前菜单授权的 `Buttons` 和 `Can`、`RunButton`、`GetTableData`。首次接入需更新 SDK、API 和模块引擎应用。示例见[微服务菜单权限](../system-engine/micro-app.md#让管理员配置按钮和列表范围)。
+
 - 前端 V8 引擎代码与服务器端 V8 的编程语言均为 JavaScript 语法
 - 前端 V8 引擎支持完整 ES6 语法
 - 前端新 HTTP 代码优先使用与后端参数基本一致的 `V8.Http`；旧 `V8.Post/Get` 继续兼容已有代码

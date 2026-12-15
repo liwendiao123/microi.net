@@ -6,7 +6,28 @@ import path from 'node:path';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {runReleaseBudget,runReleaseTarget,recordReleasePhase,windowsTreeCleanupScript} from '../../tools/release-budget.mjs';
+import {checkReleaseSpace,runReleaseBudget,runReleaseTarget,recordReleasePhase,windowsTreeCleanupScript} from '../../tools/release-budget.mjs';
+
+const workspace=path.resolve(import.meta.dirname,'../../..');
+test('platform preflight checks the build drive even with ample space on the test drive',()=>{
+ const gate=path.join(workspace,'.tmp','results');
+ const volume=real=>real===gate?{device:2,real,availableMiB:65536}:{device:1,real,availableMiB:100};
+ assert.throws(()=>checkReleaseSpace(workspace,gate,{},volume),/Microi.Client.*100 MiB/);
+ assert.throws(()=>checkReleaseSpace(workspace,gate,{tests:{},client:{}},volume),/Microi.Server.*100 MiB/);
+ const script=fs.readFileSync(path.join(workspace,'Microi一键编译发布.sh'),'utf8');
+ const guard='node "$MICROI_RELEASE_BUDGET_TOOL" space "$MICROI_RELEASE_SESSION"';
+ assert.ok(script.indexOf(guard)>=0&&script.indexOf(guard)<script.indexOf('print_phase "取得所选范围发布独占权"'));
+ assert.ok(script.lastIndexOf(guard)>script.indexOf('if release_stage_needed backend; then')&&script.lastIndexOf(guard)<script.indexOf('dotnet build "$SLN_FILE"'));
+});
+
+test('space budget groups junction targets, separates test peaks and skips sealed outputs',()=>{
+ const probe=real=>({device:real.includes('Microi.Tests')?2:1,real,availableMiB:5000});
+ const sorted=checkReleaseSpace(workspace,workspace,{},probe).sort((left,right)=>left.build-right.build);
+ assert.deepEqual(sorted.map(entry=>entry.requiredMiB),[3008,4864]);
+ assert.throws(()=>checkReleaseSpace(workspace,workspace,{},real=>({...probe(real),availableMiB:real.includes('MemoryDiagnosticsNode')?300:65536})),/300 MiB/);
+ assert.deepEqual(checkReleaseSpace(workspace,workspace,{tests:{},backend:{},client:{},docs:{}},()=>assert.fail('unexpected probe')),[]);
+ assert.throws(()=>checkReleaseSpace(workspace,workspace,{},real=>({device:1,real,availableMiB:NaN})),/Cannot measure/);
+});
 
 const execute=promisify(execFile);
 const isAlive=pid=>{try{process.kill(pid,0);return true;}catch(error){if(error.code==='ESRCH')return false;throw error;}};

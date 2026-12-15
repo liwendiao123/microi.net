@@ -21,6 +21,19 @@ namespace Microi.net
 
     internal static class AutoNumberRuntime
     {
+        // 安装事务内可能已经写入下一张单据的编号。只允许服务端导入器保留原号，
+        // 不从 HTTP、包内控制字段或调用者自报的接口名获取授权。后续仍校验字段唯一性。
+        internal static string PackageNumber(string tenant, bool trusted, bool inTransaction, object value)
+        {
+            var context = V8TenantContext.Current;
+            if (!trusted || !inTransaction || context == null
+                || !string.Equals(context.ApiEngineKey, "import-microi-store-package", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(context.OsClient, tenant, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var original = Convert.ToString(value, CultureInfo.InvariantCulture);
+            return string.IsNullOrWhiteSpace(original) ? null : original;
+        }
+
         // 租约仅标记需要核查的未完成事务，过期不能证明事务已回滚。
         // 不设置 Redis TTL，避免仍活跃或结果未知的事务编号被自动复用。
         internal static readonly TimeSpan ReservationLease = TimeSpan.FromMinutes(30);

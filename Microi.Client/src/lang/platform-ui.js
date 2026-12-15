@@ -46,6 +46,7 @@ const mobileZhCn = {
         aiAssistant: "AI 助手", system: "系统", aiWelcome: "点击与 AI 对话，有什么可以帮您？"
     },
     ai: {
+        voiceInput: "语音输入", stopRecording: "停止录音", readAloud: "朗读", stopReading: "停止朗读",
         backLabel: "返回", dataPermission: "数据权限", historyLabel: "对话记录", newConversationLabel: "新建对话",
         loginTitle: "登录后使用 AI 数据分析", loginDescription: "AI 助手会严格按照当前账号角色和数据权限回答，登录前不读取任何业务数据。",
         login: "去登录", loadingLabel: "AI 助手加载中", disclaimer: "内容由人工智能生成，请注意甄别", settingsLabel: "AI 模型设置",
@@ -93,6 +94,7 @@ const mobileEn = {
 // AI strings fall back to Chinese only if a new key is accidentally omitted. The
 // explicit English values below keep every currently rendered AI surface localizable.
 Object.assign(mobileEn.ai, {
+    voiceInput: "Voice input", stopRecording: "Stop recording", readAloud: "Read aloud", stopReading: "Stop reading",
     backLabel: "Back", dataPermission: "Data access", historyLabel: "Conversation history", newConversationLabel: "New conversation",
     loginTitle: "Sign in to use AI data analysis", loginDescription: "The assistant answers only within your account roles and data permissions and reads no business data before sign-in.", login: "Sign in",
     loadingLabel: "Loading AI Assistant", disclaimer: "AI-generated content may be inaccurate", settingsLabel: "AI model settings", channel: "Model channel", selectChannel: "Select a channel",
@@ -117,6 +119,7 @@ Object.assign(mobileEn.ai, {
 });
 
 const mobileZhTw = JSON.parse(JSON.stringify(mobileZhCn));
+Object.assign(mobileZhTw.ai, { voiceInput: "語音輸入", stopRecording: "停止錄音", readAloud: "朗讀", stopReading: "停止朗讀" });
 Object.assign(mobileZhTw.common, { back: "返回", loading: "載入中...", cancel: "取消", save: "儲存", confirm: "確定", noData: "暫無資料", yesterday: "昨天", unknown: "未知", justNow: "剛剛" });
 Object.assign(mobileZhTw.home, { quickAccess: "快速入口", todo: "待辦事項", viewAll: "查看全部", noTodo: "暫無待辦事項", announcements: "系統公告", noAnnouncements: "暫無公告", workbench: "工作臺", messages: "訊息", more: "更多", welcomeMicroi: "歡迎使用 Microi 吾碼低程式碼平臺" });
 Object.assign(mobileZhTw.profile, { language: "語言", changePassword: "修改密碼", serverAddress: "伺服器地址", logout: "登出", themeSettings: "主題設定", displayMode: "顯示模式", themeColor: "主題色", customColor: "自訂顏色", pickColor: "點擊左側選擇", themeAutoSaved: "已自動儲存", themeWaitingSave: "等待儲存", themeSaving: "正在儲存", themeSaveFailed: "儲存失敗，點擊重試", themeSaveHint: "修改後立即生效，並自動同步到目前帳號的個人設定中。", themeLocalOnly: "僅目前裝置", themeLocalHint: "目前租戶尚未安裝個人主題偏好欄位，修改僅在此裝置生效。", currentServer: "目前伺服器", newAddress: "新地址設定", restartHint: "修改後應用將自動重新啟動", saveRestart: "儲存並重新啟動", selectLanguage: "選擇語言", loggedOut: "已登出" });
@@ -654,6 +657,7 @@ export const platformUiMessages = {
     "zh-TW": { Msg: { FrameworkAppearance: appearanceZhTw, Mobile: mobileZhTw, PageEngine: pageEngineZhTw, PrintEngine: printEngineZhTw, FormPresentation: presentationZhTw, FrameworkLabels: frameworkLabels["zh-TW"] } },
     en: { Msg: { FrameworkAppearance: appearanceEn, Mobile: mobileEn, PageEngine: pageEngineEn, PrintEngine: printEngineEn, FormPresentation: presentationEn, FrameworkLabels: frameworkLabels.en } },
     vi: { Msg: {
+        Mobile: { ai: { voiceInput: "Nhập bằng giọng nói", stopRecording: "Dừng ghi âm", readAloud: "Đọc thành tiếng", stopReading: "Dừng đọc" } },
         SerialNo: "STT",
         DevDesign: "Thiết kế phát triển",
         FormPresentation: presentationVi,

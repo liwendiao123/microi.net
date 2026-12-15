@@ -13,6 +13,46 @@ let browser;
 before(async () => { browser = await chromium.launch({ headless: true }); });
 after(async () => { await browser?.close(); });
 
+test('Android 首个模块收到提前注入的原生脚本时立即提示，重新加载后可恢复', async () => {
+    const page = await browser.newPage({
+        viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true,
+        userAgent: 'Mozilla/5.0 (Linux; Android 15; wv) Chrome/150.0 Mobile Html5Plus/1.0 MicroiApp'
+    });
+    try {
+        // 模拟 Vite 把模块移到 head，浏览器按严格模式解析真实的外部模块。
+        const tag = '<script type="module" src="/src/entry.js"></script>';
+        const html = index.replace(tag, '').replace('</head>', tag + '</head>');
+        const errors = [];
+        let attempts = 0;
+        page.on('pageerror', error => errors.push(error.name));
+        await page.route('https://app.example/**', route => {
+            const path = new URL(route.request().url()).pathname;
+            const script = body => route.fulfill({ contentType: 'text/javascript', body });
+            if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
+            if (path === '/static/js/microi.loading.js') return script(loader);
+            if (path === '/static/js/microi.startup-logo.js') return script('');
+            if (path === '/src/entry.js') {
+                attempts++;
+                if (attempts === 1) return script('javascript:function __load__plus__(){}; export default 1;');
+                return script(`document.getElementById('app_microi').textContent = '登录';
+                    window.dispatchEvent(new Event('microi:app-mounted'));
+                    window.dispatchEvent(new Event('microi:app-ready'));`);
+            }
+            return route.fulfill({ status: 204 });
+        });
+        await page.goto('https://app.example/');
+        await page.locator('#startupRetry').waitFor({ state: 'visible', timeout: 3000 });
+        assert.deepEqual(errors, ['SyntaxError']);
+        assert.doesNotMatch(await page.locator('#startupErrorMessage').innerText(), /Ctrl|360|电脑/);
+        await page.locator('#startupRetry').tap();
+        await page.locator('#microi_loading').waitFor({ state: 'detached', timeout: 5000 });
+        assert.equal(attempts, 2);
+        assert.equal(await page.locator('#app_microi').innerText(), '登录');
+    } finally {
+        await page.close();
+    }
+});
+
 test('真实启动层在进度未满、后端等待和明确失败时均隔绝登录与壁纸，100%就绪后才退出', async () => {
     const page = await browser.newPage({ viewport: { width: 1000, height: 720 } });
     try {

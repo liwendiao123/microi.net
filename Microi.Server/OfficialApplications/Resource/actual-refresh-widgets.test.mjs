@@ -357,6 +357,11 @@ test('all original download/publish/CAS/legacy bytes reverse exactly',()=>{
  let after=reverseReviewedEnterpriseDirectory(reverseReviewedTrialExtension(source));
  for(const[a,b]of[[fragment,''],['    const frameworkStatusKeys = validateFrameworkStatusPackageContract(name, packageModel);\n',''],["...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : []), ...frameworkStatusKeys],","...(name === 'app.microi.sys-config.json' && validatePaymentMetadataContract(packageModel) ? ['platform-payment-channel-metadata'] : [])],"],["tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook', ...frameworkStatusKeys.filter(key => key === 'platform-framework-status-custom-hook')],","tenantHooks: ['platform-system-settings-custom-hook', 'platform-hdfs-upload-hook'],"]]){assert.equal(after.split(a).length,2);after=after.replace(a,b);}
  // 副本基线修复是已单独审阅的并发功能；只移除以下精确三段，任何段内漂移仍使本测试失败。
+ // 校验新增权限契约的整个片段，再按原始字节恢复旧导入、发布与 CAS 夹具。
+ const actionStart=after.indexOf("    var expected=['mci-tree-drag-sort'");
+ const actionEnd=after.indexOf("      throw new Error('Platform905ManagedPackageContract: module exact owner",actionStart);
+ assert.equal(sha(after.slice(actionStart,actionEnd)),'9cfa71b393df1479f81205be6fb693bbdca354635ec7eb078ebf095248b9ca53');
+ after=after.slice(0,actionStart)+"    if(JSON.stringify(actual)!==JSON.stringify(['mci-tree-drag-sort',contract.key].sort()))\n"+after.slice(actionEnd);
  const repairImport="import { planConvergedReplicaBaseRepair } from './resource-replica-base-repair.mjs';\n";
  const repairCli=[
   "const repairConvergedReplica = process.argv.find(arg=>arg.startsWith('--repair-converged-replica-base='))?.split('=').slice(1).join('=');",

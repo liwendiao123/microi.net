@@ -128,13 +128,12 @@ export default {
                         if (result && result.Code == 1 && Array.isArray(result.Data)) {
                             await Promise.all(result.Data.map(async (item) => {
                                 item.HistoryContentMode = result.DataAppend?.HistoryContentMode;
-                                if (item.HistoryContentMode === "MetadataOnly") {
+                                if (item.HistoryContentMode === "MetadataOnly" || item.HistoryContentMode === "OnDemand") {
                                     item.Content = [];
-                                } else if (item.Content) {
+                                } else if (typeof item.Content === "string" && item.Content) {
                                     try { item.Content = JSON.parse(item.Content); } catch (e) { item.Content = []; }
-                                } else {
-                                    item.Content = [];
                                 }
+                                if (!Array.isArray(item.Content)) item.Content = [];
                                 var rawAvatar = item.Avatar;
                                 var userId = item.AccountUserId || item.UserId;
                                 item.Avatar = rawAvatar && userId

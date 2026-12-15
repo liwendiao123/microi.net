@@ -1510,9 +1510,13 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.equal(physicalTables.engine.ApiAddress, '/apiengine/platform-physical-tables');
   assert.equal(physicalTables.engine.AllowAnonymous, 0);
   assert.equal(physicalTables.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-physical-tables.js'), 'utf8'));
-  assert.equal(seenKeys.size - 2, 192, '单独核对试用与物理表增量后，仍须保留原有192项');
+  const actions = publishedEngines.get('platform-module-actions');
+  assert.equal(actions.packageName, 'app.microi.module-engine.json');
+  assert.deepEqual(actions.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  assert.equal(actions.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-module-actions.js'), 'utf8'));
+  assert.equal(seenKeys.size - 3, 192, '单独核对试用、物理表及授权按钮增量后，仍须保留原有192项');
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount - 2, 178);
+  assert.equal(managedCount - 3, 178);
   // 媒体并发入口进入官方投影时，同时锁定固定身份、授权和源码。
   const mediaLimits = publishedEngines.get('platform-local-media-limits');
   assert.ok(mediaLimits);

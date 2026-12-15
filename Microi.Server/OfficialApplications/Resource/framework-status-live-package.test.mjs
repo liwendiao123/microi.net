@@ -17,11 +17,11 @@ function compareVersions(a,b){const x=version(a),y=version(b);for(let i=0;i<Math
 function validator(file){const source=read(file),a=source.indexOf('function validateFrameworkStatusPackageContract('),b=source.indexOf(file==='refresh-resources.mjs'?'\n    const frameworkStatusKeys =':'\nfunction validateV8FirstPackage(',a+10);assert(a>=0&&b>a);return new vm.Script(source.slice(a,b)+'\nvalidateFrameworkStatusPackageContract;').runInNewContext({createHash,asArray:x=>Array.isArray(x)?x:[],text:x=>String(x??''),rowName:(r,n)=>String(r[n]??'').toLowerCase(),compareVersions,sha256:sha});}
 function candidate(){const p=structuredClone(packageFile);assert.equal(p.PackageInfo.Version,'v8.6.21');const main=p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status');assert.equal(main.Version,'v1.0.3');assert.equal(main.ApiV8Code,read('platform-framework-status.js'));assert.equal(sha(main.ApiV8Code),'bc7de02b767453dfc4479c83461a7567710dbbed85cfa3addae3e2e03d9ce33c');assert.equal(p.SysApiEngines.find(x=>x.ApiEngineKey==='platform-framework-status-live').ApiV8Code,live);return p;}
 
-test('历史 21 夹具从正式 23 逐层验签，拒绝改动过的原文',()=>{
+test('历史 21 夹具从正式 24 逐层验签，拒绝改动过的原文',()=>{
  assert.equal(sha(serializeStatusPackage(packageFile)),'bef8aa73e4f30ae4067bacd41fb86bff32ba85bbda0be8b1d3c20d555078dbf5');
  const raw=read('app.microi.sys-config.json');
  assert.throws(()=>reviewedFrameworkStatus21(raw+' '),/raw byte|SHA/);
- assert.throws(()=>reviewedFrameworkStatus21(raw.replace('"v8.6.23"','"v8.6.22"')),/raw byte|SHA/);
+ assert.throws(()=>reviewedFrameworkStatus21(raw.replace('"v8.6.24"','"v8.6.22"')),/raw byte|SHA/);
 });
 
 for(const file of ['official-resource-api.js','refresh-resources.mjs']){
@@ -36,7 +36,7 @@ for(const file of ['official-resource-api.js','refresh-resources.mjs']){
  });
 }
 test('历史Live夹具保留当前母版并拒绝未经签收的原始字节',()=>{
- assert.equal(JSON.parse(packageSource).PackageInfo.Version,'v8.6.23');
+ assert.equal(JSON.parse(packageSource).PackageInfo.Version,'v8.6.24');
  assert.equal(packageFile.PackageInfo.Version,'v8.6.21');
  assert.throws(()=>reviewedStatusLivePackage('app.microi.sys-config.json',packageSource+' '));
  const changed=JSON.parse(packageSource);changed.PackageInfo.Version='v999.0.0';

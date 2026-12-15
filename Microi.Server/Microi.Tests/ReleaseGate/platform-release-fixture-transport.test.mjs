@@ -32,7 +32,8 @@ test('fixture child verifies through bridges owned by the same active supervisor
   const settings={OsClient:'fixture',OsClientDbType:'MySQL',OsClientDbConn:`Server=127.0.0.1;Port=${ports.mysql};Database=owned_fixture;Uid=fixture;Pwd=fixture-only;`};
   const config=path.join(scratch,'fixture.json'),settingsFile=path.join(scratch,'appsettings.json');
   fs.writeFileSync(config,JSON.stringify(buildBrowserFixtureConfig(scope,settings,'fixture')));fs.writeFileSync(settingsFile,JSON.stringify({AppSettings:settings}));
-  const environment={MICROI_TEST_ALLOW_WRITES:'YES',MICROI_TEST_OSCLIENT:'fixture',MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON:process.execPath,PW_RICHTEXT_FIXTURE_CONFIG:config,MICROI_TEST_UI_FIXTURE_APPSETTINGS:settingsFile};
+  // 测试用当前 Node 代替原生验证器，采用同一个二进制的真实路径通过夹具归属校验。
+  const environment={MICROI_TEST_ALLOW_WRITES:'YES',MICROI_TEST_OSCLIENT:'fixture',MICROI_GATE_TEST_MYSQL_NATIVE_PYTHON:fs.realpathSync(process.execPath),PW_RICHTEXT_FIXTURE_CONFIG:config,MICROI_TEST_UI_FIXTURE_APPSETTINGS:settingsFile};
   const childSource=`import fs from 'node:fs';import net from 'node:net';let input='';for await(const part of process.stdin)input+=part;const request=JSON.parse(input),config=JSON.parse(fs.readFileSync(request.config));const socket=net.createConnection({host:'127.0.0.1',port:Number(process.argv[1])});const timeout=setTimeout(()=>{socket.destroy();process.exitCode=1;},5000);let output='';socket.on('error',()=>{clearTimeout(timeout);process.exitCode=1;});socket.on('connect',()=>socket.write(JSON.stringify({ownerTask:config.ownerTask,osClient:request.osClient,database:config.database,action:request.action})+'\\n'));socket.on('data',chunk=>output+=chunk);socket.on('end',()=>{clearTimeout(timeout);process.stdout.write(output);});`;
   let aclChecks=0;
   const acl=()=>{aclChecks++;return {status:0,stdout:''};};

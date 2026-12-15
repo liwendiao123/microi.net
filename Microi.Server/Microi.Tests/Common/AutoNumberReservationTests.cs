@@ -10,6 +10,22 @@ namespace Microi.Tests.Common;
 
 public sealed class AutoNumberReservationTests
 {
+    [Fact]
+    public void PackageNumberRequiresTheCurrentTenantAndImporterTransaction()
+    {
+        const string number = "YY-20261214-0016";
+        Assert.Null(AutoNumberRuntime.PackageNumber("tenant", true, true, number));
+        using var scope = V8TenantContext.Enter("tenant", "import-microi-store-package");
+        Assert.Equal(number, AutoNumberRuntime.PackageNumber("tenant", true, true, number));
+        Assert.Equal("0", AutoNumberRuntime.PackageNumber("tenant", true, true, 0));
+        Assert.Null(AutoNumberRuntime.PackageNumber("other", true, true, number));
+        Assert.Null(AutoNumberRuntime.PackageNumber("tenant", false, true, number));
+        Assert.Null(AutoNumberRuntime.PackageNumber("tenant", true, false, number));
+        Assert.Null(AutoNumberRuntime.PackageNumber("tenant", true, true, ""));
+        using var nested = V8TenantContext.Enter("tenant", "other");
+        Assert.Null(AutoNumberRuntime.PackageNumber("tenant", true, true, number));
+    }
+
     private static readonly DateTime Now = new(2026, 11, 4, 12, 0, 0, DateTimeKind.Utc);
     private static string Key(string tenant = "tenant", string table = "table", string field = "field") =>
         AutoNumberRuntime.ContextKey(tenant, table, field);

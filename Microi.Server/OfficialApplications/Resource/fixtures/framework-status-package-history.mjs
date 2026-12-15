@@ -19,6 +19,14 @@ const laterSysConfig=()=>{
  assert.equal(fixture.targetSha256,'bef8aa73e4f30ae4067bacd41fb86bff32ba85bbda0be8b1d3c20d555078dbf5');
  return fixture;
 };
+const sysConfig24=()=>{
+ const raw=fs.readFileSync(new URL('./app.microi.sys-config.v8.6.24.history-reverse-delta.json',import.meta.url),'utf8');
+ assert(Buffer.byteLength(raw)<32*1024);
+ const fixture=JSON.parse(raw);
+ assert.equal(fixture.sourceSha256,'96fc358488c19d512c51b8f8bb9f6f536b2c88b33f5db9915c5cfd21d903559c');
+ assert.equal(fixture.targetSha256,'1e2afc3af3971a4084a1606bdaa9ec90a53f4dd4459aa2d60c96bd03bd9058fd');
+ return fixture;
+};
 const sysConfig23=()=>{
  const raw=fs.readFileSync(new URL('./app.microi.sys-config.v8.6.23.history-reverse-delta.json',import.meta.url),'utf8');
  assert(Buffer.byteLength(raw)<32*1024);
@@ -40,7 +48,7 @@ export function reviewedStatusLivePackage(name,raw){
 }
 export function isReviewedStatusHistorySource(name,raw){
  return matches(raw,readStatusHistoryDelta(name))
-  ||name==='app.microi.sys-config.json'&&(matches(raw,laterSysConfig())||matches(raw,sysConfig23()));
+  ||name==='app.microi.sys-config.json'&&(matches(raw,laterSysConfig())||matches(raw,sysConfig23())||matches(raw,sysConfig24()));
 }
 
 export function readReviewedSysConfigHistory(){
@@ -87,6 +95,8 @@ function reverseExactStatusDelta(raw,fixture){
 export function reviewedFrameworkStatus21(raw){
  const prior=readStatusHistoryDelta('app.microi.sys-config.json');
  if(matches(raw,prior))return JSON.parse(raw);
+ const latest=sysConfig24();
+ if(matches(raw,latest))raw=serializeStatusPackage(reverseExactStatusDelta(raw,latest));
  const current=sysConfig23();
  if(matches(raw,current))raw=serializeStatusPackage(reverseExactStatusDelta(raw,current));
  return reverseExactStatusDelta(raw,laterSysConfig());

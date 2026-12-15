@@ -335,7 +335,22 @@ function validatePlatform905ManagedPackageContract(name, packageModel, digest) {
     throw new Error('Platform905ManagedPackageContract: exact source/identity/policy/minimum mismatch '+name);
   if(name==='app.microi.module-engine.json') {
     var actual=engines.map(function(e){return e.ApiEngineKey;}).sort();
-    if(JSON.stringify(actual)!==JSON.stringify(['mci-tree-drag-sort',contract.key].sort()))
+    var expected=['mci-tree-drag-sort',contract.key];
+    // 新版本必须包含完整的按钮授权能力。历史包继续按原两项所有权校验。
+    if (versionAtLeast(info.Version,'v8.4.16')) {
+      var actionKey='platform-module-actions';
+      var action=engines.filter(function(item){return item.ApiEngineKey===actionKey;})[0];
+      var actionPolicy=packageModel.ResourcePolicies.ApiEngines[actionKey];
+      if (!action || action.Id!=='69997af0-a33a-4064-a6df-55b6e5fbc178' || action.Version!=='v1.0.0'
+          || action.ApiAddress!=='/apiengine/'+actionKey || action.ApiRoutes!==null || action.AllowAnonymous!==0
+          || action.StopHttp!==0 || action.IsEnable!==1 || action.ApiRole!=='["$authenticated"]' || action.EnableLog!==0
+          || !actionPolicy || actionPolicy.Ownership!=='Platform' || actionPolicy.UpgradePolicy!=='Managed'
+          || !versionAtLeast(info.ServerMinVersion,'9.6.1') || capabilities.indexOf('V8.Method.ResolveModuleActions')<0
+          || capabilities.indexOf('ApiEngine:'+actionKey+'@v1.0.0')<0 || digest(action.ApiV8Code)!=='ac3783f2056c7e0a42936b704765e06713f2144ff505f3120c74e8f3292769a9')
+        throw new Error('Platform905ManagedPackageContract: module action ownership mismatch');
+      expected.push(actionKey);
+    }
+    if(JSON.stringify(actual)!==JSON.stringify(expected.sort()))
       throw new Error('Platform905ManagedPackageContract: module exact owner closure mismatch');
   }
   return contract.key;

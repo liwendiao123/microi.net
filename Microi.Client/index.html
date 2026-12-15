@@ -576,6 +576,8 @@
         }
     })();
     </script>
+    <!-- 旧 5+ 壳会尝试向首个外部 JS 注入原生脚本。让普通脚本先于构建生成的模块入口加载。 -->
+    <script src="/static/js/microi.startup-logo.js?d=2026112401"></script>
 </head>
 <body class="microi Classic">
     <div id="microi_loading">
@@ -615,7 +617,7 @@
             <!-- 进度条 -->
             <div class="mci-progress-wrap"><div class="mci-progress-bar" id="progressBar"></div></div>
 
-            <!-- 100% 之后仍展示真实启动阶段，避免后端慢或不可用时出现无说明空白页 -->
+            <!-- 显示真实启动阶段，首屏就绪后再显示 100% -->
             <div class="mci-load-info mci-load-info--startup" id="startupStatus" aria-live="polite">正在准备应用运行环境…</div>
 
             <!-- 圆点动画 -->
@@ -634,7 +636,6 @@
 
         <div class="mci-watermark" id="watermark">Powered by Loading...</div>
     </div>
-    <script src="/static/js/microi.startup-logo.js?d=2026112401"></script>
     <script>
       (function() {
         try {
@@ -704,7 +705,7 @@
         } catch(e) {}
         try {
           // 5+App (APK)：标记起始进度为20%（与 hbuilder-app 加载页衔接），并显示当前服务器地址
-          if (window.plus || navigator.userAgent.indexOf('Html5Plus') > -1) {
+          if (window.plus || /Html5Plus|MicroiApp/i.test(navigator.userAgent)) {
             window.__microi_apk_start = 20;
             var pe = document.getElementById('loadPercent');
             var pb = document.getElementById('progressBar');
@@ -715,7 +716,7 @@
             if (loadEl) loadEl.classList.add('is-apk');
             // 显示当前访问地址
             var urlEl = document.getElementById('serverUrl');
-            if (urlEl) urlEl.textContent = window.location.href;
+            if (urlEl) urlEl.textContent = window.location.origin;
           }
           // 小程序 webview 模式下隐藏 loading
           var href = location.href || '';
@@ -735,7 +736,7 @@
       })();
     </script>
     <div id="app_microi"></div>
-    <script src="/static/js/microi.loading.js?d=2026091001" type="text/javascript"></script>
+    <script src="/static/js/microi.loading.js?d=2026121501" type="text/javascript"></script>
     <!-- Vite 入口 -->
     <script type="module" src="/src/entry.js"></script>
 </body>

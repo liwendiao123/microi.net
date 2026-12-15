@@ -609,21 +609,26 @@ export default {
             var identity = this.GetFormRelatedIdentity?.() ?? JSON.stringify([this.TableId, this.TableRowId, this.SysMenuId]);
             var result = await new Promise(resolve => this.GetFormRelatedData("DataLog", resolve, { LogId: item.Id }));
             if (this._isDestroyed || identity !== (this.GetFormRelatedIdentity?.() ?? JSON.stringify([this.TableId, this.TableRowId, this.SysMenuId]))) return null;
-            if (result?.Code !== 1 || result.DataAppend?.HistoryContentMode !== "Authorized" || result.Data?.length !== 1) {
-                this.DiyCommon.Tips(result?.Msg || "日志内容读取失败，请稍后重试。", false);
-                return null;
-            }
+            if (result?.Code !== 1 || result.DataAppend?.HistoryContentMode !== "Authorized"
+                || result.Data?.length !== 1 || String(result.Data[0]?.Id) !== String(item.Id)) return null;
             return result.Data[0];
         },
         async LoadDataLogContent(item) {
-            if (item.ContentLoading) return;
+            if (!item?.Id || item.ContentLoading || item.HistoryContentMode !== "OnDemand") return;
             item.ContentLoading = true;
+            item.ContentError = false;
             try {
-                var detail = await this.EnsureDataLogContent(item);
-                if (!detail) return;
-                try { item.Content = typeof detail.Content === "string" ? JSON.parse(detail.Content) : detail.Content; }
-                catch { item.Content = []; }
+                const detail = await this.EnsureDataLogContent(item);
+                const changes = typeof detail?.Content === "string" ? JSON.parse(detail.Content) : detail?.Content;
+                if (!Array.isArray(changes)) {
+                    item.ContentError = true;
+                    return;
+                }
+                item.Content = changes.filter(change => change && typeof change === "object");
                 item.HistoryContentMode = "Authorized";
+            } catch {
+                // 可见记录自动读取时，失败只显示行内重试，避免滚动触发连续提示。
+                item.ContentError = true;
             } finally { item.ContentLoading = false; }
         },
         ParseDataVersionData(versionItem) {

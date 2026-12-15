@@ -77,6 +77,27 @@ test("boot reads retry a short circuit once on the same route and retain the tim
     assert.ok(calls[1].timeout <= 10000);
 });
 
+test("boot handles a structured 503 once within its original budget", async () => {
+    const request = { url: "/apiengine/platform-os-client-by-domain", skipAuthorization: true, timeout: 60000 };
+    const error = Object.assign(new Error("HTTP 503"), {
+        response: { status: 503, data: { Code: 0, DataAppend: { LimitType: "NodeMemory", Busy: true, RetryAfterSeconds: 10 } } }
+    });
+    const calls = [];
+    const waits = [];
+    const client = { PostAsync: async options => { calls.push(options); throw error; } };
+    await assert.rejects(postPlatformBootstrapRead(client, request, async delay => waits.push(delay)), failure => failure === error);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].url, request.url);
+    assert.equal(calls[1].skipAuthorization, true);
+    assert.equal(waits.length, 1);
+    assert.ok(waits[0] >= 10000 && waits[0] < 10250);
+    await assert.rejects(postPlatformBootstrapRead(client, { ...request, timeout: 5000 }, async () => assert.fail("over budget")));
+    assert.equal(calls.length, 3);
+    error.response.data.DataAppend.Busy = false;
+    await assert.rejects(postPlatformBootstrapRead(client, request, async () => assert.fail("proxy 503")));
+    assert.equal(calls.length, 4);
+});
+
 test("boot reads do not retry long backoff or credential rejection", async () => {
     for (const failure of [
         { ErrorCode: "DatabaseCredentialsRejected", RetryAfterSeconds: 2 },
