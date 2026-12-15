@@ -3116,11 +3116,7 @@ export default {
 
             self.InitSearch();
             self.Where = [];
-            //执行V8
-            //注意：这里要设置搜索条件.V8.SetV8SearchModel({FieldName : value , FieldName2 : value});
-            if (!self.DiyCommon.IsNull(tabModel.V8Code)) {
-                await self.RunPageTabV8Code(tabModel.V8Code);
-            }
+            await self.ApplyPageTab(tabModel);
             //2020-10-22新增，选择tab，重新查询数据
             self.GetDiyTableRow({ _PageIndex: 1 });
         },

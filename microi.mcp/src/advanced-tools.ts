@@ -450,10 +450,13 @@ function normalizeMenuJsonArray(fieldName: string, raw?: unknown): { ok: boolean
     }
     const targetSysMenuId = getString(button, 'TargetSysMenuId', 'targetSysMenuId');
     const hasRelatedModule = fieldName === 'PageTabs' && !!targetSysMenuId;
+    const hasListFilter = fieldName === 'PageTabs' && !hasRelatedModule &&
+      Array.isArray(button.FilterWhere) && button.FilterWhere.every(Array.isArray);
     const nativeAction = fieldName !== 'PageTabs' && (button.ActionMode ?? button.actionMode) === 'Native';
     if (nativeAction && !getString(button, 'Id', 'id')) errors.push(`${fieldName}[${index}] 微服务原生操作必须提供稳定的按钮 Id`);
-    if (!nativeAction && !getString(button, 'V8Code', 'v8Code') && !getString(button, 'Url', 'url') && !(runBackground && apiEngineKey) && !hasRelatedModule) {
-      errors.push(`${fieldName}[${index}] 必须配置 V8Code、Url、关联模块 TargetSysMenuId，或后台任务 ApiEngineKey`);
+    if (!nativeAction && !getString(button, 'V8Code', 'v8Code') && !getString(button, 'Url', 'url') && !(runBackground && apiEngineKey) && !hasRelatedModule && !hasListFilter) {
+      const filterOption = fieldName === 'PageTabs' ? '、筛选条件 FilterWhere' : '';
+      errors.push(`${fieldName}[${index}] 必须配置 V8Code、Url、关联模块 TargetSysMenuId${filterOption}，或后台任务 ApiEngineKey`);
     }
 
     const id = getString(button, 'Id', 'id') || randomId();
