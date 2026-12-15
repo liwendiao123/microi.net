@@ -39,6 +39,14 @@ export async function consumeBuilderStream(response, message, options = {}) {
     let sequence = 0, sawTerminal = false;
     message.thinking = "";
     message.actions = [];
+    // 长任务的进度和终态按调用标识合并。保留数组中的响应式对象和首次出现的顺序。
+    const byCallId = new Map();
+    const appendAction = item => {
+        message.actions.push(item);
+        const action = message.actions[message.actions.length - 1];
+        if (action.CallId) byCallId.set(action.CallId, action);
+        return action;
+    };
     const type = async (key, value) => {
         const chars = Array.from(value || "");
         for (let start = 0; start < chars.length; start += 32) {
@@ -56,11 +64,9 @@ export async function consumeBuilderStream(response, message, options = {}) {
                 if (!Number.isSafeInteger(update.Sequence) || update.Sequence <= sequence) throw new Error("AI 执行事件顺序异常，请核对已有回执。");
                 sequence = update.Sequence;
                 if (update.CallId) {
-                    let action = message.actions.find(item => item.CallId === update.CallId);
-                    if (!action) {
-                        action = { Action: update.Action, Title: update.Action, CallId: update.CallId, Params: {} };
-                        message.actions.push(action);
-                    }
+                    const action = byCallId.get(update.CallId) || appendAction({
+                        Action: update.Action, Title: update.Action, CallId: update.CallId, Params: {}
+                    });
                     action.State = update.State;
                     action.__loading = ["started", "waiting", "progress"].includes(update.State);
                     action.__uncertain = update.State === "uncertain";
@@ -77,8 +83,8 @@ export async function consumeBuilderStream(response, message, options = {}) {
             } else if (event === "receipt") {
                 const receipt = JSON.parse(data);
                 for (const item of mapMcpCallTrace(receipt)) {
-                    const old = message.actions.find(action => action.CallId && action.CallId === item.CallId);
-                    if (old) Object.assign(old, item); else message.actions.push(item);
+                    const old = byCallId.get(item.CallId);
+                    if (old) Object.assign(old, item); else appendAction(item);
                 }
                 message.executionReceipt = { ErrorCode: receipt.ErrorCode || "", Readback: receipt.Readback || "" };
             } else if (event === "error") {
