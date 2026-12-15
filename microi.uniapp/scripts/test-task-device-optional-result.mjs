@@ -27,7 +27,7 @@ test('任务设备处理结果允许为空提交', () => {
   assert.doesNotMatch(detailSource, /section-heading__required[^>]*>必填/)
   assert.doesNotMatch(detailSource, /请填写处理结果/)
   assert.doesNotMatch(detailSource, /!this\.form\.ChuliJG\.trim\(\)/)
-  assert.match(detailSource, /await saveTaskDevice\(this\.id, \{[\s\S]*\.\.\.this\.form,[\s\S]*_LocationUpdated: this\.locationUpdated[\s\S]*\}, \{[\s\S]*\.\.\.this\.photoFileContext\('JieguoTP'\),[\s\S]*taskId: this\.taskId \|\| this\.device\.ShouhouDDID/)
+  assert.match(detailSource, /await saveTaskDevice\(this\.id, \{[\s\S]*\.\.\.this\.form,[\s\S]*_LocationUpdated: this\.locationUpdated[\s\S]*\}, \{[\s\S]*\.\.\.this\.fileContexts\.JieguoTP,[\s\S]*taskId: this\.taskId \|\| this\.device\.ShouhouDDID/)
 })
 
 test('完成任务页服务汇总允许为空提交', () => {

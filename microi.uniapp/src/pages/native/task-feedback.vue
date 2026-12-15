@@ -110,7 +110,7 @@ import { loadTask, loadTaskDevices, readTaskDraft, removeTaskDraft, runTaskActio
 import XjyTaskPaymentOrder from '@/tenants/xjy/components/task-payment-order.vue'
 import XjyTaskServiceDate from '@/tenants/xjy/components/task-service-date.vue'
 import { paymentValues, paymentForm, paymentRequestId } from './utils/payment-progress.mjs'
-import { taskDraftMediaStore } from './utils/task-draft-media.mjs'
+import { taskDraftMediaStore } from '@/tenants/xjy/task-draft-media.mjs'
 import { getUser } from '@/utils/request.js'
 import { invalidateTask } from '@/utils/xjy-task.js'
 

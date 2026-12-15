@@ -1,6 +1,6 @@
 <template>
   <mci-page-shell class="device-page" :style="mciTokenStyle" title="设备处理" :subtitle="device.ShebeiBH || device.ShebeiXH || ''" @back="goBack">
-    <template #right><view v-if="!isCompleted" class="draft-action" hover-class="draft-action--pressed" @tap="saveDraft"><text>存草稿</text></view></template>
+    <template #right><view v-if="!isCompleted" class="draft-action" hover-class="draft-action--pressed" @tap="saveDraft()"><text>存草稿</text></view></template>
 
     <mci-skeleton v-if="loading" type="form" :rows="8" />
     <view v-else-if="error" class="error-state"><text class="error-state__title">设备任务加载失败</text><text class="error-state__text">{{ error }}</text><view class="error-state__button" @tap="loadDevice"><text>重新加载</text></view></view>
@@ -25,7 +25,7 @@
       <view class="section-band">
         <view class="section-heading" hover-class="section-heading--pressed" @tap="toggleSection('resultPhotos')"><view class="section-heading__accent"></view><text class="result-photos-title">结果照片</text><text class="section-heading__hint">支持水印相机和相册</text><view class="section-heading__chevron" :class="{ open: sectionOpen.resultPhotos }"></view></view>
         <view v-show="sectionOpen.resultPhotos" class="section-body">
-          <view class="upload-block"><mci-media-uploader v-model="form.JieguoTP" :max-count="9" :upload-path="uploadPath('result')" :file-context="photoFileContext('JieguoTP')" :readonly="isCompleted" /></view>
+          <view class="upload-block"><mci-media-uploader ref="JieguoTP" v-model="form.JieguoTP" :max-count="9" :upload-path="uploadPath('result')" :file-context="photoFileContext('JieguoTP')" :readonly="isCompleted" /></view>
           <view v-if="!isCompleted" class="watermark-command" hover-class="watermark-command--pressed" @tap="openWatermark('JieguoTP')"><image src="/static/xjy/watermarkCamera/camera.png" mode="aspectFit" /><text>拍摄带时间、客户和位置水印的照片</text><text>›</text></view>
         </view>
       </view>
@@ -35,7 +35,7 @@
         <view v-show="sectionOpen.installPhotos" class="section-body">
           <view v-for="photo in installPhotoFields" :key="photo.name" class="photo-category">
             <view class="photo-category__heading"><text>{{ photo.label }}</text><text>{{ photoDescription(photo.name) }}</text></view>
-            <mci-media-uploader v-model="form[photo.name]" :max-count="photo.max" :upload-path="uploadPath(photo.name)" :file-context="photoFileContext(photo.name)" :readonly="isCompleted" />
+            <mci-media-uploader :ref="photo.name" v-model="form[photo.name]" :max-count="photo.max" :upload-path="uploadPath(photo.name)" :file-context="photoFileContext(photo.name)" :readonly="isCompleted" />
           </view>
         </view>
       </view>
@@ -54,8 +54,8 @@
             <input v-model.trim="form.AnzhuangWZ" :disabled="isCompleted" maxlength="200" confirm-type="done" placeholder="定位后可补充楼层、房间或点位" />
             <text v-if="hasDeviceCoordinates" class="site-field__location-tip">已保存坐标，可继续修改补充安装位置文字</text>
           </view>
-          <view class="photo-category"><view class="photo-category__heading"><text>现场环境照片</text><text>展示设备周边与施工环境</text></view><mci-media-uploader v-model="form.XianchangZP" :max-count="6" :upload-path="uploadPath('scene')" :file-context="photoFileContext('XianchangZP')" :readonly="isCompleted" /></view>
-          <view class="photo-category"><view class="photo-category__heading"><text>服务视频</text><text>建议控制时长，降低上传等待</text></view><mci-media-uploader v-model="form.ShipinSC" media-type="video" :max-count="3" :upload-path="uploadPath('video')" :file-context="photoFileContext('ShipinSC')" :readonly="isCompleted" /></view>
+          <view class="photo-category"><view class="photo-category__heading"><text>现场环境照片</text><text>展示设备周边与施工环境</text></view><mci-media-uploader ref="XianchangZP" v-model="form.XianchangZP" :max-count="6" :upload-path="uploadPath('scene')" :file-context="photoFileContext('XianchangZP')" :readonly="isCompleted" /></view>
+          <view class="photo-category"><view class="photo-category__heading"><text>服务视频</text><text>建议控制时长，降低上传等待</text></view><mci-media-uploader ref="ShipinSC" v-model="form.ShipinSC" media-type="video" :max-count="3" :upload-path="uploadPath('video')" :file-context="photoFileContext('ShipinSC')" :readonly="isCompleted" /></view>
         </view>
       </view>
 
@@ -78,17 +78,18 @@
       <view class="device-spacer"></view>
     </scroll-view>
 
-    <view v-if="!loading && !error && !isCompleted" class="bottom-bar"><view class="bottom-button bottom-button--plain" hover-class="bottom-button--pressed" @tap="saveDraft"><text>保存草稿</text></view><view class="bottom-button bottom-button--primary" :class="{ disabled: submitting }" hover-class="bottom-button--pressed" @tap="submit"><text>{{ submitting ? '正在提交' : '完成并提交' }}</text></view></view>
+    <view v-if="!loading && !error && !isCompleted" class="bottom-bar"><view class="bottom-button bottom-button--plain" :class="{ disabled: savingDraft }" hover-class="bottom-button--pressed" @tap="saveDraft()"><text>{{ savingDraft ? '正在保存' : '保存草稿' }}</text></view><view class="bottom-button bottom-button--primary" :class="{ disabled: submitting || savingDraft }" hover-class="bottom-button--pressed" @tap="submit"><text>{{ submitting ? '正在提交' : '完成并提交' }}</text></view></view>
   </mci-page-shell>
 </template>
 
 <script>
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
-import { V8 } from '@/utils/request.js'
+import { V8, getUser } from '@/utils/request.js'
 import { mapPickerCenter, resolveMapSelection, stripRegionFromAddress } from '@/platform/location.js'
 import { findMenu } from '@/platform/business-runtime.js'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
+import { taskDraftMediaStore } from '@/tenants/xjy/task-draft-media.mjs'
 import {
   TASK_PHOTO_FIELDS,
   loadTaskDeviceDetail,
@@ -101,6 +102,7 @@ import {
 const FORM_FIELDS = ['ChuliJG', 'AnzhuangWZ', 'KehuSB_Lat', 'KehuSB_Lng', 'Beizhu', 'JieguoTP', 'ShipinSC', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP']
 const TEXT_FIELDS = ['ChuliJG', 'AnzhuangWZ', 'KehuSB_Lat', 'KehuSB_Lng', 'Beizhu']
 const FILE_FIELDS = FORM_FIELDS.filter((field) => !TEXT_FIELDS.includes(field))
+const PHOTO_FIELDS = FILE_FIELDS.filter((field) => field !== 'ShipinSC')
 const emptyFormValue = (field) => TEXT_FIELDS.includes(field) ? '' : '[]'
 const AMAP_REVERSE_GEOCODE_ENGINE = 'xjy-amap-regeo'
 const TASK_TABLE = 'Diy_ShouhouDD'
@@ -132,7 +134,8 @@ export default {
   data() {
     return {
       id: '', taskId: '', taskType: '', device: {}, form: {}, loading: true, submitting: false, locating: false,
-      error: '', draftRestored: false, draftSavedAt: 0, draftSource: '', serverForm: null, pendingWatermarkField: '',
+      error: '', draftRestored: false, draftSavedAt: 0, draftSource: '', serverForm: null,
+      draftMediaUrls: {}, savingDraft: false, disposed: false,
       locationUpdated: false, fileContexts: {}, emptyFileContext: EMPTY_FILE_CONTEXT,
       sectionOpen: { result: true, resultPhotos: true, installPhotos: true, scene: true, equipment: true }
     }
@@ -152,6 +155,7 @@ export default {
     this.initializeForm()
     this.loadDevice()
   },
+  onUnload() { this.disposed = true },
   methods: {
     initializeForm() { const form = {}; FORM_FIELDS.forEach((field) => { form[field] = emptyFormValue(field) }); this.form = form },
     toggleSection(name) { this.sectionOpen[name] = !this.sectionOpen[name] },
@@ -166,8 +170,9 @@ export default {
         const base = {}; FORM_FIELDS.forEach((field) => { base[field] = device[field] || emptyFormValue(field) })
         this.serverForm = { ...base }
         this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''; this.locationUpdated = false
+        this.draftMediaUrls = {}
         if (isTaskDeviceCompleted(device)) {
-          try { removeTaskDraft(`device:${this.id}`) } catch (error) { uni.showToast({ title: '已完成，草稿清理失败', icon: 'none' }) }
+          try { this.removeDraftWithMedia() } catch (error) { uni.showToast({ title: '已完成，草稿清理失败', icon: 'none' }) }
           this.form = base
           this.locationUpdated = false
           this.draftRestored = false
@@ -175,7 +180,12 @@ export default {
           return
         }
         const draft = readTaskDraft(`device:${this.id}`)
-        if (draft && draft.savedAt) {
+        const store = draft?.mediaPreviews && this.draftMediaStore()
+        if (draft?.savedAt && (!draft.mediaPreviews || draft.mediaPreviews.owner === store?.owner)) {
+          if (store) {
+            const { photos, videos } = await store.urls(draft.mediaPreviews)
+            this.draftMediaUrls = { ...photos, ...videos }
+          }
           this.form = { ...base, ...(draft.form || {}) }
           this.locationUpdated = draft.locationUpdated === true
           this.draftRestored = true
@@ -223,32 +233,44 @@ export default {
       })
       this.fileContexts = contexts
     },
-    photoFileContext(fieldName) { return this.fileContexts[fieldName] || this.emptyFileContext },
+    photoFileContext(fieldName) {
+      const context = this.fileContexts[fieldName] || this.emptyFileContext
+      return Object.keys(this.draftMediaUrls).length ? { ...context, runtimeUrls: this.draftMediaUrls } : context
+    },
+    mediaUploader(fieldName) {
+      const ref = this.$refs?.[fieldName]
+      return Array.isArray(ref) ? ref[0] : ref
+    },
+    mediaReady() {
+      const blocked = FILE_FIELDS.some((field) => {
+        const state = this.mediaUploader(field)?.currentUploadState?.()
+        return state && (state.pendingCount || state.failedCount)
+      })
+      if (blocked) uni.showToast({ title: '请等待附件处理完成并重试失败项', icon: 'none' })
+      return !blocked
+    },
     uploadPath(kind) { return `xjy/task-device/${String(this.taskId || 'task')}/${String(this.device.ShebeiBH || this.id)}/${kind}` },
     photoDescription(name) {
       const map = { ZhengmianZP: '完整展示设备正面', farZP: '展示设备与安装环境', LvxinZP: '滤芯安装与标签清晰可见', GuanluZP: '进出水及排水管路', MingpaiCSZP: '设备铭牌和参数', TiaoxingMZP: '条形码完整清晰', JixieBHZP: '机械编号完整清晰' }
       return map[name] || '按现场实际情况拍摄'
     },
     openWatermark(field) {
-      if (this.isCompleted) return
-      this.pendingWatermarkField = field
+      if (this.isCompleted || this.savingDraft || this.submitting || !this.mediaReady()) return
+      const maxCount = field === 'JieguoTP' ? 9 : this.installPhotoFields.find((photo) => photo.name === field)?.max
+      if (this.mediaUploader(field)?.currentUploadState?.().totalCount >= maxCount) {
+        uni.showToast({ title: `最多添加 ${maxCount} 张照片`, icon: 'none' })
+        return
+      }
       const query = `customer=${encodeURIComponent(this.device.KehuMC || '')}&address=${encodeURIComponent(this.form.AnzhuangWZ || this.device.AnzhuangWZ || '')}`
       uni.navigateTo({
         url: `/pages/native/watermark-camera?${query}`,
         success: (result) => {
           if (!result.eventChannel) return
-          result.eventChannel.on('watermarkCaptured', async (data) => {
-            if (!data || !data.path) return
-            try {
-              const upload = await V8.uploadFile(data.path, {
-                path: this.uploadPath('watermark'),
-                preview: true,
-                formFieldContext: this.photoFileContext(this.pendingWatermarkField)
-              })
-              const current = this.parseUpload(this.form[this.pendingWatermarkField])
-              current.push(upload.Data)
-              this.form[this.pendingWatermarkField] = JSON.stringify(current)
-            } catch (error) { uni.showToast({ title: error.message || '水印照片上传失败', icon: 'none' }) }
+          result.eventChannel.on('watermarkCaptured', ({ path } = {}) => {
+            if (!path || this.disposed || this.isCompleted) return
+            const uploader = this.mediaUploader(field)
+            if (uploader?.uploadFiles) return uploader.uploadFiles([{ tempFilePath: path }])
+            uni.showToast({ title: '照片上传组件暂不可用，请重试', icon: 'none' })
           })
         }
       })
@@ -276,28 +298,80 @@ export default {
         this.locating = false
       }
     },
-    saveDraft(showToast = true) {
-      if (this.isCompleted || this.loading || this.error || !this.id || (this.submitting && showToast !== false)) return false
+    draftMediaStore() {
+      if (typeof wx === 'undefined') return null
+      const userId = getUser()?.Id
+      const { apiBase, osClient } = V8.config || {}
+      if (!userId || !apiBase || !osClient) return null
+      const owner = JSON.stringify([apiBase, osClient, String(userId)])
+      return taskDraftMediaStore(owner, `device:${this.id}`)
+    },
+    async saveDraft(showToast = true) {
+      if (this.disposed || this.isCompleted || this.loading || this.error || !this.id || this.savingDraft ||
+          (this.submitting && showToast) || !this.mediaReady()) return false
+      this.savingDraft = true
+      if (showToast) uni.showLoading({ title: '正在保存草稿', mask: true })
+      const key = `device:${this.id}`
+      const draftValues = { form: { ...this.form }, locationUpdated: this.locationUpdated }
+      let staged
+      let saved = false
       try {
-        const draft = writeTaskDraft(`device:${this.id}`, { form: { ...this.form }, locationUpdated: this.locationUpdated })
+        const store = this.draftMediaStore()
+        if (typeof wx !== 'undefined' && !store) throw new Error('当前账号无法保存附件草稿')
+        if (store) {
+          const previous = readTaskDraft(key)?.mediaPreviews
+          staged = await store.stage(previous, {
+            photos: PHOTO_FIELDS.flatMap((field) => V8.normalizeUploadValue(draftValues.form[field])),
+            videos: V8.normalizeUploadValue(draftValues.form.ShipinSC)
+          }, {
+            photos: PHOTO_FIELDS.flatMap((field) => this.mediaUploader(field)?.draftPreviewSources?.() || []),
+            videos: this.mediaUploader('ShipinSC')?.draftPreviewSources?.() || []
+          })
+          if (this.disposed || store.owner !== this.draftMediaStore()?.owner) {
+            staged.rollback()
+            return false
+          }
+          draftValues.mediaPreviews = staged.manifest
+        }
+        const draft = writeTaskDraft(key, draftValues)
+        staged?.commit()
         this.draftRestored = true; this.draftSavedAt = draft && draft.savedAt || Date.now(); this.draftSource = 'saved'
-        if (showToast) uni.showToast({ title: '草稿已保存', icon: 'success' })
-        return true
-      } catch (error) { if (showToast) uni.showToast({ title: '草稿保存失败，请勿退出后重试', icon: 'none' }); return false }
+        saved = true
+      } catch (error) {
+        staged?.rollback()
+      } finally {
+        this.savingDraft = false
+        if (showToast) uni.hideLoading()
+      }
+      if (showToast && !this.disposed) {
+        uni.showToast(saved
+          ? { title: '草稿已保存', icon: 'success' }
+          : { title: '草稿保存失败，请重试后再退出', icon: 'none' })
+      }
+      return saved
+    },
+    removeDraftWithMedia() {
+      const key = `device:${this.id}`
+      const manifest = readTaskDraft(key)?.mediaPreviews
+      const store = manifest && this.draftMediaStore()
+      if (manifest && manifest.owner !== store?.owner) return
+      removeTaskDraft(key)
+      store?.discard(manifest)
+      this.draftMediaUrls = {}
     },
     discardDraft() {
-      if (this.isCompleted || this.loading || this.submitting || !this.id || !this.serverForm) return
-      try { removeTaskDraft(`device:${this.id}`) } catch (error) { uni.showToast({ title: '草稿删除失败，请重试', icon: 'none' }); return }
+      if (this.isCompleted || this.loading || this.submitting || this.savingDraft || !this.id || !this.serverForm) return
+      try { this.removeDraftWithMedia() } catch (error) { uni.showToast({ title: '草稿删除失败，请重试', icon: 'none' }); return }
       this.form = { ...this.serverForm }; this.locationUpdated = false
       this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''
       uni.showToast({ title: '已放弃草稿', icon: 'none' })
     },
     openConsumables() { uni.navigateTo({ url: `/pages/task/consumable?deviceId=${encodeURIComponent(this.id)}&taskId=${encodeURIComponent(this.taskId)}&orderId=${encodeURIComponent(this.device.DingdanID || '')}` }) },
     async submit() {
-      if (this.isCompleted || this.submitting || this.locating) return
+      if (this.isCompleted || this.loading || this.error || this.submitting || this.savingDraft || this.locating || !this.mediaReady()) return
       if (!this.isInstall && this.parseUpload(this.form.JieguoTP).length === 0) {
         const confirmed = await new Promise((resolve) => uni.showModal({ title: '尚未上传结果照片', content: '建议至少上传一张现场结果照片。确认仍要提交吗？', success: (result) => resolve(!!result.confirm), fail: () => resolve(false) }))
-        if (!confirmed) return
+        if (!confirmed || this.disposed || this.isCompleted || this.submitting || this.savingDraft || !this.mediaReady()) return
       }
       this.submitting = true; uni.showLoading({ title: '正在同步', mask: true })
       let toast
@@ -307,19 +381,19 @@ export default {
           ...this.form,
           _LocationUpdated: this.locationUpdated
         }, {
-          ...this.photoFileContext('JieguoTP'),
+          ...this.fileContexts.JieguoTP,
           taskId: this.taskId || this.device.ShouhouDDID
         })
         this.device = { ...this.device, FuwuZT: '已完成', FuwuZTZ: '1' }
         let cleared = true
-        try { removeTaskDraft(`device:${this.id}`) } catch (error) { cleared = false }
+        try { this.removeDraftWithMedia() } catch (error) { cleared = false }
         this.draftRestored = false; this.draftSavedAt = 0; this.draftSource = ''
         uni.$emit('xjy:task-changed', { id: this.taskId })
         const message = receipt?.alreadySubmitted ? '设备已提交' : '设备处理完成'
         toast = { title: cleared ? message : '设备已提交，草稿清理失败', icon: cleared ? 'success' : 'none' }
         submitted = true
       } catch (error) {
-        const saved = this.saveDraft(false)
+        const saved = await this.saveDraft(false)
         toast = { title: saved === false ? '提交失败，草稿未保存，请勿退出' : error.message || error.Msg || '提交失败，草稿已保留', icon: 'none' }
       } finally { uni.hideLoading(); this.submitting = false }
       uni.showToast(toast)

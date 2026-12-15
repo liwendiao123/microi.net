@@ -1,10 +1,10 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: DevicePic
- * Version: v1.0.3
+ * Version: v1.0.4
  * Function:
  * - 按设备编号及所属订单保存结果照片，并在同一事务中将客户设备和订单安装位置同步为使用中。优先使用订单安装位置Id，兼容旧数据按订单商品Id和完整设备编号唯一匹配；关联异常时整次回滚。
- * - 小程序明确提交任务设备完成动作，按当前负责人及任务归属锁定记录，保存处理资料并同步设备档案和安装位置，确认完成状态后返回回执。
+ * - 小程序设备完成动作按当前负责人锁定任务，分别校验负责人所属商家和客户关联，再保存处理资料、同步设备档案和安装位置并返回回执。
  */
 
 function completionText(value) {
@@ -65,15 +65,21 @@ function completeTaskDevice(payload, owner) {
   // 提交与改派、流程流转共享工单行锁，负责人、商家及设备归属均从主库确定。
   var service = V8.DbTrans.FromSql([
     'SELECT s.Id, s.ShouhouDDID, s.KehuSBID, s.ShebeiBH, s.DingdanSPID, s.DingdanID, s.FuwuZT, s.FuwuZTZ,',
-    't.KehuID, t.TenantId, t.DingdanID AS TaskOrderId, t.ZhuangtaiZ, t.Leixing, t.LeixingZ',
+    't.KehuID, t.TenantId, t.DingdanID AS TaskOrderId, t.ZhuangtaiZ, t.Leixing, t.LeixingZ, u.TenantId AS OperatorTenantId',
     'FROM Diy_ShouhouDD t',
     'INNER JOIN diy_shouhousp s ON s.ShouhouDDID=t.Id AND IFNULL(s.IsDeleted,0)<>1',
-    'INNER JOIN sys_user u ON u.Id=t.ShouhouRYID AND u.TenantId=t.TenantId',
+    'INNER JOIN sys_user u ON u.Id=t.ShouhouRYID',
     'WHERE s.Id=@rowId AND t.Id=@taskId AND u.Id=@userId AND u.State=1 AND IFNULL(u.IsDeleted,0)<>1',
-    "AND IFNULL(t.IsDeleted,0)<>1 AND IFNULL(t.TenantId,'')<>'' AND IFNULL(t.KehuID,'')<>'' FOR UPDATE"
+    'AND IFNULL(t.IsDeleted,0)<>1 FOR UPDATE'
   ].join(' ')).AddInParameter('@rowId', rowId).AddInParameter('@taskId', taskId)
     .AddInParameter('@userId', owner.Id).First();
   if (!service) return { Code: 0, Msg: '仅当前售后负责人可提交本单设备的处理结果' };
+  if (!completionText(service.TenantId) || completionText(service.OperatorTenantId) !== completionText(service.TenantId)) {
+    return { Code: 0, Msg: '当前服务人员不属于工单所属商家，请在电脑端重新指派' };
+  }
+  if (!completionText(service.KehuID)) {
+    return { Code: 0, Msg: '工单未关联客户，请在电脑端补齐客户后再提交设备处理结果' };
+  }
   if (completionText(service.FuwuZTZ) === '1' || completionText(service.FuwuZT) === '已完成') {
     return completionReceipt(service, true);
   }

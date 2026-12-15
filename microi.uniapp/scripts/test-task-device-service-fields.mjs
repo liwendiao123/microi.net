@@ -66,7 +66,7 @@ test('安装任务提交不提示补结果照片，维修任务仍可取消无�
     await page.methods.submit.call({
       isInstall: install, isCompleted: false, submitting: false, locating: false,
       form: { JieguoTP: '[]', Beizhu: '安装完成' }, parseUpload: () => [], device: { ShouhouDDID: 'task' },
-      photoFileContext: () => ({}),
+      fileContexts: {}, mediaReady: () => true, removeDraftWithMedia() {},
       saveDraft() { throw new Error('不应保存失败草稿') }
     })
     assert.equal(prompts, install ? 0 : 1)
@@ -109,14 +109,14 @@ test('备注和结果照片随草稿恢复，已完成任务只读显示服务�
     writeTaskDraft: (key, value) => { draft = { ...value, savedAt: 1 } },
     readTaskDraft: () => draft, removeTaskDraft() {}
   })
-  const state = { id: 'task-device', prepareFileContexts: async () => {}, isCompleted: false }
+  const state = { ...page.data(), ...page.methods, id: 'task-device', prepareFileContexts: async () => {}, isCompleted: false }
   page.methods.initializeForm.call(state)
   assert.equal(state.form.Beizhu, '')
   await page.methods.loadDevice.call(state)
   assert.equal(state.form.Beizhu, '平台备注')
   state.form.Beizhu = '工程师草稿'
   state.form.JieguoTP = draftPhoto
-  page.methods.saveDraft.call(state, false)
+  await page.methods.saveDraft.call(state, false)
   await page.methods.loadDevice.call(state)
   assert.equal(state.form.Beizhu, '工程师草稿')
   assert.equal(state.form.JieguoTP, draftPhoto)

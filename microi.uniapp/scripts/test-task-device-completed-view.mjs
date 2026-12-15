@@ -12,8 +12,8 @@ test('已完成任务设备隐藏提交入口并切换为只读展示', () => {
   assert.match(detailSource, /v-if="!isCompleted" class="draft-action"/)
   assert.match(detailSource, /:readonly="isCompleted"/)
   assert.match(detailSource, /:disabled="isCompleted"/)
-  assert.match(detailSource, /if \(this\.isCompleted \|\| this\.submitting \|\| this\.locating\) return/)
-  assert.match(detailSource, /removeTaskDraft\(`device:\$\{this\.id\}`\)[\s\S]*this\.form = base/)
+  assert.match(detailSource, /async submit\(\) \{\s*if \(this\.isCompleted \|\|/)
+  assert.match(detailSource, /if \(isTaskDeviceCompleted\(device\)\) \{[\s\S]*?this\.removeDraftWithMedia\(\)[\s\S]*?this\.form = base/)
 })
 
 test('任务设备私有照片使用记录级字段授权上下文', () => {

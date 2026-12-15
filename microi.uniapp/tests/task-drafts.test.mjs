@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { parse, compileTemplate } from '@vue/compiler-sfc'
-import { taskDraftMediaStore } from '../src/pages/native/utils/task-draft-media.mjs'
+import { taskDraftMediaStore } from '../src/tenants/xjy/task-draft-media.mjs'
 
 const read = path => fs.readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 const cacheSource = read('platform/cache.js').replace(/export default[\s\S]*$/, '').replace(/export /g, '')
@@ -24,6 +24,7 @@ function storageFixture() {
 }
 
 function pageFixture(kind = 'feedback', { failSubmit = false, storage = storageFixture(), media, userId = 'owner' } = {}) {
+  const isDevice = kind === 'device'
   const drafts = storage.boot()
   const calls = { toasts: [], submitted: 0, loads: 0 }
   const source = read(kind === 'feedback' ? 'pages/native/task-feedback.vue' : 'pages/task/device.vue')
@@ -33,7 +34,12 @@ function pageFixture(kind = 'feedback', { failSubmit = false, storage = storageF
     showToast: value => calls.toasts.push(value), showLoading() {}, hideLoading() {}, $emit() {},
     navigateTo: options => options.success({ eventChannel: { on: (event, handler) => { calls[event] = handler } } })
   }
-  const submit = async (_action, _task, values) => { calls.submitted++; calls.values = values; if (failSubmit) throw new Error('network failed') }
+  const submit = async (_first, second, third) => {
+    calls.submitted++
+    calls.values = isDevice ? second : third
+    if (isDevice) calls.context = third
+    if (failSubmit) throw new Error('network failed')
+  }
   const sdk = media ? {
     config: { apiBase: 'https://test.invalid', osClient: 'test' },
     normalizeUploadValue: value => JSON.parse(value || '[]').map(item => item.Path),
@@ -59,7 +65,9 @@ function pageFixture(kind = 'feedback', { failSubmit = false, storage = storageF
   page.prepareTaskFileContexts = async () => {
     if (media) page.fileContexts = { JieguoTP: { fieldId: 'photo' }, ShipinSC: { fieldId: 'video' } }
   }
-  page.prepareFileContexts = async () => {}
+  page.prepareFileContexts = async () => {
+    if (media) page.fileContexts = { JieguoTP: { fieldId: 'photo' }, ShipinSC: { fieldId: 'video' }, ZhengmianZP: { fieldId: 'installation' } }
+  }
   if (media) {
     const uploader = parse(read('components/mci-media-uploader/mci-media-uploader.vue')).descriptor.script.content
       .replace(/^import .*$/gm, '').replace('export default', 'const component =')
@@ -67,20 +75,22 @@ function pageFixture(kind = 'feedback', { failSubmit = false, storage = storageF
     page.$refs = {}
     for (const [ref, kind, field, mediaType, maxCount] of [
       ['photoUploader', 'photos', 'JieguoTP', 'image', 9],
-      ['videoUploader', 'videos', 'ShipinSC', 'video', 3]
+      ['videoUploader', 'videos', 'ShipinSC', 'video', 3],
+      ...(isDevice ? [['installationUploader', 'installation', 'ZhengmianZP', 'image', 3]] : [])
     ]) {
+      const modelField = isDevice ? field : kind
       const instance = {
         ...options.data(), mediaType, maxCount,
         $emit(event, value) {
-          if (event === 'update:modelValue') page.form[kind] = value
-          if (event === 'upload-state') page.paymentUploadStates[kind] = value
+          if (event === 'update:modelValue') page.form[modelField] = value
+          if (event === 'upload-state' && !isDevice) page.paymentUploadStates[kind] = value
         },
-        get fileContext() { return page.taskFileContext(field) },
-        get modelValue() { return page.form[kind] },
+        get fileContext() { return isDevice ? page.photoFileContext(field) : page.taskFileContext(field) },
+        get modelValue() { return page.form[modelField] },
         get effectiveUploadContext() { return this.fileContext }
       }
       for (const [name, method] of Object.entries(options.methods)) instance[name] = method.bind(instance)
-      page.$refs[ref] = instance
+      page.$refs[isDevice ? field : ref] = kind === 'installation' ? [instance] : instance
     }
   }
   return { page, calls, storage, drafts, descriptor, key: kind === 'feedback' ? 'finish:task' : 'device:device', load: () => kind === 'feedback' ? page.loadData() : page.loadDevice() }
@@ -145,6 +155,64 @@ test('重开完成服务页后，普通照片、水印照片和视频从草稿�
   assert.equal(JSON.parse(reopened.calls.values.JieguoTP).length, 2)
   assert.equal(JSON.parse(reopened.calls.values.ShipinSC).length, 1)
   assert.equal(reopened.drafts.readTaskDraft(reopened.key).savedAt, undefined)
+  assert.equal(media.saved.size, 0)
+})
+
+test('设备处理页提交失败后重开，结果照片、水印照片、安装照片和视频仍可预览', async () => {
+  const media = mediaFixture()
+  media.temporary.add('wxfile://tmp/front.jpg')
+  const first = pageFixture('device', { media, failSubmit: true })
+  await first.load()
+  await first.page.$refs.JieguoTP.uploadFiles([{ tempFilePath: 'wxfile://tmp/normal.jpg' }])
+  first.page.openWatermark('JieguoTP')
+  await first.calls.watermarkCaptured({ path: 'wxfile://tmp/watermark.png' })
+  await first.page.$refs.ZhengmianZP[0].uploadFiles([{ tempFilePath: 'wxfile://tmp/front.jpg' }])
+  await first.page.$refs.ShipinSC.uploadFiles([{ tempFilePath: 'wxfile://tmp/movie.mp4' }])
+  assert.equal(await first.page.saveDraft(), true)
+  await first.page.submit()
+  assert.equal(media.state.copies, 4)
+  media.temporary.clear()
+
+  const reopened = pageFixture('device', { storage: first.storage, media })
+  await reopened.load()
+  const { JieguoTP, ZhengmianZP: [front], ShipinSC } = reopened.page.$refs
+  await Promise.all([JieguoTP.syncItems(), front.syncItems(), ShipinSC.syncItems()])
+  const restored = [...JieguoTP.items, ...front.items, ...ShipinSC.items]
+  assert.deepEqual(restored.map(item => item.Path), [
+    '/private/normal.jpg', '/private/watermark.png', '/private/front.jpg', '/private/movie.mp4'
+  ])
+  assert.ok(restored.every(item => media.saved.has(item.url) && !item.url.includes('%')))
+  await reopened.page.submit()
+  assert.equal(reopened.calls.submitted, 1)
+  assert.doesNotMatch(JSON.stringify(reopened.calls.values), /wxfile:/)
+  assert.equal(JSON.parse(reopened.calls.values.JieguoTP).length, 2)
+  assert.equal(JSON.parse(reopened.calls.values.ShipinSC).length, 1)
+  assert.equal(reopened.calls.context.runtimeUrls, undefined)
+  assert.equal(media.saved.size, 0)
+})
+
+test('设备草稿复制失败保留旧草稿，另一账号不会恢复其预览', async () => {
+  const media = mediaFixture()
+  const first = pageFixture('device', { media })
+  await first.load()
+  await first.page.$refs.JieguoTP.uploadFiles([{ tempFilePath: 'wxfile://tmp/normal.jpg' }])
+  assert.equal(await first.page.saveDraft(), true)
+  await first.page.$refs.ShipinSC.uploadFiles([{ tempFilePath: 'wxfile://tmp/movie.mp4' }])
+  media.state.failSource = 'wxfile://tmp/movie.mp4'
+  assert.equal(await first.page.saveDraft(), false)
+  assert.equal(media.saved.size, 1)
+
+  const other = pageFixture('device', { media, storage: first.storage, userId: 'other' })
+  await other.load()
+  assert.equal(other.page.draftRestored, false)
+  assert.equal(other.page.form.JieguoTP, '[]')
+  assert.equal(media.saved.size, 1)
+
+  const reopened = pageFixture('device', { media, storage: first.storage })
+  await reopened.load()
+  assert.equal(reopened.page.draftRestored, true)
+  assert.equal(reopened.page.form.ShipinSC, '[]')
+  reopened.page.discardDraft()
   assert.equal(media.saved.size, 0)
 })
 
@@ -273,7 +341,7 @@ for (const kind of ['feedback', 'device']) {
     await f.load()
     const field = kind === 'feedback' ? 'result' : 'ChuliJG'
     f.page.form[field] = '本次填写'
-    f.page.saveDraft(false)
+    await f.page.saveDraft(false)
     assert.equal(f.page.draftNotice, '已保存未提交草稿')
     await f.load()
     assert.equal(f.page.form[field], '本次填写')
@@ -293,7 +361,7 @@ for (const kind of ['feedback', 'device']) {
     const f = pageFixture(kind)
     await f.load()
     f.storage.state.failWrite = true
-    assert.equal(f.page.saveDraft(), false)
+    assert.equal(await f.page.saveDraft(), false)
     assert.equal(f.page.draftRestored, false)
     assert.ok(f.calls.toasts.at(-1).title.includes('草稿保存失败'))
   })
@@ -301,7 +369,7 @@ for (const kind of ['feedback', 'device']) {
   test(`${kind}：删除失败不清空表单或伪装放弃成功`, async () => {
     const f = pageFixture(kind)
     await f.load()
-    f.page.saveDraft(false)
+    await f.page.saveDraft(false)
     f.storage.state.failRemove = true
     await f.page.discardDraft()
     assert.equal(f.page.draftRestored, true)
@@ -315,7 +383,7 @@ for (const kind of ['feedback', 'device']) {
     assert.ok(failed.storage.boot().readTaskDraft(failed.key).savedAt)
     const success = pageFixture(kind)
     await success.load()
-    success.page.saveDraft(false)
+    await success.page.saveDraft(false)
     await success.page.submit()
     assert.equal(success.calls.submitted, 1)
     assert.equal(success.drafts.readTaskDraft(success.key).savedAt, undefined)
@@ -326,7 +394,7 @@ for (const kind of ['feedback', 'device']) {
   test(`${kind}：服务器提交成功但本地清理失败，不得报告提交失败或重存草稿`, async () => {
     const f = pageFixture(kind)
     await f.load()
-    f.page.saveDraft(false)
+    await f.page.saveDraft(false)
     f.storage.state.failRemove = true
     await f.page.submit()
     assert.equal(f.calls.submitted, 1)
@@ -347,7 +415,7 @@ for (const kind of ['feedback', 'device']) {
 
   test(`${kind}：加载期间不允许保存或放弃草稿`, async () => {
     const f = pageFixture(kind)
-    f.page.saveDraft()
+    await f.page.saveDraft()
     await f.page.discardDraft()
     assert.equal(f.storage.values.size, 0)
     assert.equal(f.calls.loads, 0)
