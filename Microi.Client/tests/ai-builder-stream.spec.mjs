@@ -9,6 +9,28 @@ const fixture = chunks => new Response(new ReadableStream({ start(c) { for (cons
 const message = () => ({ content: "", rawContent: "", thinking: "正在组织回答...", actions: [] });
 const options = { paint: async () => {} };
 
+test("长任务跨多次上下文整理，按 CallId 合并实时事件和最终回执", async () => {
+    const actions = Array.from({ length: 512 }, (_, index) => ({
+        Action: "microi_add_field", CallId: `field-${index}`, State: "returned"
+    }));
+    const frames = [];
+    let sequence = 0;
+    for (const [index, action] of actions.entries()) {
+        if (index % 32 === 0) {
+            frames.push(frame("agent", { Action: "context", State: "compacted", Sequence: ++sequence, Message: "整理早期工具回执，继续执行。" }));
+        }
+        frames.push(frame("agent", { ...action, Sequence: ++sequence, State: "started", Message: "开始" }));
+        frames.push(frame("agent", { ...action, Sequence: ++sequence, Message: "已返回" }));
+    }
+    frames.push(frame("receipt", { McpCalls: actions.toReversed() }), frame("message", "回读已完成。"), frame("done", "[DONE]"));
+    const msg = message();
+    await consumeBuilderStream(fixture(frames), msg, options);
+    assert.deepEqual(msg.actions.map(item => item.CallId), actions.map(item => item.CallId));
+    assert.ok(msg.actions.every(item => item.__result?.Code === 1 && !item.__loading));
+    assert.equal(msg.content, "回读已完成。");
+    assert.match(msg.thinking, /整理早期工具回执/);
+});
+
 test("真实分片在响应终结前已经逐步显示模型文本和DDL阶段", async () => {
     let controller;
     const response = new Response(new ReadableStream({ start(c) { controller = c; } }));
