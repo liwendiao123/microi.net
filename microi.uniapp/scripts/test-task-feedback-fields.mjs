@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import { parse, compileTemplate } from '@vue/compiler-sfc'
-import { paymentValues, paymentForm, paymentRequestId } from '../src/tenants/xjy/payment-progress.mjs'
+import { paymentValues, paymentForm, paymentRequestId } from '../src/pages/native/utils/payment-progress.mjs'
 
 const source = fs.readFileSync(new URL('../src/pages/native/task-feedback.vue', import.meta.url), 'utf8')
 const { descriptor } = parse(source)

@@ -124,11 +124,12 @@ import { canEditMenuRecord } from '@/platform/menu-permission.js'
 import { nativeFieldRoleVisibility } from '@/platform/native-field-visibility.mjs'
 import { showRowActionSheet } from '@/platform/row-action-sheet.js'
 import { getTaskCardActions, taskNativeAction } from '@/tenants/xjy/task-card-actions.mjs'
-import { paymentResultForDisplay } from '@/tenants/xjy/payment-progress.mjs'
+import { paymentResultForDisplay } from './utils/payment-progress.mjs'
 import { callApiEngine, findMenu, formatDateTime, openForm } from '@/platform/business-runtime.js'
 import { createNativeFormDefinition, loadNativeFormDefinition } from '@/platform/native-form.js'
 import { composeDetailPhoneRows, detailDialNumber, readDetailPhoneBindings } from '@/platform/detail-contact-phone.mjs'
-import { buildTaskTimeline, formatTaskLoadError, taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { buildTaskTimeline, formatTaskLoadError } from './utils/task-detail-presentation.mjs'
+import { taskStateLabel } from '@/tenants/xjy/task-card-actions.mjs'
 import {
   hasTaskPermission,
   loadServiceUsers,

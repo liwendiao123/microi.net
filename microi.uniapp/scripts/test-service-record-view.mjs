@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { compileTemplate, parse } from '@vue/compiler-sfc'
+import workspacePaths from './lib/workspace-paths.js'
 import {
   buildServiceRecordUpdatePayload,
   cloneServiceRecordEditState,
@@ -90,4 +94,106 @@ assert.match(archivePageSource, /if \(!this\.readOnly\) throw error\s+this\.serv
 assert.match(archivePageSource, /toggleService\(value\) \{\s+if \(this\.readOnly\) return/,
   '只读模式下即使设备意外派发点击也不能修改服务项目')
 
-console.log('service record view tests: 21/21')
+const parsedArchive = parse(archivePageSource).descriptor
+assert.deepEqual(compileTemplate({ source: parsedArchive.template.content, filename: 'service-record.vue', id: 'service-record' }).errors, [])
+assert.match(parsedArchive.template.content, /v-if="canExportPdf"[^>]*class="secondary-button archive-export-button"[^>]*@tap="exportPdf"/)
+assert.match(parsedArchive.template.content, /page-scroll--with-actions': readOnly && \(canExportPdf \|\| canEditArchive\)/)
+const calls = []
+let response = { Code: 1, Data: { FileByteBase64: 'JVBER', WarningCount: 0 } }
+const archivePage = runInNewContext(
+  `(function () { ${parsedArchive.script.content.slice(parsedArchive.script.content.indexOf('function today')).replace('export default', 'return')} })()`,
+  {
+    themeMixin: {}, normalizeServiceRecordSnapshots,
+    V8: { ApiEngine: { RunDirect: async (...request) => { calls.push(request); return response } } },
+    openPdfFile: async (file) => { calls.push(file.FileByteBase64) },
+    uni: { showLoading() {}, hideLoading() {}, showToast({ title }) { calls.push(title) } }
+  }
+)
+const viewState = { readOnly: true, generatedCount: 5, recordId: 'saved-record' }
+const canExport = archivePage.computed.canExportPdf
+assert.equal(canExport.call(viewState), true)
+assert.equal(canExport.call({ ...viewState, generatedCount: 0 }), true)
+assert.equal(canExport.call({ ...viewState, recordId: '' }), false)
+assert.equal(canExport.call({ ...viewState, generatedCount: null }), false)
+assert.equal(canExport.call({ ...viewState, readOnly: false }), false)
+const exportState = { ...viewState, canExportPdf: true, archiveEditing: false, exportingPdf: false }
+await Promise.all([archivePage.methods.exportPdf.call(exportState), archivePage.methods.exportPdf.call(exportState)])
+assert.deepEqual(JSON.parse(JSON.stringify(calls[0].slice(0, 2))), ['xjy_export_service_record_pdf', { RecordId: 'saved-record' }])
+assert.equal(calls[1], 'JVBER')
+assert.equal(calls.length, 2)
+assert.equal(exportState.exportingPdf, false)
+response = { Code: 0, Msg: '您没有权限做此操作！' }
+await archivePage.methods.exportPdf.call(exportState)
+assert.equal(calls.at(-1), '当前账号没有服务档案导出权限，请联系管理员')
+assert.equal(exportState.exportingPdf, false)
+await archivePage.methods.exportPdf.call({ ...exportState, archiveEditing: true })
+assert.equal(calls.length, 4)
+response = { Code: 1, Data: { FileByteBase64: 'JVBER', WarningCount: 1 } }
+await archivePage.methods.exportPdf.call(exportState)
+assert.deepEqual(calls.slice(-2), ['JVBER', '部分照片不可用，详见 PDF'])
+
+const pdfEngineKey = 'xjy_export_service_record_pdf'
+const pdfEngine = readFileSync(workspacePaths.findSyncedXjyEngine(fileURLToPath(new URL('..', import.meta.url)), pdfEngineKey), 'utf8')
+const archiveId = '01M1K95C9Z9BFBE10S2HPN7FE1'
+const menuId = '1630dad9-48ad-4729-a31b-2ca25c77dade'
+const reader = { Id: 'reader', _RoleLimits: [{ FkId: menuId, Permission: ['Read'] }] }
+const savedArchive = { Id: archiveId, KehuMC: '测试客户', FuwuJLBSJ: '[]' }
+
+async function runPdfEngine({ user = reader, osClient = 'xjy', rows = [savedArchive] } = {}) {
+  const stages = []
+  const renderedPages = []
+  const result = await runInNewContext(`(async () => { ${pdfEngine} })()`, {
+    DateNow: () => '20261215',
+    System: { Convert: { FromBase64String: () => [255, 216], ToHexString: () => 'FFD8' } },
+    V8: {
+      OsClient: osClient,
+      CurrentUser: user,
+      Param: { RecordId: archiveId, _SysMenuId: 'forged-menu', _CurrentUser: { Id: 'forged' } },
+      FormEngine: {
+        DynamicToDiyTableRowParam: query => ({ ...query, _TrustedServerInvocation: true }),
+        GetTableData(query) {
+          stages.push('read')
+          assert.equal(query._SysMenuId, menuId)
+          assert.equal(query._TrustedServerInvocation, false)
+          assert.equal(query._InvokeType, 'Client')
+          assert.equal(query._CurrentUser, user)
+          assert.equal(query.Id, archiveId)
+          assert.equal(query._Where[0].join(','), `Id,=,${archiveId}`)
+          if (!user._RoleLimits?.[0]?.Permission.includes('Read')) return { Code: 0 }
+          return { Code: 1, Data: rows }
+        }
+      },
+      Image: {
+        Create(page) { stages.push('render'); renderedPages.push(page.Elements); return { Code: 1, Data: { FileByteBase64: '/9g=' } } },
+        ReleaseFontCache() {}
+      },
+      Base64: { StringToBase64: value => Buffer.from(value).toString('base64') }
+    }
+  })
+  return { result, stages, renderedPages }
+}
+
+const readablePdf = await runPdfEngine()
+assert.equal(readablePdf.result.Code, 1)
+assert.match(Buffer.from(readablePdf.result.Data.FileByteBase64, 'base64').toString(), /^%PDF-/)
+assert.deepEqual(readablePdf.stages, ['read', 'render'])
+const footerText = readablePdf.renderedPages[0].filter(element => element.Type === 'text' && element.Y === 1680)
+assert.equal(footerText.length, 1)
+assert.equal(footerText[0].Text, '第 1 页')
+assert.equal(footerText[0].Align, 'center')
+assert.equal(footerText[0].X, 620)
+const forbiddenMenu = await runPdfEngine({ user: { Id: 'no-menu' } })
+assert.equal(forbiddenMenu.result.Code, 0)
+assert.deepEqual(forbiddenMenu.stages, ['read'])
+for (const rows of [[], [{ ...savedArchive, Id: 'another-record' }]]) {
+  const forbiddenRow = await runPdfEngine({ rows })
+  assert.equal(forbiddenRow.result.Code, 0)
+  assert.deepEqual(forbiddenRow.stages, ['read'])
+}
+for (const context of [{ user: null }, { osClient: 'different-tenant' }]) {
+  const untrusted = await runPdfEngine(context)
+  assert.equal(untrusted.result.Code, 0)
+  assert.deepEqual(untrusted.stages, [])
+}
+
+console.log('service record view and PDF export checks passed')

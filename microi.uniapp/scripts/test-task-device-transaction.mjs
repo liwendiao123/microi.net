@@ -153,7 +153,7 @@ test('订单位置写入失败向表单事务返回失败，设备不能标记�
 
 function complete(options = {}) {
   const initial = {
-    diy_shouhousp: { ...taskDevice, ...options.taskDevice },
+    diy_shouhousp: { ...taskDevice, OperatorTenantId: 'merchant', ...options.taskDevice },
     Diy_KehuSB: { ...customerDevice },
     diy_shebeiwz: { ...position }
   }
@@ -172,7 +172,7 @@ function complete(options = {}) {
             assert.equal(params['@taskId'], 'task')
             return pending.diy_shouhousp
           }
-          assert.match(sql, /u\.Id=t\.ShouhouRYID AND u\.TenantId=t\.TenantId/)
+          assert.match(sql, /u\.Id=t\.ShouhouRYID/)
           assert.match(sql, /FOR UPDATE/)
           return params['@userId'] === 'engineer' && params['@taskId'] === 'task' && params['@rowId'] === Id
             ? pending.diy_shouhousp : null
@@ -260,4 +260,14 @@ test('完成动作拒绝非负责人、错误工单、只读会话及关联异�
   const preview = complete({ payload: { DryRun: true } })
   assert.equal(preview.result.Data.DryRun, true)
   assert.equal(preview.writes.length, 0)
+})
+
+test('已改派但账号跨商家与历史工单缺客户各自提示，且不写设备', () => {
+  const wrongMerchant = complete({ taskDevice: { OperatorTenantId: 'other', KehuID: '' } })
+  assert.equal(wrongMerchant.result.Msg, '当前服务人员不属于工单所属商家，请在电脑端重新指派')
+  assert.equal(wrongMerchant.writes.length, 0)
+
+  const missingCustomer = complete({ taskDevice: { KehuID: '' } })
+  assert.equal(missingCustomer.result.Msg, '工单未关联客户，请在电脑端补齐客户后再提交设备处理结果')
+  assert.equal(missingCustomer.writes.length, 0)
 })

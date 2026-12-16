@@ -6,9 +6,11 @@ import { createHash } from 'node:crypto'
 
 const source = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/shouhoudd_finish.js', import.meta.url), 'utf8')
 const planSource = fs.readFileSync(new URL('../src/tenants/xjy/api-engines/shouhoudd_next_return_visit.js', import.meta.url), 'utf8')
-function execute({ params = {}, taskPatch = {}, userPatch = {}, existing, failFollowup = false, nextTask = null } = {}) {
+function execute({ params = {}, taskPatch = {}, userPatch = {}, existing, failFollowup = false, nextTask = null,
+  needMerchantAcceptance = 0, orderPatch = {}, assignees = {} } = {}) {
   const task = { Id: 'task-1', Leixing: '回访', LeixingZ: 7, ZhuangtaiZ: 2, KehuID: 'customer', TenantId: 'tenant', ShouhouRYID: 'owner', ShouhouFWBH: 'SH1', ...taskPatch }
   const writes = []
+  const notifications = []
   const V8 = {
     Param: { Id: task.Id, Jieguo: '回访设备运行情况正常', GenjinFS: '电话', GenjinFSZ: 'forged', GenjinSJ: '2026-11-05 17:30:00', ...params },
     CurrentUser: { Id: 'owner', TenantId: 'tenant', Level: 1, ...userPatch },
@@ -17,29 +19,44 @@ function execute({ params = {}, taskPatch = {}, userPatch = {}, existing, failFo
     Action: { GetDateTimeNow: () => '2026-11-05 18:00:00' },
     EncryptHelper: { SHA256: value => createHash('sha256').update(value).digest('hex') },
     ApiEngine: { Run(key, params, transaction) {
-      assert.equal(key, 'shouhoudd_next_return_visit')
       assert.equal(transaction, V8.DbTrans)
+      if (key === 'msg_event') {
+        notifications.push(params)
+        return { Code: 1 }
+      }
+      assert.equal(key, 'shouhoudd_next_return_visit')
       return vm.runInNewContext(`(function(){${planSource}\n})()`, { V8: { ...V8, Param: params } })
     } },
     FormEngine: {
       GetFormData(...args) {
         const table = typeof args[0] === 'object' ? args[0].FormEngineKey : args[0]
         if (table === 'Diy_ShouhouDD') return { Code: 1, Data: task }
-        if (table === 'Diy_Dingdan') return { Code: 1, Data: { Id: task.DingdanID, KehuID: task.KehuID, TenantId: task.TenantId } }
-        if (table === 'Diy_ShouhouTypePolicy') return { Code: 1, Data: { Enabled: 1, NeedMerchantAcceptance: 0, NeedCustomerAcceptance: 0, NeedEvaluation: 0, AllowTaskOverride: 0 } }
+        if (table === 'Diy_Dingdan') return { Code: 1, Data: { Id: task.DingdanID, KehuID: task.KehuID, TenantId: task.TenantId, ...orderPatch } }
+        if (table === 'Diy_ShouhouTypePolicy') return { Code: 1, Data: { Enabled: 1, NeedMerchantAcceptance: needMerchantAcceptance, NeedCustomerAcceptance: 0, NeedEvaluation: 0, AllowTaskOverride: 0 } }
         if (table === 'Sys_BaseData') return V8.Param.GenjinFS === '电话' ? { Code: 1, Data: { Key: '1', Value: '电话' } } : { Code: 2 }
         if (table === 'Diy_Kehu') return { Code: 1, Data: { Id: 'customer', KehuMC: '客户', TenantId: 'tenant', ZuijinGJSJ: '2026-11-04 09:00:00' } }
-        if (table === 'Sys_User') return { Code: 1, Data: { Id: 'owner', Name: '负责人', TenantId: 'tenant', State: 1 } }
+        if (table === 'Sys_User') {
+          const id = typeof args[0] === 'object' ? args[0].Id : args[1].Id
+          if (id === 'owner') return { Code: 1, Data: { Id: id, Name: '负责人', TenantId: 'tenant', State: 1 } }
+          return assignees[id] ? { Code: 1, Data: { Id: id, ...assignees[id] } } : { Code: 2 }
+        }
         if (table === 'Diy_GenjinJL') return existing ? { Code: 1, Data: existing } : { Code: 2 }
         if (table === 'Diy_KehuSB') return { Code: 2 }
         throw new Error(`Unexpected table ${table}`)
       },
-      AddFormData(table, row, transaction) { writes.push({ action: 'add', table, row, transaction }); return { Code: failFollowup ? 0 : 1, Msg: '同步失败' } },
+      AddFormData(table, row, transaction) {
+        if (typeof table === 'object') {
+          writes.push({ action: 'add', table: table.FormEngineKey, row: table, transaction: row })
+        } else {
+          writes.push({ action: 'add', table, row, transaction })
+        }
+        return { Code: failFollowup ? 0 : 1, Msg: '同步失败' }
+      },
       UptFormData(table, row, transaction) { writes.push({ action: 'update', table, row, transaction }); return { Code: 1 } }
     }
   }
   const result = vm.runInNewContext(`(function(){${source}\n})()`, { V8 }) || V8.Result
-  return { result, writes, V8 }
+  return { result, writes, notifications, V8 }
 }
 
 test('回访生成真实客户/负责人/来源并重算方式Key，所有写入共用事务', () => {
@@ -106,6 +123,69 @@ test('退回重提更新同一记录，冲突来源拒绝覆盖', () => {
 test('非回访保持原有选填和状态流程', () => {
   const r = execute({ taskPatch: { Leixing: '维修', LeixingZ: 4 }, params: { Jieguo: '', GenjinFS: '', GenjinSJ: '' } })
   assert.equal(r.result.Code, 1); assert.ok(!r.writes.some(x => x.table === 'Diy_GenjinJL'))
+})
+
+const assignedInspector = { Name: '专项验收人', TenantId: 'tenant', State: 1, IsDeleted: 0, RoleIds: '[{"Id":"finance"}]' }
+const supportEmployee = { Name: '订单客服', TenantId: 'tenant', State: 1, IsDeleted: 0, RoleIds: '[{"Id":"e757d4f5-e204-4039-9624-960bc3c60cbf"}]' }
+const assignment = {
+  DingdanID: 'order',
+  ShifouZQXSH: 1,
+  YujiSHSJ: '2026-11-05 17:00:00',
+  HouxuFZRID: 'inspector',
+  HouxuFZR: '专项验收人',
+  HouxuFZRDH: '合同专项电话',
+  HouxuFPLY: '合同订单专项验收人员'
+}
+
+for (const [type, code] of [['收款', 10], ['回访', 7]]) {
+  test(`周期${type}完成保留财务专项验收人及其分配来源`, () => {
+    const { result, writes, notifications } = execute({
+      taskPatch: { ...assignment, Leixing: type, LeixingZ: code },
+      orderPatch: { ZhaunshuKFID: 'support' },
+      assignees: { inspector: assignedInspector, support: supportEmployee },
+      needMerchantAcceptance: 1,
+      params: { HouxuFZRID: 'support' }
+    })
+    assert.equal(result.Code, 1, result.Msg)
+    const update = writes.find(write => write.table === 'Diy_ShouhouDD').row
+    assert.equal(update.ZhuangtaiZ, 11)
+    assert.equal(update.HouxuFPSJ, update.FinishTime)
+    for (const field of ['HouxuFZRID', 'HouxuFZR', 'HouxuFZRDH', 'HouxuFPLY']) {
+      assert.equal(update[field] ?? assignment[field], assignment[field])
+    }
+    const flowLog = writes.find(write => write.table === 'Diy_ShouhouFlowLog').row
+    assert.equal(flowLog.ActionKey, 'supportAssigned')
+    assert.deepEqual(JSON.parse(flowLog.ContextJson), { SupportUserId: 'inspector', Source: assignment.HouxuFPLY })
+    assert.equal(notifications.length, 1)
+    assert.deepEqual(Array.from(notifications[0].ReceiverUserIds), ['inspector'])
+  })
+}
+
+test('周期收款专项验收账号找不到、已删除、停用或跨商家时拒绝改派和写入', () => {
+  for (const inspector of [null, { ...assignedInspector, IsDeleted: 1 }, { ...assignedInspector, State: 0 }, { ...assignedInspector, TenantId: 'other' }]) {
+    const { result, writes } = execute({
+      taskPatch: { ...assignment, Leixing: '收款', LeixingZ: 10 },
+      orderPatch: { ZhaunshuKFID: 'support' },
+      assignees: { inspector, support: supportEmployee },
+      needMerchantAcceptance: 1
+    })
+    assert.equal(result.Code, 0)
+    assert.match(result.Msg, /专项验收/)
+    assert.deepEqual(writes, [])
+  }
+})
+
+test('非周期收款与未指定专项人员的历史任务沿用原客服分配', () => {
+  for (const overrides of [{ ShifouZQXSH: 0 }, { HouxuFZRID: '' }]) {
+    const { result, writes } = execute({
+      taskPatch: { ...assignment, Leixing: '收款', LeixingZ: 10, ...overrides },
+      orderPatch: { ZhaunshuKFID: 'support' },
+      assignees: { inspector: assignedInspector, support: supportEmployee },
+      needMerchantAcceptance: 1
+    })
+    assert.equal(result.Code, 1)
+    assert.equal(writes.find(write => write.table === 'Diy_ShouhouDD').row.HouxuFZRID, 'support')
+  }
 })
 
 test('仅真实收款任务可保存预计收款日期，省略保留原值，空串可清空', () => {

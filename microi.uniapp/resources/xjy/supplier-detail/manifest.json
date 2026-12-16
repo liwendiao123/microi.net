@@ -1,0 +1,137 @@
+{
+  "name": "商品供应商联系人与跟进记录",
+  "tables": [
+    {
+      "name": "Diy_GongyingsLXR",
+      "description": "供应商联系人",
+      "formOpenWidth": "75%",
+      "formBanner": {
+        "enabled": true,
+        "titleField": "Xingming",
+        "subtitleField": "Zhiwu",
+        "icon": "far fa-address-card"
+      },
+      "fields": [
+        { "name": "Xingming", "label": "姓名", "type": "varchar(50)", "component": "Text", "notEmpty": 1, "sort": 100 },
+        { "name": "Zuoji", "label": "座机", "type": "varchar(50)", "component": "Text", "sort": 200 },
+        { "name": "ShoujiH", "label": "手机号", "type": "varchar(50)", "component": "Text", "notEmpty": 1, "sort": 300 },
+        { "name": "SuoshuGYS", "label": "所属供应商", "type": "varchar(100)", "component": "Text", "readonly": 1, "sort": 400 },
+        { "name": "GuanjianJCR", "label": "角色", "type": "varchar(500)", "component": "Radio", "sort": 500, "config": { "DataSource": "Sql", "Sql": "select Value from Sys_BaseData where ParentKey='decisionMaker\u200c' and IsDeleted=0 order by Sort", "SelectSaveField": "Value", "SelectLabel": "Value" } },
+        { "name": "Bumen", "label": "部门", "type": "mediumtext", "component": "Text", "sort": 600 },
+        { "name": "Zhiwu", "label": "职务", "type": "varchar(100)", "component": "Text", "sort": 700 },
+        { "name": "BangongS", "label": "办公室", "type": "varchar(50)", "component": "Text", "sort": 800 },
+        { "name": "ZhiweiZT", "label": "职位状态", "type": "varchar(50)", "component": "Radio", "sort": 900, "config": { "DataSource": "Sql", "Sql": "select Value from Sys_BaseData where ParentKey='workStatus' and IsDeleted=0 order by Sort", "SelectSaveField": "Value", "SelectLabel": "Value" } },
+        { "name": "WeixinH", "label": "微信号", "type": "varchar(50)", "component": "Text", "sort": 1000 },
+        { "name": "QQ", "label": "QQ", "type": "varchar(50)", "component": "Text", "sort": 1100 },
+        { "name": "Youxiang", "label": "邮箱", "type": "varchar(50)", "component": "Text", "sort": 1200 },
+        { "name": "Xingbie", "label": "性别", "type": "varchar(50)", "component": "Radio", "sort": 1300, "config": { "DataSource": "Sql", "Sql": "select Value from Sys_BaseData where ParentKey='CommonSex' and IsDeleted=0 order by Sort", "SelectSaveField": "Value", "SelectLabel": "Value" } },
+        { "name": "shengR", "label": "具体生日", "type": "varchar(25)", "component": "DateTime", "valueKind": "date", "sort": 1400, "config": { "DateTimeType": "date" } },
+        { "name": "YuguSR", "label": "预估生日", "type": "varchar(25)", "component": "DateTime", "valueKind": "month", "sort": 1500, "config": { "DateTimeType": "month" } },
+        { "name": "Beizhu", "label": "联系人详情", "type": "mediumtext", "component": "Textarea", "formWidth": 24, "sort": 1600, "config": { "Textarea": { "DefaultRows": 5 } } },
+        { "name": "Tupian", "label": "图片", "type": "mediumtext", "component": "ImgUpload", "formWidth": 24, "sort": 1700, "config": { "ImgUpload": { "Limit": true, "Multiple": true, "MaxCount": 10, "ShowFileList": false, "Preview": true, "MaxSize": 10 } } },
+        { "name": "Shipin", "label": "视频", "type": "mediumtext", "component": "FileUpload", "formWidth": 24, "sort": 1800, "config": { "FileUpload": { "Limit": true, "Multiple": true, "MaxCount": 10, "ShowFileList": false, "MaxSize": 10, "MediaType": "video" } } },
+        { "name": "GongyingSID", "label": "供应商 ID", "type": "varchar(36)", "component": "Guid", "visible": 0, "appVisible": 0 },
+        { "name": "TenantId", "label": "商家 ID", "type": "varchar(36)", "component": "Guid", "visible": 0, "appVisible": 0 },
+        { "name": "TenantName", "label": "商家名称", "type": "varchar(100)", "component": "Text", "visible": 0, "appVisible": 0 }
+      ],
+      "indexes": [
+        { "name": "ix_gongyingslxr_supplier", "columns": ["GongyingSID", "IsDeleted"] }
+      ]
+    },
+    {
+      "name": "Diy_GenjinJL",
+      "description": "跟进记录",
+      "formOpenType": "Drawer",
+      "formOpenWidth": "85%",
+      "formBanner": { "enabled": false, "titleField": "", "subtitleField": "", "metrics": [] },
+      "fields": [
+        { "name": "GongyingSID", "label": "供应商 ID", "type": "varchar(36)", "component": "Guid", "visible": 0, "appVisible": 0 },
+        { "name": "XiangmuHHRID", "label": "项目合伙人 ID", "type": "varchar(36)", "component": "Guid", "visible": 0, "appVisible": 0 },
+        { "name": "GenjinSJ", "label": "跟进时间", "type": "varchar(25)", "component": "DateTime", "notEmpty": 1, "config": { "DateTimeType": "datetime_HHmm" } },
+        { "name": "GenjinFS", "label": "跟进方式", "type": "varchar(50)", "component": "Radio", "notEmpty": 1, "formWidth": 24, "config": { "DataSource": "Sql", "Sql": "select * from Sys_BaseData where ParentKey='GenjinFS' and IsDeleted=0 order by Sort", "SelectLabel": "Value", "SelectSaveField": "Value" } },
+        { "name": "GenjinJL", "label": "跟进记录", "type": "mediumtext", "component": "Textarea", "notEmpty": 1, "formWidth": 24, "config": { "Textarea": { "DefaultRows": 5 } } }
+      ],
+      "indexes": [
+        { "name": "ix_genjinjl_supplier_time", "columns": ["GongyingSID", "IsDeleted", "GenjinSJ"] }
+      ]
+    },
+    {
+      "name": "Diy_ShangpinGYS",
+      "description": "商品供应商",
+      "formOpenType": "Drawer",
+      "formOpenWidth": "60%",
+      "formBanner": { "enabled": false, "titleField": "", "subtitleField": "", "metrics": [] },
+      "tabs": [
+        { "Name": "基本信息", "EnName": "none", "Display": true, "Sort": 1, "Id": "01KV502V1KTK5CQMC6SGFETMFX", "_RawName": "基本信息" },
+        { "Name": "联系人", "Display": true, "Sort": 2, "Id": "d19a06c3-aa38-4a4d-8c2c-4d6c6315e27f", "_RawName": "联系人" },
+        { "Name": "跟进记录", "Display": true, "Sort": 3, "Id": "f788c1d8-6e9e-4e33-8cd0-6910c247f7f7", "_RawName": "跟进记录" },
+        { "Name": "关联订单", "Display": true, "Sort": 4, "Id": "01KV502V1KAN288N95WDB2R6P7", "_RawName": "关联订单" }
+      ],
+      "fields": [
+        {
+          "name": "GongyingsLXR",
+          "label": "联系人",
+          "component": "TableChild",
+          "formWidth": 24,
+          "sort": 1700,
+          "tab": "d19a06c3-aa38-4a4d-8c2c-4d6c6315e27f",
+          "config": { "TableChild": { "FieldRelations": [["Mingcheng", "SuoshuGYS"]] } },
+          "relation": { "cardinality": "1:N", "targetTable": "Diy_GongyingsLXR", "childForeignKey": "GongyingSID", "childModule": "供应商联系人", "primaryTableFieldName": "Id" }
+        },
+        {
+          "name": "GongyingsGJJL",
+          "label": "跟进记录",
+          "component": "TableChild",
+          "formWidth": 24,
+          "sort": 1800,
+          "tab": "f788c1d8-6e9e-4e33-8cd0-6910c247f7f7",
+          "config": { "TableChild": { "FieldRelations": [["Mingcheng", "KehuMC"], ["Mingcheng", "BaifangDX"]] } },
+          "relation": { "cardinality": "1:N", "targetTable": "Diy_GenjinJL", "childForeignKey": "GongyingSID", "childModule": "供应商跟进记录", "primaryTableFieldName": "Id" }
+        }
+      ]
+    }
+  ],
+  "modules": [
+    {
+      "name": "供应商联系人",
+      "table": "Diy_GongyingsLXR",
+      "url": "/biz/supplier-contacts",
+      "parentId": "a651ddb6-b9f3-4b7f-86e3-e467f405a1a0",
+      "display": 0,
+      "appDisplay": 0,
+      "hasChild": 0,
+      "listFields": ["Xingming", "ShoujiH", "Zhiwu"],
+      "searchFields": ["Xingming", "ShoujiH"],
+      "mobileFields": ["Xingming", "ShoujiH", "Zhiwu"],
+      "sqlWhere": "('$CurrentUser.TenantId$' <> '' AND A.TenantId='$CurrentUser.TenantId$') OR $CurrentUser.Level$ >= 9999 OR A.UserId='$CurrentUser.Id$'"
+    },
+    {
+      "name": "供应商跟进记录",
+      "table": "Diy_GenjinJL",
+      "url": "/biz/supplier-followups",
+      "parentId": "a651ddb6-b9f3-4b7f-86e3-e467f405a1a0",
+      "display": 0,
+      "appDisplay": 0,
+      "hasChild": 0,
+      "listFields": ["GenjinSJ", "GenjinFS", "GenjinJL"],
+      "selectFields": [
+        { "Id": "e7d6d4c8-ff3c-4c50-8ba5-6b5df23bb6e8", "Name": "GenjinSJ", "Label": "跟进时间", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "TableDescription": "跟进记录", "DisplayType": "In", "DisplaySelect": false, "IsVisible": true },
+        { "Id": "12f9f4c1-d6a6-4503-b48e-3a9ac13b69e9", "Name": "GenjinFS", "Label": "跟进方式", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "TableDescription": "跟进记录", "DisplayType": "In", "DisplaySelect": false, "Equal": true, "IsVisible": true },
+        { "Id": "bb970eca-bfa4-4b4c-adcc-913cf37d2250", "Name": "GenjinJL", "Label": "跟进记录", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "TableDescription": "跟进记录", "DisplayType": "Out", "DisplaySelect": false, "IsVisible": true },
+        { "Id": "78f29663-c493-44ed-8269-ee97787a1a42", "Name": "KehuMC", "Label": "拜访对象", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "IsVisible": true },
+        { "Id": "01M06SAHDN47ECEBDS6NCVPVPY", "Name": "BaifangDXLX", "Label": "拜访对象类型", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "IsVisible": true },
+        { "Id": "d4a88a7e-c23a-4d1c-b70d-c8dfac063ab2", "Name": "BaifangR", "Label": "跟进人", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "IsVisible": true },
+        { "Id": "224a5c16-760c-4683-9a5c-b6fd0c16bdc0", "Name": "BeibaiFR", "Label": "联系人", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "IsVisible": true },
+        { "Id": "e27d2c14-94f5-459a-bdcf-654dcdd5c186", "Name": "ShenpiZT", "Label": "审批状态", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "IsVisible": true },
+        { "Id": "01M6NJE5446ZGCN5JHCHQ1J8KT", "Name": "RecordType", "Label": "跟进类型", "TableId": "c56bb1a1-50dd-42cb-a3aa-64fd219975ee", "TableName": "Diy_GenjinJL", "IsVisible": true }
+      ],
+      "mobileFields": ["KehuMC", "BaifangDXLX", "BaifangR", "BeibaiFR", "GenjinJL", "GenjinSJ"],
+      "cardTitleFields": ["ShenpiZT"],
+      "cardBottomFields": ["GenjinFS", "RecordType", "CreateTime"],
+      "viewConfigVersion": 3,
+      "searchFields": ["GenjinFS", "GenjinJL"],
+      "defaultOrderBy": [{ "field": "GenjinSJ", "type": "DESC" }],
+      "sqlWhere": "A.GongyingSID IS NOT NULL AND A.GongyingSID <> '' AND A.BaifangDXLX='供应商' AND (('$CurrentUser.TenantId$' <> '' AND A.TenantId='$CurrentUser.TenantId$') OR $CurrentUser.Level$ >= 9999 OR A.UserId='$CurrentUser.Id$')"
+    }
+  ]
+}

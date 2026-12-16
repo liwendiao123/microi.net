@@ -92,6 +92,18 @@ test('商家验收除按钮权限还校验阶段责任人作用域', () => {
   assert.equal(runAuthorization({ action: 'merchantPass', rolePermissions: ['Read', permissionIds.merchantPass], taskPatch: { ZhuangtaiZ: 2, Zhuangtai: '待服务' } }).Code, 0)
 })
 
+test('财务和财务主管可验收本人负责的商家任务，不能跨商家或操作他人任务', () => {
+  for (const roleId of ['542680a8-9167-470f-93dc-363245cccc74', '568c8c39-411c-45d4-a8c9-0a35eca11475']) {
+    for (const action of ['merchantPass', 'merchantReject']) {
+      const rolePermissions = ['Read', permissionIds[action]]
+      assert.equal(runAuthorization({ roleId, action, rolePermissions }).Code, 1)
+      assert.equal(runAuthorization({ roleId, action, rolePermissions, taskPatch: { HouxuFZRID: 'other' } }).Code, 0)
+      assert.equal(runAuthorization({ roleId, action, rolePermissions, userTenant: 'other' }).Code, 0)
+      assert.equal(runAuthorization({ roleId, action, rolePermissions: ['Read'] }).Code, 0)
+    }
+  }
+})
+
 test('追加评价要求已结案、已首评且未追加', () => {
   const permission = ['Read', permissionIds.followUp]
   assert.equal(runAuthorization({ action: 'followUp', rolePermissions: permission, taskPatch: { Pingjia: '' } }).Code, 0)

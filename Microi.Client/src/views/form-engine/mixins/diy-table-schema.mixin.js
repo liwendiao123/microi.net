@@ -779,7 +779,7 @@ export default {
             }
             // 入口模块已经完成 PageTabs 的按钮权限判断。目标模块复用同一组
             // 运行态对象，不能再按隐藏目标菜单的按钮权限重复过滤。
-            if (!usePageTabHost) self.HandlerBtns(result.Data.PageTabs);
+            if (!usePageTabHost) self.HandlerBtns(result.Data.PageTabs, undefined, undefined, { pageTabs: true });
             self.HandlerBtns(result.Data.BatchSelectMoreBtns);
             self.TableEnableBatch = self.HasBatchSelectMoreBtns(result.Data) || self.EnableMultipleSelect === true;
             self.HandlerBtns(result.Data.ExportMoreBtns);
@@ -812,8 +812,8 @@ export default {
                     self.CurrentTableRowListActiveTab = tabModel;
                     // URL 指定了可见 Tab，或当前选中项已不可见时，执行实际选中 Tab 的 V8。
                     // 隐藏 Tab 不得通过 URL 参数触发。
-                    if ((queryTabModel || !currentTabModel) && !self.DiyCommon.IsNull(tabModel.V8Code)) {
-                        await self.RunPageTabV8Code(tabModel.V8Code);
+                    if (queryTabModel || !currentTabModel) {
+                        await self.ApplyPageTab(tabModel);
                     }
                 } else {
                     // 普通角色可能没有任何 PageTab 按钮权限。此时保留列表基础查询，

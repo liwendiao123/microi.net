@@ -7,6 +7,21 @@ const parse = v => {
     try { return JSON.parse(v); } catch { return v; }
 };
 const prop = (o, key) => o && typeof o === 'object' ? o[key] ?? o[Object.keys(o).find(k => k.toLowerCase() === key.toLowerCase())] : o;
+const originalCandidate = Symbol('originalCandidate');
+
+function getOriginalCandidate(option) {
+    return option && typeof option === 'object' && originalCandidate in option
+        ? option[originalCandidate]
+        : option;
+}
+
+function withResolvedLabel(option, resolved) {
+    return Object.defineProperty({ ...(typeof option === 'object' ? option : {}), ...resolved }, originalCandidate, {
+        configurable: true,
+        value: getOriginalCandidate(option)
+    });
+}
+
 export function selectedOptionKeys(value, config = {}) {
     const key = config.SelectSaveField || config.SelectLabel || 'Id';
     const parsed = parse(value);
@@ -23,9 +38,9 @@ export function mergeResolvedOptions(field, candidates) {
         const id = String(prop(o, key));
         seen.add(id);
         // 已有树节点保留子节点；服务端只返回键和标签。
-        return lookup.has(id) ? { ...(typeof o === 'object' ? o : {}), ...lookup.get(id) } : o;
+        return lookup.has(id) ? withResolvedLabel(o, lookup.get(id)) : o;
     });
-    for (const [id, option] of lookup) if (!seen.has(id)) result.push(option);
+    for (const [id, option] of lookup) if (!seen.has(id)) result.push(withResolvedLabel(undefined, option));
     return result;
 }
 
@@ -74,8 +89,12 @@ export function createSelectedOptionHydrator({ request, identity, sqlUrl, engine
             const state = { identity: currentIdentity, fingerprint, time: now() };
             states.set(field, state);
             if (previous?.identity !== undefined && previous.identity !== currentIdentity) field.Data = [];
-            const previousIds = new Set((field._SelectedOptionLabels || []).map(o => String(prop(o, cfg.SelectSaveField || cfg.SelectLabel))));
-            if (previousIds.size) field.Data = (Array.isArray(field.Data) ? field.Data : []).filter(o => !previousIds.has(String(prop(o, cfg.SelectSaveField || cfg.SelectLabel))));
+            if (field._SelectedOptionLabels?.length) {
+                // 筛选和翻页只清理补查结果。被补查覆盖过标签的真实候选仍属于原数据源。
+                field.Data = (Array.isArray(field.Data) ? field.Data : [])
+                    .map(getOriginalCandidate)
+                    .filter(option => option !== undefined);
+            }
             field._SelectedOptionLabels = [];
             const key = cfg.SelectSaveField || cfg.SelectLabel;
             const existing = new Set((Array.isArray(field.Data) ? field.Data : [])

@@ -15,7 +15,7 @@ import {
   nextProposalInstallationOrder,
   proposalInstallationWriteValues
 } from '../src/tenants/xjy/proposal-installation-points.mjs'
-import { relatedListOrder } from '../src/platform/related-list-order.mjs'
+import { relatedListOrder } from './lib/related-list-test-functions.mjs'
 
 const relatedListSource = readFileSync(
   new URL('../src/components/mci-business-related-list/mci-business-related-list.vue', import.meta.url),

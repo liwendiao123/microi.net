@@ -1,5 +1,6 @@
 import _u from "underscore";
 import { canShowMenuButton, resolveV8ButtonVisibility, runV8ButtonVisibilityCode } from "@/utils/v8-button-visibility";
+import { getPageTabFilterWhere } from "./page-tab-runtime.js";
 
 export default {
     methods: {
@@ -117,7 +118,7 @@ IsPermission(type) {
             return false;
         },
         //这里之所以需要一个HandlerBtns，是因为v-if不支持async LimitMoreBtn，需要提前将结果计算出来放到属性中去
-        HandlerBtns(btns, row, v8) {
+        HandlerBtns(btns, row, v8, { pageTabs = false } = {}) {
             var self = this;
             if (btns?.length) {
                 if (self.DiyCommon.IsNull(row)) {
@@ -150,7 +151,7 @@ IsPermission(type) {
 
                 for (let index = 0; index < btns.length; index++) {
                     var btn = btns[index];
-                    var isVisible = self.LimitMoreBtn(btn, row, sharedV8);
+                    var isVisible = self.LimitMoreBtn(btn, row, sharedV8, pageTabs);
                     btn.IsVisible = isVisible;
                 }
             }
@@ -161,7 +162,7 @@ IsPermission(type) {
             return form;
         },
         //LimitMoreBtn：执行按钮显示条件V8代码（同步版本）
-        LimitMoreBtn(btn, row, v8) {
+        LimitMoreBtn(btn, row, v8, pageTab = false) {
             var self = this;
 
             // 性能优化：直接使用传入的V8对象
@@ -207,13 +208,25 @@ IsPermission(type) {
                 }
             }
 
+            const visible = resolveV8ButtonVisibility(V8, v8CodeShowResult);
+            if (pageTab && getPageTabFilterWhere(btn, self.GetCurrentUser?.Id) !== null) {
+                return visible !== false;
+            }
             return canShowMenuButton({
                 user: self.GetCurrentUser,
                 menuId: self.SysMenuId,
                 buttonId: btn.Id,
-                visible: resolveV8ButtonVisibility(V8, v8CodeShowResult),
+                visible,
                 menuLimits: V8._cachedRoleLimit,
             });
+        },
+        async ApplyPageTab(tab) {
+            const where = getPageTabFilterWhere(tab, this.GetCurrentUser?.Id);
+            if (where !== null) {
+                this.SearchSetFunc(where);
+            } else if (!this.DiyCommon.IsNull(tab.V8Code)) {
+                await this.RunPageTabV8Code(tab.V8Code);
+            }
         },
         IsMicroiStoreInstallButton(btn, row) {
             var self = this;

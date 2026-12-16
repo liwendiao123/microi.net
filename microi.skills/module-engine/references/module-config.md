@@ -204,9 +204,10 @@ PC 操作列使用当前页每行已渲染按钮、图标、间距、角标与�
 
 PC 普通模块可在 `ViewSchema.ListQueryOption` 配置单选计算条件。[官网配置](../../../microi.doc/docs/doc/system-engine/module-engine.md#计算条件筛选)包含同源接口契约。控件放在「更多搜索」，选中时发送 `ListQueryOption`、当前菜单及现有条件，清除时回到模块原查询。接口必须在原有权限内筛选并返回真实总数。配置 `ExportApiEngineKey` 后，导出按钮发送同一选项、筛选与 `ListQueryDownload:true`。导出接口在服务端校验菜单的导出权限，并用同一查询口径返回完整结果。
 
-## PageTabs 两种模式
+## PageTabs 模式
 
-- 无目标菜单：在当前模块执行 V8，通常 `V8.SearchSet(...)`。
+- `FilterWhere`：当前模块的纯筛选页签继承模块读取权限，无需单独勾选页签权限。配置与 `V8.SearchSet` 一致的条件数组，`[]` 表示清除页签条件，条件值 `$CurrentUser.Id$` 绑定当前用户。`V8CodeShow` 仍控制显隐。新版 PC 直接应用筛选。兼容旧 PC 时，可先保留原 `V8Code` 和已有页签授权。
+- 无目标菜单且无 `FilterWhere`：在当前模块执行 `V8Code`，沿用脚本页签授权。
 - 有 `TargetSysMenuId`：在当前 `diy-table` 实例内加载目标模块的菜单、表、字段和列表数据。目标菜单即使隐藏导航，也必须给角色权限。
 
 PageTabs 可以通过 `BadgeApiEngineKey` 显示数字角标。接口按 `ButtonKeys` 一次返回所有 Tab 数量到 `Data.Buttons`，`BadgeValuePath` 可显式指定 `Data.Buttons.{TabId}`；失败只隐藏角标，不能阻断页签切换。

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
-import { loadRelatedListSummary, formatRelatedSummaryMoney } from '../src/platform/related-list-summary.mjs'
+import { loadRelatedListSummary } from '../scripts/lib/related-list-test-functions.mjs'
 
 const source = fs.readFileSync(new URL('../src/components/mci-business-related-list/mci-business-related-list.vue', import.meta.url), 'utf8')
 const metadata = JSON.parse(fs.readFileSync(new URL('../profiles/xjy/metadata/order-list-statistics.json', import.meta.url), 'utf8'))
@@ -12,7 +12,7 @@ const data = { Metrics: { rental: '128000', buyout: '400', annualFilter: '20', s
 const plain = value => JSON.parse(JSON.stringify(value))
 function component(run = async () => ({ Code: 1, Data: data })) {
   const requests = []
-  const scope = { loadRelatedListSummary, formatRelatedSummaryMoney, getUser: () => ({}), MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {}, clearTimeout,
+  const scope = { getUser: () => ({}), MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {}, clearTimeout,
     resolveListReadApi: () => '', loadTenantRelatedRows: async () => null,
     loadModuleRows: async (config, options) => { requests.push(options); return { rows: [], count: 0 } },
     V8: { ApiEngine: { Run: run } } }

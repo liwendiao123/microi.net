@@ -549,6 +549,7 @@ export default {
                 TableName: this.CurrentDiyTableModel?.Name,
                 OsClient: this.DiyCommon.GetOsClient(),
                 Filters: filters,
+                ...(queryParam.ListQueryOption ? { ListQueryOption: queryParam.ListQueryOption } : {}),
                 ...extra
             };
         },

@@ -4,9 +4,7 @@ import vm from 'node:vm'
 import test from 'node:test'
 import * as filters from '../src/platform/list-filter-fields.mjs'
 import { appendSystemAuditFields, moduleProjectionFields } from '../src/platform/card-field-policy.mjs'
-import { tableChildRequiresModuleQuery } from '../src/platform/table-child-query-target.mjs'
 import { resolveListReadApi, queryMonthValue } from '../src/platform/configured-read-api.mjs'
-import { relatedListOrder } from '../src/platform/related-list-order.mjs'
 import { PROPOSAL_INSTALLATION_ORDER_FIELD } from '../src/tenants/xjy/proposal-installation-points.mjs'
 
 const read = (name) => fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
@@ -29,8 +27,8 @@ function related() {
   }
   const definition = component(source, {
     loadTenantRelatedRows: async () => null, resolveRelatedFormNavigation: async () => null,
-    resolveListReadApi, queryMonthValue, relatedListOrder, PROPOSAL_INSTALLATION_ORDER_FIELD,
-    ...filters, appendSystemAuditFields, moduleProjectionFields, parseJson, tableChildRequiresModuleQuery, getUser: () => ({}), clearTimeout,
+    resolveListReadApi, queryMonthValue, PROPOSAL_INSTALLATION_ORDER_FIELD,
+    ...filters, appendSystemAuditFields, moduleProjectionFields, parseJson, getUser: () => ({}), clearTimeout,
     MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {},
     uni: { showToast: (value) => toasts.push(value.title) },
     loadModuleRows: async (config, options) => {

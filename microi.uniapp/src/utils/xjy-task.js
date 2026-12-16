@@ -584,7 +584,10 @@ export async function loadAllTaskDevices(taskId, options = false) {
 export async function loadTaskDeviceDetail(id) {
   let taskDevice
   try {
-    const result = ensureSuccess(await callApiEngine('shouhou_equipmentDetail', { Id: id }), '设备详情加载失败')
+    const menuId = await taskMenuId()
+    const result = ensureSuccess(await callApiEngine('shouhou_equipmentDetail', {
+      Id: id, ...(menuId ? { TaskMenuId: menuId } : {})
+    }), '设备详情加载失败')
     taskDevice = result.Data || {}
   } catch (error) {
     const result = ensureSuccess(await V8.FormEngine.GetFormData('diy_shouhousp', { Id: id }), '设备详情加载失败')

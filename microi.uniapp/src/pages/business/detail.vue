@@ -425,12 +425,11 @@
 </template>
 
 <script>
-import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
-import { leadDetailActions } from '@/tenants/xjy/lead-detail-actions.mjs'
+import { taskStateLabel } from '@/tenants/xjy/task-card-actions.mjs'
+import { leadDetailActions } from './utils/lead-detail-actions.mjs'
 import { navigateToVisitCheckin } from '@/tenants/xjy/checkin-location.js'
 import { composeDetailPhoneRows } from '@/platform/detail-contact-phone.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
-	import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 	import {
 		themeMixin
 	} from '@/utils/theme.js'
@@ -1654,7 +1653,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				return this.standaloneRelatedTabs.find((item) => item.type === 'child') || null
 			},
 			standaloneListMode() {
-				return !this.loading && !this.error && isStandaloneChildLayout(this.visibleSections, this.standaloneRelatedTabs)
+				const tabs = this.standaloneRelatedTabs
+				return !this.loading && !this.error && !this.visibleSections.length && tabs.length === 1 && tabs[0].type === 'child'
 			},
 			showStandaloneRelatedAdd() {
 				return this.standaloneListMode && !this.relatedTabFailure.key && !this.standaloneRelatedFilterOpen &&

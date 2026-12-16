@@ -4,7 +4,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { parse } from '@vue/compiler-sfc'
 import { nativeFieldRoleVisibility } from '../src/platform/native-field-visibility.mjs'
-import { buildTaskTimeline, formatTaskLoadError } from '../src/tenants/xjy/task-detail-presentation.mjs'
+import { buildTaskTimeline, formatTaskLoadError } from '../src/pages/task/utils/task-detail-presentation.mjs'
 
 const format = (value) => `fmt:${value}`
 

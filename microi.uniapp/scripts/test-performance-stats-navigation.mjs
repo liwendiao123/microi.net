@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 
-import { readListEntryPeriod } from '../src/platform/list-entry-period.mjs'
+import { readListEntryPeriod } from '../src/pages/business/utils/list-entry-period.mjs'
+import { readListEntryPeriod as readTaskListEntryPeriod } from '../src/pages/task/utils/list-entry-period.mjs'
 import {
   buildPerformanceMetricRoute,
   buildPerformanceModuleOptions,
@@ -15,6 +16,16 @@ const businessRuntimeSource = fs.readFileSync(new URL('../src/platform/business-
 const businessListSource = fs.readFileSync(new URL('../src/pages/business/list.vue', import.meta.url), 'utf8')
 const taskListSource = fs.readFileSync(new URL('../src/pages/task/list.vue', import.meta.url), 'utf8')
 const user = { Id: 'user-42', Name: '张三', Account: 'zhangsan' }
+
+test('业务和任务分包使用相同的统计日期解析规则', () => {
+  for (const options of [{}, { period: 'week', from: 'performance-stats' }, { period: 'invalid' },
+    { period: 'custom', customStart: '2026-12-01', customEnd: '2026-12-14' },
+    { period: 'custom', customStart: 'bad', customEnd: '2026-12-14' }]) {
+    for (const fallback of ['all', 'month', 'invalid']) {
+      assert.deepEqual(readTaskListEntryPeriod(options, fallback), readListEntryPeriod(options, fallback))
+    }
+  }
+})
 
 test('统计只按约定的负责人或跟进人字段过滤', () => {
   assert.deepEqual(PERSONAL_FILTER_BY_MODULE, {

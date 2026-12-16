@@ -1,6 +1,12 @@
 import { canEditMenuRecord, hasExactMenuPermission } from '../../platform/menu-permission.js'
 import { appendStandardDeleteAction } from '../../platform/module-delete.js'
 
+// 验收状态保留后端原值用于筛选和权限判断，所有任务入口共用商家侧展示名称。
+export function taskStateLabel(state) {
+  const value = String(state || '')
+  return value === '待客服验收' ? '待商家验收' : value
+}
+
 // 后台按钮 Id 才是授权键；名称只用于展示，不执行后台任意前端 V8。
 const NATIVE_BUTTONS = Object.freeze({
   '6c979682-0dec-4f38-b107-3994b8f66cc5': 'assign',

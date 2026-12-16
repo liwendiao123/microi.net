@@ -298,7 +298,7 @@ for (const token of [
   'isFollowupForm(context)',
   'resolveFollowupCustomer(context)',
   "fieldName(context, 'KehuMCCD', '客户名称（传递）')",
-  'await loadFollowupContacts(context, customer.id)',
+  "await loadFollowupContacts(context, party?.type === '客户' ? { ...party, id: customer.id } : party)",
   "SelectSaveField: ''",
   'return { ...matched }',
   'normalizeFollowupContactSelection(context, rows)'

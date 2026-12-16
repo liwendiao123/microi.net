@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { createHash } from 'node:crypto'
 import { parse, compileTemplate } from '@vue/compiler-sfc'
-import { paymentValues, paymentForm, paymentRequestId } from '../src/tenants/xjy/payment-progress.mjs'
+import { paymentValues, paymentForm, paymentRequestId } from '../src/pages/native/utils/payment-progress.mjs'
 
 const read = path => fs.readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 const source = read('tenants/xjy/api-engines/shouhoudd_payment_save.js')

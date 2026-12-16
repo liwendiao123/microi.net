@@ -103,7 +103,6 @@ import { readFormRecord } from '@/platform/configured-read-api.mjs'
 import { formatFieldValue, openForm } from '@/platform/business-runtime.js'
 import { normalizeUploadItems, publicAssetUrl } from '@/platform/display.js'
 import { fieldDisplayValue, hydrateNativeFormOptions } from '@/platform/native-form.js'
-import { isStandaloneChildLayout } from '@/platform/related-tab-layout.mjs'
 import { loadModuleDefinition } from '@/platform/module-registry.js'
 import { compileDetailPreset, loadModuleViewManifest } from '@/platform/view-manifest.js'
 import { executeViewAction, isActionVisible } from '@/platform/view-actions.js'
@@ -222,7 +221,8 @@ export default {
       return this.activeRelatedTabs.filter((item) => !this.isEmbeddedRelated(item))
     },
     standaloneListMode() {
-      return !this.loading && !this.error && isStandaloneChildLayout(this.groups, this.standaloneRelatedTabs)
+      const tabs = this.standaloneRelatedTabs
+      return !this.loading && !this.error && !this.groups.length && tabs.length === 1 && tabs[0].type === 'child'
     }
   },
   onLoad(options) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
-import { resolveStatusOptions, reconcileStatusSelection } from '../src/platform/status-filter-options.mjs'
+import { resolveStatusOptions, reconcileStatusSelection } from '../src/pages/business/utils/status-filter-options.mjs'
 import { buildRenderManifest, compileListConfig } from '../src/platform/view-schema-core.mjs'
 import { listSummaryHidden } from '../src/pages/business/utils/list-status-counts.mjs'
 

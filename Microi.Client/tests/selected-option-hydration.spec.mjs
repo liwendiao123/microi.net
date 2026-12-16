@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { reactive } from 'vue';
 import { createSelectedOptionHydrator, mergeResolvedOptions, selectedOptionKeys } from '../src/utils/selected-option-hydration.js';
 import { getFormFieldDisplayValue } from '../src/views/form-engine/field-display-value.js';
 
@@ -21,6 +22,48 @@ test('table page dedupes IDs and batches all fields without changing stored data
     assert.equal(JSON.stringify(rows), original);
     await hydrate(fields, rows);
     assert.equal(calls.length, 1);
+});
+
+test('changing table filters preserves all dictionary options and their order', async () => {
+    const statuses = ['待分配', '处理中', '待内部审核', '待确认', '待反馈', '取消', '完成', '暂停'];
+    const dictionary = statuses.map((Value, Sort) => ({
+        Value, Sort, Label: Value === '待内部审核' ? '待审核' : Value
+    }));
+    const status = reactive({
+        Id: 'status',
+        Name: 'status',
+        Component: 'Radio',
+        Data: dictionary.slice(),
+        Config: { DataSource: 'Sql', SelectSaveField: 'Value', SelectLabel: 'Label' }
+    });
+    const requested = [];
+    const hydrate = createSelectedOptionHydrator({ ...defaults, request: async (_, body) => {
+        const values = body._SelectedValues.status;
+        requested.push(values);
+        return { Code: 1, Data: [{ FieldId: status.Id, Result: ok(dictionary.filter(option => values.includes(option.Value))) }] };
+    } });
+
+    const firstPage = [{ status: '待分配' }, { status: '处理中' }, { status: '取消' }];
+    const filteredPage = [{ status: '待内部审核' }];
+    for (const rows of [firstPage, filteredPage, [], firstPage]) {
+        await hydrate([status], rows);
+        assert.deepEqual(status.Data, dictionary);
+    }
+    assert.deepEqual(requested, [['待分配', '处理中', '取消'], ['待分配', '处理中', '取消']]);
+    assert.equal(filteredPage[0].status, '待内部审核');
+    assert.equal(getFormFieldDisplayValue(filteredPage[0], status), '待审核');
+});
+
+test('turning the page keeps refreshed candidates and removes lookup-only options', async () => {
+    const owner = reactive(field());
+    const hydrate = createSelectedOptionHydrator({ ...defaults, request: async (_, body) => sqlResult(body) });
+    await hydrate([owner], [{ owner: ['saved', 'lookup-only'] }]);
+    const refreshed = [{ Id: 'saved', Name: 'Updated candidate', Sort: 10 }];
+    owner.Data = mergeResolvedOptions(owner, refreshed);
+    assert.deepEqual(owner.Data.map(option => option.Id), ['saved', 'lookup-only']);
+
+    await hydrate([owner], [{ owner: 'next' }]);
+    assert.deepEqual(owner.Data, [...refreshed, { Id: 'next', Name: 'Label next' }]);
 });
 
 test('current form options resolve outside page and survive remote search / placeholder object', async () => {

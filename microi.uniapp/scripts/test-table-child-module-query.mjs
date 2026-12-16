@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { buildListApiEnginePayload } from '../src/platform/list-api-engine.mjs'
-import { tableChildQueryMode, tableChildRequiresModuleQuery } from '../src/platform/table-child-query-target.mjs'
+import { tableChildRequiresModuleQuery } from './lib/related-list-test-functions.mjs'
 import { resolveListReadApi, requestReadApi } from '../src/platform/configured-read-api.mjs'
 
 test('TableChild 只在存在模块关联配置时切换到模块查询', () => {
   const tableId = 'service-goods-table'
-  assert.equal(tableChildQueryMode({}, tableId), 'physical-table')
+  assert.equal(tableChildRequiresModuleQuery({}, tableId), false)
   assert.equal(tableChildRequiresModuleQuery({ JoinTables: '[{"TableId":"service-order-table"}]' }, tableId), true)
   assert.equal(tableChildRequiresModuleQuery({ SqlJoin: 'LEFT JOIN Diy_ShouhouDD B ON A.ShouhouDDID = B.Id' }, tableId), true)
   assert.equal(tableChildRequiresModuleQuery({

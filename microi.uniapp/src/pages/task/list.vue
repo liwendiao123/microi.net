@@ -172,7 +172,7 @@
 </template>
 
 <script>
-import { taskStateLabel } from '@/tenants/xjy/task-detail-presentation.mjs'
+import { taskStateLabel } from '@/tenants/xjy/task-card-actions.mjs'
 import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 import { themeMixin } from '@/utils/theme.js'
 import { findMenu, formatDateTime, openForm, scanDevice } from '@/platform/business-runtime.js'
@@ -181,7 +181,7 @@ import { listReturnMixin } from '@/platform/list-return.js'
 import { getUser } from '@/utils/request.js'
 import { getRoleProfile } from '@/tenants/xjy/business.js'
 import { TASK_SCOPE_OPTIONS, normalizeTaskScope } from '@/tenants/xjy/task-responsibility.mjs'
-import { readListEntryPeriod } from '@/platform/list-entry-period.mjs'
+import { readListEntryPeriod } from './utils/list-entry-period.mjs'
 import { buildListFilterWhere, hasListFilterValue, validateListFilters } from '@/platform/list-filter-fields.mjs'
 import MciListFilterField from '@/components/mci-list-filter-field/mci-list-filter-field.vue'
 import MciTaskCard from '@/components/mci-task-card/mci-task-card.vue'

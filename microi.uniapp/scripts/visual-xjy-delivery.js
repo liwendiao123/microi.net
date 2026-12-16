@@ -750,8 +750,9 @@ const targets = [
   ...['安装', '维修', '换芯保养'].map((type, index) => ({
     name: `task-device-service-${index}`, route: `/#/pages/task/device?id=service-device&taskId=task-001&taskType=${encodeURIComponent(type)}`,
     selector: '.device-page .device-summary', selectorAfterClick: '.device-page', taskDeviceForm: type,
-    required: ['.device-remark', '.device-remark__input', '.bottom-bar'], expectedText: ['待安装', '重新定位', '备注'],
-    forbiddenText: type === '安装' ? ['处理结果', '结果照片'] : ['安装验收照片']
+    required: ['.device-remark', '.device-remark__input', '.bottom-bar', '.result-photos-title', '.point-contact .mci-detail-contact-phone__call'],
+    expectedText: ['待安装', '重新定位', '备注', '结果照片', '点位联系人', '教学楼值班员', '0571-12345678'],
+    forbiddenText: type === '安装' ? ['处理结果'] : ['安装验收照片']
   })),
   {
     name: 'home-header', route: '/#/pages/workspace/index', selector: '.home-page',
@@ -1505,7 +1506,8 @@ function buildMockResponse(request) {
   ] };
   if (apiEngineKey === 'shouhou_equipmentdetail') return { Code: 1, Data: {
     Id: 'service-device', ShouhouDDID: 'task-001', ShebeiMC: '校园直饮机', ShebeiXH: 'JFL-S600',
-    ShebeiBH: deviceDetail.ShebeiBH, KehuSBID: deviceDetail.Id, AnzhuangWZ: '教学楼一层', FuwuZT: '未完成', FuwuZTZ: '0'
+    ShebeiBH: deviceDetail.ShebeiBH, KehuSBID: deviceDetail.Id, AnzhuangWZ: '教学楼一层', FuwuZT: '未完成', FuwuZTZ: '0',
+    ...(body.TaskMenuId ? { PointContact: { Name: '教学楼值班员', Phone: '0571-12345678' } } : {})
   } };
   if (apiEngineKey === 'xjy-order-draft' || apiEngineKey === 'xjy-order-renewal') return orderDraftMock(apiEngineKey, body);
   if (lowerUrl.includes('/formengine/addformdata') && String(table).toLowerCase() === 'diy_dingdan') return saveVisualRenewalOrder(body);
@@ -3233,12 +3235,18 @@ async function main() {
             const node = document.querySelector('.device-remark');
             const input = node?.querySelector('textarea');
             const headings = [...document.querySelectorAll('.device-page .section-heading')].map(item => item.innerText);
-            node?.scrollIntoView({ block: 'center', behavior: 'instant' });
-            return { remark: input?.value, headings };
+            const contact = document.querySelector('.point-contact');
+            const name = contact?.firstElementChild?.getBoundingClientRect();
+            const phone = contact?.querySelector('.mci-detail-contact-phone__number')?.getBoundingClientRect();
+            const previousLabel = contact?.parentElement?.previousElementSibling?.firstElementChild?.textContent;
+            contact?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            return { remark: input?.value, headings, previousLabel, phoneAfterName: !!name && !!phone && phone.left >= name.right };
           })()`, returnByValue: true });
           if (state.result.value?.remark !== '完工后检查进水阀与管路') fail(`任务设备备注未从档案回显: ${JSON.stringify(state.result.value)}`);
-          const headings = state.result.value.headings.join(' ');
-          if (target.taskDeviceForm === '安装' ? /处理结果|结果照片/.test(headings) || !headings.includes('安装验收照片') : !/处理结果/.test(headings) || !/结果照片/.test(headings)) fail(`任务处理区显隐错误: ${headings}`);
+          if (state.result.value.previousLabel !== '服务类型' || !state.result.value.phoneAfterName) fail(`点位联系人行或电话位置错误: ${JSON.stringify(state.result.value)}`);
+          const headings = state.result.value.headings;
+          const expectedSections = target.taskDeviceForm === '安装' ? ['结果照片', '安装验收照片'] : ['处理结果', '结果照片'];
+          if (!expectedSections.every((label, index) => headings[index]?.includes(label))) fail(`任务处理区显隐或顺序错误: ${headings.join(' ')}`);
         }
         const renewalFlow = target.renewalFlow ? await testOrderRenewalFlow(cdp, viewport, { save: target.renewalSave === true }) : null;
         if (target.invokeMethod) {
