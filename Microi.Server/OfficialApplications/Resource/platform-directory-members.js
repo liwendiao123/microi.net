@@ -1,13 +1,15 @@
 /* OFFICIAL_MANAGED_API_ENGINE_NOTICE_V1
  * 所属官方应用：SaaS引擎
  * ApiEngineKey：platform-directory-members
- * 此 Managed 接口由官方应用恢复；个性化请使用独立租户接口。
+ * 【极重要：这是官方应用托管接口，禁止直接承载个性化代码】
+ * 从可信吾码官方应用源安装、更新或重新安装“SaaS引擎”，都会以官方源码恢复此 Managed 接口。
+ * 个性化请使用独立租户接口。
  */
 
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-directory-members
- * Version: v1.0.0
+ * Version: v1.0.1
  * Function:
  * - 在角色和部门中分页选择人员，增量维护角色、主部门和兼职部门。
  */

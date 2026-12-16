@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "name": "app.microi.sys-config.json",
+  "sourceVersion": "v8.6.25",
+  "sourceSize": 528494,
+  "sourceSha256": "080df2819d1064e6aa321f07edb3eff06fb1fdd08e62f1a9fe03a67a7b90dfe8",
+  "targetVersion": "v8.6.24",
+  "targetSize": 528398,
+  "targetSha256": "96fc358488c19d512c51b8f8bb9f6f536b2c88b33f5db9915c5cfd21d903559c",
+  "operations": [
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "Version"
+      ],
+      "value": "v8.6.24"
+    },
+    {
+      "op": "text",
+      "path": [
+        "PackageInfo",
+        "ChangeHistory"
+      ],
+      "start": 9,
+      "remove": 50,
+      "insert": ""
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Version"
+      ],
+      "value": "v8.6.24"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Title"
+      ],
+      "value": "支持按功能精简 AI 助手"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "Content"
+      ],
+      "value": "隐藏框架功能增加 AI 数据分析、建模、图像、视频、音乐、引擎列表、应用商城、快捷问题、语音输入和朗读选项。"
+    },
+    {
+      "op": "set",
+      "path": [
+        "PackageInfo",
+        "ChangeLog",
+        "ReleaseTime"
+      ],
+      "value": "2026-12-14 20:43:27"
+    },
+    {
+      "op": "text",
+      "path": [
+        "DiyFields",
+        155,
+        "Data"
+      ],
+      "start": 805,
+      "remove": 44,
+      "insert": ""
+    }
+  ]
+}

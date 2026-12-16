@@ -7,7 +7,7 @@ import { isTerminalBackgroundTask } from '../src/utils/background-task-display.j
 
 const source = fs.readFileSync(new URL('../src/layout/components/BackgroundTaskCenter.vue', import.meta.url), 'utf8');
 const { descriptor } = parse(source);
-const methods = descriptor.script.content.split('    methods: {')[1].split('\n    }\n};')[0];
+const methods = descriptor.script.content.replaceAll('\r\n', '\n').split('    methods: {')[1].split('\n    }\n};')[0];
 
 function fixture(confirmed) {
     const prompts = [], requests = [], errors = [], pages = [];

@@ -8,7 +8,7 @@
             <el-button text :disabled="busy || !selected.size" @click="clear">清空选择</el-button>
         </div>
         <el-alert v-if="error" type="error" :closable="false" :title="error" />
-        <el-table ref="table" v-loading="busy" :data="rows" row-key="Id" max-height="min(48vh, 510px)"
+        <el-table ref="table" v-mci-loading:table="busy" :data="rows" row-key="Id" max-height="min(48vh, 510px)"
             @select="updateSelection" @select-all="updateSelection">
             <el-table-column type="selection" :selectable="canSelect" width="42" />
             <el-table-column prop="Name" label="姓名" min-width="120" show-overflow-tooltip />
