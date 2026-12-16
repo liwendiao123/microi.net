@@ -143,7 +143,7 @@ const engines = [
   },
   {
     key: 'platform-sys-role', name: '平台角色目录', file: 'platform-sys-role.js',
-    id: '74d79358-ee99-41ca-b86e-d0c060114fb0', enableLog: 1,
+    id: '74d79358-ee99-41ca-b86e-d0c060114fb0', enableLog: 1, version: 'v1.1.1',
     history: '2026-08-24 v1.0.0 角色目录兼容接口迁移至接口引擎，保留权威表权限与可分配角色过滤。'
   },
   {

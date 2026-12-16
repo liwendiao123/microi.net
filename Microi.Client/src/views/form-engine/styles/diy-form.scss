@@ -739,6 +739,11 @@
 }
 
 
+// 富文本浮层挂在字段内部。页签仅放开纵向溢出时，横向 hidden 会使纵向重新变成 auto。
+.itdos-diy-form :deep(.field-form-tabs > .el-tabs__content:has(.richtext-editor-wrap)) {
+    overflow: visible !important;
+}
+
 /* 校验失败时在当前控件内展示错误，不占行高，也不遮挡下一行字段。 */
 .itdos-diy-form {
     .diy-field-label {

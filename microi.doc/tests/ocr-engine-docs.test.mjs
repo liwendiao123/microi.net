@@ -31,6 +31,19 @@ test('OCR engine has a dedicated system-engine documentation route', () => {
   assert.match(v8Server, /\[OCR 识别引擎\]\(\.\.\/system-engine\/ocr-engine\.md\)/u);
 });
 
+test('官网可复制的 OCR 脚本及编排与固定镜像部署源一致', async () => {
+  const deployment = new URL('../../Microi.Server/Microi.OCR/deploy/paddlex/', import.meta.url);
+  const read = async file => (await readFile(new URL(file, deployment), 'utf8')).replaceAll('\r\n', '\n').trim();
+  const doc = page.replaceAll('\r\n', '\n');
+  // 在面板复制时直接使用预构建镜像，省去本地 Dockerfile 与 build 段。
+  const yaml = (await read('compose.cpu.yml')).replace(/    build:[\s\S]*?    image:/, '    image:');
+  assert.ok(doc.includes('~~~yaml\n' + yaml + '\n~~~'));
+  assert.ok(doc.includes('~~~bash\n' + await read('ocr-compose.sh') + '\n~~~'));
+  for (const token of ['#cpu-compose', '75%', '8192 MiB', '4K、8K', 'HostConfig.NanoCpus']) {
+    assert.ok(doc.includes(token), token);
+  }
+});
+
 test('OCR guide documents every supported entry point and tenant setting', () => {
   for (const token of [
     'V8.OCR.Recognize',

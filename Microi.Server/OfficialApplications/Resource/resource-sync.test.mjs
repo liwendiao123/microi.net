@@ -1332,7 +1332,7 @@ test('官网资源通过 microi_itdos MCP 单入口读取完整内容', async t 
 
   const readResult = await readResourcesViaConfiguredMcp(
     ['ai-app-publish-store.js'],
-    { startDirectory: root, configPath },
+    { startDirectory: root, configPath, mcpName: 'microi_itdos' },
   );
   assert.equal(readResult.configPath, configPath);
   assert.equal(
@@ -1514,9 +1514,18 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.equal(actions.packageName, 'app.microi.module-engine.json');
   assert.deepEqual(actions.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
   assert.equal(actions.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-module-actions.js'), 'utf8'));
-  assert.equal(seenKeys.size - 3, 192, '单独核对试用、物理表及授权按钮增量后，仍须保留原有192项');
+  const members = publishedEngines.get('platform-directory-members');
+  assert.equal(members.packageName, 'app.microi.saas-engine.json');
+  assert.deepEqual(members.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
+  assert.equal(members.engine.Id, '01M9YKS28NDHW4PJ7EQZ8WPTEF');
+  assert.equal(members.engine.Version, 'v1.0.2');
+  assert.equal(members.engine.ApiAddress, '/apiengine/platform-directory-members');
+  assert.equal(members.engine.AllowAnonymous, 0);
+  assert.equal(members.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-directory-members.js'), 'utf8'));
+  assert.match(members.engine.ApiV8Code, /AuthorizeMcpRoleManagement/);
+  assert.equal(seenKeys.size - 4, 192, '核对试用、物理表、授权按钮及角色部门成员入口后，仍须保留原有192项');
   assert.ok(seenKeys.has('mci-tree-drag-sort'));
-  assert.equal(managedCount - 3, 178);
+  assert.equal(managedCount - 4, 178);
   // 媒体并发入口进入官方投影时，同时锁定固定身份、授权和源码。
   const mediaLimits = publishedEngines.get('platform-local-media-limits');
   assert.ok(mediaLimits);
@@ -1602,7 +1611,8 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
     assert.ok(actual, `${key} 缺少官方投影`);
     assert.equal(actual.packageName, 'app.microi.saas-engine.json');
     assert.deepEqual(actual.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
-    assert.equal(actual.engine.Version, 'v1.0.0');
+    assert.equal(actual.engine.Version, key === 'platform-license-management-state' ? 'v1.0.1' : 'v1.0.0');
+    assert.equal(actual.engine.ApiV8Code, await readFile(resolve(testDirectory, key + '.js'), 'utf8'));
     assert.equal(actual.engine.ApiRoutes, `/apiengine/${key}`);
     assert.equal(actual.engine.AllowAnonymous, 0);
     assert.equal(actual.engine.StopHttp, 0);

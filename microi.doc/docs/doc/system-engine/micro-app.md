@@ -68,32 +68,76 @@
 
 后台菜单打开前端微应用时，管理员可在页签名称后看到主题色微服务图标。右键该页签，选择带有同一图标的「微服务详情」，即可查看应用、路由、运行版本与源码定位。
 
-## 四种运行方式
+## 微服务按钮权限和数据权限
 
 ### 让管理员配置按钮和列表范围
 
-后端、PC 与 SDK 使用 9.6.1 配套能力，更新模块引擎至 v8.4.16。模块设计选择微服务、页面和可选业务表，在数据权限中配置列表范围。在按钮页签登记行、页面或批量操作，填写唯一且稳定的操作标识。角色管理为相应角色勾选菜单读取和具体按钮。业务状态决定已授权按钮何时可用。已有微服务需在页面接入新版 SDK。
+**先看页面是否已接入。** 打开业务菜单，确认开发者已用吾码 SDK 绑定这个菜单。接入一次后，管理员就可以在后台改角色、按钮显示条件和列表范围。手写的 Vue 按钮、直接查询业务表的旧列表、第三方接口都需要开发者逐项接入。
+
+#### 管理员操作示例
+
+以「项目列表」中的「结项」为例，目标是项目经理可以给进行中的项目结项，其他人只能查看自己有权看的项目。
+
+1. 在**模块设计**打开原来的「项目列表」菜单。「打开方式」选「微服务」，依次选「选择微服务」「选择微服务页面」「选择表单」。选择项目表，在「更多配置」核对「模块引擎Key」，本例为 `projects`。已有模块沿用原 Key。
+2. 打开**按钮**页签，在「[行]更多按钮」新增一项。按钮名称填「结项」，操作标识填 `project.finish`。已有按钮沿用原来的操作标识。整页操作用「[页面]更多按钮」，勾选多行后操作用「[批量选择]更多按钮」。
+3. 「业务显示条件」写 `return V8.Form.State === '进行中'`，按实际状态字段和值替换。若微服务已有点击逻辑，留空「按钮V8引擎」，由页面回调执行。若需要管理员维护点击逻辑，在此处调用业务接口。保存菜单。
+4. 打开**角色管理**，编辑「项目经理」，在菜单权限中找到「项目列表」，勾选「读取」和「结项」，保存。只读角色只勾选「读取」。同一账号拥有多个角色时，要检查其他角色的授权。
+5. 回到「项目列表」的**数据权限**，按本企业规则配置可查看的记录。例如只允许查看本部门项目。列表必须使用这个菜单绑定的项目表，统计、导出和详情也要按相同范围核验。
+6. 用两个普通账号重新打开原菜单。先看同一条进行中的项目，再看已结项项目。经理应只在前者看到操作，只读人员应两处都看不到。尝试访问范围外的记录时，列表、详情和业务接口均应拒绝或不返回该记录。
+
+| 需要调整的内容 | 去哪里改 |
+| --- | --- |
+| 谁可以结项 | 角色管理 → 对应菜单 → 读取、结项 |
+| 哪些项目可以结项 | 模块设计 → 按钮 → 业务显示条件，同时在接口校验真实状态 |
+| 能看到哪些行 | 模块设计 → 选择表单、数据权限 |
+| 单击后执行什么 | 按钮V8引擎或微服务的页面回调 |
+| 有权限仍看不到按钮 | 检查菜单、操作标识、业务状态字段和页面 SDK 绑定，重新进入页面 |
+
+#### 给吾码 AI 的开发要求
+
+> 为项目列表接入微服务按钮权限和数据权限。按当前菜单绑定项目表，给进行中的项目增加结项操作，只授予项目经理。保留已有操作标识及授权。检查列表、详情、导出和结项接口，用有权与无权账号验证，列出仍需确认的范围。
+
+维护旧服务时补充“先检查已有页面，列出写死角色、直接查询和缺少接口校验的位置，修复本次涉及的页面”。升级平台或重新发布编译产物本身不会改写已有业务源码。
+
+#### 开发者接入示例
+
+使用配套的 PC、API 和含 `ModuleEngine.Bind` 的完整 SDK，模块引擎应用至少为 v8.4.16，平台至少为 9.6.1。菜单进入、用户或租户切换、缓存页面恢复时重新绑定。绑定失败时清空旧数据和操作。
 
 ```js
-// 在菜单进入、缓存页面重新显示和用户切换时重新绑定。失败时清空旧的按钮和数据。
-const orders = await V8.ModuleEngine.Bind('orders')
-const result = await orders.GetTableData({ _PageIndex: 1, _PageSize: 20 })
-const visible = orders.Can('order.finish', row)
-await orders.RunButton('order.finish', row, [], () => V8.ApiEngine.Run('order-finish', { Id: row.Id }))
+const page = await V8.ModuleEngine.Bind('projects')
+const result = await page.GetTableData({
+  _PageIndex: 1, _PageSize: 20, _SelectFields: ['Id', 'Name', 'State']
+})
+if (result.Code !== 1) throw new Error(result.Msg)
+const rows = result.Data
+
+const canFinish = row => page.Can('project.finish', row)
+const finish = row => page.RunButton('project.finish', row, [], () =>
+  V8.ApiEngine.Run('project-finish', { Id: row.Id })
+)
 ```
 
-`Buttons` 仅含已授权操作的 Id、Name、Icon 和 Group。`Can` 执行同步 `V8CodeShow`，例如 `return V8.Form.State === 'Open'`。`RunButton` 点击时重新核验，配置了 `V8Code` 时执行菜单代码，否则调用页面回调。行和选中集合分别来自 `V8.Form` 和 `V8.TableRowSelected`。每个列表绑定对应的表和模块，复杂页面的其他表使用各自已授权模块。列表筛选由后端执行，切勿先下载全部数据再按角色筛选。
+在行模板中使用 `<button v-if="canFinish(row)" @click="finish(row)">结项</button>`。批量按钮把勾选记录作为第三个参数传给 `Can` 和 `RunButton`。配置了点击 V8 时优先执行菜单代码，行和选中记录分别取自 `V8.Form` 和 `V8.TableRowSelected`。
 
-在业务接口开头用服务端固定的 Key 和按钮 Id 鉴权。授权成功后继续校验记录范围、状态、幂等和并发条件。
+业务接口开头使用固定的模块 Key 和按钮 Id 重新鉴权，再按当前登录用户可访问的范围读取目标记录，核对状态和并发条件后才写入。以下片段仅完成按钮鉴权。
 
 ```js
 var grant = V8.ApiEngine.Run('platform-module-actions', {
-  Action: 'Require', ModuleEngineKey: 'orders', ButtonId: 'order.finish'
+  Action: 'Require', ModuleEngineKey: 'projects', ButtonId: 'project.finish'
 })
-if (!grant || grant.Code !== 1) return { Code: 0, Msg: '无权完成订单' }
+if (!grant || grant.Code !== 1) return { Code: 0, Msg: '无权结项' }
 ```
 
+#### 新建与旧版升级
+
+- 新建时用 `microi_scaffold_vue_microservice`，在对应路由提供 `moduleEngineKey`、`listFields` 和 `rowActions`。预演返回可合并的 `moreBtns`。生成的业务列表通过绑定模块分页读取，并在显示和点击时检查操作。
+- 老项目先执行 `microi_prepare_microservice_edit`，再查看 `permissionReview`。修复范围内的页面后用 `microi_sync_microservice_source` 预演复查。它会列出需要核对的文件，动态拼接和自定义封装仍需实际验证。
+- 用 `microi_get_module` 读取原菜单，合并完整按钮组，先执行 `microi_validate_menu_buttons`，再用 `microi_update_module` 写入并回读。页面自带回调的操作填写 `ActionMode: "Native"`。
+- 提供 `microi_module_button_permissions` 的 MCP 配合 SaaS 引擎 v9.5.15 及以上，可传 `roleId`、`menuId`、`grant: ["project.finish"]` 预演。核对 `Previous`、`Proposed` 和 `NeedsRead`。需同时新增菜单读取时明确传 `grantRead: true` 重新预演。确认授权范围后原样附上 `expectedPlan` 和 `confirmExecution`，值分别为刚返回的 `Plan` 和目标角色 Id。撤销时使用 `revoke`。工具版本较早时可在角色管理中完成授权。
+
 源码同步前检查排除目录和清单字节数。依赖、缓存、构建目录及测试录像应从源码同步排除，运行产物只发布实际输出目录。排查迁移大小时以 `CommittedPublishVersionId` 对照 `mci_ai_app_version.TotalSize`、`FileCount`，再按 `mci_ai_app_file.VersionId`、`StorageScope`、`Size` 核对。归档版本、分片会话、源码和当前运行产物分别统计，物理占用需按存储对象实测。
+
+## 四种运行方式
 
 <div class="micro-app-mode-grid">
   <article class="is-independent">

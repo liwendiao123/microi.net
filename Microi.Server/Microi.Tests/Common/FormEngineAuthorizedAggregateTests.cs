@@ -12,6 +12,61 @@ namespace Microi.Tests.Common;
 
 public class FormEngineAuthorizedAggregateTests
 {
+    [Fact]
+    public void ColumnGroupsRespectScopeSearchAndLookaheadPages()
+    {
+        var build = typeof(FormEngine).GetMethod("BuildColumnValuesSql", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string Query(int page, string? search) => (string)build.Invoke(null, [
+            "SELECT value AS MciValue FROM rows WHERE owner=@owner AND removed=0", DatabaseType.Sqlite3, page, 2, search])!;
+        using var database = new SqliteConnection("Data Source=:memory:");
+        database.Open();
+        using var command = database.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE rows(value TEXT, owner INTEGER, removed INTEGER);
+            INSERT INTO rows VALUES(NULL,1,0),('',1,0),('100%',1,0),('100%',1,0),('ignored',2,0),('deleted',1,1),('z',1,0);
+            """;
+        command.ExecuteNonQuery();
+        command.Parameters.AddWithValue("@owner", 1);
+        command.CommandText = Query(1, null);
+        using (var rows = command.ExecuteReader())
+        {
+            Assert.True(rows.Read() && rows.IsDBNull(0));
+            Assert.True(rows.Read());
+            Assert.Equal("", rows.GetString(0));
+            Assert.True(rows.Read());
+            Assert.Equal("100%", rows.GetString(0));
+            Assert.False(rows.Read());
+        }
+        command.CommandText = Query(2, null);
+        using (var rows = command.ExecuteReader())
+        {
+            Assert.True(rows.Read());
+            Assert.Equal("100%", rows.GetString(0));
+            Assert.Equal(2, rows.GetInt64(1));
+            Assert.True(rows.Read());
+            Assert.Equal("z", rows.GetString(0));
+            Assert.False(rows.Read());
+        }
+        command.CommandText = Query(1, "@pattern");
+        command.Parameters.AddWithValue("@pattern", "%!%%");
+        Assert.Equal("100%", command.ExecuteScalar());
+    }
+
+    [Theory]
+    [InlineData("Domain", 1, 50, true)]
+    [InlineData("UserName", 2, 100, true)]
+    [InlineData("Domain;select 1", 1, 50, false)]
+    [InlineData("A.Pwd", 1, 50, false)]
+    [InlineData("Id", 0, 1, false)]
+    [InlineData("Id", 1, 101, false)]
+    [InlineData("Id", int.MaxValue, 20, false)]
+    public void ColumnWindowRejectsExpressionsAndUnboundedPages(string field, int page, int size, bool expected)
+    {
+        var valid = typeof(FormEngine).GetMethod("ValidColumnWindow", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.Equal(expected, valid.Invoke(null, [field, "", page, size]));
+        Assert.Equal(false, valid.Invoke(null, [field, new string('x', 101), 1, 50]));
+    }
+
     private static string BuildSql(string scoped, string operation, DatabaseType database, string storageType = null)
     {
         return (string)typeof(FormEngine).GetMethod("BuildAuthorizedAggregateSql", BindingFlags.NonPublic | BindingFlags.Static)!

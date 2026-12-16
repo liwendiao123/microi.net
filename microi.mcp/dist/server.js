@@ -59,6 +59,78 @@ function getStringField(data, ...keys) {
     }
     return '';
 }
+// 只报告源码线索，不把 SDK 内部实现、测试夹具或静态匹配当作授权证明。复用同步清单的排除项和摘要。
+export function reviewMicroServicePermissions(files) {
+    const findings = [];
+    const ids = new Set();
+    let bindingDetected = false;
+    let reviewBytes = 0;
+    let inspected = 0;
+    let incomplete = false;
+    let sdkSupportsBinding;
+    for (const file of files) {
+        const name = file.relativePath;
+        const routeManifest = name === 'microi.routes.json';
+        if (!routeManifest && (!/\.(?:[cm]?[jt]sx?|vue|svelte|html)$/iu.test(name) || /(?:^|\/)(?:tests?|__tests__|vendor|coverage)\/|\.(?:test|spec|min)\./iu.test(name)))
+            continue;
+        if (file.size > 2 * 1024 * 1024 || reviewBytes + file.size > 32 * 1024 * 1024) {
+            incomplete = true;
+            findings.push({ path: name, issue: '大文件需人工核对模块授权' });
+            continue;
+        }
+        reviewBytes += file.size;
+        inspected++;
+        const bytes = fs.readFileSync(file.absolutePath);
+        if (crypto.createHash('sha256').update(bytes).digest('hex') !== file.sha256)
+            throw new Error('权限检查时源码变化：' + name);
+        const text = bytes.toString('utf8');
+        if (routeManifest) {
+            try {
+                for (const route of JSON.parse(text)) {
+                    for (const item of route.rowActions ?? []) {
+                        if (typeof item.id === 'string' && /^[a-zA-Z0-9_.-]{1,128}$/u.test(item.id))
+                            ids.add(item.id);
+                    }
+                }
+            }
+            catch {
+                incomplete = true;
+                findings.push({ path: name, issue: '路由清单需人工核对按钮声明' });
+            }
+            continue;
+        }
+        if (/(?:^|\/)microi\.v8\.js$/iu.test(name)) {
+            sdkSupportsBinding = /ModuleEngine/u.test(text) && /\bBind\s*\(/u.test(text);
+            if (!sdkSupportsBinding)
+                findings.push({ path: name, issue: '更新支持 ModuleEngine.Bind 的吾码 SDK' });
+            continue;
+        }
+        if (/\bModuleEngine\s*\.\s*Bind\s*\(|\bawait\s+bindModule\s*\(/u.test(text))
+            bindingDetected = true;
+        if (/\bFormEngine\s*\.\s*GetTableData\s*\(|\/FormEngine\/GetTableData\b/iu.test(text) && !/_SysMenuId/u.test(text)) {
+            findings.push({ path: name, issue: '核对直查列表，改为绑定模块的 GetTableData 或核验已有服务端数据范围' });
+        }
+        if (/\b(?:RoleIds?|RoleNames?|RoleList|_IsAdmin|HasRole|IsInRole)\b|(?:currentUser|user)\s*\??\.\s*Level\b/iu.test(text)) {
+            findings.push({ path: name, issue: '核对身份判断，将角色授权迁入角色管理，显示条件仅保留业务状态' });
+        }
+        const handlers = [...text.matchAll(/<(?:el-|a-|mci-)?button\b[^>]*?(?:@click|onClick|v-on:click)(?:\.\w+)*\s*=\s*["']([^"']+)/giu)];
+        const businessClick = handlers.some(([, handler]) => !/^(?:setLocalRoute|refreshCaptcha|retryAuth|count \+= 1)\b/u.test(handler));
+        if (businessClick && (!/\.\s*Can\s*\(/u.test(text) || !/\.\s*RunButton\s*\(/u.test(text))) {
+            findings.push({ path: name, issue: '核对业务按钮，登记稳定 Id 并接入 Can 和 RunButton；导航等本地操作无需授权' });
+        }
+        for (const match of text.matchAll(/\.\s*(?:Can|RunButton)\s*\(\s*['"]([a-zA-Z0-9_.-]{1,128})['"]/gu))
+            ids.add(match[1]);
+    }
+    const nextSteps = [
+        '先用 microi_get_module 回读菜单、表和 SqlWhere。业务页接入 ModuleEngine.Bind，逐项核对列表与操作，保留旧 Id 和已有授权。',
+        '用 microi_validate_menu_buttons 和 microi_update_module 合并完整按钮组，microi_module_button_permissions 预演指定角色。业务接口用固定 Key 和 Id 执行 Require 并验行权限。',
+        '用有权、无权账号测试页面、直调接口、撤权及越界记录。静态检查不能证明已授权。',
+    ];
+    return {
+        bindingDetected, sdkSupportsBinding, inspected, incomplete: incomplete || findings.length > 60 || ids.size > 200,
+        buttonIds: [...ids].slice(0, 200), findings: findings.slice(0, 60), findingCount: findings.length, nextSteps,
+    };
+}
 const FORBIDDEN_APPLICATION_ASSET_DIRECTORIES = new Set(['.git', '.svn', '.hg', 'node_modules', SOURCE_EDIT_DIRECTORY]);
 const FORBIDDEN_APPLICATION_ASSET_FILES = [
     /^\.env(?:\.|$)/iu,
@@ -1140,6 +1212,7 @@ export async function runMicroServiceSourceSync(client, input, verifyEdit) {
         const summary = localManifest
             ? {
                 sourceMode: 'local-directory',
+                permissionReview: reviewMicroServicePermissions(localManifest.files),
                 sourceDirectory: localManifest.rootDirectory,
                 sourceFileCount: localManifest.files.length,
                 totalSize: localManifest.totalSize,
@@ -2460,6 +2533,7 @@ const CORE_TOOL_REGISTRATION_ORDER = [
     'microi_configure_form_banner',
     'microi_bulk_update_table_features',
     'microi_set_role_permission',
+    'microi_module_button_permissions',
     'microi_set_engine_anonymous',
     'microi_set_engine_roles',
     'microi_clear_application_source',
@@ -2867,7 +2941,7 @@ BOUNDARY RULES:
 4. **microi_get_table_indexes / microi_create_table_index** — 按真实查询与业务唯一约束创建并回读物理索引
 5. **microi_create_module** — 创建菜单模块（写入 sys_menu），绑定 diyTableId 后即可在导航栏看到并使用 CRUD。**复杂业务系统请同时传入 moreBtns/formBtns/pageTabs/batchSelectMoreBtns** 一次性配齐按钮
 6. **microi_create_engine** — 复杂业务（审批/工作流/统计/集成）必须创建接口引擎，菜单按钮的 V8Code 通过 V8.ApiEngine.Run 调用
-7. **microi_set_role_permission** — 设置角色权限（写入 sys_rolelimit）。roleId 传 "admin" 可自动查找管理员角色
+7. **microi_module_button_permissions** — 先用角色和菜单 Id 预演，再增减具体按钮。microi_set_role_permission 是旧的菜单级工具，roleId 传 "admin" 可自动查找管理员角色
 
 ## 更高一层编排与验收工具
 - **microi_get_manifest_schema** — Return the full-system Manifest contract and example. In modules, use field names such as listFields/searchFields/sortFields; MCP resolves them to diy_field Id, SelectFields and SearchFieldIds before writing sys_menu.
@@ -3172,6 +3246,7 @@ function buildInstructions(ctx) {
 microi_codex action=list_tools 支持 keyword、pageSize、cursor、maxChars；按领域发现工具，对不熟悉工具调用 describe_tool 查看完整参数。工具返回 Paging.hasMore=true 时，用相同筛选及 nextCursor 继续；连接/快照变化游标失败后重读。工具结果中的完整性和错误字段必须保留，详细回执可按证据引用读取。
 PDF 电子文本使用后端 V8.PDF.ExtractText。先用 microi_get_status 确认 PdfTextExtractionSupported=true 并读取 PdfTextExtractionLimits，再用 microi_run_engine 调用已授权的接口引擎。参数和返回值见 v8-export-import Skill，扫描件参见 ocr-engine Skill。
 应用开发先 microi_list_applications 摘要发现，再对目标调用 microi_get_application_context 选择文件；microi_get_application_file 支持行范围与纯文本搜索。二进制默认引用，需要正文时显式 detail=full。部分源码不能覆盖保存成完整源码。
+前端微服务新建或维护默认核对页面权限。业务列表绑定模块和表，使用 ModuleEngine.Bind 和 GetTableData；业务操作登记稳定按钮 Id，接入 Can 和 RunButton，并在业务接口 Require 和校验行范围。用 microi_module_button_permissions 预演及回读，禁止把角色、账号或等级写到显隐脚本。维护旧页读取 permissionReview，补齐本次修改的页面，保留既有 Id 和已授权配置。
 修改已有前端微应用或后端微服务前，调用 microi_prepare_microservice_edit，取得 readyToEdit=true 及实际完整下载回执后开始。同步或部署沿用 editId 和回执中的原始基线。并行编辑或远端变化时提示可能有两位开发者在改同一服务，建议一方暂停，保留双方改动并处理冲突。
 OSS/CDN 费用、高下载模型/JS/图片/视频与 FileServerBak：读取 v8-file-upload 及 references/hotspot-offload-operations.md、system-observability。复用 microi_run_engine 的 mci-file-resource-runtime / mci-cdn-manager；系统设置阈值按完整北京时间自然日，可信达标后持续 NAS 偏好。MinIO 凭据只经 microi_manage_saas_minio 的 Inspect→Revision CAS Save→Probe；复制、消费者选址、请求下降和完整日节省分别验收。
 企业统一用户、组织、岗位及目标系统角色：读取 v8-saas-multi-tenant。固定主租户三参数，用 microi_run_engine 的 platform-enterprise-directory 查询 Bootstrap/Read/Plans/Links/Members/Changes/JobGrants；platform-enterprise-session 的 Systems 查询本人已授权系统。接入与授权使用稳定RequestId和明确映射，未知结果先回读；离线七选十和模拟Worker竞争不能冒充真实十库、双节点验收。
@@ -3219,7 +3294,7 @@ export function createMcpServer(client, context) {
     const server = new McpServer({ name: serverName, version: '1.0.0' }, { instructions: buildInstructions(context) });
     const toolMetrics = new ToolPayloadMetrics();
     const toolRegistry = bufferToolRegistrationsByPriority(server, toolMetrics);
-    server.tool('microi_prepare_microservice_edit', 'Before editing an existing frontend MicroService or any backend workload, use this tool on the local project directory. It downloads and verifies the complete private source, rechecks the server version, and three-way merges without discarding local work. Start editing only when readyToEdit=true. A conflict reports path and Base/Local/Remote checksums plus local snapshot directories. After resolving the actual files, resubmit preparationId and exact resolved file SHA-256 (null for a reviewed deletion). Keep editId for sync/publish. Use action=end when finished or pausing.', {
+    server.tool('microi_prepare_microservice_edit', '前端返回 permissionReview，逐项处理旧页面按钮、数据范围及 SDK 接入缺口。Before editing an existing frontend MicroService or any backend workload, use this tool on the local project directory. It downloads and verifies the complete private source, rechecks the server version, and three-way merges without discarding local work. Start editing only when readyToEdit=true. A conflict reports path and Base/Local/Remote checksums plus local snapshot directories. After resolving the actual files, resubmit preparationId and exact resolved file SHA-256 (null for a reviewed deletion). Keep editId for sync/publish. Use action=end when finished or pausing.', {
         kind: z.enum(['frontend', 'backend']),
         appIdOrKey: z.string().min(1).max(100),
         directory: z.string().min(1).describe('Absolute local project directory whose parent already exists.'),
@@ -3235,6 +3310,10 @@ export function createMcpServer(client, context) {
             if (action === 'end')
                 return sourceEditResponse(await finishSourceEdit(options, editId ?? ''));
             const prepared = await prepareSourceEdit(options, resolution);
+            if (prepared.readyToEdit && kind === 'frontend') {
+                const manifest = await buildLocalMicroServiceSourceManifest(prepared.directory, { allowEmpty: true });
+                return sourceEditResponse({ ...prepared, permissionReview: reviewMicroServicePermissions(manifest.files) });
+            }
             return sourceEditResponse(prepared, !prepared.readyToEdit);
         }
         catch (error) {
@@ -4838,7 +4917,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 执行接口引擎
     // ========================
-    server.tool('microi_run_engine', `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。电子 PDF 文本用调用 V8.PDF.ExtractText 的已授权接口引擎，先回读 microi_get_status 的 PdfTextExtractionSupported。应用商城支持打包菜单、表单、接口引擎及选定业务数据（DataSelections），见参数说明和 app-store Skill。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session。Bootstrap 返回 DirectoryPaging=1 时，SyncDepartments 仅同步组织，Browse 分页，Read + Picker 按组织筛选，AddMembers 每批最多 50 人，超时用 ReadAssignments 回读。读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`, {
+    server.tool('microi_run_engine', `执行当前租户 ${osClient} 的接口引擎，可能写数据库或调用外部接口，必须明确执行确认。AI 助手 mci_ai_data_assistant 使用 Action=WebSearch 和 Question，Chat 传 WebSearch=true。成员 platform-directory-members 使用 Action=List 和 FilterDeptId，核验 DataAppend.FilterDeptId。电子 PDF 文本用调用 V8.PDF.ExtractText 的已授权接口引擎，先回读 microi_get_status 的 PdfTextExtractionSupported。应用商城支持打包菜单、表单、接口引擎及选定业务数据（DataSelections），见参数说明和 app-store Skill。企业统一目录、用户、组织、岗位及应用角色复用 platform-enterprise-directory，系统切换复用 platform-enterprise-session。Bootstrap 返回 DirectoryPaging=1 时，SyncDepartments 仅同步组织，Browse 分页，Read + Picker 按组织筛选，AddMembers 每批最多 50 人，超时用 ReadAssignments 回读。读取 v8-saas-multi-tenant 核对动作和权限。标准 stdio 的单条 JSON-RPC 未解析缓冲上限为128MiB，调用端也须支持响应大小；该传输上限不改变后端业务或HDFS包限额。完整包Base64请求要计算整个wire字节数，Data/Result等重复响应也计入；超限资产使用已有目录/文件流式协议，不扩大为无限缓冲。`, {
         apiEngineKey: z.string().describe('The unique key of the API engine to execute'),
         params: z
             .record(z.string(), z.unknown())
@@ -7409,9 +7488,36 @@ export function createMcpServer(client, context) {
         }
     });
     // ========================
+    // 菜单授权和旧的整组菜单工具分开，避免为一个按钮赋予整套 CRUD。
+    server.tool('microi_module_button_permissions', '查看或增量维护角色管理中一个菜单的具体按钮。先用 microi_get_module 和 microi_update_module 登记稳定 Id，再用本工具预演 Grant/Revoke。确认授权范围后将返回的 Plan 作为 expectedPlan，传 confirmExecution=roleId。Apply 由工具生成，服务端复核身份、目录、并发版本和写后回读。需要 SaaS 引擎 v9.5.15。', {
+        roleId: z.string().min(1).describe('当前租户普通角色的真实 Id，先用 microi_list_roles 查询'),
+        menuId: z.string().min(1).describe('当前微服务绑定的 sys_menu.Id'),
+        grant: z.array(z.string().min(1)).optional().describe('本次新增的操作标识，例如 order.finish'),
+        revoke: z.array(z.string().min(1)).optional().describe('本次撤销的操作标识'),
+        grantRead: z.boolean().optional().describe('明确允许同时授予本菜单读取权限，默认 false'),
+        expectedPlan: z.string().regex(/^[a-f0-9]{64}$/iu).optional(),
+        confirmExecution: z.string().optional(),
+    }, async ({ roleId, menuId, grant, revoke, grantRead, expectedPlan, confirmExecution }) => {
+        const apply = confirmExecution !== undefined;
+        if (apply && (confirmExecution !== roleId || !expectedPlan)) {
+            return sourceEditResponse({ error: '先预演，再提交相同参数、expectedPlan 和 confirmExecution=roleId。' }, true);
+        }
+        if (apply)
+            await client.writeAuditLog('microi_module_button_permissions', menuId, JSON.stringify({ roleId, grant, revoke, grantRead }));
+        const result = await client.executeEngine('platform-sys-role', {
+            Action: 'ModuleButtonPermissions', RoleId: roleId, SysMenuId: menuId, Grant: grant || [], Revoke: revoke || [],
+            GrantRead: grantRead === true, Apply: apply, ExpectedPlan: expectedPlan,
+        });
+        const receipt = asJsonRecord(asJsonRecord(result.Data).Result);
+        const data = asJsonRecord(receipt.Data);
+        if (result.Code !== 1 || receipt.Code !== 1 || data.SysMenuId !== menuId || data.RoleId !== roleId || data.Applied !== apply) {
+            return sourceEditResponse({ error: receipt.Msg || result.Msg || '授权回执无效，请核对 SaaS 引擎版本并重新读取。' }, true);
+        }
+        return sourceEditResponse({ dryRun: !apply, ...data });
+    });
     // Tool: 设置角色菜单权限
     // ========================
-    server.tool('microi_set_role_permission', `Grant a role access to menu modules for OsClient "${osClient}". Inserts records into sys_rolelimit table. Pass roleId="admin" to auto-detect the admin role (highest Level in sys_role). Step 5 of system design.`, {
+    server.tool('microi_set_role_permission', `此旧入口仅用于菜单，不配置自定义按钮。需要菜单读取或具体按钮时用 microi_module_button_permissions。Grant a role access to menu modules for OsClient "${osClient}". Inserts records into sys_rolelimit table. Pass roleId="admin" to auto-detect the admin role (highest Level in sys_role). Step 5 of system design.`, {
         roleId: z.string().describe('Role Id, or pass "admin" to auto-detect the admin role (queries sys_role for highest Level)'),
         menuIds: z.array(z.string()).describe('Array of menu/module Ids (ModuleId from microi_create_module) to grant access to'),
     }, async ({ roleId, menuIds }) => {
@@ -7678,7 +7784,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 在本地 AI 应用目录创建 Vue 微服务脚手架
     // ========================
-    server.tool('microi_scaffold_vue_microservice', `Create a safe, maintainable MicroService scaffold for OsClient "${osClient}" using the stable Vue 3.5.40 + Vite 7.3.6 + TypeScript 5.9.3 baseline, @vitejs/plugin-vue 6.0.8, vue-tsc 3.3.9, Composition API and <script setup lang="ts">. It binds host appearance to an AppKey-scoped root and preserves internal navigation on theme updates. Apply theme variables to that root and any app-owned teleported overlay; document.documentElement can point to the host and must never be used for child theme writes. The minimal template keeps Microi SDK and host/internal-route integration but does not force Pinia or Vue Router; add either only when application complexity needs it. It writes .microi-micro-app.json, microi.routes.json and exactly one Vue component per declared route inside the local tenant AI应用 directory. It only accepts a real absolute directory whose basename is AI应用, never overwrites a different existing project, and performs a dry run until confirmExecution exactly equals appKey. After scaffolding, run npm install and npm run build, then use microi_create_microservice, microi_sync_microservice_source and microi_publish_application_directory_stream (or the legacy publisher for a tiny compatibility payload).`, {
+    server.tool('microi_scaffold_vue_microservice', `业务页面传 routes[].moduleEngineKey、listFields、rowActions，自动生成权限绑定、分页列表和按钮。预演返回 moreBtns，合并登记后通过 microi_module_button_permissions 预演角色授权，业务接口复核 Require 和记录范围。Create a safe, maintainable MicroService scaffold for OsClient "${osClient}" using the stable Vue 3.5.40 + Vite 7.3.6 + TypeScript 5.9.3 baseline, @vitejs/plugin-vue 6.0.8, vue-tsc 3.3.9, Composition API and <script setup lang="ts">. It binds host appearance to an AppKey-scoped root and preserves internal navigation on theme updates. Apply theme variables to that root and any app-owned teleported overlay; document.documentElement can point to the host and must never be used for child theme writes. The minimal template keeps Microi SDK and host/internal-route integration but does not force Pinia or Vue Router; add either only when application complexity needs it. It writes .microi-micro-app.json, microi.routes.json and exactly one Vue component per declared route inside the local tenant AI应用 directory. It only accepts a real absolute directory whose basename is AI应用, never overwrites a different existing project, and performs a dry run until confirmExecution exactly equals appKey. After scaffolding, run npm install and npm run build, then use microi_create_microservice, microi_sync_microservice_source and microi_publish_application_directory_stream (or the legacy publisher for a tiny compatibility payload).`, {
         appKey: z.string().regex(/^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/u).describe('Stable lowercase application key and local directory name.'),
         name: z.string().min(1).max(120).describe('Human-readable MicroService name.'),
         description: z.string().optional().describe('Optional application description.'),
@@ -7689,6 +7795,11 @@ export function createMcpServer(client, context) {
             name: z.string().describe('Stable route key such as context-test.'),
             title: z.string().describe('Page/menu title.'),
             description: z.string().optional().describe('Optional visible page explanation.'),
+            moduleEngineKey: z.string().trim().min(1).max(128).optional().describe('模块设计中的稳定 Key，独立业务页必填。宿主菜单页默认继承当前授权上下文。'),
+            listFields: z.array(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/u)).min(1).optional().describe('业务列表列名。生成通过模块读取的分页列表，请包含显隐条件需要的业务字段。'),
+            rowActions: z.array(z.object({
+                id: z.string(), name: z.string(), apiEngineKey: z.string(),
+            })).optional().describe('生成按行授权的原生操作。每项包含稳定 id、名称 name、固定 apiEngineKey。还须登记到模块并校验后端 Require。'),
             isHome: z.boolean().optional().describe('Mark one route as the default page. The first route is used when omitted.'),
         })).min(1).max(50).describe('Vue pages and MicroService internal routes. One .vue file is generated per item.'),
         confirmExecution: z.string().optional().describe('Required for filesystem writes and must exactly equal appKey. Omit for a local preflight only.'),
@@ -7725,7 +7836,10 @@ export function createMcpServer(client, context) {
                                 appKey: plan.appKey,
                                 buildVersion: plan.buildVersion,
                                 routeCount: plan.routes.length,
-                                routes: plan.routes.map(route => ({ path: route.path, name: route.name, title: route.title, sourceFile: route.sourceFile, isHome: route.isHome })),
+                                routes: plan.routes.map(({ path, name, title, sourceFile, isHome, moduleEngineKey, listFields, rowActions }) => ({
+                                    path, name, title, sourceFile, isHome, moduleEngineKey, listFields, rowActions,
+                                    moreBtns: rowActions?.map(item => ({ Id: item.id, Name: item.name, ActionMode: 'Native', ShowRow: true })),
+                                })),
                                 fileCount: plan.files.length,
                                 files: plan.files.map(file => ({ Path: file.relativePath, Size: file.size, Sha256: file.sha256 })),
                             }, null, 2) }],
@@ -7781,7 +7895,7 @@ export function createMcpServer(client, context) {
     // ========================
     // Tool: 同步微服务源码到在线 AI 应用
     // ========================
-    server.tool('microi_sync_microservice_source', `Sync a project to the private source bucket for OsClient "${osClient}". For existing MicroService source, execute microi_prepare_microservice_edit before editing and provide its editId, directory and sourceSha256 as expectedSourceManifestHash. MCP streams the complete file manifest and applies CAS. Metadata/hash lookup alone does not satisfy preparation.`, {
+    server.tool('microi_sync_microservice_source', `目录预演和同步返回 permissionReview。先核对缺失的权限接入和写死角色，再按原菜单实测。Sync a project to the private source bucket for OsClient "${osClient}". For existing MicroService source, execute microi_prepare_microservice_edit before editing and provide its editId, directory and sourceSha256 as expectedSourceManifestHash. MCP streams the complete file manifest and applies CAS. Metadata/hash lookup alone does not satisfy preparation.`, {
         microService: jsonRecordSchema.describe('Microservice metadata. Required: MsKey and MsName/Name. Optional: Description and SourceDirName.'),
         directory: z.string().optional().describe('Preferred. Absolute local project directory; MCP reads it directly and excludes node_modules, dist, build, coverage, caches and VCS data.'),
         editId: z.string().uuid().optional().describe('Required for existing MicroService source. Use the verified editId returned for this exact directory.'),

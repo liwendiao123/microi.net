@@ -4,6 +4,13 @@ export interface VueMicroServiceRouteInput {
     title: string;
     description?: string;
     isHome?: boolean;
+    moduleEngineKey?: string;
+    listFields?: string[];
+    rowActions?: Array<{
+        id: string;
+        name: string;
+        apiEngineKey: string;
+    }>;
 }
 export interface VueMicroServiceScaffoldOptions {
     aiApplicationsDirectory: string;
@@ -42,6 +49,7 @@ export interface VueMicroServiceScaffoldResult {
     fileCount: number;
     routes: VueMicroServiceScaffoldPlan['routes'];
 }
+export declare function fallbackMicroiSdk(): string;
 export declare function resolveMicroiSdkSource(workspaceRoot?: string): string | undefined;
 export declare function buildVueMicroServiceScaffoldPlan(options: VueMicroServiceScaffoldOptions): VueMicroServiceScaffoldPlan;
 export declare function scaffoldVueMicroService(options: VueMicroServiceScaffoldOptions): VueMicroServiceScaffoldResult;

@@ -7,7 +7,7 @@
  * 请新增独立租户接口并由官方接口通过受支持扩展点调用，禁止直接修改本接口。
  */
 
-/* V8 ApiEngine | ApiEngineKey: platform-license-management-state | Version: v1.0.0 */
+/* V8 ApiEngine | ApiEngineKey: platform-license-management-state | Version: v1.0.1 */
 // /api/License/GetManagementState 与现代 Key 使用同一实现。这里只读，不执行授权写入。
 if (!V8.CurrentUser || !V8.CurrentUser.Id) return { Code: 1001, Msg: '请先登录后查看授权信息。' };
 if (typeof V8.Method.ReadLicenseAccessScope !== 'function')
@@ -26,11 +26,11 @@ copy(verification.Data, ['IsLicensed', 'ProductType', 'ExpirationDate', 'IssuedD
 copy(ai.Data, ['OnlineAiLicensed', 'AiProductType', 'LicenseProviderAssemblyVersion', 'MicroiAiAssemblyVersion']);
 copy(scope.Data, ['CurrentOsClient', 'MainOsClient', 'IsMainTenant']);
 data.CanManageLicense = scope.Data.IsAdministrator === true && scope.Data.IsMainTenant === true;
-data.CanReadServerNodes = scope.Data.CanReadServerNodes === true;
+data.CanReadServerNodes = data.CanManageLicense && scope.Data.CanReadServerNodes === true;
+if (scope.Data.IsAdministrator === true) copy(verification.Data, ['HID', 'Company', 'LicenseVersion']);
 if (scope.Data.IsAdministrator === true && scope.Data.IsMainTenant === true) {
   var subject = V8.Method.ReadLicenseSubject();
   if (!subject || subject.Code !== 1) return subject;
-  copy(verification.Data, ['HID', 'Company']);
   copy(subject.Data, ['Name', 'Account', 'AccountName', 'Phone', 'UpdateExpirationDate', 'LicenseVersion']);
 }
 return { Code: 1, Data: data, Msg: '获取授权状态成功' };

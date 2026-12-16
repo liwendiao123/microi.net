@@ -5,6 +5,14 @@ Microi.OCR 是吾码面向图片、PDF 和有界视频采样的统一文字识�
 电子 PDF 的原文优先使用 [V8.PDF.ExtractText](../v8-engine/v8-server.md#v8-pdf) 读取。
 扫描页和图片内文字使用本页的 OCR 引擎识别。
 
+[在线试用吾码 OCR](https://api.microi.net/micro-app/itdos/microi-ocr/index.html) 支持免登录体验。
+先选择图片、发票、扫描 PDF、视频或 PDF 文本提取，点击识别或提取按钮即可处理示例。
+页面将示例结果与本次实际耗时分别标明。可以下载示例或换用自己的脱敏文件。
+试用页面支持按原件预览 4K、8K 图像。JPEG、PNG、WebP、BMP 最高 64 MB、1 亿像素、单边 32768，
+超出接口直传预算时浏览器会生成等比副本。服务端直传单帧图最高 20 MB、2500 万像素、单边 16384。
+PDF 最高 5 MB，扫描识别最多 3 页。MP4 最高 8 MB，最多 3 个采样点。
+业务系统通过已认证的租户接口处理私有文件、受信视频流和后台任务。
+
 :::: tip 先看结论
 预计能在网关等待窗口内完成的小文件可以同步识别；CPU 模型、PDF、多帧视频优先使用官方接口的 `Submit → Result` 持久任务协议。视频默认只抽取前 25 秒的 6 帧，绝不逐帧扫描整部文件。业务代码不得直接拼接 OCR 服务地址或读取密钥。
 ::::
@@ -71,23 +79,225 @@ Microi.OCR：租户绑定、输入校验、限额、认证、结果归一化
 
 使用吾码 Docker 一键安装时，OCR 是默认附加能力。脚本创建 `microi-install-ocr` 独立编排，容器健康且 SaaS 字段与配置回读通过后才启用当前主租户；失败会保留日志并明确标记“OCR 未启用”，不会伪装成可用。
 
-源码部署可使用仓库中的固定 CPU 基线：
+#### 通用 CPU 编排（自动按核数分配） {#cpu-compose}
+
+适用于支持 CPU 配额和内存控制的 Linux amd64 Docker 主机。已有吾码一键安装的用户可直接查看下方的资源核验方法。
+单独部署时，在目标主机新建一个目录，将下方两个文件放在一起。使用仓库源码时直接进入
+`Microi.Server/Microi.OCR/deploy/paddlex` 即可。
+
+先运行 `bash ocr-compose.sh config` 查看实际配置。脚本向当前 Docker 引擎读取逻辑核数及内存，
+每次执行都重新计算。默认将 OCR 容器的 CPU 时间限制在总量的 **75%**，有竞争时调低相对权重。
+系统在各逻辑核之间调度，其他服务仍会共享内存带宽、磁盘与缓存。
+
+| Docker 可用逻辑核 | OCR 容器上限（核当量） | 单个预测器线程数 | 给其他任务留出的 CPU 时间 |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.75 | 1 | 25% |
+| 2 | 1.50 | 1 | 25% |
+| 4 | 3 | 3 | 25% |
+| 8 | 6 | 6 | 25% |
+| 16 | 12 | 8 | 25% |
+| 32 | 24 | 8 | 25% |
+
+**内存**按 Docker 内存的一半计算，上限 8192 MiB。内存与含交换空间的总限额相同。
+例如 8 GiB 的 Docker 引擎会给 OCR 4 GiB。独立脚本最低需要 2 GiB 的 OCR 预算。
+与数据库等共用主机时，应按现有服务占用留出余量，可显式降低预算。
+
+**一键安装**会先扣除宿主预留、核心服务与所选翻译服务的配额，再按剩余预算以 128 MiB 为单位向下取整，
+最多 8192 MiB。预算不足 2048 MiB 或可用内存不足时沿用附加模型跳过机制。存量服务更新后需重新创建容器。
+
+::: details 文件一　compose.cpu.yml（复制完整编排）
+~~~yaml
+name: microi-ocr
+
+services:
+  microi-ocr:
+    image: registry.cn-hangzhou.aliyuncs.com/microios/paddlex-ocr:3.6.1-paddle3.2.2-cpu
+    init: true
+    restart: unless-stopped
+    ports:
+      # 默认只允许宿主机上的 Microi API 访问，不直接暴露到公网。
+      - "127.0.0.1:${MICROI_OCR_HOST_PORT:-18080}:8080"
+    shm_size: "4gb"
+    # 通过 bash ocr-compose.sh 自动按目标 Docker 引擎的逻辑核与内存选择配额。
+    cpus: "${MICROI_OCR_CPUS:-0.75}"
+    cpu_shares: 512
+    mem_limit: "${MICROI_OCR_MEMORY:-8g}"
+    memswap_limit: "${MICROI_OCR_MEMORY:-8g}"
+    # 减少 CPU 配额时应一并调低预测器线程数，避免多层并行抢占同一份预算。
+    environment:
+      PADDLE_PDX_CPU_NUM_THREADS: "${MICROI_OCR_THREADS:-1}"
+      OMP_NUM_THREADS: "${MICROI_OCR_THREADS:-1}"
+      MKL_NUM_THREADS: "${MICROI_OCR_THREADS:-1}"
+      OMP_WAIT_POLICY: "PASSIVE"
+      OPENBLAS_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
+      MICROI_OCR_DET_EDGE: "${MICROI_OCR_DET_EDGE:-2432}"
+    # 只限制检测的工作尺寸，文字识别仍从传入的高清图取字。
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import os, yaml
+        from importlib.util import find_spec
+        from pathlib import Path
+        source = Path(find_spec('paddlex').origin).parent / 'configs/pipelines/OCR.yaml'
+        config = yaml.safe_load(source.read_text())
+        config['SubModules']['TextDetection'].update(limit_type='max', limit_side_len=int(os.environ['MICROI_OCR_DET_EDGE']))
+        pipeline = '/tmp/microi-ocr.yaml'
+        Path(pipeline).write_text(yaml.safe_dump(config))
+        os.execlp('paddlex', 'paddlex', '--serve', '--pipeline', pipeline, '--device', 'cpu', '--host', '0.0.0.0', '--port', '8080')
+    stop_grace_period: 90s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      # 首次启动下载的官方模型在重启/升级后复用。
+      - microi_ocr_models:/home/microi/.paddlex
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).read()"
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 10m
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "3"
+
+volumes:
+  microi_ocr_models:
+    name: microi-ocr-models
+
+networks:
+  default:
+    # 其它 Compose 中的 Microi API 可把该网络声明为 external 后，通过
+    # http://microi-ocr:8080/ocr 访问；宿主机进程使用 127.0.0.1:18080。
+    name: microi-ocr
+~~~
+:::
+
+::: details 文件二　ocr-compose.sh（自动计算配额）
+~~~bash
+#!/usr/bin/env bash
+# 每次部署按目标 Docker 引擎的容量重算。只向本次 Compose 子进程传递预算。
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+export LC_ALL=C
+read -r cores bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}')
+if [[ ! "$cores" =~ ^[1-9][0-9]*$ || ! "$bytes" =~ ^[1-9][0-9]*$ ]]; then
+  echo '无法确定 Docker 可用 CPU 或内存。' >&2
+  exit 1
+fi
+
+# 允许在共享机器上主动降低上限。独立部署最多占 Docker 内存的一半。
+percent=${OCR_CPU_PERCENT:-75}
+if [[ ! "$percent" =~ ^[1-9][0-9]?$ ]]; then
+  echo 'OCR_CPU_PERCENT 须为 1 到 99 的整数。' >&2
+  exit 1
+fi
+quota=$(awk -v n="$cores" -v p="$percent" -v cap="${MICROI_OCR_CPUS:-}" 'BEGIN {
+  budget = n * p / 100
+  if (cap != "") {
+    if (cap !~ /^[0-9]+([.][0-9]+)?$/ || cap < 0.01) exit 1
+    if (cap < budget) budget = cap
+  }
+  printf "%.2f", budget
+}') || { echo '请检查 MICROI_OCR_CPUS。' >&2; exit 1; }
+threads=${quota%.*}
+((threads >= 1)) || threads=1
+((threads <= 8)) || threads=8
+if [[ -n "${MICROI_OCR_THREADS:-}" ]]; then
+  [[ "$MICROI_OCR_THREADS" =~ ^[1-9][0-9]?$ ]] || { echo '请检查 MICROI_OCR_THREADS。' >&2; exit 1; }
+  ((MICROI_OCR_THREADS >= threads)) || threads=$MICROI_OCR_THREADS
+fi
+
+memory=$((bytes / 1048576 / 2))
+((memory <= 8192)) || memory=8192
+if [[ -n "${MICROI_OCR_MEMORY:-}" ]]; then
+  if [[ ! "$MICROI_OCR_MEMORY" =~ ^([1-9][0-9]{0,5})([gGmM])$ ]]; then
+    echo 'MICROI_OCR_MEMORY 请使用 4g 或 4096m 格式。' >&2
+    exit 1
+  fi
+  cap=${BASH_REMATCH[1]}
+  if [[ ${BASH_REMATCH[2]} == [gG] ]]; then cap=$((cap * 1024)); fi
+  ((cap >= memory)) || memory=$cap
+fi
+if ((memory < 2048)); then
+  echo 'OCR 预算不足 2048 MiB，请增加 Docker 可用内存。' >&2
+  exit 1
+fi
+# 小内存规格收窄检测工作区，避免把 8 GB 主机的推理峰值带到 2 GB 容器中。
+edge=2432
+((memory >= 6144)) || edge=1792
+((memory >= 4096)) || edge=1440
+export MICROI_OCR_CPUS="$quota" MICROI_OCR_THREADS="$threads" MICROI_OCR_MEMORY="${memory}m" MICROI_OCR_DET_EDGE="$edge"
+echo "OCR 预算  CPU $quota / $cores  线程 $threads  内存 ${memory} MiB  检测长边 $edge" >&2
+exec docker compose -f compose.cpu.yml "$@"
+~~~
+:::
+
+**命令行启动**时在同一目录依次执行以下命令。
 
 ~~~bash
-cd Microi.Server/Microi.OCR/deploy/paddlex
-docker compose -f compose.cpu.yml pull
-docker compose -f compose.cpu.yml up -d --no-build
-docker compose -f compose.cpu.yml ps
+bash ocr-compose.sh config
+bash ocr-compose.sh pull
+bash ocr-compose.sh up -d --no-build
+bash ocr-compose.sh ps
 ~~~
 
-当前基线为 `PaddleX 3.6.1 + PaddlePaddle 3.2.2`、`linux/amd64`，镜像已经预置默认 OCR 产线模型。Compose 默认使用 4 CPU、8 GB 内存、4 GB 共享内存，并把宿主机诊断端口限制为 `127.0.0.1:18080`。
+**宝塔或 1Panel** 用户在目标 Docker 主机执行 `bash ocr-compose.sh config`，
+将输出中从 `name:` 开始的完整 YAML 粘贴到容器编排。已有项目沿用原项目名、卷、网络和回环端口。
+更换主机或调整 vCPU 数量后重新生成。直接复制带变量的模板会使用保守的静态值。
 
-检查服务健康：
+**降低共享服务负载**时可以在命令前加环境变量。下例将 OCR 限制为 CPU 的 60% 和最多 4 GiB 内存。
+以后重建时沿用相同参数。独立脚本的 `OCR_CPU_PERCENT` 接受 1 至 99 的整数。
 
 ~~~bash
-curl http://127.0.0.1:18080/health
-docker compose -f compose.cpu.yml ps
+OCR_CPU_PERCENT=60 MICROI_OCR_MEMORY=4g bash ocr-compose.sh up -d --no-build
 ~~~
+
+**验证限额**时等待模型加载完成后执行。第一条取得容器 ID，第二条按顺序返回 CPU 纳核数、
+内存字节数、含交换空间的总字节数。8 核、16 GiB 的独立部署默认应为
+`6000000000 8589934592 8589934592`。在面板中部署时将 `ocr_id` 设为面板实际容器 ID。
+
+~~~bash
+ocr_id=$(bash ocr-compose.sh ps -q microi-ocr)
+docker inspect --format '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' "$ocr_id"
+docker stats --no-stream "$ocr_id"
+curl -fsS http://127.0.0.1:18080/health
+~~~
+
+#### 4K、8K 图片与检测尺寸
+
+上传原图的分辨率、检测文字区域的分辨率、逐行取字使用的像素是三个不同概念。
+本编排使用 PaddleX 3.6.1、PaddlePaddle 3.2.2 与 PP-OCRv5 服务端模型。
+检测阶段按比例缩小大图，模型再从输入图的对应位置取字。高清原件可以直接提交给 `V8.OCR.Recognize`，
+仍须满足租户文件大小和反向代理请求体限制。启用显式 `ImagePreprocess` 时另有解码限制，见下方说明。
+
+| OCR 容器内存 | 检测阶段长边上限 |
+| --- | ---: |
+| 2 GiB 至不足 4 GiB | 1440 |
+| 4 GiB 至不足 6 GiB | 1792 |
+| 6 GiB 至 8 GiB | 2432 |
+
+小字密集的图纸和长截图应核对页边、金额与编号。大图有漏字时，可先按原件像素裁出目标区域，
+或分区识别并核对重叠行。检测尺寸提高会增加峰值内存和耗时。请用相同原件复测。
+
+#### 调整 CPU 推理线程
+
+`PADDLE_PDX_CPU_NUM_THREADS`、OpenMP 和 MKL 使用相同线程数，默认取 CPU 配额的整数部分，
+最少 1、最多 8。可用 `MICROI_OCR_THREADS` 进一步下调。OpenBLAS 和 NumExpr 采用单线程。
+容器配额限制所有进程的总 CPU 时间，单张图片的实际利用率取决于模型和文字区域数量。
+群晖旧内核请使用下方专用示例。
+
+复测时保留同一份原图、模型和预处理参数，分别记录首次和连续识别耗时。
+如果健康检查正常但识别时出现 502 或服务重新加载模型，检查容器重启次数、退出码、
+内存峰值和宿主 OOM 记录。已摆正的图片可以对照关闭方向分类与展平的结果。
 
 :::: warning 容器地址不要混用
 API 在宿主机运行时使用 `http://127.0.0.1:18080/ocr`；API 与 OCR 在同一个 `microi-ocr` Docker 网络时使用 `http://microi-ocr:8080/ocr`；一键安装编排中的 API 使用 `http://microi-install-ocr:8080/ocr`。宿主机不能直接解析 Docker 服务名。

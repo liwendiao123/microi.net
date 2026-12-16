@@ -61,6 +61,29 @@ function fixture(response = responseFromChunks(["event: message\ndata: 你好\n\
     return { ...runtime, state, calls, rendered };
 }
 
+test("联网问答从问题和当前模型开始检索，排除附件，页面展示可信来源", async () => {
+    const f = fixture();
+    const assistant = message();
+    const searches = [];
+    f.state.DiyCommon.ApiEngine = { Run: async (key, request) => {
+        searches.push(request);
+        return { Code: 1, Data: {
+            SearchedAt: "2026-12-16 11:00:00",
+            Sources: [
+                { Title: "文档", Snippet: "公开文档摘要", Url: "https://example.org/article", Host: "example.org" },
+                { Title: "无效链接", Url: "javascript:alert(1)" }
+            ]
+        } };
+    } };
+    await f.sendChatQuestion("宁波今天天气怎么样", assistant, [{ Text: "内部附件" }], true);
+    assert.deepEqual(searches, [{ Action: "WebSearch", Question: "宁波今天天气怎么样", AiModelId: "model-record", RelayModel: "" }]);
+    const request = JSON.parse(f.calls[0].init.body);
+    assert.match(request.UserChatMsg, /公开文档摘要/);
+    assert.doesNotMatch(request.SystemChatMsg, /公开文档摘要/);
+    assert.ok(assistant.content.includes("https://example.org/article"));
+    assert.doesNotMatch(assistant.content, /javascript:/);
+});
+
 test("真实工作台普通对话消费 SSE 并显示回答，不依赖未声明的 options", async () => {
     const f = fixture();
     const assistant = message();

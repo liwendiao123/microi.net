@@ -161,7 +161,8 @@ public class TenantLicensePolicyTests
         var row = new JObject();
         var db = new Dos.ORM.DbSession(Dos.ORM.DatabaseType.MySql, "Server=127.0.0.1;Database=license_fixture");
         var client = new OsClientSecret { OsClient = tenant, OsClientModel = row, Db = db, DbRead = db };
-        var signed = new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = mainEnd };
+        var signed = new Microi.License.LicenseInfo { ProductType = "Enterprise", ExpirationDate = mainEnd,
+            Company = "Example", HID = "signed-device", Version = 2, Account = "not-public", Phone = "private" };
         // 只注入组件测试的已验签运行态和租户快照。该路径不连接数据库，也不调用签发站。
         using var fixture = new VerifiedLicenseState(signed);
         Assert.True(OsClientExtend.ClientList.TryAdd(tenant, client));
@@ -181,6 +182,11 @@ public class TenantLicensePolicyTests
                 row["LicenseProductType"] = sample.Edition;
                 row["LicenseExpirationDate"] = sample.End.ToString("o");
                 var state = reader.ReadVerification();
+                Assert.Equal("signed-device", state.Value<string>("HID"));
+                Assert.Equal("Example", state.Value<string>("Company"));
+                Assert.Equal(2, state.Value<int>("LicenseVersion"));
+                Assert.Null(state["Account"]);
+                Assert.Null(state["Phone"]);
                 Assert.Equal(sample.Product, state.Value<string>("ProductType"));
                 Assert.Equal(sample.End.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), state.Value<string>("ExpirationDate"));
                 Assert.Equal(sample.Licensed, state.Value<bool>("IsLicensed"));

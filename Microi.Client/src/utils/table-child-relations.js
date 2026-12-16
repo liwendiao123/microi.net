@@ -79,15 +79,21 @@ function appendRelations(target, index, value, importMatch) {
     });
 }
 
-/**
- * Reads the compact relation format and every historical TableChild relation
- * format. The returned objects are runtime-only and are not persisted.
- */
 export function hasTableChildParentContext(context) {
     return ["ParentSysMenuId", "ParentTableId", "ParentFieldId", "ParentRowId", "ParentValue"]
         .every(key => String(context?.[key] ?? "").trim() !== "");
 }
 
+// 查看已保存的父记录也能删除明细。这里只判断关系能否写入，菜单 Del 权限和行按钮条件由各入口校验。
+export function canDeleteInTableContext({ TableChildField, TableChildFormMode, TableChildAuth }) {
+    const mode = TableChildFormMode || TableChildAuth?.ParentFormMode;
+    return !TableChildField?.Readonly && (mode !== "View" || hasTableChildParentContext(TableChildAuth));
+}
+
+/**
+ * Reads the compact relation format and every historical TableChild relation
+ * format. The returned objects are runtime-only and are not persisted.
+ */
 export function getTableChildFieldRelations(configOrTableChild) {
     const { root, tableChild } = resolveConfigParts(configOrTableChild);
     const result = [];

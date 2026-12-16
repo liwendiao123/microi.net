@@ -96,6 +96,33 @@ function frontendApi() {
     };
     return { api, source: () => source, counts, sourceHash: () => sourceEditManifestHash(fields()) };
 }
+test('MCP 预演精确传递角色和菜单，不传确认不写，提交前拒绝错配的确认', async (context) => {
+    const calls = [];
+    const call = await connect(context, {
+        async writeAuditLog() { return ok({}); },
+        async executeEngine(key, args) {
+            assert.equal(key, 'platform-sys-role');
+            assert.equal(args?.Action, 'ModuleButtonPermissions');
+            calls.push(args);
+            return ok({ Result: ok({ RoleId: args.RoleId, SysMenuId: args.SysMenuId,
+                    Applied: args.Apply, Plan: 'a'.repeat(64) }) });
+        }
+    });
+    const params = { roleId: 'staff', menuId: 'orders', grant: ['order.close'] };
+    const preview = (await call('microi_module_button_permissions', params)).payload;
+    assert.equal(preview.dryRun, true);
+    assert.deepEqual(calls[0].Grant, params.grant);
+    assert.equal(calls[0].Apply, false);
+    const invalid = await call('microi_module_button_permissions', { ...params, expectedPlan: preview.Plan, confirmExecution: 'other' });
+    assert.equal(invalid.response.isError, true);
+    assert.equal(calls.length, 1);
+    const saved = await call('microi_module_button_permissions', { ...params, expectedPlan: preview.Plan, confirmExecution: 'staff' });
+    assert.equal(saved.payload.Applied, true);
+    assert.equal(calls[1].ExpectedPlan, preview.Plan);
+    const denied = await call('microi_module_button_permissions', { ...params, confirmExecution: 'staff' });
+    assert.equal(denied.response.isError, true);
+    assert.equal(calls.length, 2);
+});
 test('A and B pull complete frontend source, and the newest hash alone cannot authorize stale source or runtime', async (testContext) => {
     const { developerA, developerB } = await workspaces(testContext);
     const fixture = frontendApi();
@@ -105,6 +132,8 @@ test('A and B pull complete frontend source, and the newest hash alone cannot au
     const first = (await prepare(callA, developerA)).payload;
     const second = (await prepare(callB, developerB)).payload;
     assert.equal(first.readyToEdit, true);
+    assert.equal(first.permissionReview.bindingDetected, false);
+    assert.ok(first.permissionReview.nextSteps.some((step) => step.includes('ModuleEngine.Bind')));
     assert.equal(second.parallelEdit, true);
     assert.match(second.warning, /建议其中一方暂停/u);
     assert.equal(fixture.counts.downloads, 4);
@@ -115,6 +144,7 @@ test('A and B pull complete frontend source, and the newest hash alone cannot au
         ...syncArguments, directory: developerA, editId: first.editId, expectedSourceManifestHash: first.sourceSha256,
     });
     assert.equal(releaseA.response.isError ?? false, false, JSON.stringify(releaseA.payload));
+    assert.equal(releaseA.payload.permissionReview.bindingDetected, false);
     await fs.writeFile(path.join(developerB, 'page.vue'), 'headline\none\ntwo\nthree\nfour\nfive\nB footer\n');
     const stale = await callB('microi_sync_microservice_source', {
         ...syncArguments, directory: developerB, editId: second.editId, expectedSourceManifestHash: fixture.sourceHash(),

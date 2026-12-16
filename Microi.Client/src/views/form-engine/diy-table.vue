@@ -1532,7 +1532,7 @@
                                     <el-dropdown
                                         v-if="!IsTrashMode && (
                                             (item._RowMoreBtnsIn && item._RowMoreBtnsIn.some(btn => btn.IsVisible) && !TableChildField.Readonly) ||
-                                            (_LimitDel && TableChildFormMode != 'View' && !TableChildField.Readonly && item.IsVisibleDel)
+                                            (_LimitDel && item.IsVisibleDel)
                                         )"
                                         trigger="click"
                                         @click.stop
@@ -1560,7 +1560,7 @@
                                                     </el-dropdown-item>
                                                 </template>
                                                 <el-dropdown-item
-                                                    v-if="_LimitDel && TableChildFormMode != 'View' && !TableChildField.Readonly && item.IsVisibleDel"
+                                                    v-if="_LimitDel && item.IsVisibleDel"
                                                     :divided="item._RowMoreBtnsIn && item._RowMoreBtnsIn.some(btn => btn.IsVisible)"
                                                     @click="DelDiyTableRow(item)"
                                                     style="color: #f56c6c;"
@@ -1701,57 +1701,20 @@
                 :style="{ top: _colMenuPosition.top + 'px', left: _colMenuPosition.left + 'px', maxHeight: _colMenuPosition.maxHeight ? _colMenuPosition.maxHeight + 'px' : undefined }"
                 @click.stop
             >
-                <div class="user-column-settings-head global-col-menu-head">
-                    <div class="user-column-settings-title">
-                        <span class="user-column-settings-title-icon"><el-icon><Setting /></el-icon></span>
-                        <div>
-                            <strong>列设置</strong>
-                            <small>{{ _colMenuField ? ((_colMenuField.Label || _colMenuField.Name || '当前列') + ' · 排序、冻结与筛选') : '排序、冻结与筛选' }}</small>
-                        </div>
-                    </div>
+                <div class="global-col-menu-head">
+                    <strong>{{ _colMenuField?.Label || _colMenuField?.Name || '当前列' }}</strong>
+                    <button v-if="_runtimeHiddenFields.length" type="button" @click="colMenuRestoreColumns()">恢复隐藏列 ({{ _runtimeHiddenFields.length }})</button>
+                    <button type="button" aria-label="关闭列设置" @click="hideColHeaderMenu()">×</button>
                 </div>
-                <!-- 升序 -->
-                <div class="global-col-menu-item" :class="{ 'is-active': _colMenuSortState === 'asc' }" @click="colMenuSort('asc')">
-                    <el-icon><SortUp /></el-icon>
-                    <span>升序排列</span>
-                    <el-icon v-if="_colMenuSortState === 'asc'" class="col-menu-check"><Check /></el-icon>
-                </div>
-                <!-- 降序 -->
-                <div class="global-col-menu-item" :class="{ 'is-active': _colMenuSortState === 'desc' }" @click="colMenuSort('desc')">
-                    <el-icon><SortDown /></el-icon>
-                    <span>降序排列</span>
-                    <el-icon v-if="_colMenuSortState === 'desc'" class="col-menu-check"><Check /></el-icon>
-                </div>
-                <div class="global-col-menu-divider"></div>
-                <!-- 冻结列 -->
-                <div class="global-col-menu-item" @click="colMenuToggleFixed()">
-                    <el-icon><Lock /></el-icon>
-                    <span>{{ _colMenuField && FixedFields.indexOf(_colMenuField.Id) > -1 ? '取消冻结列' : '冻结此列' }}</span>
-                    <el-icon v-if="_colMenuField && FixedFields.indexOf(_colMenuField.Id) > -1" class="col-menu-check"><Check /></el-icon>
-                </div>
-                <!-- 隐藏此列 -->
-                <div class="global-col-menu-item" @click="colMenuHideColumn()">
-                    <el-icon><Hide /></el-icon>
-                    <span>隐藏此列</span>
-                </div>
-                <!-- 恢复隐藏列（当有隐藏列时显示） -->
-                <div v-if="_runtimeHiddenFields.length > 0" class="global-col-menu-item" @click="colMenuRestoreColumns()">
-                    <el-icon><View /></el-icon>
-                    <span>恢复隐藏列 ({{ _runtimeHiddenFields.length }})</span>
-                </div>
-                <!-- 保存列宽（仅管理员可见） -->
-                <div v-if="GetCurrentUser._IsAdmin" class="global-col-menu-item" @click="colMenuSaveWidth()">
-                    <el-icon><Rank /></el-icon>
-                    <span>保存列宽</span>
-                </div>
-                <div class="global-col-menu-divider"></div>
-                <!-- 筛选 -->
-                <div class="global-col-menu-section-title">
-                    <el-icon><Filter /></el-icon>
-                    <span>筛选条件</span>
+                <div class="global-col-tools" role="group" aria-label="列设置">
+                    <button type="button" class="global-col-menu-item" :aria-pressed="_colMenuSortState === 'asc'" @click="colMenuSort('asc')"><el-icon><SortUp /></el-icon>升序</button>
+                    <button type="button" class="global-col-menu-item" :aria-pressed="_colMenuSortState === 'desc'" @click="colMenuSort('desc')"><el-icon><SortDown /></el-icon>降序</button>
+                    <button type="button" class="global-col-menu-item" :aria-pressed="!!_colMenuField && FixedFields.includes(_colMenuField.Id)" @click="colMenuToggleFixed()"><el-icon><Lock /></el-icon>{{ _colMenuField && FixedFields.includes(_colMenuField.Id) ? '解冻' : '冻结' }}</button>
+                    <button type="button" class="global-col-menu-item" @click="colMenuHideColumn()"><el-icon><Hide /></el-icon>隐藏</button>
+                    <button v-if="GetCurrentUser._IsAdmin" type="button" class="global-col-menu-item" title="保存列宽" @click="colMenuSaveWidth()"><el-icon><Rank /></el-icon>保存列宽</button>
                 </div>
                 <div class="global-col-menu-filter" @click.stop>
-                    <div v-if="_colMenuField" class="col-filter-body">
+                    <div v-if="_colMenuField" class="col-filter-body col-operator-row">
                         <!-- 操作符选择 -->
                         <el-select v-model="_colFilterOperator" size="small" style="width: 100%; margin-bottom: 8px;" placeholder="条件" :teleported="false">
                             <el-option v-for="op in getColFilterOperators()" :key="op.value" :label="op.label" :value="op.value" />
@@ -1823,34 +1786,39 @@
                 <!-- 当页筛选 -->
                 <div class="global-col-menu-section-title">
                     <el-icon><Filter /></el-icon>
-                    <span>当页筛选条件</span>
+                    <strong>{{ columnValuesRows !== null ? '整表筛选条件' : '当页筛选条件' }}</strong>
+                    <span v-if="columnValuesLoading" class="col-stat-status" role="status"><i></i>正在统计整表</span>
+                    <button v-else-if="columnValuesFailed" type="button" class="col-stat-retry" @click="loadColumnValues()">整表统计不可用 · 重试</button>
                 </div>
                 <div class="global-col-menu-filter col-page-filter" @click.stop>
                     <div v-if="_colMenuField" class="col-filter-body">
                         <el-input
                             v-model="_colPageFilterKeyword"
                             size="small"
+                            :maxlength="100"
                             class="col-page-filter-search"
                             clearable
-                            placeholder="搜索"
+                            :placeholder="columnValuesQuery ? '搜索列值' : '搜索当页值'"
                         >
                             <template #suffix>
                                 <el-icon><Search /></el-icon>
                             </template>
                         </el-input>
-                        <el-checkbox
-                            :model-value="isColPageFilterAllChecked()"
-                            :indeterminate="isColPageFilterIndeterminate()"
-                            @change="colPageFilterToggleAll"
-                        >
-                            全选
-                        </el-checkbox>
+                        <div class="col-page-toolbar">
+                            <el-checkbox :model-value="isColPageFilterAllChecked()" :indeterminate="isColPageFilterIndeterminate()" @change="colPageFilterToggleAll">全选本页</el-checkbox>
+                            <span class="col-page-filter-selected">已选 {{ _colPageFilterSelectedValues.length }} 项</span>
+                            <div v-if="columnValuesRows !== null && (columnValuesPage > 1 || columnValuesMore)" class="col-page-controls">
+                                <button type="button" :disabled="columnValuesPage <= 1" @click="loadColumnValues(columnValuesPage - 1)">上一页</button>
+                                <span>第 {{ columnValuesPage }} 页</span>
+                                <button type="button" :disabled="!columnValuesMore" @click="loadColumnValues(columnValuesPage + 1)">下一页</button>
+                            </div>
+                        </div>
                         <div class="col-page-filter-options" v-if="getColPageFilterOptions().length > 0">
-                            <el-checkbox-group v-model="_colPageFilterSelectedValues">
+                            <el-checkbox-group v-model="_colPageFilterSelectedValues" @change="rememberColumnOptions">
                                 <el-checkbox
                                     v-for="opt in getColPageFilterOptions()"
                                     :key="opt.key"
-                                    :label="opt.key"
+                                    :value="opt.key"
                                     :title="opt.label"
                                     class="col-page-filter-option"
                                 >
@@ -1860,7 +1828,6 @@
                             </el-checkbox-group>
                         </div>
                         <div v-else class="col-page-filter-empty">暂无可筛选值</div>
-                        <div class="col-page-filter-selected">已选{{ _colPageFilterSelectedValues.length }}项</div>
                         <div class="col-filter-actions">
                             <el-button size="small" @click="colMenuClearFilter()">清除</el-button>
                             <el-button size="small" type="primary" @click="colMenuApplyAllFilters()">筛选</el-button>

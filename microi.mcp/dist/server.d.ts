@@ -47,6 +47,19 @@ export interface LocalMicroServiceSourceManifest {
     skippedDirectories: string[];
     skippedFiles: string[];
 }
+export declare function reviewMicroServicePermissions(files: LocalMicroServiceSourceFile[]): {
+    bindingDetected: boolean;
+    sdkSupportsBinding: boolean | undefined;
+    inspected: number;
+    incomplete: boolean;
+    buttonIds: string[];
+    findings: {
+        path: string;
+        issue: string;
+    }[];
+    findingCount: number;
+    nextSteps: string[];
+};
 export type ApplicationStreamPublishMode = 'stage' | 'finalize' | 'stage-and-finalize';
 export interface ApplicationDirectoryStreamPublishInput {
     appIdOrKey: string;

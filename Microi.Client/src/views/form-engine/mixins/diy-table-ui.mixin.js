@@ -25,7 +25,22 @@ function parseColumnSelection(value) {
 
 export default {
     data() {
-        return { columnMenuColumn: null, columnMenuIsAudit: false, columnWidthSaving: false };
+        return {
+            columnMenuColumn: null, columnMenuIsAudit: false, columnWidthSaving: false,
+            columnValuesQuery: null, columnValuesPage: 1, columnValuesMore: false,
+            columnValuesRows: null, columnValuesLoading: false, columnValuesFailed: false,
+            columnValuesTimer: null, columnValuesRequest: null, columnPicked: new Map()
+        };
+    },
+    computed: {
+        columnOptions() {
+            return this.columnValuesRows ?? this.buildColPageFilterOptions(false);
+        }
+    },
+    watch: {
+        _colPageFilterKeyword() {
+            if (this._colMenuVisible) this.loadColumnValues(1, 280);
+        }
     },
     methods: {
 LoadFabPosition() {
@@ -766,7 +781,7 @@ LoadFabPosition() {
             const isEdit = action === "edit";
             const allowed = isEdit
                 ? this._LimitEdit && this.CanEditInCurrentTableContext && !this.IsWorkFlowMenu() && row._IsInTableAdd !== true && row.IsVisibleEdit == true
-                : this._LimitDel && this.TableChildFormMode !== "View" && row.IsVisibleDel == true;
+                : this._LimitDel && row.IsVisibleDel == true;
             if (!allowed) return "";
             const position = this.SysMenuModel?.[isEdit ? "MobileRowEditPosition" : "MobileRowDeletePosition"];
             return String(position || "").trim().toLowerCase() === "outside" ? "Outside" : "More";
@@ -1063,11 +1078,11 @@ LoadFabPosition() {
             if (menuLeft + menuWidth > window.innerWidth) {
                 menuLeft = window.innerWidth - menuWidth - 10;
             }
-            var menuTop = rect.bottom + 4;
+            var menuTop = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 390));
             self._colMenuPosition = {
                 top: menuTop,
-                left: menuLeft,
-                maxHeight: Math.max(240, window.innerHeight - menuTop - 12)
+                left: Math.max(8, menuLeft),
+                maxHeight: Math.max(120, window.innerHeight - menuTop - 12)
             };
 
             self._colMenuField = field;
@@ -1084,16 +1099,21 @@ LoadFabPosition() {
                 self._colFilterValue = self.isColFilterOptionField(field) ? [] : '';
             }
             self._colPageFilterKeyword = '';
+            self.columnPicked = new Map();
             if (self._colPageFilters[fieldName]) {
                 self._colPageFilterSelectedValues = (self._colPageFilters[fieldName].values || []).map(function(value) {
-                    return self.getColPageFilterValueKey(value);
+                    const key = self.getColPageFilterValueKey(value);
+                    self.columnPicked.set(key, value);
+                    return key;
                 });
             } else {
                 self._colPageFilterSelectedValues = [];
             }
             self._colMenuVisible = true;
+            self.loadColumnValues(1, 80);
 
             setTimeout(() => {
+                if (!self._colMenuVisible || self._isDestroyed) return;
                 document.removeEventListener('click', self.hideColHeaderMenu, true);
                 document.addEventListener('click', self.hideColHeaderMenu, true);
             }, 0);
@@ -1107,7 +1127,65 @@ LoadFabPosition() {
                 if (closest) return;
             }
             self._colMenuVisible = false;
+            self.cancelColumnValues();
+            self.columnPicked.clear();
             document.removeEventListener('click', self.hideColHeaderMenu, true);
+        },
+        cancelColumnValues() {
+            clearTimeout(this.columnValuesTimer);
+            this.columnValuesRequest?.abort();
+            this.columnValuesRequest = null;
+            this.columnValuesLoading = false;
+            this.columnValuesRows = null;
+            this.columnValuesMore = false;
+        },
+        rememberColumnOptions(keys = this._colPageFilterSelectedValues) {
+            const selected = new Set(keys);
+            for (const [key] of this.columnPicked) if (!selected.has(key)) this.columnPicked.delete(key);
+            for (const option of this.getColPageFilterOptions()) {
+                if (selected.has(option.key)) this.columnPicked.set(option.key, option.value);
+            }
+        },
+        loadColumnValues(page = 1, delay = 0) {
+            const query = this.columnValuesQuery;
+            const field = this._colMenuField;
+            if (this._colMenuVisible && field) this.rememberColumnOptions();
+            this.cancelColumnValues();
+            this.columnValuesPage = page;
+            this.columnValuesFailed = false;
+            if (!query || !field || !query.requestIsCurrent()) return;
+            const name = this.getColFieldName(field);
+            const keyword = (this._colPageFilterKeyword || '').trim();
+            const controller = new AbortController();
+            this.columnValuesRequest = controller;
+            this.columnValuesLoading = true;
+            const current = () => this._colMenuVisible && !controller.signal.aborted && query === this.columnValuesQuery
+                && field === this._colMenuField && query.requestIsCurrent();
+            const finish = (result) => {
+                if (!current()) return;
+                this.columnValuesLoading = false;
+                const response = result?.DataAppend;
+                const rows = response?.ColumnValues;
+                if (result?.Code !== 1 || !Array.isArray(rows) || rows.length > 50 || response.PageIndex !== page
+                    || rows.some(row => !row || !Object.hasOwn(row, 'Value') || !Number.isSafeInteger(row.Count) || row.Count < 1)) {
+                    this.columnValuesFailed = true;
+                    return;
+                }
+                this.rememberColumnOptions();
+                this.columnValuesRows = rows.map(({ Value, Count }) => {
+                    const row = { [name]: Value };
+                    const display = this.GetColValue({ row }, field);
+                    return { key: this.getColPageFilterValueKey(Value), value: Value, count: Count,
+                        label: this.DiyCommon.IsNull(display) ? this.formatColPageFilterLabel(Value) : String(display) };
+                });
+                this.columnValuesMore = response.HasMore === true;
+            };
+            this.columnValuesTimer = setTimeout(() => {
+                if (!current()) return;
+                const data = { ...query.data, _ColumnValuesField: name, _ColumnValuesKeyword: keyword, _PageIndex: page, _PageSize: 50 };
+                this.DiyCommon.Post({ url: query.url, data, dataType: 'json', signal: controller.signal,
+                    success: finish, error: () => finish(null) });
+            }, delay);
         },
         _getDefaultOperator(field) {
             if (!field) return 'Like';
@@ -1504,7 +1582,7 @@ LoadFabPosition() {
             });
         },
         getColPageFilterOptions() {
-            return this.buildColPageFilterOptions(false);
+            return this.columnOptions ?? this.columnValuesRows ?? this.buildColPageFilterOptions(false);
         },
         isColPageFilterAllChecked() {
             var self = this;
@@ -1540,24 +1618,14 @@ LoadFabPosition() {
                 });
             }
             self._colPageFilterSelectedValues = selected;
+            self.rememberColumnOptions(selected);
         },
         syncColPageFilterModel() {
             var self = this;
             if (!self._colMenuField) return false;
             var fieldName = self.getColFieldName(self._colMenuField);
-            var allOptions = self.buildColPageFilterOptions(true);
-            var optionMap = {};
-            allOptions.forEach(function(opt) {
-                optionMap[opt.key] = opt;
-            });
-            var values = [];
-            (self._colPageFilterSelectedValues || []).forEach(function(key) {
-                if (optionMap[key] && values.findIndex(function(oldValue) {
-                    return self.getColPageFilterValueKey(oldValue) === key;
-                }) === -1) {
-                    values.push(optionMap[key].value);
-                }
-            });
+            self.rememberColumnOptions();
+            const values = [...self.columnPicked.values()];
             if (values.length === 0) {
                 delete self._colPageFilters[fieldName];
             } else {

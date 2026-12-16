@@ -557,13 +557,22 @@ export function normalizeAllMenuJson(data: JsonRecord): { data: JsonRecord; erro
     ExportMoreBtns: ['ExportMoreBtns', 'exportMoreBtns'],
     PageBtns: ['PageBtns', 'pageBtns'],
   };
+  // 服务端给同一菜单的五类操作共用一个授权集合。提前拦截跨组重名与内置权限冲突。
+  const actionIds = new Set(['read', 'add', 'edit', 'del', 'export', 'import', 'insert', 'update', 'delete']);
   for (const [canonical, keys] of Object.entries(fieldMap)) {
     const key = keys.find((candidate) => data[candidate] !== undefined);
     if (!key) continue;
     const normalized = normalizeMenuJsonArray(canonical, data[key]);
     errors.push(...normalized.errors);
     warnings.push(...normalized.warnings);
-    if (normalized.ok && normalized.value !== undefined) result[canonical] = normalized.value;
+    if (!normalized.ok || normalized.value === undefined) continue;
+    result[canonical] = normalized.value;
+    if (canonical === 'PageTabs') continue;
+    for (const button of JSON.parse(normalized.value) as JsonRecord[]) {
+      const id = getString(button, 'Id').toLowerCase();
+      if (actionIds.has(id)) errors.push(canonical + ' 操作标识与内置权限或其它分组重复：' + id);
+      actionIds.add(id);
+    }
   }
   const numericAliases: Array<[string, string]> = [
     ['TreeDragSortEnabled', 'treeDragSortEnabled'],
@@ -3486,7 +3495,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
 
   server.tool(
     'microi_validate_menu_buttons',
-    'Validate and normalize sys_menu button/tab JSON arrays (MoreBtns/FormBtns/BatchSelectMoreBtns/PageTabs/ExportMoreBtns/PageBtns). Returns canonical JSON strings with generated Id/Sort/default visibility.',
+    '微服务原生操作传 {Id,Name,ActionMode:"Native"}，V8Code 选填，V8CodeShow 仅判断业务状态。菜单内各组操作标识必须唯一。Validate and normalize sys_menu button/tab JSON arrays (MoreBtns/FormBtns/BatchSelectMoreBtns/PageTabs/ExportMoreBtns/PageBtns). Returns canonical JSON strings with generated Id/Sort/default visibility.',
     {
       moreBtns: z.unknown().optional(),
       formBtns: z.unknown().optional(),
@@ -4008,7 +4017,7 @@ export function registerAdvancedTools(server: McpServer, client: MicroiClient, c
   });
   server.tool('microi_list_modules', `List menu modules for OsClient ${osClient}.`, { keyword: z.string().optional() }, async ({ keyword }) => apiText('Modules', await client.listModules(keyword)));
   server.tool('microi_get_module', `Get one menu module by ModuleId for OsClient ${osClient}.`, { moduleId: z.string() }, async ({ moduleId }) => apiText('Module Detail', await client.getModule(moduleId)));
-  server.tool('microi_update_module', `Incrementally update an existing menu module, including FieldPermissions v1 (Rules with Users/Roles/Departments/Jobs and Fields.Visible/Editable), TreeDragSortEnabled/TreeDragSortField, TableHeaders multirow groups [{Label,Fields:[visible consecutive field names]}], HideTableBanner/HideFormBanner (1 hides the corresponding top Banner), MenuBadgeEnabled/MenuBadgeApiEngineKey, ViewSchema, and button/tab JSON. MobileRowEditPosition/MobileRowDeletePosition 配置标准后台手机卡片内置编辑/删除的位置，可选 Outside（外部）或 More（更多，默认）。配置字段由模块引擎应用提供。表单工具栏使用 HideFormFieldSearch（隐藏字段搜索）、HideFormRecordSearch（隐藏记录搜索、切换及总数）、HideFormRecordCount（只隐藏表单数据总数统计），1 隐藏，0 恢复默认。DetailPageV8 用于详情打开前的微服务接管，须更新实际入口（含隐藏子表）模块；InFormV8 属于已打开表单的初始化，不用来替换详情。替换后显式return false，保留ParentV8/菜单/子表上下文及服务端权限。DataLogTitle/DataCommentTitle/DataVersionTitle 自定义表单右侧日志/评论/版本文字，最多100字符，空值恢复默认名称，需先升级模块引擎应用。OsClient ${osClient}. The tool validates JSON and verifies the saved fields by remote readback, including recovery after uncertain transport timeouts. Pass plain JSON arrays for TableHeaders/MoreBtns/FormBtns/PageTabs etc.; never Base64-encode them or bypass this tool with raw FormEngine/SQL writes.`, { module: jsonRecordSchema, confirmExecution: z.string().optional() }, async ({ module, confirmExecution }) => {
+  server.tool('microi_update_module', `微服务权限复用原模块，按原 Id 合并按钮组，回读 DiyTableId、SqlWhere 和操作 Id，角色用 microi_module_button_permissions 预演。Incrementally update an existing menu module, including FieldPermissions v1 (Rules with Users/Roles/Departments/Jobs and Fields.Visible/Editable), TreeDragSortEnabled/TreeDragSortField, TableHeaders multirow groups [{Label,Fields:[visible consecutive field names]}], HideTableBanner/HideFormBanner (1 hides the corresponding top Banner), MenuBadgeEnabled/MenuBadgeApiEngineKey, ViewSchema, and button/tab JSON. MobileRowEditPosition/MobileRowDeletePosition 配置标准后台手机卡片内置编辑/删除的位置，可选 Outside（外部）或 More（更多，默认）。配置字段由模块引擎应用提供。表单工具栏使用 HideFormFieldSearch（隐藏字段搜索）、HideFormRecordSearch（隐藏记录搜索、切换及总数）、HideFormRecordCount（只隐藏表单数据总数统计），1 隐藏，0 恢复默认。DetailPageV8 用于详情打开前的微服务接管，须更新实际入口（含隐藏子表）模块；InFormV8 属于已打开表单的初始化，不用来替换详情。替换后显式return false，保留ParentV8/菜单/子表上下文及服务端权限。DataLogTitle/DataCommentTitle/DataVersionTitle 自定义表单右侧日志/评论/版本文字，最多100字符，空值恢复默认名称，需先升级模块引擎应用。OsClient ${osClient}. The tool validates JSON and verifies the saved fields by remote readback, including recovery after uncertain transport timeouts. Pass plain JSON arrays for TableHeaders/MoreBtns/FormBtns/PageTabs etc.; never Base64-encode them or bypass this tool with raw FormEngine/SQL writes.`, { module: jsonRecordSchema, confirmExecution: z.string().optional() }, async ({ module, confirmExecution }) => {
     const normalized = normalizeAllMenuJson(module);
     if (normalized.errors.length) return textResult(JSON.stringify(normalized, null, 2), true);
     const target = getString(module, 'moduleId', 'ModuleId', 'Id') || getString(module, 'name', 'Name');

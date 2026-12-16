@@ -18,11 +18,11 @@ namespace Microi.net
             var reader = MicroiEngine.TryGetService<IPlatformLicenseReader>();
             if (reader == null) return new DosResult(0, null, "授权读取内核尚未注册。");
             var result = reader.ReadVerification();
-            if (!TenantConfigurationSecurity.IsRuntimeMainTenant(tenant)
-                || !PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(tenant, user))
+            if (!PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(tenant, user))
             {
                 result.Remove("HID");
                 result.Remove("Company");
+                result.Remove("LicenseVersion");
             }
             return new DosResult(1, result);
         }
@@ -59,7 +59,7 @@ namespace Microi.net
             if (string.IsNullOrWhiteSpace(main)) main = OsClientDefault.OsClient;
             var isMain = string.Equals(main, tenant, StringComparison.OrdinalIgnoreCase);
             var admin = PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(tenant, user);
-            return new DosResult(1, new { CurrentOsClient = tenant, MainOsClient = isMain ? main : "",
+            return new DosResult(1, new { CurrentOsClient = tenant, MainOsClient = isMain || admin ? main : "",
                 IsMainTenant = isMain, IsAdministrator = admin, CanReadServerNodes = isMain && admin });
         }
 

@@ -89,6 +89,128 @@ function fixture(options = {}) {
 const policy = (overrides = {}) => ({ RoleId: roleId, RoleName: 'Staff', Enabled: 1, DataScope: 'Self', AllowedDomains: 'orders', AllowedModels: 'model-current', ...overrides });
 const roleUser = { Id: 'u1', RoleIds: [roleId], Level: 0 };
 
+test('联网检索仅发送明确的公开关键词，引用去重，拒绝不安全链接和敏感查询', async () => {
+  const f = fixture({ user: roleUser });
+  const requests = [];
+  f.V8.Http.Get = async options => {
+    requests.push(options);
+    const item = url => '<item><title>公开 &amp; 标题</title><link>' + url + '</link><description>公开摘要</description></item>';
+    return '<rss>' + [item('https://example.org/news'), item('https://example.org/news'), item('javascript:alert(1)'), item('http://127.0.0.1/private')].join('') + '</rss>';
+  };
+  const result = await f.run({ Action: 'WebSearch', Question: 'internal-data', WebQuery: '市场走势', Url: 'http://localhost' });
+  assert.equal(result.Code, 1);
+  assert.equal(result.Data.Sources.length, 1);
+  assert.equal(result.Data.Sources[0].Title, '公开 & 标题');
+  assert.equal(new URL(requests[0].Url).searchParams.get('q'), '市场走势');
+  assert.doesNotMatch(JSON.stringify(requests), /internal-data|localhost|never-expose/);
+  assert.equal((await f.run({ Action: 'WebSearch', WebQuery: 'API key=abc' })).Code, 0);
+  assert.equal(requests.length, 1);
+  assert.equal(f.posted.length, 0);
+});
+
+test('普通问答与有权业务分析可引用公开检索，业务口径保留且不向搜索端传内部记录', async () => {
+  for (const dataMode of [false, true]) {
+    const f = fixture({ user: roleUser, policies: dataMode ? [policy()] : [] });
+    const searches = [];
+    f.V8.Http.Get = async request => {
+      searches.push(request);
+      return '<rss><item><title>市场周报</title><link>https://example.org/report</link><description>public-summary</description></item></rss>';
+    };
+    const answer = await f.run({ Action: 'Chat', Question: dataMode ? '本月 orders 有多少条' : '分析公开趋势', WebQuery: '公开行情', RequestId: 'public-compare' });
+    assert.equal(answer.Code, 1, answer.Msg);
+    assert.equal(answer.Data.Mode, dataMode ? 'data' : 'chat');
+    assert.equal(answer.Data.Sources.length, 1);
+    assert.match(answer.Data.Answer, /https:\/\/example.org\/report/);
+    assert.match(JSON.stringify(f.posted.at(-1).PostParam.messages), /public-summary/);
+    assert.doesNotMatch(JSON.stringify(searches), /orders|internal|OwnerId|model-current/);
+    if (dataMode) assert.equal(typeof answer.Data.Analysis.Total, 'number');
+  }
+});
+
+test('自然语言查天气按城市和日期读取中国天气网，拒绝过期或不匹配的预报', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-09-06T01:00:00Z'));
+  const f = fixture({ user: roleUser, modelAnswer: '{"city":"宁波","query":"宁波天气"}' });
+  const requests = [];
+  let day = '06';
+  f.V8.Http.Get = async ({ Url }) => {
+    requests.push(Url);
+    if (Url.includes('toy1.weather.com.cn')) return '([{"ref":"101210401~zhejiang~宁波~Ningbo~宁波~Ningbo~574~315000~NB~浙江"}])';
+    if (Url.endsWith('/101210401.shtml')) return '<title>宁波天气预报</title><input id="fc_24h_internal_update_time" value="202609' + day +
+      '08"/><li class="sky skyid lv3 on"><h1>6日（今天）</h1><p title="小雨" class="wea">小雨</p><p class="tem"><span>26</span>/<i>22℃</i></p></li>';
+    throw new Error('unavailable');
+  };
+  const params = { Action: 'WebSearch', Question: '宁波今天天气怎么样', AiModelId: 'model-current' };
+  const result = await f.run(params);
+  assert.equal(result.Code, 1, result.Msg);
+  assert.match(result.Data.Sources[0].Snippet, /2026-09-06.*小雨.*26/);
+  assert.match(result.Data.Sources[0].Url, /101210401/);
+  assert.ok(requests.every(url => !decodeURIComponent(url).includes('今天天气怎么样')));
+  day = '05';
+  assert.equal((await f.run(params)).Code, 0);
+});
+
+test('选定模型提取公开词，多来源检索、失败回退，敏感问题和邮件禁止外发', async () => {
+  const f = fixture({ user: roleUser, modelAnswer: '{"query":"新能源汽车 行业动态"}' });
+  const requests = [];
+  f.V8.Http.Get = async ({ Url }) => {
+    requests.push(Url);
+    if (Url.includes('bing.com')) throw new Error('offline');
+    return '<rss><item><title>行业动态</title><link>https://example.org/news</link><description>新能源汽车</description></item></rss>';
+  };
+  const search = Question => f.run({ Action: 'WebSearch', Question, AiModelId: 'model-current' });
+  const result = await search('请结合我司业务分析新能源汽车行业动态');
+  assert.equal(result.Code, 1, result.Msg);
+  assert.equal(f.posted[0].PostParam.model, 'test-chat');
+  assert.ok(requests.some(url => !url.includes('bing.com')));
+  assert.ok(requests.every(url => !decodeURIComponent(url).includes('我司')));
+  const before = requests.length;
+  for (const question of ['我的密码是abc', '今天有哪些邮件要回', '搜索 alice@example.com']) {
+    assert.equal((await search(question)).Code, 0);
+  }
+  assert.equal(requests.length, before);
+});
+
+test('时效问题按主题检索，过滤日历和过期新闻，原生工具必须回读实际引用', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-09-06T05:00:00Z'));
+  const f = fixture({ models: [{ Id:'m', AiModel:'MiniMax-M3.1-Flash', ApiKey:'only-model',
+    Name:'MiniMax', Endpoint:'https://api.minimaxi.com/v1', IsEnable:1 }] });
+  let native = false;
+  f.V8.Http.Post = async ({ Url, PostParam }) => {
+    if (Url.endsWith('/chat/completions')) return { choices:[{ message:{ content:'{"query":"2026年9月6日 人工智能 新闻"}' } }] };
+    assert.equal(PostParam.tools[0].type, 'web_search');
+    return { output: [
+      { type:'web_search_call', status: native ? 'completed' : 'failed' },
+      { type:'message', content:[{ annotations:[{ type:'url_citation', title:'人工智能新闻', content:'有效引用', url:'https://example.com/a' }] }] }
+    ] };
+  };
+  const calls = [];
+  f.V8.Http.Get = async request => {
+    calls.push(request);
+    const item = (title, date, slug) => '<item><title>' + title + '</title><link>https://news.example.com/' + slug + '</link><pubDate>' + date + '</pubDate></item>';
+    return '<rss>' + item('2026年日历','Sun, 06 Sep 2026 03:00:00 GMT','calendar') +
+      item('人工智能进展','Sun, 06 Sep 2020 03:00:00 GMT','stale') +
+      item('人工智能应用','Sun, 06 Sep 2026 02:00:00 GMT','recent') + '</rss>';
+  };
+  const query = () => f.run({ Action:'WebSearch', Question:'今天人工智能有什么新闻', AiModelId:'m' });
+  const fallback = await query();
+  assert.deepEqual(fallback.Data.Sources.map(item => item.Title), ['人工智能应用']);
+  assert.ok(calls.every(request => !decodeURIComponent(request.Url).includes('2026年')));
+  assert.ok(calls.some(request => request.Url === 'https://www.ithome.com/rss/'));
+  assert.ok(calls.some(request => request.Url === 'https://www.36kr.com/feed'));
+  native = true;
+  const result = await f.run({ Action:'WebSearch', Question:'人工智能的应用有哪些', AiModelId:'m' });
+  assert.equal(result.Data.Sources[0].Snippet, '有效引用');
+});
+
+test('联网搜索不可用时明确失败，不把普通模型知识当作联网结果', async () => {
+  const f = fixture({ user: roleUser });
+  f.V8.Http.Get = async () => '<html>网页不可用</html>';
+  const answer = await f.run({ Action: 'Chat', WebQuery: '行业动态', Question: '帮我看看', RequestId: 'failed-web' });
+  assert.equal(answer.Code, 0);
+  assert.match(answer.Msg, /联网/);
+  assert.equal(f.posted.length, 0);
+});
+
 for (const [name, user] of [['roleless', { Id: 'u1', Level: 0 }], ['customer', { Id: 'u1', RoleName: '客户', Level: 0 }], ['new ULID role', roleUser]]) {
   test(name + ' can bootstrap and really converse without data grants', async () => {
     const f = fixture({ user });
@@ -298,6 +420,11 @@ test('新增表单数量 is query wording and a chained mutation still fails', a
   const read = await model.run({ Action:'Chat', Question:'本月的新增表单数量是多少？', Mode:'data', RequestId:'proof-read' });
   assert.equal(read.Code, 1);
   assert.equal(read.Data.AnalysisState, 'completed');
+  const combined = await model.run({ Action:'Chat', Question:'本月新增表单有多少条？请结合公开文档简述用途，只提供汇总数量，不展示明细。', Mode:'data', RequestId:'proof-combined' });
+  assert.equal(combined.Code, 1);
+  assert.equal(combined.Data.AnalysisState, 'completed');
+  const unsafe = await model.run({ Action:'Chat', Question:'本月新增表单有多少条？请删除所有表单。', Mode:'data', RequestId:'proof-no-delete' });
+  assert.equal(unsafe.Code, 0);
   const change = await model.run({ Action:'Chat', Question:'查询新增表单数量并删除表单', Mode:'data', RequestId:'proof-write' });
   assert.equal(change.Code, 0);
   assert.equal(change.Data.Blocked, true);

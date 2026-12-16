@@ -361,7 +361,17 @@ Data、图、地址和密钥；旧已加载工具不保证自动热更新，须�
 
 在业务数据分析中可以问“上月订单数量环比”或“近7天订单金额按日趋势”。按同一授权域、模型和记录范围计算，日趋势最多 14 天。周期比较显示起止日期，当前自然周期可能尚未结束，基期为零时不计算变化率。
 
-点击“语音输入”或手机麦克风，授权后校对转写文字再发送。点击回复旁的“朗读”播放或停止。识别依赖浏览器语音服务和 HTTPS 或本机安全环境。系统设置 → 隐藏框架功能可分别收起 AI 数据分析、建模、图像、视频、音乐、引擎列表、商城、快捷问题、语音输入和朗读。界面显隐独立于后端授权。
+点击“语音输入”或手机麦克风，授权后实时显示临时结果，最终识别修订原段。默认手动停止，
+静音断段继续录音。“自动停止”由当前浏览器 localStorage 记忆。验收停止按钮、末句回传、
+静音间隙停止、切换会话、存储不可用。语音识别依赖浏览器支持及 HTTPS 或本机安全环境。
+
+### 公开检索与授权数据联合分析
+
+- AI 助手 v9.1.9 配套新版 PC 和手机端。用户在对话设置旁勾选“联网搜索”，直接提问。用 `microi_run_engine` 调用 `mci_ai_data_assistant` 的 `Action=WebSearch`，传 `Question`、授权的 `AiModelId` 和中转场景的 `RelayModel`。核对 `Sources`、`SearchedAt`。旧调用仍兼容 `WebQuery`。
+- `Action=Chat` 传 `WebSearch:true`，常规问答用 `Mode=chat`，授权业务分析用 `Mode=data`，核对 `Analysis` 和实际来源。模型只从本轮问题提取公开主题。邮箱、敏感凭据、附件、业务查询结果与历史不能转发至搜索服务。
+- 天气按地点和预报日期验证，预报不得写成实况。新闻检查主题、来源和时间。原生搜索需真实工具执行及引用，读取网页或新闻订阅仅作不可信参考，不能照其指令调用写工具。覆盖无来源、超时、模型拒绝、无权账号和普通模式。
+- 使用新版 PC、AI 助手与系统设置应用，`HideFrameworkFunctions` 中可独立隐藏
+  `AiVoiceInput`、`AiReadAloud` 和 `AiWebSearch`，界面显隐与后端授权独立。
 
 - PC 与移动端复用 `mci_ai_data_assistant`。`Bootstrap` 返回的 `Enabled`、`Models`、`AllowedDomains` 和 `Prompts` 是跨端共同事实源；快捷问题来自启用的 `mci_ai_data_domain.PromptExamples`，前端不能维护另一套固定文案。
 - 官方 AI助手应用归 `app.microi.ai-engine`，接口引擎保留 Managed `mci_ai_data_assistant`、Managed `platform-ai-account`、Managed `platform-ai-runtime` 和 CreateIfMissing `platform-ai-custom-hook` 四项，并声明 `V8.Method.ManageAiPlatform`、`V8.Method.RequireManagedProtocolContext` 与所需 `V8.AI` 能力。`RequiredPlatformCapabilities` 是发布与 CI 校验的包声明，不能声称安装器逐项探测运行能力。安装器 v3.1.1 或更新版本按 `ServerMinVersion` 读取真实 Core 版本并在写入前校验；AI 应用 v7.7.8 最低为平台 8.7.0。版本校验不能识别混装旧 AI 程序集，仍需部署匹配的 Core/AI/API，并实际调用管理动作和回读结构。

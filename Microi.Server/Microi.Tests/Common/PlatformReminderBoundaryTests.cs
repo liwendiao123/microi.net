@@ -7,6 +7,18 @@ namespace Microi.Tests.Common;
 public class PlatformReminderBoundaryTests
 {
     [Theory]
+    [InlineData(null, "api.microi.net", "iTdos")]
+    [InlineData("CSWork", "api.microi.net", "iTdos")]
+    [InlineData("cswork ", "api.microi.net", "iTdos")]
+    [InlineData("cswork", "api.chongstech.com", "congshi")]
+    public void FeedUsesTheExactDeploymentAndFixedTenant(string? brand, string host, string tenant)
+    {
+        var runtime = Type.GetType("Microi.net.PlatformReminderRuntime, Microi.net")!;
+        var resolve = runtime.GetMethod("ResolveFeedUrl", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.Equal($"https://{host}/apiengine/platform-reminder-official-feed?OsClient={tenant}", resolve.Invoke(null, new object?[] { brand }));
+    }
+
+    [Theory]
     [InlineData("SuperAdmins", true, 2, true)]
     [InlineData("SuperAdmins", false, 2, false)]
     [InlineData("AllAccounts", false, 1, true)]

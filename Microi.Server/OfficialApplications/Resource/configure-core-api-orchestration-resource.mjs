@@ -8,7 +8,7 @@ const file = path.join(root, 'app.microi.saas-engine.json');
 const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
 const definitions = [
   {key:'platform-sys-config', version:'v1.1.0'},
-  {key:'platform-license-management-state', version:'v1.0.0', id:'b8b70c51-059c-47b0-a960-314309d09b1c',
+  {key:'platform-license-management-state', version:'v1.0.1', id:'b8b70c51-059c-47b0-a960-314309d09b1c',
     name:'平台授权只读状态', route:'/api/License/GetManagementState'},
   {key:'platform-license-server-nodes', version:'v1.0.0', id:'a9384917-39a9-40ab-aea7-43c85516dce0',
     name:'平台授权服务器节点', route:'/api/License/GetServerNodes'}

@@ -1575,6 +1575,19 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
         || print_fail "移动助手的模板与语言包验收未通过，请修复后续发。"
     run_release_command node --test Microi.Client/tests/webos-layout.spec.mjs Microi.Client/tests/table-child-create-mode.spec.mjs \
         || print_fail "桌面壳和子表弹窗的交互契约未通过，请修复后续发。"
+    run_release_command node --test --test-concurrency=2 \
+        Microi.Client/tests/assistant-input-task-removal.spec.mjs \
+        Microi.Client/tests/mci-loading-skeleton.spec.mjs \
+        Microi.Client/tests/page-tab-cross-module.spec.mjs \
+        Microi.Client/tests/table-horizontal-scrollbar.spec.mjs \
+        Microi.Client/tests/table-column-values.spec.mjs \
+        Microi.Client/tests/license-file-upload.spec.mjs \
+        Microi.Client/tests/official-reminder-brand.spec.mjs \
+        Microi.Server/OfficialApplications/Resource/framework-status-live-package.test.mjs \
+        Microi.Server/OfficialApplications/Resource/official-api-engine-notice.test.mjs \
+        Microi.Server/OfficialApplications/Resource/official-current-vs-historical-release.test.mjs \
+        Microi.Server/OfficialApplications/Resource/resource-sync.test.mjs \
+        || print_fail "授权、表头、任务中心、历史应用包或接口投影预检失败，请按失败用例修复后续发。"
     # 版本日志在本阶段已写入。前移官网大纲门禁，避免包和镜像已上传后才发现日志版式错误。
     run_release_command node --test microi.doc/tests/update-log-scope-banner.test.mjs \
         || print_fail "官网版本日志预检失败，请修复大纲和时间格式后续发。"

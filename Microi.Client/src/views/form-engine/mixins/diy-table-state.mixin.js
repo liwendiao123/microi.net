@@ -1,5 +1,5 @@
 import _u from "underscore";
-import { hasTableChildParentContext } from "../../../utils/table-child-relations.js";
+import { canDeleteInTableContext, hasTableChildParentContext } from "../../../utils/table-child-relations.js";
 import { matchesSearchFieldArea } from "../utils/search-field-area.mjs";
 
 export default {
@@ -281,9 +281,9 @@ export default {
         },
         _LimitDel() {
             var self = this;
-            if (self.IsTrashMode) return false;
+            if (self.IsTrashMode || !canDeleteInTableContext(self)) return false;
             if (self.GetCurrentUser._IsAdmin) return true;
-            if (self._RoleLimitModel.length > 0) {//self.TableChildFormMode != "View" &&
+            if (self._RoleLimitModel.length > 0) {
                 return self._RoleLimitModel.some((el) => el.Permission.indexOf("Del") > -1);
             }
             return false;

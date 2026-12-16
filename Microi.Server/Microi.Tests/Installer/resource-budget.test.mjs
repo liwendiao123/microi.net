@@ -41,6 +41,49 @@ test('all managed service caps fit the parent and reserve host memory at every s
   }
 });
 
+test('OCR takes three quarters of detected CPUs and only the remaining memory up to 8 GiB', () => {
+  for (const [cores, quota, threads] of [[1, 0.75, 1], [2, 1.5, 1], [4, 3, 3], [8, 6, 6], [32, 24, 8]]) {
+    const p = plan(131072, {MICROI_HOST_LOGICAL_CPUS_OVERRIDE: String(cores)});
+    assert.equal(p.run.status, 0, p.run.stderr);
+    assert.equal(p.number('MICROI_OCR_CPUS'), quota);
+    assert.equal(p.number('MICROI_OCR_THREADS'), threads);
+    assert.equal(p.number('MICROI_OCR_MEMORY_LIMIT_MB'), 8192);
+    assert.equal(p.number('MICROI_MODEL_MEMORY_TOTAL_MB'), 9216);
+  }
+  const shared = plan(32768);
+  const capacity = shared.number('MICROI_DOCKER_MEMORY_BUDGET_MB') - shared.number('MICROI_CORE_MEMORY_TOTAL_MB') - 1024;
+  assert.equal(shared.number('MICROI_OCR_MEMORY_LIMIT_MB'), Math.floor(capacity / 128) * 128);
+});
+
+test('standalone OCR Compose uses the target engine capacity and rejects invalid budgets', () => {
+  const folder = resolve(root, 'Microi.Server/Microi.OCR/deploy/paddlex');
+  const source = readFileSync(resolve(folder, 'ocr-compose.sh'), 'utf8').replaceAll('\r\n', '\n');
+  const probe = (cores, gib, overrides = {}) => spawnSync(bash, ['-s'], {
+    cwd: folder, encoding: 'utf8', windowsHide: true, timeout: bashTimeoutMs,
+    env: {...process.env, OCR_CPU_PERCENT:'', MICROI_OCR_CPUS:'', MICROI_OCR_MEMORY:'', MICROI_OCR_THREADS:'', ...overrides},
+    // Bash 函数模拟 docker info。exec 在最后一步替换为函数调用，以回读传入 Compose 的预算。
+    input: [
+      'docker() {',
+      '  if [ "$1" = info ]; then echo "' + cores + ' ' + gib * 1073741824 + '"; return; fi',
+      '  echo "$MICROI_OCR_CPUS $MICROI_OCR_THREADS $MICROI_OCR_MEMORY $MICROI_OCR_DET_EDGE"',
+      '}',
+      source.replace('exec docker compose', 'docker compose')
+    ].join('\n')
+  });
+  for (const [cores, gib, expected] of [[1, 4, '0.75 1 2048m 1440'], [4, 8, '3.00 3 4096m 1792'],
+    [8, 16, '6.00 6 8192m 2432'], [32, 128, '24.00 8 8192m 2432']]) {
+    const result = probe(cores, gib);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), expected);
+  }
+  assert.equal(probe(8, 32, {OCR_CPU_PERCENT:'60', MICROI_OCR_MEMORY:'4g'}).stdout.trim(), '4.80 4 4096m 1792');
+  assert.equal(probe(4, 16, {MICROI_OCR_CPUS:'24', MICROI_OCR_MEMORY:'32g'}).stdout.trim(), '3.00 3 8192m 2432');
+  for (const result of [probe(4, 2), probe(8, 8, {OCR_CPU_PERCENT:'100'}), probe(0, 8)]) {
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, '');
+  }
+});
+
 test('insufficient hosts fail before creating resources; optional models cannot overbook core budgets', () => {
   assert.notEqual(plan(2048).run.status, 0);
   assert.equal(plan(4096).values.OPTIONAL_MODELS_BUDGET_ALLOWED, '0');

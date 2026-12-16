@@ -173,21 +173,21 @@
         background: color-mix(in srgb, var(--mci-form-table-accent) 10%, transparent);
         font-size: .85em;
     }
+    @media (min-width: 769px) {
+        // 只补标题到首个可见区块的间距。Banner、工具栏和搜索区的显隐与间距交给 DiyTable。
+        :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item--label-top:not(.hide-label) > .el-form-item__label + .el-form-item__content > .table-child) {
+            margin-block-start: var(--mci-list-section-gap);
+        }
+    }
     :deep(.diy-form-table-fields > .field_TableChild > .container-form-item > .el-form-item > .el-form-item__content > .table-child) {
         margin-block-end: 0;
 
         @media (min-width: 769px) {
-            // 子表已有标题栏，直接收紧它所属的工具栏和分页，保留外部列表的留白。
             > .table-list-shell > .box-card-table-row-list > .el-card__body {
                 padding-block: 0;
 
-                > .keyword-search {
-                    min-height: 0;
-                    margin-block: 0 !important;
-                }
-
                 > .el-pagination {
-                    margin-block: var(--mci-space-1, 4px) 0 !important;
+                    margin-block: var(--mci-list-section-gap) 0 !important;
                 }
             }
         }
@@ -234,7 +234,9 @@
 
     :deep(.diy-form-table-group) {
         border-radius: min(5px, var(--mci-shape-panel, 5px));
-        overflow: clip;
+
+        // 短富文本的菜单与编辑弹层可超出分组底边。
+        &:not(:has(.richtext-editor-wrap)) { overflow: clip; }
 
         // 卡片布局用首尾留白和伪元素接合成员。表格已有整组外框，直接让字段接到标题和底边。
         > .el-col:is(.collapse-group-header, .collapse-group-item) {

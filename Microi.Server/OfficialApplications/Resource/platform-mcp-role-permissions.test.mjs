@@ -5,6 +5,58 @@ import {createHash} from 'node:crypto';
 import test from 'node:test';
 const body=fs.readFileSync(new URL('./platform-mcp-role-permissions.body.js',import.meta.url),'utf8');
 const hash=s=>createHash('sha256').update(s).digest('hex');
+test('菜单按钮增量预演、明确读取、并发冲突和撤销不覆盖原有权限', () => {
+  const source = fs.readFileSync(new URL('./platform-sys-role.js',import.meta.url),'utf8');
+  const execute = new Function('V8', source);
+  const grants = [];
+  let race = false, admin = true;
+  const v8 = {
+    Method: { ManageSystemDirectory: () => ({ Code: admin ? 1 : 0 }) },
+    EncryptHelper: { Sha256Hex: hash },
+    ApiEngine: { Run: () => ({ Code: 1, Data: { SysMenuId: 'menu', Buttons: [{ Id: 'order.close', Name: '结项' }] } }) },
+    FormEngine: {
+      GetFormData: () => ({ Code: 1, Data: { Id: 'staff', Level: 10 } }),
+      GetTableData: () => ({ Code: 1, Data: structuredClone(grants) }),
+      AddFormData(table, row) {
+        assert.equal(row.Type, 'Menu');
+        grants.push(row);
+        return { Code: 1 };
+      },
+      UptFormDataByWhere(table, changes) {
+        assert.ok(changes._Where.some(([key,,value]) => key === 'Permission' && value === grants[0].Permission));
+        if (race) return { Code: 1, DataCount: 0 };
+        grants[0].Permission = changes.Permission;
+        return { Code: 1, DataCount: 1 };
+      }
+    }
+  };
+  function run(options) {
+    v8.Param = { Action: 'ModuleButtonPermissions', SysMenuId: 'menu', RoleId: 'staff', ...options };
+    return execute(v8);
+  }
+  const ask = { Grant: ['order.close'] };
+  assert.equal(run(ask).Data.NeedsRead, true);
+  assert.equal(run({ Grant: ['Edit'] }).Code, 0);
+  assert.equal(run({ ...ask, Apply: true }).Code, 0);
+  assert.equal(grants.length, 0);
+  const plan = run({ ...ask, GrantRead: true }).Data;
+  const save = { ...ask, GrantRead: true, Apply: true, ExpectedPlan: plan.Plan };
+  assert.equal(run(save).Code, 1);
+  assert.equal(run(save).Data.Changed, false);
+  assert.deepEqual(JSON.parse(grants[0].Permission), ['Read', 'order.close']);
+  const revoke = { Revoke: ['order.close'] };
+  const before = run(revoke).Data.Plan;
+  grants[0].Permission = '["Read","Edit","order.close","结项"]';
+  assert.equal(run({ ...revoke, Apply: true, ExpectedPlan: before }).Code, 0);
+  const remove = { ...revoke, Apply: true, ExpectedPlan: run(revoke).Data.Plan };
+  race = true;
+  assert.equal(run(remove).Code, 0);
+  race = false;
+  assert.equal(run(remove).Code, 1);
+  assert.deepEqual(JSON.parse(grants[0].Permission), ['Read', 'Edit']);
+  admin = false;
+  assert.equal(run(ask).Code, 0);
+});
 const policy=(scope='Role',write=false,del=false)=>({Enabled:true,Scope:scope,CanWrite:write,CanDelete:del});
 function fixture({authorized=true,rows=[],race=false}={}){
  const limits=structuredClone(rows),writes=[],roles=[{Id:'one',Name:'编辑',Level:100},{Id:'two',Name:'读者',Level:100}];

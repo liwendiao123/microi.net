@@ -8,6 +8,22 @@ namespace Microi.Tests.Common;
 public sealed class BackgroundTaskPayloadStorageTests
 {
     [Fact]
+    public void LargePayloadSchemaProbesAreRestrictedToTheCurrentTable()
+    {
+        var source = File.ReadAllText(Path.Combine(TestProjectPaths.ServerRoot(),
+            "Microi.Core", "Runtime", "BackgroundTaskPayload.cs"));
+        // MySQL 5.7 上跨元数据视图联查会扫描其它表，超过后台任务入队的命令预算。
+        Assert.DoesNotMatch(@"(?i)JOIN\s+information_schema\.", source);
+        foreach (var view in new[] { "tables", "columns" })
+            Assert.Matches($@"(?i)FROM\s+information_schema\.{view}\s+WHERE\s+table_schema\s*=\s*DATABASE\(\)\s+AND\s+table_name\s*=\s*'mci_background_task_payload'", source);
+        Assert.Contains("InnoDB", source);
+        Assert.Contains("column_key='PRI'", source);
+        Assert.Contains("character_maximum_length=64", source);
+        Assert.Contains("data_type='longtext'", source);
+        Assert.Contains("character_set_name='utf8mb4'", source);
+    }
+
+    [Fact]
     public void LargeReferenceImageStaysOutOfTheFrequentlyUpdatedRow()
     {
         var media = new string('x', 6 * 1024 * 1024);

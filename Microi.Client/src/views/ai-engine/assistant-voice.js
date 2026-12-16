@@ -1,13 +1,24 @@
-// 每个助手实例只维护自己的识别会话。停止或切换页面后忽略迟到的转写事件。
+const autoStopKey = "microi.ai.voice.autoStop";
+
+export function readAutoStop(browser) {
+    try { return browser.localStorage.getItem(autoStopKey) === "1"; }
+    catch { return false; }
+}
+
+export function saveAutoStop(browser, value) {
+    try { browser.localStorage.setItem(autoStopKey, value ? "1" : "0"); }
+    catch { /* 禁用本地存储时仍允许在当前页面切换。 */ }
+}
+
 export function createAssistantVoice(browser, onChange, onError) {
     const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
     const speech = browser.speechSynthesis;
-    let recognition;
+    let session = null;
     let utterance;
     let playing = "";
 
     function notify() {
-        onChange({ listening: Boolean(recognition), playing });
+        onChange({ listening: Boolean(session?.listening), playing });
     }
     function stopReading() {
         if (!utterance) return;
@@ -17,50 +28,82 @@ export function createAssistantVoice(browser, onChange, onError) {
         notify();
     }
     function cancelInput() {
-        if (!recognition) return;
-        const active = recognition;
-        recognition = null;
-        active.abort();
+        if (!session) return;
+        const previous = session;
+        session = null;
+        clearTimeout(previous.timer);
+        try { previous.active?.abort(); } catch { /* 浏览器可能已主动关闭。 */ }
         notify();
     }
-    function toggleInput(append, language) {
-        if (recognition) {
-            recognition.stop();
-            return;
+    function finishInput() {
+        const current = session;
+        if (!current?.listening) return;
+        // 先响应按钮。浏览器 stop 后仍可能送达尾句的最终版本，短暂等待它修正临时文本。
+        current.listening = false;
+        clearTimeout(current.timer);
+        notify();
+        if (!current.active) { session = null; return; }
+        current.timer = setTimeout(() => { if (session === current) cancelInput(); }, 1500);
+        try { current.active.stop(); } catch { cancelInput(); }
+    }
+    function beginSegment(current) {
+        if (session !== current || !current.listening) return;
+        const active = new Recognition();
+        current.active = active;
+        active.lang = current.language;
+        active.interimResults = true;
+        active.continuous = !current.autoStop;
+        let segment = "";
+        const isCurrent = () => session === current && current.active === active;
+        active.onresult = event => {
+            if (!isCurrent()) return;
+            // results 包含本次识别的全部已确定句和可替换尾句，不能逐次追加临时结果。
+            const results = Array.from(event.results);
+            if (!current.listening && !results.some(result => result.isFinal)) return;
+            segment = results.map(result => result[0]?.transcript || "").join("");
+            current.update(current.completed + segment);
+            if (current.autoStop && results.length && results.every(result => result.isFinal)) finishInput();
+        };
+        active.onend = () => {
+            if (!isCurrent()) return;
+            clearTimeout(current.timer);
+            current.active = null;
+            if (!current.listening || current.autoStop) {
+                session = null;
+                notify();
+                return;
+            }
+            // 浏览器会在静音或单段时长达到阈值时结束，手动模式下继续原输入。
+            current.completed += segment;
+            current.timer = setTimeout(() => beginSegment(current), segment ? 120 : 800);
+        };
+        active.onerror = event => {
+            if (!isCurrent()) return;
+            if (!current.listening || event.error === "no-speech") { active.onend(); return; }
+            cancelInput();
+            onError(["not-allowed", "service-not-allowed"].includes(event.error)
+                ? "请允许浏览器使用麦克风。" : "语音识别失败，请检查麦克风和语音服务后再试。");
+        };
+        try { active.start(); }
+        catch {
+            cancelInput();
+            onError("无法启动语音识别，请检查浏览器权限。");
         }
+    }
+    function toggleInput(update, language = "zh-CN", autoStop = false) {
+        if (session?.listening) { finishInput(); return; }
         if (!Recognition || browser.isSecureContext === false) {
             onError("请使用支持语音识别的浏览器，通过 HTTPS 或本机地址打开助手。");
             return;
         }
+        cancelInput();
         stopReading();
-        const active = new Recognition();
-        recognition = active;
-        active.lang = language || "zh-CN";
-        active.interimResults = false;
-        active.continuous = false;
-        active.onresult = event => {
-            if (recognition !== active) return;
-            for (let i = event.resultIndex; i < event.results.length; i++) {
-                if (event.results[i].isFinal) append(event.results[i][0].transcript);
-            }
-        };
-        active.onend = () => {
-            if (recognition !== active) return;
-            recognition = null;
-            notify();
-        };
-        active.onerror = event => {
-            if (recognition !== active) return;
-            active.onend();
-            onError(event.error === "not-allowed" ? "请允许浏览器使用麦克风。" : "语音识别失败，请检查麦克风和语音服务后再试。");
-        };
-        try {
-            active.start();
-            notify();
-        } catch {
-            active.onend();
-            onError("无法启动语音识别，请检查浏览器权限。");
-        }
+        session = { update, language, autoStop, completed: "", listening: true };
+        beginSegment(session);
+        notify();
+    }
+    function setAutoStop(enabled) {
+        if (session?.listening) session.autoStop = enabled;
     }
     function read(id, content, language) {
         const previous = playing;
@@ -94,5 +137,5 @@ export function createAssistantVoice(browser, onChange, onError) {
         next();
         notify();
     }
-    return { toggleInput, read, stop() { cancelInput(); stopReading(); } };
+    return { toggleInput, setAutoStop, read, stop() { cancelInput(); stopReading(); } };
 }

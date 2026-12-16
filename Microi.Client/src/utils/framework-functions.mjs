@@ -1,7 +1,7 @@
 export const FRAMEWORK_FUNCTIONS = Object.freeze([
     'Chat', 'BackgroundTasks', 'Search', 'Language', 'Theme', 'AI', 'Bluetooth', 'SystemStyle', 'FullScreen',
     'FrameworkStatusTop', 'FrameworkStatusSidebar', 'AiData', 'AiImage', 'AiVideo', 'AiMusic', 'AiBuilder',
-    'AiModels', 'AiStore', 'AiShortcuts', 'AiVoiceInput', 'AiReadAloud'
+    'AiModels', 'AiStore', 'AiShortcuts', 'AiVoiceInput', 'AiReadAloud', 'AiWebSearch'
 ]);
 
 export function assistantFeatureVisible(config, key) {

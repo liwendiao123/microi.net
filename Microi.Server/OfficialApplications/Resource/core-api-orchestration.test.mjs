@@ -62,8 +62,12 @@ test('授权页普通账号可看公开状态，不能读取授权主体或主�
   assert.equal(state.Code,1);assert.equal(state.Data.CanManageLicense,false);assert.equal(state.Data.IsLicensed,true);assert.doesNotMatch(JSON.stringify(state),/private/);
   const nodes=new Function('V8',source('platform-license-server-nodes'))(V8);assert.equal(nodes.Code,1);assert.deepEqual(nodes.Data,[]);
   scope.Data.IsAdministrator=true;scope.Data.IsMainTenant=false;
+  scope.Data.MainOsClient='main';
+  V8.Method.ReadLicenseVerification=()=>({Code:1,Data:{HID:'device',Company:'company',LicenseVersion:2,Phone:'private',Account:'private',Name:'private'}});
   const childState=new Function('V8',source('platform-license-management-state'))(V8);
   assert.equal(childState.Code,1);assert.equal(childState.Data.CanManageLicense,false);assert.doesNotMatch(JSON.stringify(childState),/private/);
+  assert.deepEqual([childState.Data.HID,childState.Data.Company,childState.Data.LicenseVersion,childState.Data.MainOsClient],['device','company',2,'main']);
+  assert.equal(childState.Data.CanReadServerNodes,false);
   V8.CurrentUser=null;assert.equal(new Function('V8',source('platform-license-management-state'))(V8).Code,1001);
 });
 

@@ -84,6 +84,67 @@ test("standard list puts category tabs next to the table and collapses absent he
     }
 });
 
+test("embedded list keeps one density gap below its title and between visible sections", async ({ page }) => {
+    const formStyles = compileStyle({
+        source: compileString(clientSource("src/views/form-engine/styles/diy-form-table.scss")).css,
+        id: "data-v-form-fixture",
+        scoped: true
+    });
+    expect(formStyles.errors).toEqual([]);
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await page.setContent(`<style>${headerFixtureStyles()}${formStyles.code}
+        .module-presentation-header { animation: none !important; }</style>
+        <div class="itdos-diy-form diy-form--table-style" data-v-form-fixture>
+          <div class="diy-form-table-fields"><div class="el-col field_TableChild">
+            <div class="container-form-item"><div class="el-form-item el-form-item--label-top is-field-container">
+              <label class="el-form-item__label">明细</label>
+              <div class="el-form-item__content">
+                <div class="diy-table table-child" style="width:100%">
+                  <section class="module-presentation-header module-presentation-header--desktop">标题</section>
+                  <div class="table-list-shell"><div class="box-card-table-row-list el-card"><div class="el-card__body">
+                    <div class="keyword-search table-list-toolbar"><div class="search-action-group"><button>新增</button></div></div>
+                    <div class="search-outside"><input aria-label="名称"></div>
+                    <div class="diy-table-batch-drag-host" style="height:120px">数据</div>
+                  </div></div></div>
+                </div>
+              </div>
+            </div></div>
+          </div></div>
+        </div>`);
+    const gaps = await page.locator(".diy-table").evaluate((root, scope) => {
+        [root, ...root.querySelectorAll(":not(.el-card__body)")].forEach(node => node.setAttribute(scope, ""));
+        const label = document.querySelector(".el-form-item__label");
+        const banner = root.querySelector("section");
+        const toolbar = root.querySelector(".table-list-toolbar");
+        const button = toolbar.querySelector("button");
+        const search = root.querySelector(".search-outside");
+        const table = root.querySelector(".diy-table-batch-drag-host");
+        const result = [];
+        // 同一张子表动态切换配置，工具栏所有操作消失时应由组件自己的空栏规则折叠。
+        for (const gap of [3.6, 4, 4.4]) {
+            root.style.setProperty("--mci-space-1", gap + "px");
+            for (const showBanner of [false, true]) {
+                banner.style.display = showBanner ? "" : "none";
+                for (const showButton of [false, true]) {
+                    toolbar.firstElementChild.replaceChildren(...(showButton ? [button] : []));
+                    for (const showSearch of [false, true]) {
+                        search.style.display = showSearch ? "" : "none";
+                        const blocks = [label, banner, toolbar, search, table].filter(el => el.getClientRects().length);
+                        const distances = blocks.slice(1).map((el, i) =>
+                            el.getBoundingClientRect().top - blocks[i].getBoundingClientRect().bottom);
+                        result.push({ gap, showBanner, showButton, showSearch, distances });
+                    }
+                }
+            }
+        }
+        return result;
+    }, scopeId);
+    for (const sample of gaps) {
+        expect(sample.distances).toHaveLength(1 + [sample.showBanner, sample.showButton, sample.showSearch].filter(Boolean).length);
+        expect(sample.distances.every(value => Math.abs(value - sample.gap) < 0.1), JSON.stringify(sample)).toBe(true);
+    }
+});
+
 const OS_CLIENT = process.env.PW_OS_CLIENT || process.env.MICROI_TEST_OSCLIENT || "";
 const API_BASE = process.env.PW_API_BASE || process.env.MICROI_TEST_API_BASE || "https://localhost:61501";
 const FRONTEND = process.env.PW_BASE_URL || process.env.MICROI_TEST_FRONTEND_BASE || "http://localhost:61500";

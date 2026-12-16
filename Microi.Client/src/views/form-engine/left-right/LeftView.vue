@@ -106,8 +106,8 @@
                 {{ LeftTreeData.ShubiaoT || "分类" }}
             </div>
             <div class="left-tree-actions">
-            <el-button type="primary" @click="OpenPageConfig()" v-if="GetCurrentUser.Level >= 9999">页面配置 </el-button>
-            <el-button type="primary" @click="OpenAnyForm({}, 'Add')" v-if="LeftTreeData.ShudingJXZ === 1">添加分类 </el-button>
+            <el-button type="primary" @click="OpenPageConfig()" v-if="!filterOnly && GetCurrentUser.Level >= 9999">页面配置 </el-button>
+            <el-button type="primary" @click="OpenAnyForm({}, 'Add')" v-if="!filterOnly && LeftTreeData.ShudingJXZ === 1">添加分类 </el-button>
             <el-button @click="refreshTree" v-if="LeftTreeData.ShushuaX === 1">刷新 </el-button>
             <el-button v-if="ShowCollapseButton" class="left-tree-collapse-button" :title="$t('Msg.FrameworkAppearance.collapsePanel', { label: LeftTreeData.ShubiaoT || '分类' })" :aria-label="$t('Msg.FrameworkAppearance.collapsePanel', { label: LeftTreeData.ShubiaoT || '分类' })" @click="$emit('collapse')">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
@@ -176,7 +176,7 @@
                         <template #default="{ node, data }">
                             <span class="custom-tree-node">
                                 <span>{{ node.label }}</span>
-                                <span class="tree-actions" v-if="!data.__LeftTreeLoadMore">
+                                <span class="tree-actions" v-if="!filterOnly && !data.__LeftTreeLoadMore">
                                     <el-button
                                         type="text"
                                         :icon="Plus"
@@ -241,6 +241,7 @@ export default {
         return { diyStore, GetCurrentUser };
     },
     props: {
+        filterOnly: Boolean,
         ShowCollapseButton: { type: Boolean, default: false },
         LeftTreeData: {
             type: Object,

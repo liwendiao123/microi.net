@@ -22,16 +22,16 @@ import { useDiyStore } from '@/pinia';
 import { DiyCommon } from '@/utils/microi.net.import';
 import { isFormMaskBlurDisabled } from '@/utils/form-mask-blur';
 import { REALTIME_CONNECTED_EVENT, REALTIME_STATE_EVENT } from '@/utils/realtime-connection';
-import { createReminderInbox, safeReminderLink } from '@/utils/platform-reminder-inbox';
+import { createReminderInbox, safeReminderLink, projectOfficialReminder } from '@/utils/platform-reminder-inbox';
 
 const store = useDiyStore(), router = useRouter(), instance = getCurrentInstance(), queue = ref([]);
 // 一个浏览器文档只分配一次身份；切换路由和实时重连不会重复触发“每次进入”。
 const entryId = window.__MICROI_REMINDER_ENTRY_ID__ ||= (crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 let controller, socket;
 const viewed = new Set();
-const current = computed(() => queue.value[0]);
+const current = computed(() => projectOfficialReminder(queue.value[0], globalThis.PowerBy));
 const reminderIcon = computed(() => ({ bell: Bell, clock: Clock, warning: Warning, maintenance: Tools, info: InfoFilled, gift: Present }[current.value?.Icon] || Bell));
-const sourceLabel = computed(() => ({ Local: '系统提醒', Parent: '平台提醒', Official: '吾码官方提醒' }[current.value?.Source] || '系统提醒'));
+const sourceLabel = computed(() => ({ Local: '系统提醒', Parent: '平台提醒', Official: globalThis.PowerBy === 'cswork' ? 'CSWork 官方提醒' : '吾码官方提醒' }[current.value?.Source] || '系统提醒'));
 const link = computed(() => safeReminderLink(current.value?.LinkUrl, window.location.origin));
 function openLink() {
     if (!link.value) return;

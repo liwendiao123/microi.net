@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v9.5.11",
-  "serverMinVersion": "9.5.6",
-  "clientMinVersion": "9.5.6",
-  "title": "同步 AI 助手功能显示选项",
+  "version": "v9.5.15",
+  "serverMinVersion": "9.6.3",
+  "clientMinVersion": "9.6.3",
+  "title": "按操作标识维护角色菜单权限",
   "changeType": "Feature",
-  "content": "新租户和存量租户可在隐藏框架功能中分别控制 AI 助手入口，保留原有选择。",
-  "releaseTime": "2026-12-14 20:43:28"
+  "content": "管理员可通过 MCP 查看、预演、增减单个菜单的按钮权限，保存前复核登记按钮和角色权限版本，保存后回读。",
+  "releaseTime": "2026-12-16 16:05:08"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
@@ -84,13 +84,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.sys-config.json": Object.freeze({
-  "version": "v8.6.24",
+  "version": "v8.6.25",
   "serverMinVersion": "9.1.12",
   "clientMinVersion": "9.1.12",
-  "title": "支持按功能精简 AI 助手",
+  "title": "可隐藏 AI 助手联网搜索",
   "changeType": "Feature",
-  "content": "隐藏框架功能增加 AI 数据分析、建模、图像、视频、音乐、引擎列表、应用商城、快捷问题、语音输入和朗读选项。",
-  "releaseTime": "2026-12-14 20:43:27"
+  "content": "在隐藏框架功能中增加 AI 助手联网搜索选项，保留既有设置。",
+  "releaseTime": "2026-12-16 13:08:01"
 }),
   "app.microi.message-notification.json": Object.freeze({
   "version": "v8.8.20",
@@ -102,12 +102,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.4",
+  "version": "v9.1.9",
   "serverMinVersion": "9.2.2",
-  "title": "邮箱待回复筛选和业务数据分析",
+  "title": "补充中文新闻来源",
   "changeType": "Feature",
-  "content": "通过本人获授权的邮箱和已发送记录汇总待回复线索。业务分析支持周期比较、变化率和最多十四天的按日趋势，逐期应用相同的数据权限。",
-  "releaseTime": "2026-12-14 20:43:27"
+  "content": "联网检索按问题选择中文新闻和科技媒体，校验报道日期，合并相关来源并去重。",
+  "releaseTime": "2026-12-16 15:46:30"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.23",

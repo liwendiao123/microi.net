@@ -222,6 +222,30 @@ test("company-scoped save preserves the built-in administrator role in both pack
   }
 });
 
+test("角色复用账号的树形分层和搜索，保留按角色数据范围筛选，两个安装入口一致", async () => {
+  const standalone = JSON.parse(await readFile(new URL("./StandaloneApplications/app.microi.sys-role.json", import.meta.url), "utf8"));
+  const trees = packageModel.DataSets.find(row => row.TableName === "diy_LeftJoinRightView").Rows;
+  const account = trees.find(row => row.Id === "01M6Q977R5PJZCCZPN8499P8MN");
+  const role = trees.find(row => row.Id === "01M0CZAY7TSGSTC2RK6CVQTM17");
+  assert.deepEqual(standalone.DataSets.find(row => row.TableName === "diy_LeftJoinRightView").Rows, [role]);
+  for (const key of ["ShubiaoT","ZuoyouXSZB","ChushiHDM"]) assert.equal(role[key], account[key]);
+  const init = Object.values(role).find(value => String(value).startsWith("async function accountDepartmentTree"));
+  const V8 = {
+    Form: { inputText: "技术" },
+    ApiEngine: { Run: async () => ({ Code: 1, Data: {} }) },
+    FormEngine: { GetTableData: async () => ({ Code: 1, DataCount: 3, Data: [
+      { Id: "company", ParentId: null, Name: "企业" }, { Id: "dept", ParentId: "company", Name: "技术部" }, { Id: "other", ParentId: "", Name: "其他" }
+    ] }) }
+  };
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  await new AsyncFunction("V8", init)(V8);
+  assert.equal(V8.Result.Data.length, 1);
+  assert.equal(V8.Result.Data[0]._Child[0].Id, "dept");
+  V8.TreeScope = { Values: ["company", "dept"] };
+  new Function("V8", role.ShujieDDJSJ)(V8);
+  assert.deepEqual(V8.Result.PropsWhere.map(row => row.Name), ["DeptIds", "DeptIds"]);
+});
+
 test("standalone role updates preserve the shared permission editors and cannot restore legacy role events", async () => {
   const standalone = JSON.parse(await readFile(new URL("./StandaloneApplications/app.microi.sys-role.json", import.meta.url), "utf8"));
   const role = packageModel.DiyTables.find(item => item.Name === "sys_role");

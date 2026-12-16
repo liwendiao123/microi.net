@@ -31,10 +31,28 @@ test('translation uses the upstream worker setting and bounded native model thre
 
 test('OCR also bounds native math threads without exposing the diagnostic port', () => {
   const template = source.slice(source.indexOf('  microi-install-ocr:'), source.indexOf("echo 'Microi：OCR 编排文件已生成"));
-  for (const name of ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS', 'NUMEXPR_NUM_THREADS']) {
+  for (const name of ['PADDLE_PDX_CPU_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS']) {
+    assert(template.includes(name + '=${MICROI_OCR_THREADS}'));
+  }
+  assert.match(template, /- OMP_WAIT_POLICY=PASSIVE\s/);
+  for (const name of ['OPENBLAS_NUM_THREADS', 'NUMEXPR_NUM_THREADS']) {
     assert(template.includes(`- ${name}=1`), `${name} must bound inference concurrency`);
   }
   assert.match(template, /127\.0\.0\.1:/);
+});
+
+test('PaddleX inference threads follow each deployment profile', () => {
+  const folder = resolve(root, 'Microi.Server/Microi.OCR/deploy/paddlex');
+  const nas = readFileSync(resolve(folder, 'compose.synology.yml'), 'utf8');
+  const cpu = readFileSync(resolve(folder, 'compose.cpu.yml'), 'utf8');
+  assert.match(nas, /PADDLE_PDX_CPU_NUM_THREADS: "1"/);
+  for (const name of ['PADDLE_PDX_CPU_NUM_THREADS', 'OMP_NUM_THREADS', 'MKL_NUM_THREADS']) {
+    assert(cpu.includes(name + ': "${MICROI_OCR_THREADS:-1}"'), name);
+  }
+  for (const template of [nas, cpu]) {
+    assert.match(template, /OMP_WAIT_POLICY: "PASSIVE"/);
+    assert.match(template, /127\.0\.0\.1:/);
+  }
 });
 
 function run(choice, mode) {

@@ -553,9 +553,7 @@
                                     v-if="
                                         !IsWorkflowReviewContext &&
                                         LimitDel() &&
-                                        TableChildFormMode !== 'View' &&
                                         FormMode != 'Add' &&
-                                        !TableChildField.Readonly &&
                                         ShowDeleteBtn &&
                                         !IsWorkflowSubmitMode
                                     "
@@ -983,9 +981,7 @@
                                     v-if="
                                         !IsWorkflowReviewContext &&
                                         LimitDel() &&
-                                        TableChildFormMode !== 'View' &&
                                         FormMode != 'Add' &&
-                                        !TableChildField.Readonly &&
                                         ShowDeleteBtn &&
                                         !IsWorkflowSubmitMode
                                     "

@@ -13,6 +13,9 @@ services:
     shm_size: 1g
     stop_grace_period: 90s
     environment:
+      # 当前配置仅可调度到一个逻辑 CPU，预测器和数学库均使用单线程。
+      PADDLE_PDX_CPU_NUM_THREADS: "1"
+      OMP_WAIT_POLICY: "PASSIVE"
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"

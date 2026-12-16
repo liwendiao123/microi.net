@@ -69,17 +69,23 @@ namespace Microi.net
             lock (state)
             {
                 if (state.Ready) return;
-                if (session.FromSql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='mci_background_task_payload' AND engine='InnoDB'")
-                    .SetCommandTimeout(5).ToScalar<int>() == 0)
+                // MySQL 5.7 联查两个元数据视图可能展开其它库的列。分别限定当前库和表，
+                // 保留原有校验；并发建表时也必须检查最终落地的表是否支持事务。
+                const string tableSql = @"SELECT COUNT(*) FROM information_schema.tables
+                    WHERE table_schema=DATABASE() AND table_name='mci_background_task_payload' AND engine='InnoDB'";
+                if (session.FromSql(tableSql).SetCommandTimeout(5).ToScalar<int>() == 0)
+                {
                     session.FromSql(@"CREATE TABLE IF NOT EXISTS mci_background_task_payload (
                         OwnerKey char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
                         PayloadJson longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL
                     ) ENGINE=InnoDB").SetCommandTimeout(10).ExecuteNonQuery();
-                if (session.FromSql(@"SELECT COUNT(*) FROM information_schema.tables AS t
-                    JOIN information_schema.columns AS c ON c.table_schema=t.table_schema AND c.table_name=t.table_name
-                    WHERE t.table_schema=DATABASE() AND t.table_name='mci_background_task_payload' AND t.engine='InnoDB'
-                    AND ((c.column_name='OwnerKey' AND c.column_key='PRI' AND c.character_maximum_length=64)
-                    OR (c.column_name='PayloadJson' AND c.data_type='longtext' AND c.character_set_name='utf8mb4'))")
+                    if (session.FromSql(tableSql).SetCommandTimeout(5).ToScalar<int>() != 1)
+                        throw new InvalidDataException("后台任务独立参数表必须使用 InnoDB。");
+                }
+                if (session.FromSql(@"SELECT COUNT(*) FROM information_schema.columns
+                    WHERE table_schema=DATABASE() AND table_name='mci_background_task_payload'
+                    AND ((column_name='OwnerKey' AND column_key='PRI' AND character_maximum_length=64)
+                    OR (column_name='PayloadJson' AND data_type='longtext' AND character_set_name='utf8mb4'))")
                     .SetCommandTimeout(5).ToScalar<int>() != 2)
                     throw new InvalidDataException("后台任务独立参数表结构不兼容。");
                 state.Ready = true;

@@ -862,7 +862,7 @@ export function configureAiDataAssistant(packageModel) {
   if (!engine) throw new Error('app.microi.ai-engine.json 缺少 mci_ai_data_assistant。');
   if (packageModel.PackageInfo?.Version === 'v9.1.0' && engine.Version === 'v1.1.9') return;
   engine.ApiV8Code = normalizeSource(fs.readFileSync(path.join(root, 'mci-ai-data-assistant.js'), 'utf8'));
-  engine.Version = 'v1.2.6';
+  engine.Version = 'v1.3.2';
   // OnlyGet 角色也可调用此受管接口；业务读权限仍由引擎按域与模型校验。
   engine.ApiRole = JSON.stringify(['$authenticated']);
   engine.AllowAnonymous = 0;

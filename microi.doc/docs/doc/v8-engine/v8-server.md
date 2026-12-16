@@ -2556,14 +2556,15 @@ PaddleX 基础服务协议为 `POST /ocr`，高稳定服务协议为 `POST /v2/m
 
 ```bash
 cd Microi.Server/Microi.OCR/deploy/paddlex
-docker compose -f compose.cpu.yml pull
-docker compose -f compose.cpu.yml up -d --no-build
-docker compose -f compose.cpu.yml ps
+bash ocr-compose.sh pull
+bash ocr-compose.sh up -d --no-build
+bash ocr-compose.sh ps
 ```
 
 默认只映射 `127.0.0.1:18080`，宿主机运行的 API 将 `OcrEndpoint` 配成 `http://127.0.0.1:18080/ocr`。若 API 也在 Docker 中，可将其加入名为 `microi-ocr` 的外部网络，并配置 `http://microi-ocr:8080/ocr`。全新的 named volume 会从镜像复制预置模型并在容器重启后复用；healthcheck 的 10 分钟启动宽限用于低配机器首次复制和加载模型，不代表单次识别可运行 10 分钟。本地修改 Dockerfile 后可显式执行 `docker compose -f compose.cpu.yml build`。
 
-Compose 的 CPU/内存限制是安全基线，应按真实图片尺寸、页数和并发压测后调整。GPU 环境必须按显卡驱动选择官方 CUDA 11.8/12.6 镜像与对应 PaddlePaddle wheel，不应直接复用 CPU Dockerfile 或使用浮动 `latest`。
+[通用 CPU 编排](../system-engine/ocr-engine.md#cpu-compose) 默认按目标 Docker 逻辑核数分配 75% 的 CPU 时间，
+内存最高 8 GiB。请按真实图片尺寸、页数和并发复测。GPU 环境按显卡驱动选择对应的 CUDA 镜像与 PaddlePaddle wheel。
 
 `V8.OCR.Recognize` 在当前执行中等待结果。官方 Managed 接口 v1.0.4 提供
 `Microi.OCR/2`：`Describe` 发现能力，`Submit + RequestId` 持久入队，

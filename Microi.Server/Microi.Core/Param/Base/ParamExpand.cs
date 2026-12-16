@@ -509,6 +509,9 @@ namespace Microi.net
     /// </summary>
     public partial class DiyTableRowParam : BaseParam
     {
+        public string _ColumnValuesField { get; set; }
+        public string _ColumnValuesKeyword { get; set; }
+
         /// <summary>
         /// Internal legacy-client authorization scope inferred from the user's
         /// granted menus. It is intentionally separate from _SysMenuId so a fallback
