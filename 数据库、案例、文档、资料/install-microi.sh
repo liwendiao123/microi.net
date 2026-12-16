@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-08 00:49:24
+# 版本：v2026-12-16 14:54:03
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -580,7 +580,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-08 00:49:24"
+SCRIPT_VERSION="v2026-12-16 14:54:03"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -7033,8 +7033,10 @@ ${OCR_COMPOSE_SERVICE_NETWORK}
     mem_limit: 2048m
     memswap_limit: 2048m
     cpus: 0.75
-    # 原生数学库默认线程可能高于小规格宿主可承受并发；只限制模型线程，不改 API 配置。
+    # PaddleX 3.6.1 独立设置预测器线程，需与单核以内的编排预算和数学库一起限制。
     environment:
+      - PADDLE_PDX_CPU_NUM_THREADS=1
+      - OMP_WAIT_POLICY=PASSIVE
       - OMP_NUM_THREADS=1
       - OPENBLAS_NUM_THREADS=1
       - MKL_NUM_THREADS=1

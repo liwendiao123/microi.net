@@ -17,6 +17,14 @@ services:
     shm_size: "4gb"
     cpus: "${MICROI_OCR_CPUS:-4.0}"
     mem_limit: "${MICROI_OCR_MEMORY:-8g}"
+    # 减少 CPU 配额时应一并调低预测器线程数，避免多层并行抢占同一份预算。
+    environment:
+      PADDLE_PDX_CPU_NUM_THREADS: "${MICROI_OCR_THREADS:-4}"
+      OMP_NUM_THREADS: "${MICROI_OCR_THREADS:-4}"
+      MKL_NUM_THREADS: "${MICROI_OCR_THREADS:-4}"
+      OMP_WAIT_POLICY: "PASSIVE"
+      OPENBLAS_NUM_THREADS: "1"
+      NUMEXPR_NUM_THREADS: "1"
     stop_grace_period: 90s
     security_opt:
       - no-new-privileges:true
