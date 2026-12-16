@@ -3514,9 +3514,21 @@ calculate_microi_resource_plan() {
     echo 'Microi：错误：完整核心服务预算超过父级硬上限，已停止安装。' >&2
     return 1
   fi
+  # 以逻辑核的 75% 限制整个容器；单次预测线程另行封顶，避免大主机上并行调度开销反增。
+  MICROI_OCR_CPUS=$(LC_ALL=C awk -v cores="${HOST_LOGICAL_CPUS}" 'BEGIN {printf "%.2f", cores * 0.75}')
+  MICROI_OCR_THREADS=$((HOST_LOGICAL_CPUS * 3 / 4))
+  [ "${MICROI_OCR_THREADS}" -ge 1 ] || MICROI_OCR_THREADS=1
+  [ "${MICROI_OCR_THREADS}" -le 8 ] || MICROI_OCR_THREADS=8
   MICROI_MODEL_MEMORY_TOTAL_MB=0
-  [ "${OCR_INSTALL_SUPPORTED:-1}" = '1' ] && MICROI_MODEL_MEMORY_TOTAL_MB=$((MICROI_MODEL_MEMORY_TOTAL_MB + 2048))
   [ "${INSTALL_LIBRETRANSLATE:-1}" = '1' ] && MICROI_MODEL_MEMORY_TOTAL_MB=$((MICROI_MODEL_MEMORY_TOTAL_MB + 1024))
+  # 先扣除核心服务和翻译的预算。保留原有最低准入值，放不下时仍走下方已有的跳过逻辑。
+  MICROI_OCR_MEMORY_LIMIT_MB=$(((calculated_budget_mb - MICROI_CORE_MEMORY_TOTAL_MB - MICROI_MODEL_MEMORY_TOTAL_MB) / 128 * 128))
+  [ "${MICROI_OCR_MEMORY_LIMIT_MB}" -ge 2048 ] || MICROI_OCR_MEMORY_LIMIT_MB=2048
+  [ "${MICROI_OCR_MEMORY_LIMIT_MB}" -le 8192 ] || MICROI_OCR_MEMORY_LIMIT_MB=8192
+  MICROI_OCR_DET_EDGE=2432
+  [ "${MICROI_OCR_MEMORY_LIMIT_MB}" -ge 6144 ] || MICROI_OCR_DET_EDGE=1792
+  [ "${MICROI_OCR_MEMORY_LIMIT_MB}" -ge 4096 ] || MICROI_OCR_DET_EDGE=1440
+  [ "${OCR_INSTALL_SUPPORTED:-1}" = '1' ] && MICROI_MODEL_MEMORY_TOTAL_MB=$((MICROI_MODEL_MEMORY_TOTAL_MB + MICROI_OCR_MEMORY_LIMIT_MB))
   OPTIONAL_MODELS_BUDGET_ALLOWED=1
   if [ $((MICROI_CORE_MEMORY_TOTAL_MB + MICROI_MODEL_MEMORY_TOTAL_MB)) -gt "${calculated_budget_mb}" ]; then
     OPTIONAL_MODELS_BUDGET_ALLOWED=0
@@ -3807,7 +3819,7 @@ verify_container_shared_resource_pool() {
     microi-install-redis) expected_mb="${MICROI_REDIS_MEMORY_LIMIT_MB}" ;;
     microi-install-mongodb) expected_mb="${MICROI_MONGO_MEMORY_LIMIT_MB}" ;;
     microi-install-minio) expected_mb="${MICROI_MINIO_MEMORY_LIMIT_MB}" ;;
-    microi-install-ocr) expected_mb=2048 ;;
+    microi-install-ocr) expected_mb="${MICROI_OCR_MEMORY_LIMIT_MB}" ;;
     microi-install-libretranslate) expected_mb=1024 ;;
     *) echo "Microi：错误：${container_name} 没有已声明的资源预算。"; return 1 ;;
   esac
@@ -3825,6 +3837,14 @@ verify_container_shared_resource_pool() {
   if [ "${actual_memory}" != "$((expected_mb * 1048576))" ] || [ "${actual_swap}" != "${actual_memory}" ]; then
     echo "Microi：错误：${container_name} 内存/含 Swap 总上限回读不一致；期望 ${expected_mb}MiB，实际 ${actual_memory}/${actual_swap} bytes。"
     return 1
+  fi
+  if [ "${container_name}" = microi-install-ocr ]; then
+    local actual_cpu
+    actual_cpu=$(docker inspect "${container_name}" --format '{{.HostConfig.NanoCpus}}') || return 1
+    if [ "${actual_cpu}" != "$((HOST_LOGICAL_CPUS * 750000000))" ]; then
+      echo "Microi：OCR CPU 上限回读与资源计划不一致，期望 ${MICROI_OCR_CPUS} 核。"
+      return 1
+    fi
   fi
   echo "Microi：${container_name} 父级 ${actual_parent} / 单项硬帽 ${expected_mb}MiB 回读通过 ✓"
 }
@@ -4147,6 +4167,10 @@ if [ "${MICROI_INSTALL_RESOURCE_PLAN_ONLY:-0}" = "1" ]; then
   calculate_microi_resource_plan
   echo "HOST_MEMORY_MB=${HOST_MEMORY_MB}"
   echo "HOST_LOGICAL_CPUS=${HOST_LOGICAL_CPUS}"
+  echo "MICROI_OCR_CPUS=${MICROI_OCR_CPUS}"
+  echo "MICROI_OCR_THREADS=${MICROI_OCR_THREADS}"
+  echo "MICROI_OCR_MEMORY_LIMIT_MB=${MICROI_OCR_MEMORY_LIMIT_MB}"
+  echo "MICROI_OCR_DET_EDGE=${MICROI_OCR_DET_EDGE}"
   echo "HOST_MEMORY_RESERVE_MB=${HOST_MEMORY_RESERVE_MB}"
   echo "MICROI_DOCKER_MEMORY_BUDGET_MB=${MICROI_DOCKER_MEMORY_BUDGET_MB}"
   echo "MICROI_DOCKER_MEMORY_LIMIT_BYTES=${MICROI_DOCKER_MEMORY_LIMIT_BYTES}"
@@ -7001,6 +7025,7 @@ OCR_INSTALL_STATUS="安装中"
 
 OCR_DIR="${COMPOSE_BASE_DIR}/microi-install-ocr"
 echo "Microi：OCR 国内镜像: ${OCR_IMAGE}"
+echo "Microi：OCR 配额 CPU ${MICROI_OCR_CPUS} / ${HOST_LOGICAL_CPUS}，预测器 ${MICROI_OCR_THREADS} 线程，内存 ${MICROI_OCR_MEMORY_LIMIT_MB} MiB，检测长边 ${MICROI_OCR_DET_EDGE}。"
 echo "Microi：OCR 本机端口: 127.0.0.1:${OCR_PORT}，Docker 内网地址: ${OCR_SERVICE_ENDPOINT}"
 
 echo 'Microi：从吾码杭州镜像源拉取固定版本 OCR 镜像...'
@@ -7030,17 +7055,31 @@ services:
 ${OCR_COMPOSE_SERVICE_NETWORK}
     init: true
     cgroup_parent: "${MICROI_DOCKER_CGROUP_PARENT}"
-    mem_limit: 2048m
-    memswap_limit: 2048m
-    cpus: 0.75
-    # PaddleX 3.6.1 独立设置预测器线程，需与单核以内的编排预算和数学库一起限制。
+    mem_limit: ${MICROI_OCR_MEMORY_LIMIT_MB}m
+    memswap_limit: ${MICROI_OCR_MEMORY_LIMIT_MB}m
+    cpus: "${MICROI_OCR_CPUS}"
+    cpu_shares: 512
+    # 推理使用多线程，辅助计算库不再嵌套扩张。
     environment:
-      - PADDLE_PDX_CPU_NUM_THREADS=1
+      - PADDLE_PDX_CPU_NUM_THREADS=${MICROI_OCR_THREADS}
       - OMP_WAIT_POLICY=PASSIVE
-      - OMP_NUM_THREADS=1
+      - OMP_NUM_THREADS=${MICROI_OCR_THREADS}
       - OPENBLAS_NUM_THREADS=1
-      - MKL_NUM_THREADS=1
+      - MKL_NUM_THREADS=${MICROI_OCR_THREADS}
       - NUMEXPR_NUM_THREADS=1
+    # 只限制检测的工作尺寸，文字识别仍从传入的高清图取字。
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import os, yaml
+        from importlib.util import find_spec
+        from pathlib import Path
+        source = Path(find_spec('paddlex').origin).parent / 'configs/pipelines/OCR.yaml'
+        config = yaml.safe_load(source.read_text())
+        config['SubModules']['TextDetection'].update(limit_type='max', limit_side_len=${MICROI_OCR_DET_EDGE})
+        pipeline = '/tmp/microi-ocr.yaml'
+        Path(pipeline).write_text(yaml.safe_dump(config))
+        os.execlp('paddlex', 'paddlex', '--serve', '--pipeline', pipeline, '--device', 'cpu', '--host', '0.0.0.0', '--port', '${OCR_INTERNAL_PORT}')
     restart: unless-stopped
     ports:
       - "127.0.0.1:${OCR_PORT}:${OCR_INTERNAL_PORT}"

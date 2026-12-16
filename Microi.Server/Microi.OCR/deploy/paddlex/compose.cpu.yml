@@ -15,16 +15,33 @@ services:
       # 默认只允许宿主机上的 Microi API 访问，不直接暴露到公网。
       - "127.0.0.1:${MICROI_OCR_HOST_PORT:-18080}:8080"
     shm_size: "4gb"
-    cpus: "${MICROI_OCR_CPUS:-4.0}"
+    # 通过 bash ocr-compose.sh 自动按目标 Docker 引擎的逻辑核与内存选择配额。
+    cpus: "${MICROI_OCR_CPUS:-0.75}"
+    cpu_shares: 512
     mem_limit: "${MICROI_OCR_MEMORY:-8g}"
+    memswap_limit: "${MICROI_OCR_MEMORY:-8g}"
     # 减少 CPU 配额时应一并调低预测器线程数，避免多层并行抢占同一份预算。
     environment:
-      PADDLE_PDX_CPU_NUM_THREADS: "${MICROI_OCR_THREADS:-4}"
-      OMP_NUM_THREADS: "${MICROI_OCR_THREADS:-4}"
-      MKL_NUM_THREADS: "${MICROI_OCR_THREADS:-4}"
+      PADDLE_PDX_CPU_NUM_THREADS: "${MICROI_OCR_THREADS:-1}"
+      OMP_NUM_THREADS: "${MICROI_OCR_THREADS:-1}"
+      MKL_NUM_THREADS: "${MICROI_OCR_THREADS:-1}"
       OMP_WAIT_POLICY: "PASSIVE"
       OPENBLAS_NUM_THREADS: "1"
       NUMEXPR_NUM_THREADS: "1"
+      MICROI_OCR_DET_EDGE: "${MICROI_OCR_DET_EDGE:-2432}"
+    # 只限制检测的工作尺寸，文字识别仍从传入的高清图取字。
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import os, yaml
+        from importlib.util import find_spec
+        from pathlib import Path
+        source = Path(find_spec('paddlex').origin).parent / 'configs/pipelines/OCR.yaml'
+        config = yaml.safe_load(source.read_text())
+        config['SubModules']['TextDetection'].update(limit_type='max', limit_side_len=int(os.environ['MICROI_OCR_DET_EDGE']))
+        pipeline = '/tmp/microi-ocr.yaml'
+        Path(pipeline).write_text(yaml.safe_dump(config))
+        os.execlp('paddlex', 'paddlex', '--serve', '--pipeline', pipeline, '--device', 'cpu', '--host', '0.0.0.0', '--port', '8080')
     stop_grace_period: 90s
     security_opt:
       - no-new-privileges:true

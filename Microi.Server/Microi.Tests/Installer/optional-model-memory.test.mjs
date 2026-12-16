@@ -165,10 +165,17 @@ test('core readiness remains required after disabled tenant configuration refres
 });
 test('per-model limits and worker limits are independent of the API environment', () => {
   const ocr = body('deploy_optional_ocr'), translate = body('deploy_optional_libretranslate');
-  assert.match(ocr, /mem_limit: 2048m/); assert.match(ocr, /memswap_limit: 2048m/);
+  for (const key of ['mem_limit', 'memswap_limit']) {
+    assert(ocr.includes(key + ': ${MICROI_OCR_MEMORY_LIMIT_MB}m'));
+  }
+  assert(ocr.includes('cpus: "${MICROI_OCR_CPUS}"'));
+  assert(ocr.includes('OMP_NUM_THREADS=${MICROI_OCR_THREADS}'));
+  assert.match(ocr, /cpu_shares: 512/);
+  assert.match(ocr, /limit_side_len=\$\{MICROI_OCR_DET_EDGE\}/);
   assert.match(translate, /mem_limit: 1024m/); assert.match(translate, /memswap_limit: 1024m/);
+  assert.match(translate, /cpus: 0\.75/);
+  assert.match(translate, /OMP_NUM_THREADS=1/);
   for (const block of [ocr, translate]) {
-    assert.match(block, /cpus: 0\.75/); assert.match(block, /OMP_NUM_THREADS=1/);
     assert.match(block, /cgroup_parent: "\$\{MICROI_DOCKER_CGROUP_PARENT\}"/);
   }
   assert.match(translate, /LT_THREADS=1/);
