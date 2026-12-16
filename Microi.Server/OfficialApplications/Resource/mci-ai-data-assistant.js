@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: mci_ai_data_assistant
- * Version: v1.3.1
+ * Version: v1.3.2
  * Function:
  * - 所有已登录账号默认支持常规对话；业务分析独立校验角色、业务域、数据范围与模型白名单，按账号隔离保存会话。
  */
@@ -1277,13 +1277,15 @@ async function rssSources(url, subject, recent) {
   }
   try {
     var rss = String(await publicGet(url)).slice(0, 512000);
-    return (rss.match(/<item>[\s\S]*?<\/item>/gi) || []).slice(0, 8).map(function (item) {
+    return (rss.match(/<item>[\s\S]*?<\/item>/gi) || []).slice(0, 80).map(function (item) {
       var published = xmlText(item, 'pubDate');
       var title = xmlText(item, 'title'), description = xmlText(item, 'description');
-      if (subject && (title + ' ' + description).toLowerCase().indexOf(subject.toLowerCase()) < 0) return null;
+      var text = title + ' ' + description;
+      if (subject && text.toLowerCase().indexOf(subject.toLowerCase()) < 0 &&
+          !(/^(人工智能|AI)$/i.test(subject) && /人工智能|\bAI\b|大模型/i.test(text))) return null;
       // 普通网页的 RSS 日期可能是抓取时间，只用新闻源的发布时间判断时效。
       if (recent) {
-        var time = Date.parse(published);
+        var time = Date.parse(published.replace(/^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d)\s+([+-]\d\d)(\d\d)$/, '$1T$2$3:$4'));
         if (!isFinite(time) || time < Date.parse(forecastDate(0) + 'T00:00:00+08:00') || time > Date.now() + 60000) return null;
       }
       var link = xmlText(item, 'link');
@@ -1392,10 +1394,19 @@ async function searchPublicWeb(value, question, model, modelName, dataMode) {
     if (subject.length > 8 && /[\u3400-\u9fff]/.test(subject)) subject = subject.slice(0, 4);
     var newsIntent = !legacy && /新闻|资讯|动态|最新|刚刚|头条|热点/.test(question);
     var todayOnly = newsIntent && /今天|今日|刚刚/.test(question);
+    // 普通资料优先用模型工具。时效问题先读新闻正文摘要，缺少证据时再请求模型工具。
     if (!legacy && !newsIntent) (await nativeSearch(query, runtime, modelName)).forEach(append);
     if (!sources.length) {
-      var newsTerm = encodeURIComponent(subject || query);
-      var news = newsIntent ? await rssSources('https://www.bing.com/news/search?format=rss&mkt=zh-CN&q=' + newsTerm, subject, todayOnly) : [];
+      var news = [];
+      if (newsIntent && subject) {
+        // 固定媒体源只下载公开订阅内容，就地匹配主题，避免将用户提问附在请求中。
+        var tech = /人工智能|\bAI\b|大模型|科技|手机|芯片|计算机|软件|汽车|机器人|MiniMax/i.test(query);
+        var feeds = tech ? ['https://www.ithome.com/rss/', 'https://www.36kr.com/feed'] : ['https://www.chinanews.com.cn/rss/scroll-news.xml'];
+        for (var feedIndex = 0; feedIndex < feeds.length; feedIndex++) {
+          news = news.concat((await rssSources(feeds[feedIndex], subject, todayOnly)).slice(0, 3));
+        }
+        if (news.length < 3) news = news.concat(await rssSources('https://www.bing.com/news/search?format=rss&q=' + encodeURIComponent(subject), subject, todayOnly));
+      }
       var bing = todayOnly || news.length >= 4 ? [] : await rssSources('https://cn.bing.com/search?format=rss&mkt=zh-CN&count=8&q=' + encoded, subject);
       if (!news.length && (!bing.length || !legacy && bing.length < 3))
         news = await rssSources('https://news.google.com/rss/search?hl=zh-CN&gl=CN&ceid=CN:zh-Hans&q=' + encoded, subject, todayOnly);

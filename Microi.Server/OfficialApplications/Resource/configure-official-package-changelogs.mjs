@@ -102,12 +102,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.8",
+  "version": "v9.1.9",
   "serverMinVersion": "9.2.2",
-  "title": "按主题与日期核对联网来源",
+  "title": "补充中文新闻来源",
   "changeType": "Feature",
-  "content": "新闻查询先提取主题，过滤无关日历和过期报道。多来源检索失败时只引用已取得的有效结果。",
-  "releaseTime": "2026-12-16 15:39:20"
+  "content": "联网检索按问题选择中文新闻和科技媒体，校验报道日期，合并相关来源并去重。",
+  "releaseTime": "2026-12-16 15:46:30"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.23",

@@ -195,6 +195,8 @@ test('时效问题按主题检索，过滤日历和过期新闻，原生工具�
   const fallback = await query();
   assert.deepEqual(fallback.Data.Sources.map(item => item.Title), ['人工智能应用']);
   assert.ok(calls.every(request => !decodeURIComponent(request.Url).includes('2026年')));
+  assert.ok(calls.some(request => request.Url === 'https://www.ithome.com/rss/'));
+  assert.ok(calls.some(request => request.Url === 'https://www.36kr.com/feed'));
   native = true;
   const result = await f.run({ Action:'WebSearch', Question:'人工智能的应用有哪些', AiModelId:'m' });
   assert.equal(result.Data.Sources[0].Snippet, '有效引用');
