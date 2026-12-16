@@ -208,7 +208,11 @@
                 </article>
             </section>
 
+            <AssistantWebSearch v-if="visible('WebSearch')" ref="webSearch" :key="conversationId" :disabled="sending" :question="question" />
             <form class="mobile-ai-composer" @submit.prevent="sendQuestion">
+                <el-checkbox v-if="visible('VoiceInput')" v-model="autoStop" size="small" style="margin-right: 0">
+                    {{ $t('Msg.Mobile.ai.autoStop') }}
+                </el-checkbox>
                 <button v-if="visible('VoiceInput')" type="button" class="mobile-ai-send" :disabled="sending" @click="dictate"
                     :aria-label="voiceState.listening ? $t('Msg.Mobile.ai.stopRecording') : $t('Msg.Mobile.ai.voiceInput')" :aria-pressed="voiceState.listening">
                     <el-icon><CircleClose v-if="voiceState.listening" /><Microphone v-else /></el-icon>
@@ -343,6 +347,7 @@ import { ElMessage } from "element-plus";
 import { useDiyStore } from "@/pinia";
 import { Headset, Microphone, CircleClose } from "@element-plus/icons-vue";
 import { useAssistantVoice } from "../ai-engine/use-assistant-voice.js";
+import AssistantWebSearch from "../ai-engine/assistant-web-search.vue";
 import { DiyCommon } from "@/utils/diy.common";
 import { isMobileAiAssistantEnabled } from "@/components/MobileTabBar/mobile-ai-entry.js";
 import {
@@ -405,7 +410,8 @@ const sending = ref(false);
 const messages = ref([]);
 const messageList = ref(null);
 const conversationId = ref("");
-const { visible, voiceState, dictate, readAnswer, stopVoice } = useAssistantVoice(diyStore, question, 500, sending);
+const webSearch = ref(null);
+const { visible, voiceState, autoStop, dictate, readAnswer, stopVoice } = useAssistantVoice(diyStore, question, 500, sending);
 watch(conversationId, stopVoice);
 const conversationTitle = ref(t("Msg.Mobile.ai.newConversation"));
 
@@ -647,6 +653,8 @@ async function copyAnswer(text) {
 
 async function sendQuestion() {
     if (!canSend.value) return;
+    const webQuery = webSearch.value?.takeQuery();
+    if (webQuery === null) return ElMessage.warning("请填写公开搜索关键词，或点“使用问题”。");
     const generation = sessionGeneration;
     const content = question.value.trim();
     question.value = "";
@@ -659,6 +667,7 @@ async function sendQuestion() {
     try {
         const data = await sendMobileAiQuestion(DiyCommon, {
             Question: content,
+            WebQuery: webQuery,
             AiModelId: selectedModel.value.Id,
             RelayModel: isMobileAiRelayStation(selectedModel.value) ? selectedRelay.value?.Id || "" : "",
             ReasoningEffort: supportsReasoning.value ? reasoningEffort.value : "auto",

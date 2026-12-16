@@ -132,6 +132,19 @@ V8.Result = { PropsWhere: [
 
 加载请求期间必须显示明确的“正在加载项目...”状态，不能先渲染“暂无数据”；多次搜索或翻页并发返回时，只应用最后一次请求，防止旧结果覆盖新页。
 
+## 角色和部门成员
+
+系统账号、角色管理使用一致的“组织机构”树初始化、展开层级和搜索。角色按 `DeptIds`
+筛选数据范围，账号按主部门和兼职部门筛选。维护 `diy_LeftJoinRightView` 后同步核对
+SaaS 引擎、独立角色管理应用与开库布局，避免重装恢复为平铺列表。
+
+列表与编辑页的“管理成员”使用 `DirectoryMembers` 和 `platform-directory-members`。
+通过 `microi_run_engine` 按 `Kind=Role/Department`、`TargetId`、
+`Action=List` 分页发现已授权人员，跨页使用人员 Id 去重。变更先核对 `Users:[{Id,DeptId}]`，
+按 `Add/Remove/SetPrimary` 预演 `DryRun:true`，有授权才提交，逐批回读。角色变更保留
+其他角色并重算级别。加入部门默认保留既有主部门，移除只影响兼职。主部门变更需明确选择。
+保护当前用户、管理员和组织边界。客户端不能提供角色级别或覆盖完整用户资料。
+
 ## MCP 实施顺序
 
 1. 调用实时 Schema/模块查询，确认左右表、菜单 Id、主键、外键和已有配置。

@@ -71,6 +71,90 @@ function parseRgb(value) {
     return parts.length === 3 ? parts : null;
 }
 
+test.describe("中文助手与通知中心", () => {
+    test.use({ locale: "zh-CN" });
+    test("助手实时转写与自动停止偏好、通知勾选和成员目录", async ({ page }) => {
+        page.setDefaultTimeout(14000);
+        test.skip(!PASSWORD, "PW_TEST_PASSWORD is required for the real UI login.");
+        // 浏览器语音服务的临时、最终结果必须经过真实输入框；测试不申请麦克风权限。
+        await page.addInitScript(() => {
+            window.SpeechRecognition = class {
+                start() { window.activeDictation = this; }
+                stop() { this.onend(); }
+                abort() {}
+            };
+        });
+        await login(page);
+        await openRoute(page, "/mic-ai-engine");
+        const assistant = page.locator('.ai-engine-page:not(.is-compact)[data-testid="unified-ai-assistant"]:visible').last();
+        const checkbox = assistant.getByRole("checkbox", { name: "自动停止" });
+        await expect(checkbox).toBeAttached({ timeout: 15000 });
+        await expect(checkbox).not.toBeChecked();
+        const input = assistant.locator('textarea:visible').first();
+        await input.fill("帮我");
+        await assistant.getByRole("button", { name: "语音输入" }).click();
+        const speak = (transcript, isFinal) => page.evaluate(({ transcript, isFinal }) => {
+            window.activeDictation.onresult({ results: [{ 0: { transcript }, isFinal }], resultIndex: 0 });
+        }, { transcript, isFinal });
+        await speak("查", false);
+        await expect(input).toHaveValue("帮我查");
+        await speak("查一下", true);
+        await expect(input).toHaveValue("帮我查一下");
+        await assistant.getByRole("button", { name: "停止录音" }).click();
+        await expect(assistant.getByRole("button", { name: "语音输入" })).toBeVisible();
+        await assistant.getByText("自动停止", { exact: true }).click();
+        await page.reload();
+        await expect(checkbox).toBeChecked({ timeout: 30000 });
+        await assistant.getByRole("button", { name: "语音输入" }).click();
+        await speak("示例问题", true);
+        await expect(assistant.getByRole("button", { name: "语音输入" })).toBeVisible();
+        await assistant.getByText("联网搜索", { exact: true }).click();
+        await assistant.getByText("使用问题", { exact: true }).click();
+        await expect(assistant.getByLabel("联网搜索公开关键词")).toHaveValue("示例问题");
+
+        const removed = [];
+        // 任务清单与删除响应均使用固定夹具，避免操作管理员实际的后台任务。
+        await page.route("**/apiengine/platform-background-task**", async route => {
+            const body = route.request().postDataJSON();
+            if (body.Action === "Remove") removed.push(body.Id);
+            const data = ["Running", "Succeeded", "Failed"].map((Status, n) => ({ Id: "mock" + n, Title: "示例任务" + n, Status }))
+                .filter(row => !removed.includes(row.Id));
+            await route.fulfill({ json: { Code: 1, Data: data, DataCount: data.length } });
+        });
+        await page.locator(".task-entry:visible").first().click();
+        const dialog = page.locator(".microi-notification-dialog:visible");
+        await dialog.getByRole("tab", { name: /后台任务/ }).click();
+        await expect(dialog.getByText("示例任务0", { exact: true })).toBeVisible();
+        await dialog.locator(".task-table thead .el-checkbox").first().click();
+        await dialog.getByRole("button", { name: /批量删除.*2/ }).click();
+        const box = page.locator(".el-message-box:visible");
+        await expect(box).toContainText("2 条后台任务记录");
+        await box.getByRole("button", { name: "取消" }).click();
+        expect(removed).toHaveLength(0);
+        await dialog.getByRole("button", { name: "删除", exact: true }).first().click();
+        await expect(box).toContainText("1 条后台任务记录");
+        await box.getByRole("button", { name: "取消" }).click();
+        expect(removed).toHaveLength(0);
+        await dialog.getByRole("button", { name: /批量删除.*2/ }).click();
+        await box.getByRole("button", { name: "删除", exact: true }).click();
+        await expect.poll(() => removed).toEqual(["mock1", "mock2"]);
+        await page.keyboard.press("Escape");
+
+        for (const route of ["/system/role", "/system/dept"]) {
+            await openRoute(page, route);
+            const button = page.getByRole("button", { name: "管理成员", exact: true });
+            await expect(button.first()).toBeVisible({ timeout: 30000 });
+            await button.last().click();
+            const panel = page.locator(".directory-members:visible");
+            await expect(panel.getByText("选择全部搜索结果", { exact: true })).toBeVisible({ timeout: 20000 });
+            await expect(panel.locator(".el-pagination__total")).toHaveText(/共 [1-9]\d* 条/);
+            await expect(panel.getByRole("button", { name: route.endsWith("dept") ? "设为主部门" : "加入角色" })).toBeDisabled();
+            await page.getByRole("dialog").filter({ has: panel }).getByRole("button", { name: "关闭", exact: true }).click();
+            await expect(panel).toBeHidden();
+        }
+    });
+});
+
 function contrastRatio(left, right) {
     const luminance = (rgb) => {
         const channels = rgb.map((value) => {

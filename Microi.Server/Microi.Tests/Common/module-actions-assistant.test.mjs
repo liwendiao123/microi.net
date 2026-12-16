@@ -39,7 +39,47 @@ test('微服务复用菜单授权，点击重验并按绑定表读取，业务�
     await assert.rejects(menu.RunButton('native', {}, [], () => assert.fail('revoked')));
 });
 
-test('语音输入仅追加最终文本，停止后忽略旧事件，支持切换和取消长回复', () => {
+test('语音输入实时修订同一段，手动停止立即生效，短暂停顿后继续录音', async () => {
+    const instances = [], states = [], words = [];
+    let stopCount = 0;
+    const voice = createAssistantVoice({
+        SpeechRecognition: class {
+            start() { instances.push(this); }
+            abort() {}
+            stop() { stopCount++; }
+        }
+    }, state => states.push(state.listening), assert.fail);
+    const chunk = (transcript, isFinal = false) => ({ 0: { transcript }, isFinal });
+    voice.toggleInput(text => words.push(text));
+    const first = instances[0];
+    assert.equal(first.interimResults, true);
+    assert.equal(first.continuous, true);
+    first.onresult({ resultIndex: 0, results: [chunk('今')] });
+    first.onresult({ resultIndex: 0, results: [chunk('今天', true), chunk('几')] });
+    first.onresult({ resultIndex: 1, results: [chunk('今天', true), chunk('几号', true)] });
+    assert.deepEqual(words, ['今', '今天几', '今天几号']);
+    first.onend();
+    assert.equal(states.at(-1), true);
+    await new Promise(resolve => setTimeout(resolve, 350));
+    assert.equal(instances.length, 2);
+    const second = instances[1];
+    second.onresult({ resultIndex: 0, results: [chunk('了')] });
+    assert.equal(words.at(-1), '今天几号了');
+    voice.toggleInput();
+    assert.equal(states.at(-1), false);
+    assert.equal(stopCount, 1);
+    second.onresult({ resultIndex: 0, results: [chunk('了？', true)] });
+    second.onend();
+    assert.equal(words.at(-1), '今天几号了？');
+    assert.equal(states.at(-1), false);
+    voice.toggleInput(() => {}, 'zh-CN', true);
+    assert.equal(instances.at(-1).continuous, false);
+    instances.at(-1).onend();
+    assert.equal(states.at(-1), false);
+    voice.stop();
+});
+
+test('停止后忽略旧事件，支持切换和取消长回复', () => {
     let active, spoken, state;
     const words = [], errors = [];
     const voice = createAssistantVoice({

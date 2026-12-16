@@ -111,7 +111,11 @@
                     </template>
 
                     <div class="task-sub-actions">
-                        <el-button link size="small" :icon="Delete" @click="clearCompleted">{{ $t("Msg.ClearCompleted") }}</el-button>
+                        <el-button size="small" type="danger" plain :icon="Delete" :disabled="!selectedTaskIds.length || loading"
+                            :loading="removingTasks" @click="removeTasks(selectedTaskIds)">
+                            {{ $t("Msg.RemoveSelectedTasks") }} ({{ selectedTaskIds.length }})
+                        </el-button>
+                        <el-button link size="small" :icon="Delete" :disabled="removingTasks || loading" @click="clearCompleted">{{ $t("Msg.ClearCompleted") }}</el-button>
                     </div>
                     <el-empty v-if="!loading && tasks.length === 0" :description="$t('Msg.NoBackgroundTasks')" />
                     <el-table
@@ -121,9 +125,12 @@
                         size="small"
                         row-key="Id"
                         class="online-table notification-compact-table task-table"
+                        ref="taskTable"
+                        @selection-change="selectTasks"
                         max-height="420"
                         @expand-change="handleTaskExpand"
                     >
+                        <el-table-column type="selection" width="38" :selectable="isTerminalTask" reserve-selection />
                         <el-table-column type="expand" width="36">
                             <template #default="{ row }">
                                 <div class="task-detail">
@@ -199,7 +206,8 @@
                                 <el-button v-if="canCancel(row)" link size="small" type="danger" :icon="CircleClose" @click.stop="cancelTask(row)">
                                     {{ $t("Msg.Stop") }}
                                 </el-button>
-                                <el-button v-else link size="small" type="danger" :icon="Delete" @click.stop="removeTask(row)">
+                                <el-button v-else-if="isTerminalTask(row)" link size="small" type="danger" :icon="Delete"
+                                    :disabled="removingTasks || loading" @click.stop="removeTasks([row.Id])">
                                     {{ $t("Msg.Delete") }}
                                 </el-button>
                             </template>
@@ -208,6 +216,7 @@
                     <el-pagination
                         v-if="taskCount > 0"
                         class="task-pagination"
+                        :disabled="removingTasks || loading"
                         small
                         background
                         layout="total, sizes, prev, pager, next"
@@ -419,6 +428,8 @@ export default {
             messageDetailVisible: false,
             activeMessage: {},
             tasks: [],
+            selectedTaskIds: [],
+            removingTasks: false,
             taskPage: 1,
             taskPageSize: 15,
             taskCount: 0,
@@ -546,7 +557,11 @@ export default {
         }
     },
     watch: {
+        visible(open) {
+            if (!open) this.resetTaskSelection();
+        },
         officialAppExecutionScope() {
+            this.resetTaskSelection();
             // 管理员身份、租户或“官方平台”投影变化时，让旧作用域中的在飞请求失效。
             // 新作用域重新创建 runner，旧 promise 即使稍后完成也不能回写当前界面。
             this.invalidateOfficialAppCheckWork();
@@ -567,6 +582,7 @@ export default {
             }
         },
         activeTab(value) {
+            if (value !== "tasks") this.resetTaskSelection();
             if (!this.visible) return;
             this.loadActiveTab(value);
         }
@@ -652,8 +668,9 @@ export default {
             if (maintenanceCompleted) void this.refreshOfficialAppsAfterMaintenance();
             const marketplaceInstallsCompleted = this.consumeCompletedMarketplaceInstallTransitions(rows);
             if (marketplaceInstallsCompleted.length) void this.refreshMenusAfterMarketplaceInstall();
-            if (this.taskPage !== 1) return;
+            if (this.taskPage !== 1 || this.removingTasks) return;
             this.tasks = this.mergeTaskSummaries(rows);
+            this.pruneTaskSelection();
             this.taskCount = Math.max(Number(data?.DataCount || 0), this.taskCount, rows.length);
         },
         handlePlatformNotification(data) {
@@ -750,7 +767,7 @@ export default {
             await this.loadTasks();
         },
         async loadTasks(page = this.taskPage) {
-            if (this.loading) return;
+            if (this.loading || this.removingTasks) return;
             this.loading = true;
             try {
                 const result = await DiyCommon.PostAsync("/apiengine/platform-background-task", {
@@ -762,8 +779,10 @@ export default {
                     const rows = Array.isArray(result.Data) ? result.Data : [];
                     const maintenanceCompleted = this.hasCompletedPlatformMaintenanceTransition(rows);
                     const marketplaceInstallsCompleted = this.consumeCompletedMarketplaceInstallTransitions(rows);
+                    if (this.taskPage !== page) this.resetTaskSelection();
                     this.taskPage = Math.max(1, Number(page) || 1);
                     this.tasks = this.mergeTaskSummaries(rows);
+                    this.pruneTaskSelection();
                     this.taskCount = Number(result.DataCount || this.tasks.length || 0);
                     if (maintenanceCompleted) void this.refreshOfficialAppsAfterMaintenance();
                     if (marketplaceInstallsCompleted.length) void this.refreshMenusAfterMarketplaceInstall();
@@ -1233,13 +1252,19 @@ export default {
                 this.bulkPlatformAppsLoading = false;
             }
         },
-        async clearCompleted() {
-            const result = await DiyCommon.PostAsync("/apiengine/platform-background-task", {
-                Action: "ClearCompleted"
-            }, null, null, "json");
-            if (result && result.Code === 1) {
-                this.refreshTasks();
-            }
+        selectTasks(rows) {
+            this.selectedTaskIds = rows.filter(this.isTerminalTask).map(row => row.Id);
+        },
+        resetTaskSelection() {
+            this.selectedTaskIds = [];
+            this.$refs.taskTable?.clearSelection();
+        },
+        pruneTaskSelection() {
+            const available = new Set(this.tasks.filter(this.isTerminalTask).map(row => row.Id));
+            if (this.selectedTaskIds.some(id => !available.has(id))) this.resetTaskSelection();
+        },
+        clearCompleted() {
+            return this.removeTasks([], true);
         },
         mergeTaskSummaries(rows) {
             return mergeBackgroundTaskSummaries(this.tasks, rows);
@@ -1268,6 +1293,7 @@ export default {
             void this.loadTasks(page);
         },
         changeTaskPageSize(size) {
+            this.resetTaskSelection();
             this.taskPageSize = Math.max(1, Number(size) || 15);
             void this.loadTasks(1);
         },
@@ -1281,23 +1307,46 @@ export default {
                 this.refreshTasks();
             }
         },
-        async removeTask(item) {
-            if (!item || !item.Id || !this.isTerminalTask(item)) return;
+        async removeTasks(selection, clearCompleted = false) {
+            if (this.removingTasks || this.loading) return;
+            const ids = [...new Set(selection)].filter(id => id && this.tasks.some(row => row.Id === id && this.isTerminalTask(row)));
+            if (!clearCompleted && !ids.length) return;
+            const scope = this.officialAppExecutionScope;
+            const prompt = clearCompleted ? this.$t("Msg.ConfirmClearTasks") : this.$t("Msg.ConfirmRemoveTasks", { count: ids.length });
+            this.removingTasks = true;
             try {
-                await ElMessageBox.confirm(this.$t("Msg.ConfirmDel"), this.$t("Msg.Tips"), {
+                await ElMessageBox.confirm(prompt, this.$t("Msg.Tips"), {
                     type: "warning",
-                    confirmButtonText: this.$t("Msg.Ok"),
+                    confirmButtonText: this.$t("Msg.Delete"),
                     cancelButtonText: this.$t("Msg.Cancel")
                 });
             } catch (_) {
+                this.removingTasks = false;
                 return;
             }
-            const result = await DiyCommon.PostAsync("/apiengine/platform-background-task", {
-                Action: "Remove",
-                Id: item.Id
-            }, null, null, "json");
-            if (result && result.Code === 1) {
-                this.refreshTasks();
+            let removed = 0;
+            let failure = "";
+            try {
+                // 逐项复用后端的本人、终态、素材保留检查。确认后只提交当时勾选的标识，断线不重放。
+                const requests = clearCompleted ? [{ Action: "ClearCompleted" }] : ids.map(Id => ({ Action: "Remove", Id }));
+                for (const request of requests) {
+                    if (scope !== this.officialAppExecutionScope) return;
+                    const result = await DiyCommon.PostAsync("/apiengine/platform-background-task", request, null, null, "json");
+                    if (result?.Code === 1) removed++;
+                    else failure ||= result?.Msg || this.$t("Msg.DeleteFailed");
+                }
+            } catch (error) {
+                failure = error?.message || this.$t("Msg.DeleteFailed");
+            } finally {
+                this.removingTasks = false;
+                if (scope === this.officialAppExecutionScope) {
+                    this.resetTaskSelection();
+                    if (failure) ElMessage.error(clearCompleted ? failure :
+                        this.$t("Msg.TaskRemovalPartial", { done: removed, count: ids.length }) + failure);
+                    else ElMessage.success(this.$t("Msg.DelSuccess"));
+                    const last = Math.max(1, Math.ceil((this.taskCount - removed) / this.taskPageSize));
+                    await this.loadTasks(clearCompleted ? 1 : Math.min(last, this.taskPage));
+                }
             }
         },
         isTerminalTask(item) {
