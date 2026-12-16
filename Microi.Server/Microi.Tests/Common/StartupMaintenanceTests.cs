@@ -7,6 +7,38 @@ namespace Microi.Tests.Common;
 [Collection("TenantContextGlobal")]
 public sealed class StartupMaintenanceTests
 {
+    [Fact]
+    public async Task SharedRedisSubscribesOnceAndResetsLocalSnapshotsOnRecovery()
+    {
+        var endpoint = Guid.NewGuid().ToString("N");
+        var group = RedisInvalidationGroup.ForEndpoint(endpoint);
+        var registrations = 0;
+        await Task.WhenAll(Enumerable.Range(0, 120).Select(_ => Task.Run(() =>
+            RedisInvalidationGroup.ForEndpoint(endpoint).EnsureSubscribed(
+                () => Interlocked.Increment(ref registrations)), TestContext.Current.CancellationToken)));
+        Assert.Equal(1, registrations);
+        Assert.True(group.Available);
+        Assert.Same(group, RedisInvalidationGroup.ForEndpoint(endpoint));
+        Assert.NotSame(group, RedisInvalidationGroup.ForEndpoint(endpoint + "-other"));
+        var before = group.Epoch;
+        group.Suspended();
+        Assert.False(group.Available);
+        group.Restored();
+        Assert.True(group.Available);
+        Assert.NotSame(before, group.Epoch);
+    }
+
+    [Fact]
+    public void SubscriptionFailureDoesNotPoisonOtherConnectionsOrMarkTheCacheReady()
+    {
+        var group = new RedisInvalidationGroup();
+        Assert.Throws<IOException>(() => group.EnsureSubscribed(() => throw new IOException()));
+        Assert.False(group.Available);
+        group.EnsureSubscribed(() => { });
+        Assert.True(group.Available);
+        Assert.False(new RedisInvalidationGroup().Available);
+    }
+
     [Theory]
     [InlineData(1, 0, 0)]
     [InlineData(8, 5, 0)]

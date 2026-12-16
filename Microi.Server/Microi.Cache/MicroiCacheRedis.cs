@@ -156,11 +156,7 @@ namespace Microi.net
             int port = 6379, int databaseIndex = 0)
         {
             // 直接使用 TryAdd，如果已存在就返回
-            _lazyConnections.GetOrAdd(instanceName, key =>
-            {
-                var connectionString = BuildConnectionString(host, pwd, port, databaseIndex);
-                return CreateLazyConnection(() => ConnectionMultiplexer.Connect(connectionString));
-            });
+            _lazyConnections.GetOrAdd(instanceName, _ => CreateNormalConnection(host, pwd, port, databaseIndex));
         }
 
         /// <summary>
@@ -256,9 +252,17 @@ namespace Microi.net
         /// 创建普通模式连接
         /// </summary>
         private static Lazy<ConnectionMultiplexer> CreateNormalConnection(CacheConnectionParam param)
+            => CreateNormalConnection(param.Host, param.Pwd, param.Port, param.DatabaseIndex);
+
+        private static Lazy<ConnectionMultiplexer> CreateNormalConnection(string host, string pwd, int port, int databaseIndex)
         {
-            var connectionString = BuildConnectionString(param.Host, param.Pwd, param.Port, param.DatabaseIndex);
-            return CreateLazyConnection(() => ConnectionMultiplexer.Connect(connectionString));
+            var connectionString = BuildConnectionString(host, pwd, port, databaseIndex);
+            return CreateLazyConnection(() =>
+            {
+                var connection = ConnectionMultiplexer.Connect(connectionString);
+                RedisInvalidationGroup.Register(connection, BuildConnectionString(host, pwd, port, 0));
+                return connection;
+            });
         }
 
         #endregion

@@ -112,84 +112,74 @@ namespace Microi.net
         /// <summary>
         /// 初始化 Redis Pub/Sub 订阅（全局只执行一次）
         /// </summary>
+        private RedisInvalidationGroup _subscription;
+
         private void InitializeSubscriber()
         {
             if (!MicroiTwoLevelCacheConfig.Enabled || _redis == null) return;
-
-            // 使用 Interlocked 确保只初始化一次
-            if (Interlocked.CompareExchange(ref _subscriberInitialized, 1, 0) == 0)
+            if (Interlocked.CompareExchange(ref _subscriberInitialized, 1, 0) != 0) return;
+            try
             {
-                try
-                {
-                    var subscriber = _redis.GetSubscriber();
+                _subscription = RedisInvalidationGroup.Resolve(_redis);
+                _subscription.EnsureSubscribed(Subscribe);
+            }
+            catch (Exception ex)
+            {
+                WriteCacheLog("PubSubSubscriptionFailed", "二级缓存 Pub/Sub 订阅失败", ex.GetType().Name, 2);
+                Interlocked.Exchange(ref _subscriberInitialized, 0);
+            }
+        }
 
-                    // 订阅单Key失效通知
-                    subscriber.Subscribe(RedisChannel.Literal(MicroiTwoLevelCacheConfig.InvalidateChannel), (channel, message) =>
-                    {
-                        try
-                        {
-                            var msg = message.ToString();
-                            if (string.IsNullOrEmpty(msg)) return;
+        private void Subscribe()
+        {
+            var subscriber = _redis.GetSubscriber();
+            var single = RedisChannel.Literal(MicroiTwoLevelCacheConfig.InvalidateChannel);
+            var pattern = RedisChannel.Literal(MicroiTwoLevelCacheConfig.InvalidatePatternChannel);
+            try
+            {
+                subscriber.Subscribe(single, ReceiveInvalidation);
+                subscriber.Subscribe(pattern, ReceivePatternInvalidation);
+            }
+            catch
+            {
+                try { subscriber.Unsubscribe(single, ReceiveInvalidation); } catch { }
+                try { subscriber.Unsubscribe(pattern, ReceivePatternInvalidation); } catch { }
+                throw;
+            }
+            _redis.ConnectionFailed += (_, connection) =>
+            {
+                if (connection.ConnectionType == ConnectionType.Subscription) _subscription.Suspended();
+            };
+            _redis.ConnectionRestored += (_, connection) =>
+            {
+                if (connection.ConnectionType == ConnectionType.Subscription) _subscription.Restored();
+            };
+            WriteCacheLog("PubSubInitialized", "二级缓存 Pub/Sub 订阅初始化完成",
+                MicroiTwoLevelCacheConfig.GetConfigSummary(), 1, success: true);
+        }
 
-                            // 解析消息：格式为 {InstanceId}|{Key}
-                            var parts = msg.Split('|', 2);
-                            if (parts.Length != 2) return;
+        private void ReceiveInvalidation(RedisChannel channel, RedisValue message)
+            => Receive(message, false);
 
-                            var publisherInstanceId = parts[0];
-                            var key = parts[1];
+        private void ReceivePatternInvalidation(RedisChannel channel, RedisValue message)
+            => Receive(message, true);
 
-                            // 如果是自己发布的通知，忽略（因为自己已经更新了缓存）
-                            if (publisherInstanceId == _cacheInstanceId)
-                            {
-                                return;
-                            }
-
-                            // 清除其他节点发布的缓存通知
-                            InvalidateLocalCache(key);
-
-                        }
-                        catch (Exception ex)
-                        {
-                            WriteCacheLog("InvalidateMessageFailed", "处理缓存失效消息失败", ex.ToString(), 2);
-                        }
-                    });
-
-                    // 订阅模式失效通知
-                    subscriber.Subscribe(RedisChannel.Literal(MicroiTwoLevelCacheConfig.InvalidatePatternChannel), (channel, message) =>
-                    {
-                        try
-                        {
-                            var msg = message.ToString();
-                            if (string.IsNullOrEmpty(msg)) return;
-
-                            // 解析消息：格式为 {ProcessId}|{Pattern}
-                            var parts = msg.Split('|', 2);
-                            if (parts.Length != 2) return;
-
-                            var publisherInstanceId = parts[0];
-                            var pattern = parts[1];
-
-                            // 忽略自己发布的通知
-                            if (publisherInstanceId == _cacheInstanceId)
-                            {
-                                return;
-                            }
-
-                            InvalidateLocalCacheByPattern(pattern);
-                        }
-                        catch (Exception ex)
-                        {
-                            WriteCacheLog("PatternInvalidateMessageFailed", "处理缓存模式失效消息失败", ex.ToString(), 2);
-                        }
-                    });
-
-                    WriteCacheLog("PubSubInitialized", "二级缓存 Pub/Sub 订阅初始化完成", MicroiTwoLevelCacheConfig.GetConfigSummary(), 1, success: true);
-                }
-                catch (Exception ex)
-                {
-                    WriteCacheLog("PubSubSubscriptionFailed", "二级缓存 Pub/Sub 订阅失败", ex.ToString(), 2);
-                    Interlocked.Exchange(ref _subscriberInitialized, 0); // 重置标记
-                }
+        private void Receive(RedisValue message, bool pattern)
+        {
+            try
+            {
+                var text = message.ToString();
+                var separator = text.IndexOf('|');
+                if (separator < 1 || separator == text.Length - 1
+                    || text.AsSpan(0, separator).SequenceEqual(_cacheInstanceId.AsSpan())) return;
+                var key = text[(separator + 1)..];
+                if (pattern) InvalidateLocalCacheByPattern(key);
+                else InvalidateLocalCache(key);
+            }
+            catch (Exception ex)
+            {
+                WriteCacheLog(pattern ? "PatternInvalidateMessageFailed" : "InvalidateMessageFailed",
+                    "处理缓存失效消息失败", ex.GetType().Name, 2);
             }
         }
 
@@ -204,6 +194,7 @@ namespace Microi.net
         {
             if (!MicroiTwoLevelCacheConfig.Enabled || string.IsNullOrEmpty(key))
                 return false;
+            if (_redis != null && _subscription?.Available != true) return false;
 
             // 在线连接投影会被 HTTP 与 SignalR 生命周期并发修改。L1 直接返回对象引用，
             // 会共享 ClientInfo.Terminals/ConnectionIds；始终从 Redis 反序列化独立快照。
@@ -245,7 +236,8 @@ namespace Microi.net
             if (ShouldUseLocalCache(key))
             {
                 // L1: 本地缓存查询
-                if (_localCache.TryGetValue(key, out var entry) && entry.ExpireTime > DateTime.UtcNow)
+                if (_localCache.TryGetValue(key, out var entry) && entry.ExpireTime > DateTime.UtcNow
+                    && ReferenceEquals(entry.SubscriptionEpoch, _subscription?.Epoch))
                 {
                     try
                     {
@@ -357,7 +349,8 @@ namespace Microi.net
             if (shouldCache)
             {
                 // L1: 本地缓存查询
-                if (_localCache.TryGetValue(key, out var entry) && entry.ExpireTime > DateTime.UtcNow)
+                if (_localCache.TryGetValue(key, out var entry) && entry.ExpireTime > DateTime.UtcNow
+                    && ReferenceEquals(entry.SubscriptionEpoch, _subscription?.Epoch))
                 {
                     Interlocked.Increment(ref _localHits);
                     // 直接返回原始值，不做类型转换
@@ -595,6 +588,7 @@ namespace Microi.net
             // 支持所有类型：基本类型、对象、列表、JObject、JArray 等
             var entry = new CacheEntry
             {
+                SubscriptionEpoch = _subscription?.Epoch,
                 Value = value,  // ← 简洁：直接存储原值，无需复杂的类型判断
                 ExpireTime = DateTime.UtcNow.Add(expiry ?? MicroiTwoLevelCacheConfig.LocalCacheTTL)
             };
@@ -1037,6 +1031,7 @@ namespace Microi.net
         /// Json.NET 会自动处理序列化和反序列化
         /// </summary>
         public dynamic Value { get; set; }
+        internal object SubscriptionEpoch { get; set; }
         public DateTime ExpireTime { get; set; }
     }
 
