@@ -781,7 +781,7 @@ LoadFabPosition() {
             const isEdit = action === "edit";
             const allowed = isEdit
                 ? this._LimitEdit && this.CanEditInCurrentTableContext && !this.IsWorkFlowMenu() && row._IsInTableAdd !== true && row.IsVisibleEdit == true
-                : this._LimitDel && this.TableChildFormMode !== "View" && row.IsVisibleDel == true;
+                : this._LimitDel && row.IsVisibleDel == true;
             if (!allowed) return "";
             const position = this.SysMenuModel?.[isEdit ? "MobileRowEditPosition" : "MobileRowDeletePosition"];
             return String(position || "").trim().toLowerCase() === "outside" ? "Outside" : "More";

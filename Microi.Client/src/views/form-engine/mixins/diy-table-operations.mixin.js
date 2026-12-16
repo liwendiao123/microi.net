@@ -623,8 +623,8 @@ export default {
                             });
                         }
 
-                        //2023-08-08
-                        if ((self.DiyTableRowList.length = 1 && self.DiyTableRowPageIndex > 1)) {
+                        // 只在当前页的最后一行被删除时回退，刷新前保留其它已显示的明细。
+                        if (self.DiyTableRowList.length === 1 && self.DiyTableRowPageIndex > 1) {
                             self.DiyTableRowPageIndex--;
                         }
 

@@ -1532,7 +1532,7 @@
                                     <el-dropdown
                                         v-if="!IsTrashMode && (
                                             (item._RowMoreBtnsIn && item._RowMoreBtnsIn.some(btn => btn.IsVisible) && !TableChildField.Readonly) ||
-                                            (_LimitDel && TableChildFormMode != 'View' && !TableChildField.Readonly && item.IsVisibleDel)
+                                            (_LimitDel && item.IsVisibleDel)
                                         )"
                                         trigger="click"
                                         @click.stop
@@ -1560,7 +1560,7 @@
                                                     </el-dropdown-item>
                                                 </template>
                                                 <el-dropdown-item
-                                                    v-if="_LimitDel && TableChildFormMode != 'View' && !TableChildField.Readonly && item.IsVisibleDel"
+                                                    v-if="_LimitDel && item.IsVisibleDel"
                                                     :divided="item._RowMoreBtnsIn && item._RowMoreBtnsIn.some(btn => btn.IsVisible)"
                                                     @click="DelDiyTableRow(item)"
                                                     style="color: #f56c6c;"

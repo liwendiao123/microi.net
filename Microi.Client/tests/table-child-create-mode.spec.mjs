@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { parse } from '@vue/compiler-sfc';
 import state from '../src/views/form-engine/mixins/diy-table-state.mixin.js';
+import tableUtils from '../src/views/form-engine/mixins/table-utils.mixin.js';
+import tableUi from '../src/views/form-engine/mixins/diy-table-ui.mixin.js';
 import formPermission from '../src/views/form-engine/mixins/diy-form-full-permission.mixin.js';
 import { getTableChildFieldRelations } from '../src/utils/table-child-relations.js';
 
@@ -63,7 +65,7 @@ test('child edit remains available from parent View only with the configured chi
     };
     assert.equal(state.computed.CanEditInCurrentTableContext.call(c), true);
     assert.equal(formPermission.methods.LimitEdit.call(c), true);
-    assert.equal(formPermission.methods.LimitDel.call(c), false);
+    assert.equal(formPermission.methods.LimitDel.call(c), true);
     c.GetCurrentUser._RoleLimits[0].Permission = ['Add'];
     assert.equal(formPermission.methods.LimitEdit.call(c), false);
     c.GetCurrentUser._IsAdmin = true;
@@ -71,6 +73,67 @@ test('child edit remains available from parent View only with the configured chi
     assert.equal(state.computed.CanEditInCurrentTableContext.call(c), false);
     assert.equal(formPermission.methods.LimitEdit.call(c), false);
     assert.equal(formPermission.methods.LimitDel.call(c), false);
+});
+
+test('saved parent View permits a delete-only row on desktop, mobile and the child detail', () => {
+    const row = { Id: 'child', IsVisibleDel: true, IsVisibleEdit: false };
+    const c = {
+        TableChildFormMode: 'View', TableChildAuth: viewedParent, TableChildField: {},
+        IsWorkFlowMenu: () => false, diyStore: { IsPhoneView: true }, SysMenuId: 'child-menu',
+        GetCurrentUser: { _RoleLimits: [{ FkId: 'child-menu', Permission: ['Del'] }] },
+        get _RoleLimitModel() { return this.GetCurrentUser._RoleLimits; },
+        get _LimitDel() { return state.computed._LimitDel.call(this); }
+    };
+    function check(allowed) {
+        assert.equal(formPermission.methods.LimitDel.call(c), allowed);
+        assert.equal(tableUtils.methods.ShouldShowRowMoreAction.call(c, row), allowed);
+        assert.equal(tableUi.methods.GetMobileCardStandardActionPosition.call(c, row, 'delete'), allowed ? 'More' : '');
+    }
+    check(true);
+    assert.equal(tableUtils.methods.ShouldShowRowMoreAction.call(c, { IsVisibleDel: false }), false);
+    c.GetCurrentUser._RoleLimits[0].Permission = ['Edit'];
+    check(false);
+    c.GetCurrentUser._IsAdmin = true;
+    check(true);
+    c.TableChildAuth = { ...viewedParent, ParentRowId: '' };
+    check(false);
+    c.TableChildAuth = viewedParent;
+    c.TableChildField.Readonly = true;
+    check(false);
+});
+
+test('deleting from View sends the child menu and parent chain and only leaves an emptied page', async () => {
+    const del = mixinMethod('diy-table-operations.mixin.js', 'DelDiyTableRow');
+    const relation = { ...viewedParent, Parent: { ...viewedParent, ParentRowId: 'root' } };
+    for (const [count, page, expectedPage] of [[2, 2, 2], [1, 2, 1], [1, 1, 1]]) {
+        let confirm, response, refreshed;
+        const rows = Array.from({ length: count }, (_, i) => ({ Id: 'child-' + i }));
+        const context = {
+            TableId: 'child-table', SysMenuId: 'child-menu', TableChildAuth: relation,
+            ShowDiyFieldList: [], CurrentDiyTableModel: { ApiReplace: {} },
+            DiyTableRowList: rows, DiyTableRowPageIndex: page, DiyApi: { DelDiyTableRow: '/delete' },
+            ApplyTableChildAuthContext: method('ApplyTableChildAuthContext'),
+            FormSubmitAction: async () => true, FormOutAction: async () => {}, $t: key => key,
+            GetDiyTableRow() { refreshed = this.DiyTableRowPageIndex; },
+            DiyCommon: {
+                OsConfirm(_, callback) { confirm = callback; },
+                Post(url, params, callback) {
+                    assert.equal(url, '/delete');
+                    assert.equal(params.Id, 'child-0');
+                    assert.equal(params._SysMenuId, 'child-menu');
+                    assert.deepEqual(params._TableChildAuth, relation);
+                    response = callback;
+                },
+                IsNull: value => value == null, Result: result => result.Code === 1, Tips() {}
+            }
+        };
+        del.call(context, rows[0]);
+        assert.equal(response, undefined);
+        await confirm();
+        await response({ Code: 1 });
+        assert.equal(rows.length, count, 'refresh must not truncate the current page');
+        assert.equal(refreshed, expectedPage);
+    }
 });
 
 test('child creation and edit from View open with the full relation and a separate save target', async () => {

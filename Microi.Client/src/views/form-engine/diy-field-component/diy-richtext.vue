@@ -911,7 +911,8 @@ defineExpose({
 
 <style scoped>
 .richtext-editor-wrap {
-    overflow: hidden;
+    /* 菜单和插入对话框由编辑器在原位渲染。只让正文滚动，短编辑区也能显示完整弹层。 */
+    overflow: visible;
     border: 1px solid var(--el-border-color);
     border-radius: 12px;
     background: var(--el-bg-color);
@@ -919,6 +920,7 @@ defineExpose({
 }
 
 .richtext-policy-bar {
+    border-radius: 11px 11px 0 0;
     min-height: calc(28px * var(--mci-ui-scale, 1));
     display: flex;
     align-items: center;
@@ -989,11 +991,17 @@ defineExpose({
 
 .richtext-wysiwyg {
     height: 400px;
-    overflow-y: hidden;
+    overflow: visible;
 }
 
 .richtext-wysiwyg :deep(.w-e-text-container) {
     font-size: var(--mci-ui-base-font, 14px);
+}
+
+.richtext-wysiwyg :deep(.w-e-text-container),
+.richtext-wysiwyg :deep(.w-e-scroll),
+.richtext-source-code {
+    border-radius: 0 0 11px 11px;
 }
 
 .richtext-source-code {

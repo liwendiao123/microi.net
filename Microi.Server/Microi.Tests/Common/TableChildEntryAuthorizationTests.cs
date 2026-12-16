@@ -140,8 +140,23 @@ public class TableChildEntryAuthorizationTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task EditableParentViewAllowsDeletingOwnedChildWithoutSavingItsFields(int depth)
+    {
+        var fixture = new TableChildDelegationFixture(depth);
+        fixture.Snapshot.RoleLimits[0].Permission = "[\"Read\",\"Edit\"]";
+        var request = fixture.NewParam();
+
+        Assert.True(await Run(fixture, request, "Delete"));
+        Assert.Equal("row-" + (depth - 1), request._SearchEqual["ParentId"]);
+        Assert.Null(request._AuthorizedTableChildForeignKey);
+    }
+
+    [Theory]
     [InlineData("Add")]
     [InlineData("Edit")]
+    [InlineData("Delete")]
     public async Task ViewStillRequiresParentEditEvenWithAnIndependentChildGrant(string operation)
     {
         var fixture = Fixture(false);
@@ -154,17 +169,39 @@ public class TableChildEntryAuthorizationTests
     }
 
     [Theory]
-    [InlineData("View", "Delete")]
+    [InlineData("View", "DeleteByWhere")]
     [InlineData("View", "EditByWhere")]
     [InlineData("View", "Import")]
     [InlineData("", "Add")]
     [InlineData("unknown", "Edit")]
-    public async Task ViewAllowsOnlyRecordAddAndEditAndRequiresAKnownMode(string parentMode, string operation)
+    [InlineData("unknown", "Delete")]
+    public async Task ViewRejectsConditionWritesImportAndUnknownParentModes(string parentMode, string operation)
     {
         var fixture = Fixture(true);
         var request = Param(fixture, operation);
         request._TableChildAuth.ParentFormMode = parentMode;
         Assert.False(await Run(fixture, request, operation));
+    }
+
+    [Theory]
+    [InlineData("missing-id")]
+    [InlineData("mixed-parents")]
+    [InlineData("missing-parent")]
+    [InlineData("readonly")]
+    [InlineData("wrong-menu")]
+    public async Task ParentViewDeletionValidatesTheEntireRelationEvenForAdmin(string reason)
+    {
+        var fixture = Fixture(true);
+        var request = fixture.NewParam();
+        switch (reason)
+        {
+            case "missing-id": request.Id = null; break;
+            case "mixed-parents": request.Ids = ["row-1", "another-child"]; break;
+            case "missing-parent": request._TableChildAuth.ParentRowId = "another-parent"; break;
+            case "readonly": fixture.Fields.Single(f => f.Id == "relation-1").Readonly = 1; break;
+            case "wrong-menu": request._SysMenuId = "another-menu"; break;
+        }
+        Assert.False(await Run(fixture, request, "Delete"));
     }
 
     [Theory]

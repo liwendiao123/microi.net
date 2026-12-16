@@ -1,12 +1,12 @@
 import _ from "underscore";
-import { hasTableChildParentContext } from "../../../utils/table-child-relations.js";
+import { canDeleteInTableContext, hasTableChildParentContext } from "../../../utils/table-child-relations.js";
 
 export default {
     methods: {
         // ========== 权限判断 ==========
         LimitDel() {
             var self = this;
-            if (self.TableChildFormMode === "View" || self.TableChildField?.Readonly) return false;
+            if (!canDeleteInTableContext(self)) return false;
             if (self.GetCurrentUser._IsAdmin) {
                 return true;
             }
