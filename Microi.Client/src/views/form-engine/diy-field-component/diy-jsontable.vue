@@ -1,5 +1,10 @@
 <template>
     <div class="diy-json-table">
+        <p v-if="FormDiyTableModel.OpenType === 'MicroService' && ['MoreBtns', 'PageBtns', 'BatchSelectMoreBtns', 'FormBtns', 'ExportMoreBtns'].includes(field.Name)"
+            class="module-action-help">
+            用操作标识关联微服务按钮。到角色管理勾选菜单读取和该按钮，在数据权限中设置列表范围。显示条件只判断业务状态。
+            <a href="https://microi.net/doc/system-engine/micro-app.html#让管理员配置按钮和列表范围" target="_blank" rel="noopener noreferrer">查看接入示例</a>
+        </p>
         <!-- 工具栏 -->
         <div class="json-table-toolbar" v-if="!GetFieldReadOnly(field)">
             <el-button type="primary" :icon="Plus" @click="handleAdd" style="margin-right: 10px">
@@ -1730,6 +1735,13 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.module-action-help {
+    margin: 0 0 8px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--el-text-color-secondary);
+    a { color: var(--el-color-primary); }
+}
 .diy-json-table {
     width: 100%;
     

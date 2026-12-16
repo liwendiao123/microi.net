@@ -9,6 +9,14 @@ description: Microi 前端微应用与后端微服务开发及交付指南。用
 
 ### 让管理员配置按钮和列表范围
 
+新建和维护前端微服务时默认检查业务权限，无需用户额外提醒。
+
+1. 逐页列出模块 Key、菜单 Id、绑定表、行操作、页面操作和批量操作。读取 `microi_get_module` 和原角色授权。列表、详情、导出、统计都核对数据范围。纯展示或本地导航注明用途。
+2. 新建用 `microi_scaffold_vue_microservice`，业务路由传 `moduleEngineKey`、`listFields`（含显示条件依赖）和 `rowActions: [{ id: "order.finish", name: "结项", apiEngineKey: "order-finish" }]`。预演 `moreBtns` 仅为登记候选。旧服务先取得 `microi_prepare_microservice_edit` 的可编辑回执，查 `permissionReview`，检查本次涉及页面、共享封装和真实写接口。缺失的绑定、稳定操作标识和授权校验在本次维护中补齐。保留原 Id、客户已有授权和无关页面。范围不明时不要猜谁能访问。
+3. 通过 `microi_validate_menu_buttons` 校验，`microi_update_module` 按组完整合并并回读。页面回调使用 `ActionMode: "Native"`。禁止角色、账号和管理员等级硬编码。新建和旧页都要逐项核验服务端 `Require`、记录范围和业务状态。
+4. `microi_module_button_permissions` 与 SaaS 引擎 v9.5.15 配套。先传 `roleId`、`menuId`、`grant` 或 `revoke` 数组。只在明确授予读取时附 `grantRead: true`。核对 `Previous`、`Proposed`、`NeedsRead` 后，按授权以 `expectedPlan=Plan`、`confirmExecution=roleId` 提交，重新查询。旧版工具通过角色管理勾选实际按钮，禁止用菜单级批量授权替代。
+5. `microi_sync_microservice_source` 目录预演和同步都回读 `permissionReview`。检查缺少绑定、SDK、角色硬编码和直查列表。报告 `incomplete`、未覆盖的封装和仍需处理的文件。实际验收登录有权、无权账号，核验同一行显示、撤权后点击、直接请求、越界行和跨租户。仅 SDK 存在、静态扫描无告警或管理员通过都不能证明授权有效。
+
 后端、PC 与 SDK 使用 9.6.1 配套能力，更新模块引擎至 v8.4.16。模块设计选择微服务、页面和可选业务表，在数据权限中配置列表范围。在按钮页签登记行、页面或批量操作，填写唯一且稳定的操作标识。角色管理为相应角色勾选菜单读取和具体按钮。业务状态决定已授权按钮何时可用。已有微服务需在页面接入新版 SDK。
 
 ```js

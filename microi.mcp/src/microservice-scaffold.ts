@@ -8,6 +8,9 @@ export interface VueMicroServiceRouteInput {
   title: string;
   description?: string;
   isHome?: boolean;
+  moduleEngineKey?: string;
+  listFields?: string[];
+  rowActions?: Array<{ id: string; name: string; apiEngineKey: string }>;
 }
 
 export interface VueMicroServiceScaffoldOptions {
@@ -125,7 +128,18 @@ function normalizeRoutes(routes: VueMicroServiceRouteInput[]): VueMicroServiceSc
     const sourceFile = `src/pages/${toPascalCase(routeName)}Page.vue`;
     if (sourceFileSet.has(sourceFile.toLowerCase())) throw new Error(`路由页面文件名重复：${sourceFile}`);
     sourceFileSet.add(sourceFile.toLowerCase());
+    const actions = route.rowActions ?? [];
+    if (actions.length && !route.listFields?.length) throw new Error('行操作必须指定列表字段。');
+    const reserved = new Set(['read', 'edit', 'add', 'del', 'delete', 'insert', 'update', 'export', 'import']);
+    for (const action of actions) {
+      if (!/^[a-z0-9_.-]{1,128}$/i.test(action.id) || reserved.has(action.id.toLowerCase())
+        || !action.name.trim() || !/^[a-z0-9_.-]{1,128}$/i.test(action.apiEngineKey)) throw new Error('行按钮需要唯一的操作标识、名称和固定接口 Key。');
+      reserved.add(action.id.toLowerCase());
+    }
     return {
+      moduleEngineKey: route.moduleEngineKey?.trim(),
+      listFields: route.listFields,
+      rowActions: route.rowActions,
       path: routePath,
       name: routeName,
       title,
@@ -137,7 +151,7 @@ function normalizeRoutes(routes: VueMicroServiceRouteInput[]): VueMicroServiceSc
   });
 }
 
-function fallbackMicroiSdk(): string {
+export function fallbackMicroiSdk(): string {
   return [
     'function createClient(initial = {}) {',
     '  const readStoredToken = () => { try { return localStorage.getItem("Token") || localStorage.getItem("authorization") || "" } catch { return "" } }',
@@ -198,12 +212,20 @@ export function resolveMicroiSdkSource(workspaceRoot?: string): string | undefin
     workspaceRoot ? path.join(workspaceRoot, 'microi.skills', 'microi.v8.js') : '',
     process.env.MICROI_WORKSPACE_ROOT ? path.join(process.env.MICROI_WORKSPACE_ROOT, 'microi.skills', 'microi.v8.js') : '',
     path.join(process.cwd(), 'microi.skills', 'microi.v8.js'),
+    path.resolve(path.dirname(process.argv[1] || '.'), '../../microi.skills/microi.v8.js'),
+    path.join(process.cwd(), 'skills', 'microi.v8.js'),
+    path.resolve(path.dirname(process.argv[1] || '.'), '../microi.skills/microi.v8.js'),
+    path.resolve(path.dirname(process.argv[1] || '.'), 'microi.skills/microi.v8.js'),
+    path.resolve(path.dirname(process.argv[1] || '.'), '../skills/microi.v8.js'),
   ].filter(Boolean) as string[];
   for (const candidate of candidates) {
     try {
       const resolved = path.resolve(candidate);
       const stat = fs.lstatSync(resolved);
-      if (stat.isFile() && !stat.isSymbolicLink()) return fs.readFileSync(resolved, 'utf8');
+      if (stat.isFile() && !stat.isSymbolicLink()) {
+        const source = fs.readFileSync(resolved, 'utf8');
+        if (source.includes('ModuleEngine') && /\bBind\s*\(/u.test(source)) return source;
+      }
     } catch {
       // Optional SDK discovery falls back to the small compatible client below.
     }
@@ -432,7 +454,7 @@ function buildStandaloneAuthModule(): string {
 
 function buildRoutesModule(routes: VueMicroServiceScaffoldPlan['routes']): string {
   const imports = routes.map((route, index) => `import RoutePage${index + 1} from './pages/${path.basename(route.sourceFile)}'`);
-  const rows = routes.map((route, index) => `  { path: ${JSON.stringify(route.path)}, name: ${JSON.stringify(route.name)}, title: ${JSON.stringify(route.title)}, isHome: ${route.isHome}, component: RoutePage${index + 1} },`);
+  const rows = routes.map((route, index) => `  { path: ${JSON.stringify(route.path)}, name: ${JSON.stringify(route.name)}, title: ${JSON.stringify(route.title)}, moduleEngineKey: ${JSON.stringify(route.moduleEngineKey || '')}, requiresModule: ${Boolean(route.listFields?.length || route.moduleEngineKey)}, isHome: ${route.isHome}, component: RoutePage${index + 1} },`);
   return [
     "import type { Component } from 'vue'",
     ...imports,
@@ -443,6 +465,8 @@ function buildRoutesModule(routes: VueMicroServiceScaffoldPlan['routes']): strin
     '  title: string',
     '  isHome: boolean',
     '  component: Component',
+    '  moduleEngineKey: string',
+    '  requiresModule: boolean',
     '}',
     '',
     'export const routes: readonly MicroServiceRoute[] = [',
@@ -496,16 +520,17 @@ function buildAppVue(name: string, appKey: string): string {
     '        <button v-for="item in routes" :key="item.path" type="button" :class="{ active: activeRoute.path === item.path }" @click="setLocalRoute(item.path)">{{ item.title }}</button>',
     '      </nav>',
     '',
-    '      <component :is="activeRoute.component" :context="context" :route="activeRoute" />',
+    '      <p v-if="permissionError" role="alert">{{ permissionError }}</p>',
+    '      <component v-else-if="!bindingPending" :is="activeRoute.component" :key="activeRoute.path" :context="context" :route="activeRoute" :permissions="permissions" />',
     '    </template>',
     '  </main>',
     '</template>',
     '',
     '<script setup lang="ts">',
-    "import { computed, onMounted, onUnmounted, ref } from 'vue'",
+    "import { computed, onMounted, onUnmounted, ref, shallowRef, watch, onActivated } from 'vue'",
     "import { useMicroiAuthentication } from './auth'",
-    "import { configureMicroiV8, getMicroiContext } from './microi'",
-    "import type { MicroiContext } from './microi'",
+    "import { bindModule, configureMicroiV8, getMicroiContext } from './microi'",
+    "import type { MicroiContext, ModuleBinding } from './microi'",
     "import { findRoute, normalizeRoutePath, routes } from './routes'",
     '',
     `const applicationName = ${JSON.stringify(name)}`,
@@ -514,6 +539,30 @@ function buildAppVue(name: string, appKey: string): string {
     'const auth = authFlow.state',
     "const localRoute = ref(context.value.microRoute || routes.find(item => item.isHome)?.path || routes[0]!.path)",
     'const activeRoute = computed(() => findRoute(localRoute.value))',
+    'const permissions = shallowRef<ModuleBinding | null>(null)',
+    'const permissionError = ref("")',
+    'const bindingPending = ref(false)',
+    'const activation = ref(0)',
+    'onActivated(() => { activation.value++ })',
+    '// 切换菜单、身份或缓存重入时清除上一份权限。迟到的响应不能还原旧用户数据。',
+    'watch([activeRoute, () => auth.authenticated, () => context.value.menuId, () => context.value.moduleEngineKey,',
+    '  () => context.value.token, () => context.value.osClient, activation], async (_, __, invalidate) => {',
+    '  let active = true',
+    '  invalidate(() => { active = false })',
+    '  permissions.value = null',
+    '  permissionError.value = ""',
+    '  bindingPending.value = false',
+    '  if (!auth.authenticated) return',
+    '  const key = activeRoute.value.moduleEngineKey || context.value.moduleEngineKey',
+    '  if (!key && !context.value.menuId && !activeRoute.value.requiresModule) return',
+    '  bindingPending.value = true',
+    '  try {',
+    '    const binding = await bindModule(key)',
+    '    if (active) permissions.value = binding',
+    '  } catch (error) {',
+    '    if (active) permissionError.value = error instanceof Error ? error.message : "模块权限不可用"',
+    '  } finally { if (active) bindingPending.value = false }',
+    '}, { immediate: true })',
     'const embedded = computed(() => Boolean(window.microApp))',
     "const themeMode = computed(() => context.value.themeMode === 'dark' || context.value.themeMode === 'light' ? context.value.themeMode : undefined)",
     'const themeStyle = computed<Record<string, string>>(() => {',
@@ -570,6 +619,105 @@ function buildAppVue(name: string, appKey: string): string {
     '</script>',
     '',
   ].join('\n');
+}
+
+function buildBusinessPage(route: VueMicroServiceRouteInput): string {
+  // 字段和按钮名嵌入 SFC 的脚本块前转义标签起始符，避免配置文本破坏生成结构。
+  const safeJson = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
+  return `<template>
+  <section class="mci-panel">
+    <h2>{{ route.title }}</h2>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <div v-if="permissions" class="mci-list" :aria-busy="busy">
+      <table>
+        <thead><tr><th v-for="field in fields" :key="field">{{ field }}</th><th v-if="actions.length">操作</th></tr></thead>
+        <tbody>
+          <tr v-for="row in rows" :key="String(row.Id)">
+            <td v-for="field in fields" :key="field">{{ row[field] }}</td>
+            <td v-if="actions.length">
+              <template v-for="action in actions" :key="action.id">
+                <button v-if="permissions.Can(action.id, row)" :disabled="busy" @click="execute(action, row)">{{ action.name }}</button>
+              </template>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="!busy && !rows.length && !error">暂无数据</p>
+      <button :disabled="busy || page <= 1" @click="load(page - 1)">上一页</button>
+      <span>第 {{ page }} 页 · 共 {{ total }} 条</span>
+      <button :disabled="busy || page * size >= total" @click="load(page + 1)">下一页</button>
+    </div>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { ref, watch, onBeforeUnmount } from 'vue'
+import { microiV8, type ModuleBinding } from '../microi'
+import type { MicroServiceRoute } from '../routes'
+
+type Row = Record<string, unknown>
+type Action = { id: string; name: string; apiEngineKey: string }
+const props = defineProps<{ permissions: ModuleBinding | null; route: MicroServiceRoute }>()
+const fields: string[] = ${safeJson(route.listFields)}
+const actions: Action[] = ${safeJson(route.rowActions || [])}
+const size = 20
+const rows = ref<Row[]>([])
+const error = ref('')
+const busy = ref(false)
+const page = ref(1)
+const total = ref(0)
+let generation = 0
+onBeforeUnmount(() => { generation++ })
+
+async function load(number: number) {
+  const current = ++generation
+  const binding = props.permissions
+  rows.value = []
+  total.value = 0
+  error.value = ''
+  busy.value = false
+  if (!binding) return
+  busy.value = true
+  try {
+    const result = await binding.GetTableData({ _PageIndex: number, _PageSize: size, _SelectFields: [...new Set(['Id', ...fields])] })
+    if (current !== generation) return
+    if (result.Code !== 1 || !Array.isArray(result.Data)) throw new Error(result.Msg || '读取失败')
+    rows.value = result.Data as Row[]
+    total.value = Number(result.DataCount || 0)
+    page.value = number
+  } catch (reason) {
+    if (current === generation) error.value = reason instanceof Error ? reason.message : '读取失败'
+  } finally { if (current === generation) busy.value = false }
+}
+
+async function execute(action: Action, row: Row) {
+  const permissions = props.permissions
+  if (!permissions || busy.value || !row.Id) return
+  const current = generation
+  busy.value = true
+  error.value = ''
+  try {
+    // 对应业务接口必须用固定模块 Key、按钮 Id 执行 Require，再校验数据范围和业务状态。
+    const result = await permissions.RunButton(action.id, row, [], () => {
+      if (current !== generation) throw new Error('页面身份已变化')
+      return microiV8.ApiEngine.Run(action.apiEngineKey, { Id: row.Id })
+    }) as { Code?: number; Msg?: string } | undefined
+    if (result?.Code !== undefined && result.Code !== 1) throw new Error(result.Msg || '操作失败')
+    if (current === generation) await load(page.value)
+  } catch (reason) {
+    if (current === generation) error.value = reason instanceof Error ? reason.message : '操作失败'
+  } finally { if (current === generation) busy.value = false }
+}
+watch(() => props.permissions, () => load(1), { immediate: true })
+</script>
+
+<style scoped>
+.mci-list { overflow: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px; text-align: left; border-bottom: 1px solid var(--mci-border-color, #d9dee6); }
+button { margin: 8px 6px; }
+</style>
+`;
 }
 
 function buildContextPage(description: string): string {
@@ -859,6 +1007,9 @@ function buildFileContents(options: VueMicroServiceScaffoldOptions, routes: VueM
     name: route.name,
     title: route.title,
     sourceFile: route.sourceFile,
+    moduleEngineKey: route.moduleEngineKey,
+    listFields: route.listFields,
+    rowActions: route.rowActions,
     sort: route.sort,
     isHome: route.isHome,
   }));
@@ -895,8 +1046,16 @@ function buildFileContents(options: VueMicroServiceScaffoldOptions, routes: VueM
   files.set('src/microi.ts', buildMicroiBridge(options));
   files.set('src/routes.ts', buildRoutesModule(routes));
   files.set('src/style.css', buildStyles(options.appKey));
-  files.set('src/utils/microi.v8.js', options.sdkSource || fallbackMicroiSdk());
+  const sdk = options.sdkSource || resolveMicroiSdkSource(options.aiApplicationsDirectory);
+  if (routes.some(route => route.moduleEngineKey || route.listFields?.length) && (!sdk?.includes('ModuleEngine') || !/\bBind\s*\(/u.test(sdk))) {
+    throw new Error('业务路由需要支持 ModuleEngine.Bind 的完整 SDK，请先同步吾码开发工具。');
+  }
+  files.set('src/utils/microi.v8.js', sdk || fallbackMicroiSdk());
   routes.forEach((route, index) => {
+    if (route.listFields?.length) {
+      files.set(route.sourceFile, buildBusinessPage(route));
+      return;
+    }
     const page = index === 0
       ? buildContextPage(route.description || '')
       : index === 1
@@ -945,6 +1104,9 @@ function existingScaffoldMatches(plan: VueMicroServiceScaffoldPlan): boolean {
         && existing.name === route.name
         && existing.title === route.title
         && existing.sourceFile === route.sourceFile
+        && (existing.moduleEngineKey || '') === (route.moduleEngineKey || '')
+        && JSON.stringify(existing.listFields || []) === JSON.stringify(route.listFields || [])
+        && JSON.stringify(existing.rowActions || []) === JSON.stringify(route.rowActions || [])
         && Boolean(existing.isHome) === route.isHome;
     });
   } catch {

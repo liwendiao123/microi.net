@@ -3,7 +3,28 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildLocalMicroServiceSourceManifest } from './server.js';
+import { buildLocalMicroServiceSourceManifest, runMicroServiceSourceSync } from './server.js';
+test('旧服务默认检查用户页面，SDK 实现不算已接入；只输出文件和风险，不回传源码', async () => {
+    await withTemporaryProject(async (directory) => {
+        fs.writeFileSync(path.join(directory, 'microi.v8.js'), 'client.ModuleEngine = { Bind() {} }');
+        fs.writeFileSync(path.join(directory, 'Page.vue'), "<button @click='close'>结项</button>\nV8.FormEngine.GetTableData('orders')\nuser.RoleIds.includes('secret-role')");
+        const preview = () => runMicroServiceSourceSync({}, { directory, microService: { MsKey: 'test' } });
+        const read = async () => {
+            const item = (await preview()).content[0];
+            assert.equal(item.type, 'text');
+            return JSON.parse(item.text).permissionReview;
+        };
+        const first = await read();
+        assert.equal(first.bindingDetected, false);
+        assert.equal(first.findings.length, 3);
+        assert.doesNotMatch(JSON.stringify(first), /secret-role/);
+        fs.writeFileSync(path.join(directory, 'Page.vue'), "const menu = await V8.ModuleEngine.Bind('orders')\nmenu.GetTableData({})\nmenu.Can('close',row)\nmenu.RunButton('close',row)");
+        const after = await read();
+        assert.equal(after.bindingDetected, true);
+        assert.deepEqual(after.findings, []);
+        assert.deepEqual(after.buttonIds, ['close']);
+    });
+});
 test('excluded dependency junction is never followed, while source links remain rejected', async () => {
     await withTemporaryProject(async (directory) => {
         const external = fs.mkdtempSync(path.join(os.tmpdir(), 'microi-excluded-source-'));

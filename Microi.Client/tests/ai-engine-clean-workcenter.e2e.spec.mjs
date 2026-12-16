@@ -109,8 +109,17 @@ test.describe("中文助手与通知中心", () => {
         await speak("示例问题", true);
         await expect(assistant.getByRole("button", { name: "语音输入" })).toBeVisible();
         await assistant.getByText("联网搜索", { exact: true }).click();
-        await assistant.getByText("使用问题", { exact: true }).click();
-        await expect(assistant.getByLabel("联网搜索公开关键词")).toHaveValue("示例问题");
+        await expect(assistant.getByLabel("联网搜索公开关键词")).toHaveCount(0);
+        await expect(assistant.locator(".composer-left").getByRole("checkbox", { name: "联网搜索" })).toBeChecked();
+        for (const width of [390, 720, 1640]) {
+            await page.setViewportSize({ width, height: 900 });
+            const footer = assistant.locator(".composer-footer");
+            await expect(footer.getByTestId("unified-ai-settings")).toBeVisible();
+            await expect(footer.getByTestId("assistant-web-search")).toBeVisible();
+            await expect.poll(() => footer.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+            await expect.poll(() => assistant.locator(".ai-engine-header").evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+            await assistant.screenshot({ path: path.join(SCREENSHOT_DIR, "assistant-search-" + width + ".png") });
+        }
 
         const removed = [];
         // 任务清单与删除响应均使用固定夹具，避免操作管理员实际的后台任务。
@@ -142,13 +151,37 @@ test.describe("中文助手与通知中心", () => {
 
         for (const route of ["/system/role", "/system/dept"]) {
             await openRoute(page, route);
+            // 同一 SPA 的两个页面均有“管理成员”。等待目标表响应，避免命中正在退场的角色列表。
+            await page.reload({ waitUntil: "domcontentloaded" });
             const button = page.getByRole("button", { name: "管理成员", exact: true });
             await expect(button.first()).toBeVisible({ timeout: 30000 });
             await button.last().click();
             const panel = page.locator(".directory-members:visible");
             await expect(panel.getByText("选择全部搜索结果", { exact: true })).toBeVisible({ timeout: 20000 });
-            await expect(panel.locator(".el-pagination__total")).toHaveText(/共 [1-9]\d* 条/);
+            await expect(panel.locator(".members-results .el-pagination__total")).toHaveText(/共 [1-9]\d* 条/);
             await expect(panel.getByRole("button", { name: route.endsWith("dept") ? "设为主部门" : "加入角色" })).toBeDisabled();
+            const tree = panel.locator(".members-tree");
+            await expect(tree.locator(".custom-tree-node").first()).toBeVisible({ timeout: 15000 });
+            await expect(tree.getByText("页面配置")).toHaveCount(0);
+            const response = page.waitForResponse(reply => reply.url().includes("platform-directory-members") && !!reply.request().postDataJSON()?.FilterDeptId);
+            await tree.locator(".custom-tree-node").first().click();
+            const filtered = await response;
+            const data = await filtered.json();
+            expect(data.Code).toBe(1);
+            expect(data.DataAppend.FilterDeptId).toBe(filtered.request().postDataJSON().FilterDeptId);
+            await expect(panel.locator(".members-results .el-pagination__total")).toContainText(String(data.DataCount));
+            const allMatches = panel.getByRole("button", { name: "选择全部搜索结果" });
+            await allMatches.click();
+            await expect(allMatches).toBeEnabled();
+            await expect(panel.getByRole("status")).toHaveText(/已选 [1-9]\d* 人/);
+            const selected = await panel.getByRole("status").innerText();
+            expect(Number(selected.match(/\d+/)[0])).toBeLessThanOrEqual(Number(data.DataCount));
+            const unfiltered = page.waitForResponse(reply => reply.url().includes("platform-directory-members") && reply.request().method() === "POST" && !reply.request().postDataJSON()?.FilterDeptId);
+            await tree.locator(".tree-all-node").click();
+            const allPeople = await (await unfiltered).json();
+            await expect(panel.locator(".members-results .el-pagination__total")).toContainText(String(allPeople.DataCount));
+            await expect(panel.getByRole("status")).toHaveText(selected);
+            await expect(panel.locator(".members-results .el-pagination__total")).toHaveText(/共 [1-9]\d* 条/);
             await page.getByRole("dialog").filter({ has: panel }).getByRole("button", { name: "关闭", exact: true }).click();
             await expect(panel).toBeHidden();
         }

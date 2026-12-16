@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   buildVueMicroServiceScaffoldPlan,
+  fallbackMicroiSdk,
   scaffoldVueMicroService,
 } from './microservice-scaffold.js';
 
@@ -18,6 +19,7 @@ function createAiApplicationsDirectory(): { root: string; aiApplicationsDirector
 function scaffoldOptions(aiApplicationsDirectory: string) {
   return {
     aiApplicationsDirectory,
+    sdkSource: fs.readFileSync(new URL('../../microi.skills/microi.v8.js', import.meta.url), 'utf8'),
     appKey: 'mcp-ai-vue-test',
     name: 'MCP AI Vue 微服务测试',
     description: '验证 MCP 本地脚手架与双菜单路由。',
@@ -74,6 +76,10 @@ test('Vue MicroService scaffold preflight declares exactly one page file per rou
     assert.match(appVue, /data-testid="standalone-login"/u);
     assert.match(appVue, /auth\.captchaEnabled/u);
     assert.match(appVue, /useMicroiAuthentication/u);
+    assert.match(appVue, /await bindModule\(key\)/u);
+    assert.match(appVue, /:permissions="permissions"/u);
+    assert.match(appVue, /if \(active\) permissions\.value = binding/u);
+    assert.match(appVue, /permissions\.value = null/u);
     assert.match(appVue, /data-mci-ui-root="mcp-ai-vue-test"/u);
     assert.match(appVue, /:data-theme="themeMode".+:style="themeStyle"/u);
     assert.match(appVue, /nextHostRoute !== hostRoute/u);
@@ -113,7 +119,11 @@ test('Vue MicroService scaffold preflight declares exactly one page file per rou
     assert.match(auth, /microiV8\.Login/u);
     assert.equal(auth.includes("replace(/\\/+$/, '')"), true);
     assert.match(plan.fileContents.get('src/routes.ts') || '', /MicroServiceRoute/u);
-    const sdk = plan.fileContents.get('src/utils/microi.v8.js') || '';
+    const bundled = plan.fileContents.get('src/utils/microi.v8.js') || '';
+    assert.match(bundled, /ModuleEngine/);
+    assert.match(bundled, /platform-module-actions/);
+    // 独立演示保留轻量 SDK 的旧令牌约定。业务路由只能使用支持授权的完整 SDK。
+    const sdk = fallbackMicroiSdk();
     assert.match(sdk, /\/apiengine\//u);
     assert.doesNotMatch(sdk, /\/api\/ApiEngine\/Run/u);
     assert.match(sdk, /DataAppend\?\.Token/u);
@@ -131,6 +141,28 @@ test('Vue MicroService scaffold preflight declares exactly one page file per rou
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('独立业务页生成绑定入口和业务操作，复用现有模块标识，保留原生回调', () => {
+  const { root, aiApplicationsDirectory } = createAiApplicationsDirectory();
+  try {
+    const plan = buildVueMicroServiceScaffoldPlan({
+      ...scaffoldOptions(aiApplicationsDirectory),
+      routes: [{ path: '/orders', name: 'orders', title: '订单', moduleEngineKey: 'sales-orders',
+        listFields: ['Title', 'Status'], rowActions: [{ id:'order.finish', name:'结项', apiEngineKey:'finish-order' }] }],
+    });
+    const page = plan.fileContents.get(plan.routes[0]!.sourceFile)!;
+    assert.match(page, /binding\.GetTableData/);
+    assert.match(page, /permissions\.Can/);
+    assert.match(page, /permissions\.RunButton/);
+    assert.match(page, /order\.finish/);
+    assert.match(page, /finish-order/);
+    assert.throws(() => buildVueMicroServiceScaffoldPlan({
+      ...scaffoldOptions(aiApplicationsDirectory), routes: plan.routes, sdkSource: fallbackMicroiSdk()
+    }), /完整 SDK/);
+    assert.match(plan.fileContents.get('src/routes.ts')!, /sales-orders/);
+    assert.doesNotMatch(page, /RoleIds|Level|FormEngine\.GetTableData/);
+  } finally { fs.rmSync(root, { recursive:true }); }
 });
 
 test('Vue MicroService scaffold writes atomically and reruns without overwriting local edits', () => {

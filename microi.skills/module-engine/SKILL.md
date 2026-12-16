@@ -11,7 +11,7 @@ description: Microi 模块引擎与 sys_menu 配置指南。用于创建或修�
 
 `V8.Method.ResolveModuleActions(menuId, moduleKey, buttonId)` 由受管接口 `platform-module-actions` 按当前会话调用，业务接口固定 `Action: 'Require'`，不可把模块或动作选择权交给客户端。
 
-微服务菜单可以选配业务数据表。勾选角色管理中的菜单读取和按钮，模块设计中保存业务显隐与数据权限。按 `v8-menu-buttons` 管理操作标识，按 `microi-microservice` 接入 SDK。使用 `microi_update_module` 增量合并时提交对应按钮数组的完整内容，回读 `DiyTableId`、`SqlWhere`、按钮 Id 与授权。禁止用固定角色、管理员等级或前端过滤承担授权。
+微服务菜单可以选配业务数据表。新建和升级旧页面默认核对 `permissionReview` 与实际接口。用 `microi_module_button_permissions` 预演角色的具体按钮，先核对拟变更清单，按实际授权增减并回读。勾选角色管理中的菜单读取和按钮，模块设计中保存业务显隐与数据权限。按 `v8-menu-buttons` 管理操作标识，按 `microi-microservice` 接入 SDK。使用 `microi_update_module` 增量合并时提交对应按钮数组的完整内容，回读 `DiyTableId`、`SqlWhere`、按钮 Id 与授权。禁止用固定角色、管理员等级或前端过滤承担授权。
 
 模块引擎决定同一张表在某个菜单、角色和终端中“如何查询、展示和操作”。
 

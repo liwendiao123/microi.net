@@ -61,7 +61,7 @@ function fixture(response = responseFromChunks(["event: message\ndata: 你好\n\
     return { ...runtime, state, calls, rendered };
 }
 
-test("联网问答只检索公开词，模型接收检索摘要，页面展示实际可访问的来源", async () => {
+test("联网问答从问题和当前模型开始检索，排除附件，页面展示可信来源", async () => {
     const f = fixture();
     const assistant = message();
     const searches = [];
@@ -75,8 +75,8 @@ test("联网问答只检索公开词，模型接收检索摘要，页面展示�
             ]
         } };
     } };
-    await f.sendChatQuestion("内部问题", assistant, [{ Text: "内部附件" }], "公开关键词");
-    assert.deepEqual(searches, [{ Action: "WebSearch", WebQuery: "公开关键词" }]);
+    await f.sendChatQuestion("宁波今天天气怎么样", assistant, [{ Text: "内部附件" }], true);
+    assert.deepEqual(searches, [{ Action: "WebSearch", Question: "宁波今天天气怎么样", AiModelId: "model-record", RelayModel: "" }]);
     const request = JSON.parse(f.calls[0].init.body);
     assert.match(request.UserChatMsg, /公开文档摘要/);
     assert.doesNotMatch(request.SystemChatMsg, /公开文档摘要/);

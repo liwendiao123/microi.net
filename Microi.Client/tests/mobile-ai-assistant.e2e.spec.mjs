@@ -214,6 +214,10 @@ test("真实登录后展示独立 AI 槽并打开同协议移动助手", async (
 
     await expect(page.getByTestId("mobile-ai-model")).toBeVisible();
     await expect(page.getByTestId("mobile-ai-reasoning")).toBeVisible();
+    const webSearch = page.getByTestId("mobile-ai-assistant").getByTestId("assistant-web-search");
+    await expect(webSearch).toBeVisible();
+    await expect(webSearch.locator("input[type=text]")).toHaveCount(0);
+    await expect.poll(() => page.locator(".mobile-ai-toolbar").evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     await expect(page.getByTestId("mobile-ai-new-conversation")).toBeVisible();
     await expect(page.getByTestId("mobile-ai-history")).toBeVisible();
     await expect(page.getByTestId("mobile-ai-input")).toBeVisible();
@@ -348,6 +352,7 @@ test("PC 顶栏机器人打开并拖动完整 AI 助手弹窗", async ({ page },
     await expect(unifiedAssistant).toBeVisible();
     // 内嵌对话首页显示能力目录；完整历史侧栏在独立AI页面验收。
     await expect(unifiedAssistant.getByTestId("unified-ai-history")).toHaveCount(0);
+    await expect(unifiedAssistant.locator(".composer-left").getByTestId("assistant-web-search")).toBeVisible();
     await expect(unifiedAssistant.getByRole("button", { name: "完整AI助手" })).toBeVisible();
     await expect(unifiedAssistant.getByTestId("ai-capability-directory")).toBeVisible();
     await unifiedAssistant.getByTestId("unified-ai-settings").click();

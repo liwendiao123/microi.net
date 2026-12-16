@@ -139,6 +139,7 @@
                     </el-select>
                     <small v-if="!supportsReasoning" class="mobile-ai-field__hint">{{ $t("Msg.Mobile.ai.reasoningUnsupported") }}</small>
                 </label>
+                <AssistantWebSearch v-if="visible('WebSearch')" v-model="webSearch" :disabled="sending" />
             </section>
 
             <section v-if="conversationId" class="mobile-ai-conversation-bar">
@@ -208,7 +209,6 @@
                 </article>
             </section>
 
-            <AssistantWebSearch v-if="visible('WebSearch')" ref="webSearch" :key="conversationId" :disabled="sending" :question="question" />
             <form class="mobile-ai-composer" @submit.prevent="sendQuestion">
                 <el-checkbox v-if="visible('VoiceInput')" v-model="autoStop" size="small" style="margin-right: 0">
                     {{ $t('Msg.Mobile.ai.autoStop') }}
@@ -410,7 +410,7 @@ const sending = ref(false);
 const messages = ref([]);
 const messageList = ref(null);
 const conversationId = ref("");
-const webSearch = ref(null);
+const webSearch = ref(false);
 const { visible, voiceState, autoStop, dictate, readAnswer, stopVoice } = useAssistantVoice(diyStore, question, 500, sending);
 watch(conversationId, stopVoice);
 const conversationTitle = ref(t("Msg.Mobile.ai.newConversation"));
@@ -653,8 +653,6 @@ async function copyAnswer(text) {
 
 async function sendQuestion() {
     if (!canSend.value) return;
-    const webQuery = webSearch.value?.takeQuery();
-    if (webQuery === null) return ElMessage.warning("请填写公开搜索关键词，或点“使用问题”。");
     const generation = sessionGeneration;
     const content = question.value.trim();
     question.value = "";
@@ -667,7 +665,7 @@ async function sendQuestion() {
     try {
         const data = await sendMobileAiQuestion(DiyCommon, {
             Question: content,
-            WebQuery: webQuery,
+            WebSearch: visible("WebSearch") && webSearch.value,
             AiModelId: selectedModel.value.Id,
             RelayModel: isMobileAiRelayStation(selectedModel.value) ? selectedRelay.value?.Id || "" : "",
             ReasoningEffort: supportsReasoning.value ? reasoningEffort.value : "auto",
@@ -1032,7 +1030,8 @@ button { font: inherit; }
 .mobile-ai-field { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .mobile-ai-field > span { color: var(--mci-text-tertiary); font-size: 10px; }
 .mobile-ai-field__hint { color: var(--mci-text-tertiary); font-size: 10px; line-height: 1.35; }
-.mobile-ai-field--reasoning { grid-column: 1 / -1; }
+.mobile-ai-toolbar .assistant-web-search { align-self: center; justify-self: start; min-height: 36px; }
+.mobile-ai-field--reasoning:nth-child(3) { grid-column: 1; }
 .mobile-ai-field :deep(.el-select) { width: 100%; }
 .mobile-ai-field :deep(.el-select__wrapper) { min-height: 36px; border-radius: var(--mci-shape-input, var(--mci-radius-sm)); background: var(--mci-bg-surface); box-shadow: 0 0 0 1px var(--mci-border-color) inset; }
 
@@ -1138,8 +1137,8 @@ button { font: inherit; }
 @keyframes mobileAiSpin { to { transform: rotate(360deg); } }
 
 @media (min-width: 640px) {
-    .mobile-ai-toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .mobile-ai-field--reasoning { grid-column: auto; }
+    .mobile-ai-toolbar { grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); }
+    .mobile-ai-field--reasoning:nth-child(3) { grid-column: auto; }
 }
 
 </style>

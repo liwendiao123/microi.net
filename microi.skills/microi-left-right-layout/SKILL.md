@@ -139,6 +139,7 @@ V8.Result = { PropsWhere: [
 SaaS 引擎、独立角色管理应用与开库布局，避免重装恢复为平铺列表。
 
 列表与编辑页的“管理成员”使用 `DirectoryMembers` 和 `platform-directory-members`。
+SaaS 引擎 v9.5.14 起，筛选树复用系统账号的 LeftView 和组织树配置。只传 `FilterDeptId`，由服务端调用 `platform-left-tree-scope` 复核范围，按主部门及兼职路径取并集。部门、关键词、翻页与全选使用同一条件，核对 `DataAppend.FilterDeptId` 后再勾选。手动选择跨页保留，全选按筛选结果替换。
 通过 `microi_run_engine` 按 `Kind=Role/Department`、`TargetId`、
 `Action=List` 分页发现已授权人员，跨页使用人员 Id 去重。变更先核对 `Users:[{Id,DeptId}]`，
 按 `Add/Remove/SetPrimary` 预演 `DryRun:true`，有授权才提交，逐批回读。角色变更保留
