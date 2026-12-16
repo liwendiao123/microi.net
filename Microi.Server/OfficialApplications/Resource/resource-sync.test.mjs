@@ -1332,7 +1332,7 @@ test('官网资源通过 microi_itdos MCP 单入口读取完整内容', async t 
 
   const readResult = await readResourcesViaConfiguredMcp(
     ['ai-app-publish-store.js'],
-    { startDirectory: root, configPath },
+    { startDirectory: root, configPath, mcpName: 'microi_itdos' },
   );
   assert.equal(readResult.configPath, configPath);
   assert.equal(
