@@ -102,12 +102,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.7",
+  "version": "v9.1.8",
   "serverMinVersion": "9.2.2",
-  "title": "直接提问联网查资料和天气",
+  "title": "按主题与日期核对联网来源",
   "changeType": "Feature",
-  "content": "勾选联网搜索后由当前模型提取公开主题，查询带日期的城市预报或多来源资料，返回实际引用。支持与授权业务数据联合分析。",
-  "releaseTime": "2026-12-16 15:24:08"
+  "content": "新闻查询先提取主题，过滤无关日历和过期报道。多来源检索失败时只引用已取得的有效结果。",
+  "releaseTime": "2026-12-16 15:39:20"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.23",

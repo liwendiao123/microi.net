@@ -127,7 +127,8 @@ test('普通问答与有权业务分析可引用公开检索，业务口径保�
   }
 });
 
-test('自然语言查天气按城市和日期读取中国天气网，拒绝过期或不匹配的预报', async () => {
+test('自然语言查天气按城市和日期读取中国天气网，拒绝过期或不匹配的预报', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-09-06T01:00:00Z'));
   const f = fixture({ user: roleUser, modelAnswer: '{"city":"宁波","query":"宁波天气"}' });
   const requests = [];
   let day = '06';
@@ -167,6 +168,36 @@ test('选定模型提取公开词，多来源检索、失败回退，敏感问�
     assert.equal((await search(question)).Code, 0);
   }
   assert.equal(requests.length, before);
+});
+
+test('时效问题按主题检索，过滤日历和过期新闻，原生工具必须回读实际引用', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-09-06T05:00:00Z'));
+  const f = fixture({ models: [{ Id:'m', AiModel:'MiniMax-M3.1-Flash', ApiKey:'only-model',
+    Name:'MiniMax', Endpoint:'https://api.minimaxi.com/v1', IsEnable:1 }] });
+  let native = false;
+  f.V8.Http.Post = async ({ Url, PostParam }) => {
+    if (Url.endsWith('/chat/completions')) return { choices:[{ message:{ content:'{"query":"2026年9月6日 人工智能 新闻"}' } }] };
+    assert.equal(PostParam.tools[0].type, 'web_search');
+    return { output: [
+      { type:'web_search_call', status: native ? 'completed' : 'failed' },
+      { type:'message', content:[{ annotations:[{ type:'url_citation', title:'人工智能新闻', content:'有效引用', url:'https://example.com/a' }] }] }
+    ] };
+  };
+  const calls = [];
+  f.V8.Http.Get = async request => {
+    calls.push(request);
+    const item = (title, date, slug) => '<item><title>' + title + '</title><link>https://news.example.com/' + slug + '</link><pubDate>' + date + '</pubDate></item>';
+    return '<rss>' + item('2026年日历','Sun, 06 Sep 2026 03:00:00 GMT','calendar') +
+      item('人工智能进展','Sun, 06 Sep 2020 03:00:00 GMT','stale') +
+      item('人工智能应用','Sun, 06 Sep 2026 02:00:00 GMT','recent') + '</rss>';
+  };
+  const query = () => f.run({ Action:'WebSearch', Question:'今天人工智能有什么新闻', AiModelId:'m' });
+  const fallback = await query();
+  assert.deepEqual(fallback.Data.Sources.map(item => item.Title), ['人工智能应用']);
+  assert.ok(calls.every(request => !decodeURIComponent(request.Url).includes('2026年')));
+  native = true;
+  const result = await f.run({ Action:'WebSearch', Question:'人工智能的应用有哪些', AiModelId:'m' });
+  assert.equal(result.Data.Sources[0].Snippet, '有效引用');
 });
 
 test('联网搜索不可用时明确失败，不把普通模型知识当作联网结果', async () => {
