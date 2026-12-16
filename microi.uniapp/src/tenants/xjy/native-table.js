@@ -187,7 +187,11 @@ export async function submitTenantOpenTableSelection({ tableName, parentId, fiel
     const result = await callApiEngine('fangan_to_dingdansp', {
       KehuID: form.KehuID,
       DingdanID: parentId,
-      FangAnList: selected
+      FangAnList: selected,
+      InstallationContact: {
+        AnzhuangLXR: form.AnzhuangLXR,
+        AnzhuangLXRDH: form.AnzhuangLXRDH
+      }
     })
     if (!result || Number(result.Code) !== 1) throw new Error((result && result.Msg) || '方案商品添加失败')
     uni.$emit('microi:data-changed', { table: 'Diy_DingdanSP', parentId })

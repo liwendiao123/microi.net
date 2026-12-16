@@ -65,6 +65,13 @@
           <view class="info-row"><text>订单编号</text><text>{{ device.DingdanBH || '-' }}</text></view>
           <view class="info-row"><text>设备状态</text><text>{{ device.ShebeiZT || '-' }}</text></view>
           <view class="info-row"><text>服务类型</text><text>{{ taskType || device.FuwuLX || device.Leixing || '-' }}</text></view>
+          <view class="info-row">
+            <text>点位联系人</text>
+            <view class="point-contact">
+              <text>{{ device.PointContact?.Name || '-' }}</text>
+              <mci-detail-contact-phone v-if="pointContactPhone.value" :contact="pointContactPhone" @dial="callPointContact" />
+            </view>
+          </view>
           <view class="device-remark">
             <view class="device-remark__heading"><text>备注</text><text>同步至设备档案</text></view>
             <textarea v-model="form.Beizhu" class="device-remark__input" :disabled="isCompleted" maxlength="1500" placeholder="请输入设备备注信息（选填）" />
@@ -88,6 +95,7 @@ import { themeMixin } from '@/utils/theme.js'
 import { V8, getUser } from '@/utils/request.js'
 import { mapPickerCenter, resolveMapSelection, stripRegionFromAddress } from '@/platform/location.js'
 import { findMenu } from '@/platform/business-runtime.js'
+import { detailDialNumber } from '@/platform/detail-contact-phone.mjs'
 import { loadNativeFormDefinition } from '@/platform/native-form.js'
 import { taskDraftMediaStore } from '@/tenants/xjy/task-draft-media.mjs'
 import {
@@ -144,6 +152,10 @@ export default {
     draftNotice() { return this.draftSource === 'restored' ? '已恢复未提交草稿' : '已保存未提交草稿' },
     isInstall() { return /安装/.test(this.taskType || this.device.FuwuLX || this.device.Leixing || '') },
     isCompleted() { return isTaskDeviceCompleted(this.device) },
+    pointContactPhone() {
+      const value = String(this.device.PointContact?.Phone || '').trim()
+      return { value, label: '点位联系人电话', showNumber: true, dialNumber: detailDialNumber(value) }
+    },
     installPhotoFields() { return TASK_PHOTO_FIELDS.filter((item) => !['JieguoTP', 'XianchangZP'].includes(item.name)) },
     draftTime() { return this.draftSavedAt ? `保存于 ${new Date(this.draftSavedAt).toLocaleString()}` : '' },
     hasDeviceCoordinates() { return validCoordinatePair(this.form.KehuSB_Lat, this.form.KehuSB_Lng) }
@@ -157,6 +169,7 @@ export default {
   },
   onUnload() { this.disposed = true },
   methods: {
+    callPointContact(phoneNumber) { uni.makePhoneCall({ phoneNumber }) },
     initializeForm() { const form = {}; FORM_FIELDS.forEach((field) => { form[field] = emptyFormValue(field) }); this.form = form },
     toggleSection(name) { this.sectionOpen[name] = !this.sectionOpen[name] },
     async loadDevice() {
@@ -405,6 +418,8 @@ export default {
 </script>
 
 <style scoped>
+.point-contact { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; min-width: 0; gap: 0 6px; }
+.point-contact > text { color: var(--mci-text-primary, #294b57); font-size: 23rpx; text-align: right; overflow-wrap: anywhere; }
 .result-photos-title { font-size: 32rpx; color: #e53935; }
 .device-remark{padding-top:20rpx;border-bottom:1px solid #f0f4f5}.device-remark__heading{display:flex;align-items:center;justify-content:space-between;gap:16rpx;margin-bottom:14rpx}.device-remark__heading text:first-child{color:#71868f;font-size:22rpx}.device-remark__heading text:last-child{color:#8a9ba2;font-size:19rpx}.device-remark__input{width:100%;height:160rpx;padding:16rpx 20rpx;border:1px solid #d9e4e8;border-radius:8px;box-sizing:border-box;color:#294b57;background:#f8fbfc;font-size:24rpx;line-height:1.65}
 .device-page { height: 100vh; overflow: hidden; }.draft-action { min-width: 74rpx; height: 58rpx; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: #087da8; font-size: 21rpx; font-weight: 650; transition: background .16s ease; }.draft-action--pressed { background: #edf7fa; }

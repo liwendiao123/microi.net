@@ -7,6 +7,10 @@ const engine = fs.readFileSync(new URL(
   import.meta.url
 ), 'utf8')
 const run = new Function('V8', engine)
+const importPlan = new Function('V8', 'System', fs.readFileSync(new URL(
+  '../../Microi-V8-Engine/集福鲤平台 (api.jifulii.com)/xjy.Product.Internal/接口引擎/未分类/订单商品选择方案(fangan_to_dingdansp).js',
+  import.meta.url
+), 'utf8'))
 
 function fixture({
   plan = { Id: 'plan-1', KehuID: 'customer-1', TenantId: 'tenant-1', FanganMC: '测试方案', AnzhuangCS: '157 客户一楼', Renshu: 10, ChangsuoDWSL: 0 },
@@ -81,4 +85,93 @@ test('小程序订单商品选择器调用专用接口并刷新安装位置', ()
   assert.match(source, /parentTable === 'diy_dingdansp' && fieldName === 'XuanzeFA'/)
   assert.match(source, /callApiEngine\('selectPlan'/)
   assert.match(source, /table: 'diy_shebeiwz', parentId/)
+})
+
+function importFixture({ contact, saved, legacy = false, denied = false } = {}) {
+  const plan = { Id: 'plan-1', ShebeiXHID: 'goods-1', ChangsuoDWSL: 2, AnzhuangCS: '一楼' }
+  const calls = { orders: 0, batches: [] }
+  const V8 = {
+    Param: { DingdanID: 'order-1', KehuID: 'customer-1', FangAnList: [plan], InstallationContact: contact },
+    CurrentUser: { TenantId: 'tenant-1' },
+    DbTrans: {},
+    ApiEngine: { Run(key, params) {
+      if (key === 'xjy-order-draft-context') {
+        return denied ? { Code: 0, Msg: '订单无权修改' } : { Code: 1, Data: { Status: saved ? 'Committed' : 'Active' } }
+      }
+      assert.equal(key, 'create_unique_value')
+      assert.equal(params.Batch, 2)
+      return { Code: 1, Data: ['device-1', 'device-2'] }
+    } },
+    FormEngine: {
+      GetFormData(table, params, transaction) {
+        assert.equal(table, 'Diy_Dingdan')
+        assert.equal(params.Id, 'order-1')
+        assert.equal(transaction, V8.DbTrans)
+        calls.orders++
+        return { Code: 1, Data: saved }
+      },
+      GetTableData({ FormEngineKey }) {
+        const tables = {
+          diy_anzhuang_dw: legacy ? [] : [{ ...plan, AnzhuangdianweiId: plan.Id, ShebeiSL: 2 }],
+          diy_shangpin: [{ Id: 'goods-1', ShangpinBH: 'MODEL' }],
+          Diy_ShangpinLx: []
+        }
+        return { Code: 1, Data: tables[FormEngineKey] }
+      },
+      AddFormDataBatch(batch, transaction) {
+        assert.equal(transaction, V8.DbTrans)
+        calls.batches.push(batch)
+        return { Code: 1 }
+      }
+    }
+  }
+  const result = importPlan(V8, { Guid: { NewGuid: () => ({ ToString: () => 'product-1' }) } })
+  const positions = calls.batches.flat().filter(row => row.FormEngineKey === 'diy_shebeiwz').map(row => row._RowModel)
+  return { result: result || V8.Result, positions, calls }
+}
+
+test('合同从方案生成的每台设备都保存当前表单的安装联系人和电话，草稿无需查询主表', () => {
+  const { result, positions, calls } = importFixture({
+    contact: { AnzhuangLXR: '本单联系人', AnzhuangLXRDH: '0571-12345678' }
+  })
+  assert.equal(result.Code, 1)
+  assert.equal(calls.orders, 0)
+  assert.deepEqual(positions.map(row => [row.ShangpinBH, row.LianxiR, row.Dianhua]), [
+    ['device-1', '本单联系人', '0571-12345678'], ['device-2', '本单联系人', '0571-12345678']
+  ])
+})
+
+test('合同选方案入口提交当前表单值，包括已清空的电话', async () => {
+  const source = fs.readFileSync(new URL('../src/tenants/xjy/native-table.js', import.meta.url), 'utf8')
+  const handler = source.slice(source.indexOf('export async function submitTenantOpenTableSelection'), source.indexOf('export default'))
+  const requests = []
+  const submit = new Function('requireParentId', 'callApiEngine', 'uni',
+    `${handler.replace('export ', '')}\nreturn submitTenantOpenTableSelection`
+  )(Boolean, async (key, params) => { requests.push({ key, params }); return { Code: 1 } }, { $emit() {} })
+  await submit({
+    tableName: 'Diy_Dingdan', field: { Name: 'XuanzeFAXX' }, parentId: 'order-1', rows: [{ Id: 'plan-1' }],
+    form: { KehuID: 'customer-1', AnzhuangLXR: '手动修改的安装联系人', AnzhuangLXRDH: '' }
+  })
+  assert.equal(requests[0].key, 'fangan_to_dingdansp')
+  assert.deepEqual(requests[0].params.InstallationContact, { AnzhuangLXR: '手动修改的安装联系人', AnzhuangLXRDH: '' })
+})
+
+test('旧版选择方案由已保存合同提供默认值，当前表单明确清空的电话继续为空', () => {
+  const saved = { AnzhuangLXR: '已保存安装联系人', AnzhuangLXRDH: '0571-87654321' }
+  for (const [contact, phone] of [[undefined, saved.AnzhuangLXRDH], [{ AnzhuangLXRDH: '' }, '']]) {
+    const { result, positions, calls } = importFixture({ contact, saved, legacy: true })
+    assert.equal(result.Code, 1)
+    assert.equal(calls.orders, 1)
+    assert.deepEqual(positions.map(row => [row.LianxiR, row.Dianhua]), Array(2).fill([saved.AnzhuangLXR, phone]))
+  }
+})
+
+test('合同无权修改或联系人资料无效时不写任何点位', () => {
+  for (const fixture of [{ denied: true }, { contact: { AnzhuangLXRDH: { phone: '12345' } } }]) {
+    const { result, positions, calls } = importFixture(fixture)
+    assert.equal(result.Code, 0)
+    assert.equal(calls.orders, 0)
+    assert.equal(positions.length, 0)
+    assert.equal(calls.batches.length, 0)
+  }
 })
