@@ -1788,7 +1788,8 @@
                     <el-icon><Filter /></el-icon>
                     <strong>{{ columnValuesRows !== null ? '整表筛选条件' : '当页筛选条件' }}</strong>
                     <span v-if="columnValuesLoading" class="col-stat-status" role="status"><i></i>正在统计整表</span>
-                    <button v-else-if="columnValuesFailed" type="button" class="col-stat-retry" @click="loadColumnValues()">整表统计不可用 · 重试</button>
+                    <span v-else-if="columnValuesUnsupported" class="col-stat-limited">仅支持当页</span>
+                    <button v-else-if="columnValuesFailed" type="button" class="col-stat-retry" @click="loadColumnValues()">统计失败 · 重试</button>
                 </div>
                 <div class="global-col-menu-filter col-page-filter" @click.stop>
                     <div v-if="_colMenuField" class="col-filter-body">
@@ -1798,7 +1799,7 @@
                             :maxlength="100"
                             class="col-page-filter-search"
                             clearable
-                            :placeholder="columnValuesQuery ? '搜索列值' : '搜索当页值'"
+                            :placeholder="columnValuesQuery && !columnValuesUnsupported ? '搜索列值' : '搜索当页值'"
                         >
                             <template #suffix>
                                 <el-icon><Search /></el-icon>

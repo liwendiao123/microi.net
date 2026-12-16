@@ -67,6 +67,29 @@ test('search cancels older requests and late errors cannot replace the current g
     assert.equal(state.columnValuesRows, null);
 });
 
+test('ordinary mediumtext domain columns use server values and distinguish local-only fields from failures', async () => {
+    const {state, pending} = fixture();
+    state._colMenuField = { Name: 'DomainName', Component: 'Text', Type: 'mediumtext' };
+    state.RenderedTableRowList = [{ DomainName: 'current.example' }];
+    state.GetColValue = ({row}) => row.DomainName;
+    state.loadColumnValues();
+    await wait(10);
+    assert.equal(pending[0].data._ColumnValuesField, 'DomainName');
+    pending[0].success(result(['outside.example']));
+    assert.equal(state.getColPageFilterOptions()[0].value, 'outside.example');
+    state.loadColumnValues();
+    await wait(10);
+    pending[1].success({ Code: 0, DataAppend: { ColumnValuesUnsupported: true } });
+    assert.equal(state.columnValuesUnsupported, true);
+    assert.equal(state.columnValuesFailed, false);
+    assert.equal(state.getColPageFilterOptions()[0].value, 'current.example');
+    table.watch._colPageFilterKeyword.call(state);
+    assert.equal(state.columnValuesLoading, false);
+    state.loadColumnValues();
+    assert.equal(state.columnValuesUnsupported, false);
+    state.cancelColumnValues();
+});
+
 test('unsupported, failed and legacy list responses leave the current page usable', async () => {
     const { state, pending } = fixture();
     state.loadColumnValues();

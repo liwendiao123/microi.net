@@ -28,7 +28,7 @@ export default {
         return {
             columnMenuColumn: null, columnMenuIsAudit: false, columnWidthSaving: false,
             columnValuesQuery: null, columnValuesPage: 1, columnValuesMore: false,
-            columnValuesRows: null, columnValuesLoading: false, columnValuesFailed: false,
+            columnValuesRows: null, columnValuesLoading: false, columnValuesFailed: false, columnValuesUnsupported: false,
             columnValuesTimer: null, columnValuesRequest: null, columnPicked: new Map()
         };
     },
@@ -39,7 +39,7 @@ export default {
     },
     watch: {
         _colPageFilterKeyword() {
-            if (this._colMenuVisible) this.loadColumnValues(1, 280);
+            if (this._colMenuVisible && !this.columnValuesUnsupported) this.loadColumnValues(1, 280);
         }
     },
     methods: {
@@ -1153,6 +1153,7 @@ LoadFabPosition() {
             this.cancelColumnValues();
             this.columnValuesPage = page;
             this.columnValuesFailed = false;
+            this.columnValuesUnsupported = false;
             if (!query || !field || !query.requestIsCurrent()) return;
             const name = this.getColFieldName(field);
             const keyword = (this._colPageFilterKeyword || '').trim();
@@ -1165,6 +1166,10 @@ LoadFabPosition() {
                 if (!current()) return;
                 this.columnValuesLoading = false;
                 const response = result?.DataAppend;
+                if (response?.ColumnValuesUnsupported === true) {
+                    this.columnValuesUnsupported = true;
+                    return;
+                }
                 const rows = response?.ColumnValues;
                 if (result?.Code !== 1 || !Array.isArray(rows) || rows.length > 50 || response.PageIndex !== page
                     || rows.some(row => !row || !Object.hasOwn(row, 'Value') || !Number.isSafeInteger(row.Count) || row.Count < 1)) {

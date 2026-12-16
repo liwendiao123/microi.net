@@ -1,6 +1,7 @@
 using Dos.ORM;
 using Microi.net;
 using MySql.Data.MySqlClient;
+using Newtonsoft.Json.Linq;
 using System.Data.Common;
 using System.Reflection;
 
@@ -53,6 +54,12 @@ public class RuntimeColumnNullabilityTests
                 UNIQUE KEY ux_api_key (ApiEngineKey));
                 INSERT INTO sys_apiengine (Id,ApiEngineKey,V8Limit,Details) VALUES ('old','old',1,'keep content');
                 ALTER TABLE sys_apiengine ALTER COLUMN Dropped DROP DEFAULT;").ExecuteNonQuery();
+            database.FromSql("CREATE VIEW sys_menu AS SELECT Id,V8Limit FROM sys_apiengine").ExecuteNonQuery();
+            var sources = new[] { new JObject { ["ApiEngineKey"] = "OLD" }, new JObject { ["ApiEngineKey"] = "missing" } };
+            var dependencies = UpgradeAppStore.ReadStartupDependencies(database, sources);
+            Assert.Single(dependencies);
+            Assert.Equal("keep content", dependencies["OLD"].Value<string>("Details"));
+            Assert.Empty(UpgradeAppStore.ReadStartupDependencies(database, [sources[1]]));
             // MySQL5.7禁止对TEXT执行DROP DEFAULT；用旧NOT NULL文本列保留缺省失败和修复语义。
             // MySQL8继续覆盖可空TEXT的NO_DEFAULT_VALUE_FLAG，Dropped始终覆盖可空标量的同一边界。
             if (supportsNullableTextDropDefault)

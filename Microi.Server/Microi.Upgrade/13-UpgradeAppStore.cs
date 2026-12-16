@@ -302,13 +302,12 @@ namespace Microi.net
             try
             {
                 var problems = new List<string>();
-                foreach (var source in LoadBundledStartupDependencyEngines())
+                var sources = BundledStartupDependencyEngines.Value;
+                var installed = ReadStartupDependencies(client.Db, sources);
+                foreach (var source in sources)
                 {
                     var key = source["ApiEngineKey"]?.ToString();
-                    var row = ReadStartupDependencyEngine(
-                        client.Db,
-                        key,
-                        ignoreKeyCase: true);
+                    installed.TryGetValue(key, out var row);
                     var contractError = GetStartupDependencyContractError(row, source);
                     if (!contractError.DosIsNullOrWhiteSpace())
                     {
@@ -557,6 +556,27 @@ WHERE {QuoteIdentifier(client.Db, "ApiEngineKey")}=@p1
                     IdentityRemapped = identityRemapped
                 }, "平台运行时接口闭包检查异常：" + ex.Message);
             }
+        }
+
+        internal static Dictionary<string, JObject> ReadStartupDependencies(DbSession database, IReadOnlyList<JObject> sources)
+        {
+            var rows = new Dictionary<string, JObject>(StringComparer.OrdinalIgnoreCase);
+            if (sources.Count == 0) return rows;
+            var keys = sources.Select(source => source.Value<string>("ApiEngineKey")).ToArray();
+            var parameters = string.Join(",", keys.Select((_, index) => $"LOWER(@key{index})"));
+            var query = database.FromSql($"SELECT * FROM {QuoteIdentifier(database, "sys_apiengine")} " +
+                $"WHERE LOWER({QuoteIdentifier(database, "ApiEngineKey")}) IN ({parameters})");
+            for (var index = 0; index < keys.Length; index++)
+                query.AddInParameter("key" + index, keys[index]);
+            foreach (var record in query.ToList<dynamic>())
+            {
+                var row = JObject.FromObject((object)record);
+                var key = row.GetValue("ApiEngineKey", StringComparison.OrdinalIgnoreCase)?.ToString().TrimEnd(' ');
+                if (string.IsNullOrEmpty(key)) continue;
+                if (!rows.TryAdd(key, row))
+                    rows[key] = ReadStartupDependencyEngine(database, key, ignoreKeyCase: true);
+            }
+            return rows;
         }
 
         private static JObject ReadStartupDependencyEngine(

@@ -12,6 +12,23 @@ namespace Microi.Tests.Common;
 
 public class FormEngineAuthorizedAggregateTests
 {
+    [Theory]
+    [InlineData("mediumtext", "Text", DatabaseType.MySql, true)]
+    [InlineData(" MEDIUMTEXT ", "text", DatabaseType.MySql, true)]
+    [InlineData("varchar(50)", "Text", DatabaseType.MySql, true)]
+    [InlineData("text", "Text", DatabaseType.PostgreSql, true)]
+    [InlineData("text", "Text", DatabaseType.SqlServer, false)]
+    [InlineData("mediumtext", "RichText", DatabaseType.MySql, false)]
+    [InlineData("mediumtext", "CodeEditor", DatabaseType.MySql, false)]
+    [InlineData("mediumtext", "FileUpload", DatabaseType.MySql, false)]
+    [InlineData("mediumblob", "Text", DatabaseType.MySql, false)]
+    [InlineData("varchar(80)", "Password", DatabaseType.MySql, false)]
+    public void ColumnTextStorageRequiresAnAppropriateControlAndProvider(string storageType, string component, DatabaseType provider, bool supported)
+    {
+        var check = typeof(FormEngine).GetMethod("SupportsColumnValueStorage", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert.Equal(supported, check.Invoke(null, [storageType, component, provider]));
+    }
+
     [Fact]
     public void ColumnGroupsRespectScopeSearchAndLookaheadPages()
     {

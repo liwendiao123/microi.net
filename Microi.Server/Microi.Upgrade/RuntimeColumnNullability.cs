@@ -29,13 +29,18 @@ namespace Microi.net
             var database = client?.Db ?? throw new InvalidOperationException("可空字段门禁缺少租户数据库。");
             var type = database.Db.DbProvider.DatabaseType;
             var tables = string.Join(",", StartupTables.Select((_, index) => "@t" + index));
+            HashSet<string> baseTables = null;
             string sql;
             if (type == DatabaseType.MySql)
             {
+                var tableQuery = database.FromSql("SELECT TABLE_NAME FROM information_schema.TABLES " +
+                    "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE' AND TABLE_NAME IN (" + tables + ")");
+                for (var index = 0; index < StartupTables.Length; index++)
+                    tableQuery.AddInParameter("t" + index, StartupTables[index]);
+                baseTables = new HashSet<string>(tableQuery.ToList<string>(), StringComparer.Ordinal);
+                if (baseTables.Count == 0) return new List<JObject>();
                 sql = "SELECT c.TABLE_NAME AS TableName,c.COLUMN_NAME AS ColumnName,c.IS_NULLABLE AS IsNullable " +
-                      "FROM information_schema.COLUMNS c JOIN information_schema.TABLES t " +
-                      "ON t.TABLE_SCHEMA=c.TABLE_SCHEMA AND t.TABLE_NAME=c.TABLE_NAME " +
-                      "WHERE c.TABLE_SCHEMA=DATABASE() AND t.TABLE_TYPE='BASE TABLE' " +
+                      "FROM information_schema.COLUMNS c WHERE c.TABLE_SCHEMA=DATABASE() " +
                       "AND c.TABLE_NAME IN (" + tables + ") AND (c.IS_NULLABLE='NO' OR c.COLUMN_DEFAULT IS NULL) " +
                       "AND LOWER(c.COLUMN_NAME)<>'id' AND c.COLUMN_KEY<>'PRI' " +
                       "AND c.EXTRA NOT LIKE '%auto_increment%' AND c.GENERATION_EXPRESSION=''";
@@ -64,6 +69,7 @@ namespace Microi.net
                 query.AddInParameter("t" + index, StartupTables[index]);
             var candidates = query.ToList<dynamic>().Select(row => JObject.FromObject((object)row)).ToList();
             if (type != DatabaseType.MySql) return candidates;
+            candidates.RemoveAll(row => !baseTables.Contains(row.Value<string>("TableName")));
             var required = candidates.Where(row => row["IsNullable"]?.ToString() == "NO").ToList();
             foreach (var table in candidates.Where(row => row["IsNullable"]?.ToString() == "YES")
                 .GroupBy(row => row["TableName"].ToString()))
