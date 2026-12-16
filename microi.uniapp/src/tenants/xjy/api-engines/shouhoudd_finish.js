@@ -1,9 +1,9 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: shouhoudd_finish
- * Version: v1.2.4
+ * Version: v1.2.6
  * Function:
- * - 完成售后服务并推进原验收流程；收款任务独立保存预计收款、开票、到账日期及收款过程；回访服务信息选填，空时间取完成时间，周期回访按订单重算下一期计划并校验摘要，按任务唯一生成客户跟进记录，全程共用事务。
+ * - 完成售后服务并推进验收流程，保留周期收款、回访任务已有的有效专项验收人，实际验收按售后流程权限校验。收款支持三个日期与收款过程，回访按订单重算下一期并按任务唯一记录跟进，全程共享事务。
  */
 
 function getTypePolicy(task) {
@@ -222,7 +222,25 @@ function resolveSupportEmployee(task) {
   }
   return null;
 }
-var supportEmployee = resolveSupportEmployee(shouhouDDModel);
+var inspectorId = String(shouhouDDModel.HouxuFZRID || '').trim();
+var useAssignedInspector = typePolicy.needMerchantAcceptance && Number(shouhouDDModel.ShifouZQXSH) === 1 &&
+  [7, 10].indexOf(Number(shouhouDDModel.LeixingZ)) >= 0 && inspectorId !== '';
+var supportEmployee;
+if (useAssignedInspector) {
+  // 周期任务生成时已保存专项验收人。流转只检查账号有效性，验收权限由独立流程规则校验。
+  var inspectorResult = V8.FormEngine.GetFormData({
+    FormEngineKey: 'Sys_User', Id: inspectorId,
+    _SelectFields: ['Id', 'TenantId', 'State', 'IsDeleted']
+  }, V8.DbTrans);
+  var inspector = inspectorResult && Number(inspectorResult.Code) === 1 ? inspectorResult.Data : null;
+  if (!inspector || Number(inspector.State) !== 1 || Number(inspector.IsDeleted) !== 0 ||
+    !inspector.TenantId || String(inspector.TenantId) !== String(shouhouDDModel.TenantId)) {
+    return { Code: 0, Msg: '该任务的专项验收账号无效，请核对负责人后再完成服务。' };
+  }
+  supportEmployee = { User: inspector, Source: shouhouDDModel.HouxuFPLY || '任务专项验收人员' };
+} else {
+  supportEmployee = resolveSupportEmployee(shouhouDDModel);
+}
 // 所有入口最终都经过这里；只要存在一台未完成设备，就禁止任务进入商家验收。
 var pendingTaskDevice = isReturnVisit ? null : V8.Db.FromSql([
   'SELECT Id, AnzhuangWZ FROM diy_shouhousp',
@@ -300,10 +318,12 @@ var updateModel = {
   FinishTime : V8.Action.GetDateTimeNow()
 };
 if (supportEmployee) {
-  updateModel.HouxuFZRID = supportEmployee.User.Id;
-  updateModel.HouxuFZR = supportEmployee.User.Name || supportEmployee.User.Account || '';
-  updateModel.HouxuFZRDH = supportEmployee.User.Phone || '';
-  updateModel.HouxuFPLY = supportEmployee.Source;
+  if (!useAssignedInspector) {
+    updateModel.HouxuFZRID = supportEmployee.User.Id;
+    updateModel.HouxuFZR = supportEmployee.User.Name || supportEmployee.User.Account || '';
+    updateModel.HouxuFZRDH = supportEmployee.User.Phone || '';
+    updateModel.HouxuFPLY = supportEmployee.Source;
+  }
   if (typePolicy.needMerchantAcceptance) updateModel.HouxuFPSJ = V8.Action.GetDateTimeNow();
 } else if (shouhouDDModel.HouxuFZRID) {
   // 不把停用或跨商家的历史账号继续当成待办负责人。
@@ -386,7 +406,7 @@ if (typePolicy.needMerchantAcceptance) {
       MsgKey: 'xjy_after_sale_support_assigned',
       EventId: 'support-arrival-' + shouhouDDModel.Id + '-' + String(updateModel.FinishTime).replace(/[^0-9]/g, ''),
       ReceiverUserIds: [supportEmployee.User.Id],
-      Title: '售后任务待客服验收',
+      Title: useAssignedInspector ? '售后任务待专项验收' : '售后任务待客服验收',
       Content: '售后任务 ' + (shouhouDDModel.ShouhouFWBH || shouhouDDModel.Id) + ' 已完成服务，请验收处理。',
       Payload: { TaskId: shouhouDDModel.Id, SupportUserId: supportEmployee.User.Id }
     }, V8.DbTrans);
