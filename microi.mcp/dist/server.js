@@ -5256,7 +5256,7 @@ export function createMcpServer(client, context) {
         publishPublic: z.literal(true).optional().describe('Required only for BackupPublic; explicitly authorizes the verified final file to be anonymously readable through the backend publication policy. Never exposes staging.'),
         requestId: z.string().regex(/^[A-Za-z0-9_-]{8,128}$/u).describe('Stable caller idempotency key. Reuse after uncertain results; changing file bytes requires a new key.'),
         sha256: z.string().regex(/^[a-fA-F0-9]{64}$/u).optional(),
-        maxBytes: z.number().int().positive().max(32 * 1024 * 1024 * 1024).optional().describe('Optional caller ceiling; backend SaaS single/request/daily limits and absolute 2 GiB upload cap still apply. 32 GiB is only the chunk-manifest format limit.'),
+        maxBytes: z.number().int().positive().max(32 * 1024 * 1024 * 1024).optional().describe('调用方可进一步限制字节数。先用 microi_manage_file_stream_upload 的 Capabilities 核对 MaxBytes 和 DailyQuotaApplies。新版 MCP 免计日额度，仍受 SaaS 单文件、单次总量和 2 GiB 硬上限约束。32 GiB 为分片清单格式上限。'),
         expectedStorageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional().describe('Optional previously observed binding; resume fails closed after storage configuration changes.'),
         timeoutMs: z.number().int().min(1000).max(7200000).optional().describe('Per long-operation polling budget, default 2 hours; async control HTTP requests stay at most 20 seconds. Raw chunk transfer retains its existing transport budget.'),
         confirmExecution: z.string().optional().describe('Actual upload requires requestId for private targets, or PUBLIC:requestId for BackupPublic. Otherwise returns metadata-only dry run.'),
@@ -5268,6 +5268,11 @@ export function createMcpServer(client, context) {
                             requiresConfirmation: confirmation, publicIntentRequired: input.target === 'BackupPublic', maxBytes: input.maxBytes ?? 32 * 1024 * 1024 * 1024 }) }] };
         try {
             const result = await client.uploadPrivateFileStream(input);
+            // 保留旧 API 的原始错误码。它同时表示额度用尽或预留服务故障，不能自动调额或重传。
+            if (result.Code !== 1 && result.Msg === 'PrivateUploadDailyQuotaUnavailableOrExceeded') {
+                const hint = '旧版 API 的分片上传可能触发账号或租户日额度，也可能是 Redis 预留失败。请先用 microi_manage_file_stream_upload 查询 Capabilities，核对 DailyQuotaApplies 和 Redis。升级 API 可让 MCP 免计日额度。若确认普通额度不足，管理员可用 microi_admin_table_data 调整 sys_osclients 的 FileUploadDailyUserQuotaMB 或 FileUploadDailyTenantQuotaMB。';
+                return { content: [{ type: 'text', text: JSON.stringify({ ...result, hint }) }], isError: true };
+            }
             return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: result.Code !== 1 };
         }
         catch (e) {
@@ -5275,7 +5280,7 @@ export function createMcpServer(client, context) {
         }
     });
     server.tool('microi_manage_file_stream_upload', `Inspect or manage a bounded file upload for OsClient "${osClient}". Status/Verify/ProbePublic are read-only. With AsyncOperationsProtocol=PrivateFileOperation/1, Complete/Verify/PublishPublic/ProbePublic transparently use persistent background tasks and short polling; Code2 means pending or uncertain, never complete. Explicit QueueOperation returns immediately and is a confirmed write; GetOperation is read-only, CancelOperation requires taskId confirmation. PublishPublic requires BackupPublic, publishPublic=true and PUBLIC:sessionId; the backend verifies signed Completed bytes and applies only its configured publication policy. No listing/write or private/staging access is granted. CompletedPublicProof can only be located through GetOperation, never publicly queued. Abort only cleans owned staging. Credentials never leave the backend.`, {
-        action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'PublishPublic', 'Complete', 'Abort', 'QueueOperation', 'GetOperation', 'CancelOperation']),
+        action: z.enum(['Capabilities', 'Status', 'Verify', 'ProbePublic', 'PublishPublic', 'Complete', 'Abort', 'QueueOperation', 'GetOperation', 'CancelOperation']).describe('Capabilities 返回当前目标的上传开关和 MaxBytes。DailyQuotaApplies=false 表示 MCP 免计日额度，DailyUserQuotaBytes 和 DailyTenantQuotaBytes 是普通业务的日上限。缺失该标志需核对旧 API。'),
         target: z.enum(['Primary', 'BackupPrivate', 'BackupPublic']).default('Primary'),
         sessionId: z.string().regex(/^fup1-[a-f0-9]{40}$/u).optional(),
         storageBindingHash: z.string().regex(/^[a-f0-9]{64}$/u).optional(),

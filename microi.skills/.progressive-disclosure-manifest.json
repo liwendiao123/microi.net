@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-14T15:42:06.360Z",
+  "generatedAt": "2026-12-16T09:46:21.403Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,7 +766,7 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "7253b0db2119646756bdfcff3544466a048f1232c9547985a833dee979fe08cb",
+      "originalSha256": "e4ac92fab358bada79aaddf19ea1f4ebdef8008dd4b4b9c333a97c69c188bfe1",
       "originalLines": 757,
       "prefixSha256": "d3ce6670723ab2f8385fbc72019a06d1bc97a7ea27a38b4090254c007be2eea9",
       "prefixBytes": 10655,
@@ -792,7 +792,7 @@
           "id": "microi-system-delivery-002",
           "ordinal": 3,
           "destination": "microi-system-delivery/references/progressive-03-安全与跨端验收.md",
-          "sha256": "1cf73c1365e3f8245b2069f5f2e24bcbfdc7f6e67c0f13524998b16f7bbf029b",
+          "sha256": "06e1849e7de865ed63e7baed3b40086c46321a52199f030fe1178c47180f0b9c",
           "lines": 52,
           "heading": "平台安全与存量兼容验收（强制）"
         },
@@ -2268,11 +2268,11 @@
       ]
     },
     "v8-file-upload": {
-      "originalSha256": "58f0382d5823d0f06c7182d975b69aea7955e4afd3e8dfad9324168870a488f8",
-      "originalLines": 839,
-      "prefixSha256": "cb9a1bf41f26e0a51e92a74f73f723ae075d3133352942829b3ff60272bfc2d1",
-      "prefixBytes": 30860,
-      "entryLines": 281,
+      "originalSha256": "1d3a203792cd6fefbcca467127a7e60af45b5047e699576377b20b0ee92840cc",
+      "originalLines": 843,
+      "prefixSha256": "64ceb18882e8af43eefe29b9df768a16ba15ab1aa22abc12ad5c7db7743d8e05",
+      "prefixBytes": 31159,
+      "entryLines": 285,
       "chunks": [
         {
           "id": "v8-file-upload-000",
@@ -2294,8 +2294,8 @@
           "id": "v8-file-upload-002",
           "ordinal": 2,
           "destination": "v8-file-upload/SKILL.md",
-          "sha256": "587102654ab519a0a97ffe204a0b69c06d868865f4193bfa0546365aa1fa0344",
-          "lines": 101,
+          "sha256": "3ccc427798632ee3efef814c4d922629725b81bc9cd1526b38fde57abb70a87a",
+          "lines": 104,
           "heading": "接收前端上传的文件"
         },
         {

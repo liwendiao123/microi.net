@@ -955,7 +955,14 @@ SSO 的完整应用合同、协议端点和 35 个接口引擎见 [SSO 身份联
 
 ### V8.Method.Upload
 
-`V8.Method.Upload` 使用当前租户文件配置，并执行平台上传上限与租户动态配额。默认上限为：单文件 500 MB、单请求 500 MB、最多 10 个文件、每用户每天 2 GB、每租户每天 20 GB；`sys_osclients.DisableFileUpload` 默认关闭（即允许上传），只有显式开启才禁止当前租户上传。`FileUploadMaxFileMB`、`FileUploadMaxRequestMB`、`FileUploadMaxCount`、`FileUploadDailyUserQuotaMB`、`FileUploadDailyTenantQuotaMB` 可按租户调整；旧 `FileUploadEnabled` 仅供未升级节点兼容。HTTP 上传会在 Base64 解码前预检体积，日配额用 Redis Lua 原子计数；配额服务不可用时失败关闭。
+`V8.Method.Upload` 读取当前租户的文件配置。默认单文件和单次请求各限 500 MB，每次最多 10 个文件。
+普通交互式上传按 UTC 日期累计，默认每帐号每天 10 GiB、每租户每天 100 GiB。
+由 MCP 调用的业务接口内执行 `V8.Method.Upload` 仍适用普通规则，MCP 专用文件上传和应用发布免计日额度。
+
+管理员可通过 `sys_osclients` 的 `FileUploadMaxFileMB`、`FileUploadMaxRequestMB`、`FileUploadMaxCount` 调整单次限制，
+通过 `FileUploadDailyUserQuotaMB` 和 `FileUploadDailyTenantQuotaMB` 调整日额度。已配置的正整数优先于平台默认值。
+`DisableFileUpload` 默认关闭，开启后禁止当前租户上传。旧 `FileUploadEnabled` 仅供未升级节点兼容。
+HTTP 上传会在 Base64 解码前预检体积。平台用 Redis Lua 原子预留日额度，配额服务不可用时拒绝上传。
 
 ```javascript
 var uploadResult = V8.Method.Upload({

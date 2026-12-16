@@ -11,6 +11,12 @@ using StackExchange.Redis;
 namespace Microi.net
 {
     /// <summary>
+    /// 只由已鉴权的 MCP 原生上传入口创建。普通请求绑定 DiyUploadParam，
+    /// 不能通过 JSON、Header 或 V8 传入一个免计日额度的开关。
+    /// </summary>
+    internal sealed class McpFileUploadParam : DiyUploadParam { }
+
+    /// <summary>
     /// 文件上传的租户动态限制与平台绝对安全上限。
     /// 业务配置只从当前租户 sys_osclients 读取；未填写时使用代码默认值，
     /// 最终结果仍不能突破不可配置的 Absolute* 灾难保护上限。
@@ -20,8 +26,8 @@ namespace Microi.net
         public const int DefaultMaxFileMegabytes = 500;
         public const int DefaultMaxTotalMegabytes = 500;
         public const int DefaultMaxFileCount = 10;
-        public const int DefaultDailyUserQuotaMegabytes = 2048;
-        public const int DefaultDailyTenantQuotaMegabytes = 20480;
+        public const int DefaultDailyUserQuotaMegabytes = 10 * 1024;
+        public const int DefaultDailyTenantQuotaMegabytes = 100 * 1024;
         public const int DefaultAbsoluteMaxFileMegabytes = 2048;
         public const int DefaultAbsoluteMaxTotalMegabytes = 2048;
         public const int DefaultAbsoluteMaxFileCount = 100;
@@ -33,6 +39,9 @@ namespace Microi.net
         public int MaxFileCount { get; set; }
         public long DailyUserQuotaBytes { get; set; }
         public long DailyTenantQuotaBytes { get; set; }
+        /// <summary>是否计入普通附件日额度。由可信上传入口决定，租户配置只能调整额度数值。</summary>
+        public bool DailyQuotaApplies { get; private set; } = true;
+
         /// <summary>
         /// 是否允许当前租户的交互式文件上传。空配置保持启用；
         /// 关闭后仍保留平台内部受控上传的硬大小限制。
@@ -44,9 +53,17 @@ namespace Microi.net
         /// 再应用独立、不可由安装参数放大的 Absolute* 平台灾难保护上限。
         /// </summary>
         public static FileUploadSecurityOptions Load(JObject tenantConfig = null)
+            => Load(tenantConfig, applyDailyQuota: true);
+
+        /// <summary>普通 HTTP 和 V8 上传始终计量，MCP 原生附件复用同一套大小与开关校验。</summary>
+        public static FileUploadSecurityOptions LoadForUpload(JObject tenantConfig, DiyUploadParam upload)
+            => Load(tenantConfig, applyDailyQuota: upload is not McpFileUploadParam);
+
+        internal static FileUploadSecurityOptions Load(JObject tenantConfig, bool applyDailyQuota)
         {
             var fallbackDefaults = new FileUploadSecurityOptions
             {
+                DailyQuotaApplies = applyDailyQuota,
                 MaxFileBytes = DefaultMaxFileMegabytes * 1024L * 1024L,
                 MaxTotalBytes = DefaultMaxTotalMegabytes * 1024L * 1024L,
                 MaxFileCount = DefaultMaxFileCount,
@@ -78,6 +95,7 @@ namespace Microi.net
 
             var result = new FileUploadSecurityOptions
             {
+                DailyQuotaApplies = fallbackDefaults.DailyQuotaApplies,
                 MaxFileBytes = fallbackDefaults.MaxFileBytes,
                 MaxTotalBytes = fallbackDefaults.MaxTotalBytes,
                 MaxFileCount = fallbackDefaults.MaxFileCount,
@@ -148,12 +166,12 @@ namespace Microi.net
             result.UploadEnabled =
                 absoluteCaps.UploadEnabled && result.UploadEnabled;
 
-            // 任一更小的日额度都必须能真正限制单次上传。
-            result.MaxTotalBytes = Math.Min(
-                result.MaxTotalBytes,
-                Math.Min(
-                    result.DailyUserQuotaBytes,
-                    result.DailyTenantQuotaBytes));
+            // 普通上传受较小的日额度约束。MCP 只受单文件、单次总量与固定大小上限约束。
+            if (result.DailyQuotaApplies)
+            {
+                result.MaxTotalBytes = Math.Min(result.MaxTotalBytes,
+                    Math.Min(result.DailyUserQuotaBytes, result.DailyTenantQuotaBytes));
+            }
             result.MaxFileBytes = Math.Min(result.MaxFileBytes, result.MaxTotalBytes);
             return result;
         }
@@ -845,23 +863,47 @@ return {1, userNext, tenantNext}";
                 var values = (RedisResult[])result;
                 var status = values == null || values.Length == 0 ? -3 : (long)values[0];
                 if (status == 1) return null;
-                if (status == -1)
+                if (status == -1 || status == -2)
                 {
-                    return new DosResult(0, null,
-                        $"当前账号今日上传额度已用尽（上限{FormatMegabytes(options.DailyUserQuotaBytes)}MB）！");
-                }
-                if (status == -2)
-                {
-                    return new DosResult(0, null,
-                        $"当前租户今日上传额度已用尽（上限{FormatMegabytes(options.DailyTenantQuotaBytes)}MB）！");
+                    // 使用同一次 Lua 原子判断返回的计数，避免额外查询和并发变化导致的误报。
+                    var userLimit = status == -1;
+                    return CreateDailyQuotaExceededResult(userLimit,
+                        userLimit ? options.DailyUserQuotaBytes : options.DailyTenantQuotaBytes,
+                        (long)values[userLimit ? 1 : 2], bytes, utcNow);
                 }
                 return new DosResult(0, null, "上传配额预留失败！");
             }
             catch
             {
                 // 配额依赖不可用时失败关闭，禁止退回无限制上传。
-                return new DosResult(0, null, "上传配额服务暂时不可用，请稍后重试！");
+                return new DosResult(0, null, "上传配额服务暂时不可用，请管理员检查 Redis 连接后重试！",
+                    0, new { ErrorType = "UploadQuotaServiceUnavailable" });
             }
+        }
+
+        internal static DosResult CreateDailyQuotaExceededResult(
+            bool userLimit, long limitBytes, long usedBytes, long requestedBytes, DateTime utcNow)
+        {
+            var scope = userLimit ? "账号" : "租户";
+            var field = userLimit ? "FileUploadDailyUserQuotaMB" : "FileUploadDailyTenantQuotaMB";
+            var remainingBytes = Math.Max(0L, limitBytes - usedBytes);
+            var resetUtc = utcNow.Date.AddDays(1);
+            // 剩余额度可能大于零，只是装不下本次请求。小文件直接显示字节，避免提示为 0 MB。
+            static string Size(long bytes) => bytes < 1024 * 1024 ? $"{bytes} 字节" : $"{bytes / 1048576m:0.##} MB";
+            var reason = remainingBytes == 0 ? "已用尽" : "不足";
+            var message = $"当前{scope}今日上传额度{reason}（上限{FormatMegabytes(limitBytes)}MB），"
+                + $"剩余{Size(remainingBytes)}，本次需要{Size(requestedBytes)}。"
+                + $"北京时间{resetUtc.AddHours(8):MM-dd HH:mm}恢复。可请管理员在 SaaS 引擎调高“{scope}日额度MB”（{field}）。";
+            return new DosResult(0, null, message, 0, new
+            {
+                ErrorType = userLimit ? "UploadDailyUserQuotaExceeded" : "UploadDailyTenantQuotaExceeded",
+                ConfigField = field,
+                LimitBytes = limitBytes,
+                UsedBytes = usedBytes,
+                RemainingBytes = remainingBytes,
+                RequestedBytes = requestedBytes,
+                ResetAtUtc = resetUtc
+            });
         }
 
         public static FileUploadQuotaKeys BuildDailyQuotaKeys(

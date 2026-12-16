@@ -1,10 +1,12 @@
 using System.Reflection;
+using Microsoft.AspNetCore.Http;
 using Microi.net;
 using Microi.net.Api;
 using Newtonsoft.Json.Linq;
 
 namespace Microi.Tests.Common;
 
+[Collection("TenantContextGlobal")]
 public sealed class V8McpAdministrativeDataTests
 {
     [Theory]
@@ -100,7 +102,56 @@ public sealed class V8McpAdministrativeDataTests
         Assert.Contains("ConfigJson.Authorization", result.SensitiveFields);
     }
 
+    [Fact]
+    public void Base64Upload_ExemptionRequiresTheAuthorizedActionSessionAndTenant()
+    {
+        var field = typeof(DiyHttpContext).GetField("_httpContextAccessor", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previous = field.GetValue(null);
+        var context = new DefaultHttpContext();
+        var token = new CurrentToken { OsClient = "tenant", CurrentUser = new JObject { ["Id"] = "actor" } };
+        var auth = new McpRoleAuthorization();
+        typeof(McpRoleAuthorization).GetProperty(nameof(McpRoleAuthorization.Token))!.SetValue(auth, token);
+        typeof(McpRoleAuthorization).GetProperty(nameof(McpRoleAuthorization.IsAdministrator))!.SetValue(auth, true);
+        try
+        {
+            DiyHttpContext.Configure(new HttpContextAccessor { HttpContext = context });
+            bool Counts(string tenant, object identity) => FileUploadSecurityOptions.LoadForUpload(null,
+                McpRoleRequestAuthorization.CreateFileUploadParam(tenant, identity)).DailyQuotaApplies;
+
+            context.Request.Headers["did"] = "MCP:fixture";
+            McpRoleRequestAuthorization.MarkAction("UploadFileBase64");
+            Assert.True(Counts("tenant", token));
+            context.Items["Microi.Mcp.RoleAuthorization"] = auth;
+            Assert.False(Counts("tenant", token));
+            Assert.True(Counts("other", token));
+            Assert.True(Counts("tenant", JObject.FromObject(token)));
+            McpRoleRequestAuthorization.MarkAction("ExecuteApiEngine");
+            Assert.True(Counts("tenant", token));
+        }
+        finally
+        {
+            field.SetValue(null, previous);
+        }
+    }
+
+    [Fact]
+    public void UploadQuotaFields_AreWritableWithoutIncludingTenantCredentials()
+    {
+        var patch = new JObject
+        {
+            ["Id"] = "tenant-row",
+            ["FileUploadDailyUserQuotaMB"] = 20480,
+            ["FileUploadDailyTenantQuotaMB"] = 204800
+        };
+        var result = V8McpLogic.SanitizeAdministrativeMutationRow(patch);
+
+        Assert.Empty(result.ReservedFields);
+        Assert.Empty(result.SensitiveFields);
+        Assert.True(JToken.DeepEquals(patch, result.Row));
+    }
+
     [Theory]
+    [InlineData("update", "sys_osclients", "tenant-row", "UPDATE:sys_osclients:tenant-row")]
     [InlineData("add", "sys_role", null, "ADD:sys_role")]
     [InlineData("update", "sys_role", "r1", "UPDATE:sys_role:r1")]
     [InlineData("delete", "sys_role", "r1", "DELETE:sys_role:r1")]

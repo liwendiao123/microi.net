@@ -47,6 +47,9 @@ namespace Microi.net
         /// 因此 sys_osclients 经现有 ReloadOsClient 流程发布到 Redis 后，各节点立即按新值执行。
         /// </summary>
         public static FileUploadSecurityOptions GetFileUploadSecurityOptions(string osClient)
+            => GetFileUploadSecurityOptions(osClient, null);
+
+        private static FileUploadSecurityOptions GetFileUploadSecurityOptions(string osClient, DiyUploadParam upload)
         {
             Newtonsoft.Json.Linq.JObject tenantConfig = null;
             if (!osClient.DosIsNullOrWhiteSpace())
@@ -60,7 +63,7 @@ namespace Microi.net
                     // 租户配置暂不可用时仍保留平台硬上限，不能降级成无限上传。
                 }
             }
-            return FileUploadSecurityOptions.Load(tenantConfig);
+            return FileUploadSecurityOptions.LoadForUpload(tenantConfig, upload);
         }
 
         private static bool? ResolveUploadNetworkPreference(bool hasHttpContext)
@@ -167,7 +170,7 @@ namespace Microi.net
                 if (interactivePolicyError != null) return interactivePolicyError;
             }
 
-            var fileUploadOptions = GetFileUploadSecurityOptions(param.OsClient);
+            var fileUploadOptions = GetFileUploadSecurityOptions(param.OsClient, param);
             if (isInteractiveRequest && !fileUploadOptions.UploadEnabled)
             {
                 return FileUploadSecurity.CreateTenantUploadDisabledResult(param.OsClient);
@@ -178,7 +181,7 @@ namespace Microi.net
                 out var totalUploadBytes,
                 fileUploadOptions);
             if (payloadError != null) return payloadError;
-            if (isInteractiveRequest)
+            if (isInteractiveRequest && fileUploadOptions.DailyQuotaApplies)
             {
                 var userId = currentUser?["Id"].Val<string>();
                 if (userId.DosIsNullOrWhiteSpace()) userId = currentUser?["UserId"].Val<string>();

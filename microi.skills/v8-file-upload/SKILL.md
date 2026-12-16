@@ -48,7 +48,8 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 ### 普通本机文件上传与备用公私目标
 
 - 先回读 `microi_get_status.PrivateFileUploadProtocol` 或 `microi_manage_file_stream_upload action=Capabilities`；支持值为 `PrivateFileUpload/1`。工具已安装不等于 API 已升级，旧 API 不支持时失败关闭，不能改走公有应用发布。
-- `microi_upload_file_stream.localFilePath` 是 MCP 客户端电脑上的普通文件，由客户端读取原始字节、固定 16 MiB 分片；32 GiB 只是协议硬上限，实际仍受 SaaS FileUploadMaxFileMB/MaxRequestMB、DisableFileUpload 与共享日用户/租户额度约束。首次写入分片走现有 UploadQuota 原子额度，确认分片重放不重复预留，失败不退款。不要与旧 `microi_import_external_attachment.sourcePath` 混淆：后者是 API 服务账号能访问的服务器绝对路径/UNC，目标仍是主 HDFS。
+- `microi_upload_file_stream.localFilePath` 指 MCP 客户端本机文件，按 16 MiB 分片。上传前先用同一目标的 `microi_manage_file_stream_upload action=Capabilities` 核对 `UploadEnabled`、`MaxBytes` 和 `DailyQuotaApplies`。当文件超过 `MaxBytes` 时，先说明实际文件大小、生效上限和调额方式。`microi_import_external_attachment.sourcePath` 则是 API 服务账号可访问的绝对路径或 UNC。
+- `DailyQuotaApplies=false` 表示升级后的 MCP 专用分片上传免计日额度。`DailyUserQuotaBytes` / `DailyTenantQuotaBytes` 是普通业务上限，单位为字节。已鉴权的 MCP Base64 文件上传和应用资产发布也免计日额度。通过 MCP 执行业务 V8 中的普通上传仍按业务规则计量。旧节点缺少标志时先核对版本，升级所有 API 节点后重新查询。
 - `target` 默认 `Primary`，`Primary` / `BackupPrivate` 均为私有；显式 `BackupPublic` 只把最终文件写入当前租户 SaaS MinIO 公桶。两种备用目标都核对 `FileServerBak` 公网绑定，暂存私桶不同于公桶且只读策略检查通过；不切换 HDFS、不允许自由 Endpoint/Bucket/凭据。未配置专用公开导入桶时，公开授权只对签名 Completed 的单个最终对象追加匿名 GetObject，保留其它 Statement，不开放整桶、前缀、ListBucket/PutObject 或私桶；专用桶例外仅限下述独立受保护命名空间。只接受交互式平台管理员，禁止访问密钥会话。
 - 只有用户明确授权选定文件可由所有人访问时才使用 `BackupPublic`，必须 `publishPublic=true`、`confirmExecution="PUBLIC:" + requestId`；私有目标确认仍是原 requestId。没有公开意图的旧调用保持私有；图库/人脸/其它私密资料不随示例公开。公开会话分片、签名清单和回执始终私有，目标和公开意图绑定签名，不能把既有私有会话换目标公开。
 - 该入口对 MinIO 检查桶策略、OSS 检查私有 ACL 与桶策略；S3 尚缺完整私有 ACL 证明，`StorageProviderSupported=false` 时不上传。Capabilities 仅展示协议/配置，不代替实际桶权限验证。32 GiB 协议格式不放宽普通上传绝对 2 GiB 单文件/总请求保护。
@@ -168,7 +169,7 @@ description: Microi V8 与 MCP 文件上传下载指南。用于流式发布、�
 可信后端 V8 可用 `V8.Http.GetResponse({ Url: url }).RawBytes` 下载，再用 `System.Convert.ToBase64String` 和 `V8.Method.Upload` 上传。该路径同样必须校验域名、大小、Content-Type、后缀和最终重定向目标。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-file-upload-002 sha256=587102654ab519a0a97ffe204a0b69c06d868865f4193bfa0546365aa1fa0344 -->
+<!-- microi-progressive:chunk id=v8-file-upload-002 sha256=3ccc427798632ee3efef814c4d922629725b81bc9cd1526b38fde57abb70a87a -->
 ## 接收前端上传的文件
 
 前端发起文件上传时，平台自动把文件以 base64 形式注入到 `V8.FilesByteBase64`：
@@ -212,7 +213,7 @@ Unity `Data`、WASM、Windows 安装包、视频模型等发布资产不得进�
 
 ### 普通业务上传的分层限制
 
-以下限制适用于 HTTP、表单、V8、移动端和旧版应用资产单请求，不适用于上面的受信任 v3 断点续传。Token 不是无限上传授权；普通入口必须在解码 Base64、解析图片或调用对象存储前执行服务端校验：
+普通 HTTP、表单、交互式 V8 和移动端上传共用业务日额度。服务端在解码 Base64、解析图片或写入存储前校验载荷。MCP 专用文件上传仍受租户开关和大小限制，应用资产发布按独立协议检查权限、大小与完整性。
 
 1. **租户业务配置**：有效正数/布尔值按 `sys_osclients` 当前租户 → 代码默认值解析。租户可以按业务需要提高或降低默认值，不要求安装者维护额外环境变量或修改 `appsettings`。
 2. **平台绝对上限**：最终业务值再与代码内固定灾难保护上限取较小值，租户和安装参数都不能放大。
@@ -224,17 +225,20 @@ Unity `Data`、WASM、Windows 安装包、视频模型等发布资产不得进�
 | `sys_osclients` 字段 | 代码默认值 | 平台固定边界 |
 |---|---:|---:|
 | `DisableFileUpload` | `false`（关闭，即允许上传） | — |
-| `FileUploadMaxFileMB` | 100 MB | 1024 MB |
-| `FileUploadMaxRequestMB` | 200 MB | 2048 MB |
+| `FileUploadMaxFileMB` | 500 MB | 2048 MB |
+| `FileUploadMaxRequestMB` | 500 MB | 2048 MB |
 | `FileUploadMaxCount` | 10 | 100 |
-| `FileUploadDailyUserQuotaMB` | 2048 MB | 10 TB |
-| `FileUploadDailyTenantQuotaMB` | 20480 MB | 10 TB |
+| `FileUploadDailyUserQuotaMB` | 10 GiB（10240 MB） | 10 TiB |
+| `FileUploadDailyTenantQuotaMB` | 100 GiB（102400 MB） | 10 TiB |
 
 - `sys_osclients` 六个现行字段全部可空；`DisableFileUpload` 空值、无效值或 `0/false` 均表示允许上传，只有 `1/true` 才禁止。旧数据库尚未创建新物理字段时才回退读取 `FileUploadEnabled`，升级后旧正向字段即使为 `0` 也不得覆盖新字段的默认允许语义。`FileUploadMaxRequestMB` 指一次上传所有文件的业务合计大小，不等于 Kestrel HTTP 请求正文上限。
 - 固定灾难保护和 HTTP/Multipart/Form 解析上限不属于安装配置；租户值即使更大也会被这些边界截断。最终单次总量还不能超过帐号或租户的有效日额度，单文件不能超过最终单次总量。
 - `DisableFileUpload=1` 表示禁用当前租户上传，也会阻止 AI 应用资产断点续传；不能把内部发布协议当成绕过开关的后门。普通单请求继续受全局大小硬上限，v3 只移除产品级字节上限；租户配置刷新应走现有 SaaS 引擎重载和共享 Redis 发布订阅，不能依赖单节点内存。
-- 帐号与租户每日额度在共享 Redis 中用单次原子脚本预留，支持多节点；Redis 不可用时失败关闭，不能降级成无限上传。
-- 额度按 UTC 日期统计。为防并发重试绕过限制，后续对象存储失败也不退还已经预留的额度。
+- 各节点通过共享 Redis 一次原子预留帐号和租户日额度，按 UTC 日期统计（北京时间每天 08:00 切换）。Redis 故障时拒绝普通上传，后续存储失败仍保留预留量，防止并发重试绕过限制。
+- API 各节点升级后，留空的额度自动采用新默认值。现有正整数配置继续优先，包括手动填写的旧额度。按字段核对，保留租户主动设置的限制。
+- **先说明原因和可立即执行的解决办法。** 每日额度用于控制普通业务的累计写入量。报错时读原始 `Msg` 与 `DataAppend`，告诉用户上传入口、限制对象、当天上限、剩余量、本次大小和恢复时间，缺失项标明待核实。只有一张总结截图时先查实际错误，禁止只回复“受上传额度限制，等恢复”。
+- `UploadDailyUserQuotaExceeded` 是同租户单帐号累计超限，`UploadDailyTenantQuotaExceeded` 是全租户累计超限。按 `ConfigField` 核对对应字段，主动给出管理员通过 SaaS 引擎或下方 MCP 调大的方案；也可在 `ResetAtUtc` 后重试。`UploadQuotaServiceUnavailable` 先查 Redis。旧版 `PrivateUploadDailyQuotaUnavailableOrExceeded` 同时可能表示上述三种原因，优先说明升级 API 后专用 MCP 上传免计日额度。
+- `PrivateUploadSizeLimit` 先核对 `MaxBytes`、`FileUploadMaxFileMB` 和 `FileUploadMaxRequestMB`，HTTP 413 核对反向代理与 API 请求体上限，`PrivateUploadTenantUploadsDisabled` 核对租户开关。调大每日额度无法解决这些问题。
 - 每日额度只阻断短期滥用；对象存储必须另外配置租户/桶总容量、账单告警、生命周期与实际用量对账。Redis 计数不能作为长期容量事实源。
 - 标准表单字段上传按后端回读的 `diy_field.Config` 决定桶，不能按帐号等级覆盖字段策略。无字段上下文的普通上传默认只允许平台预定义私有一级目录；管理员可通过 `sys_config.HdfsUploadRules` 按真实角色明确扩展业务目录和公有权限，不能信任客户端自报角色或裸 `Limit:false`。源码、应用产物等仍使用独立受控发布流程。
 - 反向代理、Ingress/IIS 的请求体上限应与进程级 HTTP 解析硬顶协调。字段自身的类型、后缀、大小和数量配置只能进一步收紧当前租户有效值，不能替代平台硬顶。
@@ -249,12 +253,12 @@ Unity `Data`、WASM、Windows 安装包、视频模型等发布资产不得进�
 
 ### AI / MCP 调整租户上传配额
 
-用户明确授权修改某个租户的上传额度时，AI 可以直接使用标准 MCP 完成，不要把应用层提示误判成阿里云 OSS、MinIO 或 S3 的存储配额，也不要先清 Redis：
+先用 `microi_get_administrative_capabilities` 核验权限。用户明确授权调整某个租户的普通上传额度后，可通过现有 MCP 直接修改。举例，帐号日额度调至 20 GiB 时，`microi_admin_table_data` 参数为 `{"operation":"update","tableName":"sys_osclients","row":{"Id":"<回读Id>","FileUploadDailyUserQuotaMB":20480},"confirmExecution":"UPDATE:sys_osclients:<回读Id>"}`。按以下顺序执行。
 
 1. `microi_admin_table_data(operation: "query", tableName: "sys_osclients")` 按当前 `OsClient + OsClientType + OsClientNetwork` 查询，仅选择 `Id/OsClientType/OsClientNetwork`、`DisableFileUpload` 和五个现行 `FileUpload*` 配额字段；`FileUploadEnabled` 只用于诊断未升级旧节点，不读取秘密。
 2. 只更新上一步唯一实际生效记录，只有用户明确要求多个环境保持一致时才扩展。调用 `microi_admin_table_data(operation: "update")`，`id/row.Id` 固定已回读 Id，并传 `confirmExecution: "UPDATE:sys_osclients:<Id>"`，其余字段省略。
 3. MB 是存储单位：`20 GB = 20480 MB`。可修改字段为 `DisableFileUpload`、`FileUploadMaxFileMB`、`FileUploadMaxRequestMB`、`FileUploadMaxCount`、`FileUploadDailyUserQuotaMB`、`FileUploadDailyTenantQuotaMB`；不要再写旧 `FileUploadEnabled`。
-4. 保存后逐条远程回读；FormEngine 会排队重载 SaaS 运行配置，再用真实小文件上传做生效冒烟。只看到 MCP 返回“更新成功”不算验收。
+4. 保存后回读同一条记录，等待 SaaS 配置重载，复核普通日额度。用原先受限的普通上传入口验证，不能拿免计日额度的 MCP 上传成功证明普通业务已经恢复。
 5. 提高每日配额保留当天已用计数，剩余额度为新上限减已用量。计数按 UTC 日期，失败上传不退款；除非用户明确授权事故处置，不得删除 Redis 配额 Key。
 
 租户 MCP 只能调整普通业务上传配置；平台固定灾难保护、HTTP/Multipart/Form 解析上限和反向代理上限不能通过 `sys_osclients` 绕过。协议 v3 的原始分片不读取普通单请求大小字段，但仍要求能力鉴权、总开关、版本快照、逐片/整文件哈希和审计。写入 `sys_osclients` 属于控制面操作，只允许当前租户的 `Level >= 9999` 管理身份，并且必须保留 MCP 审计与写后回读。

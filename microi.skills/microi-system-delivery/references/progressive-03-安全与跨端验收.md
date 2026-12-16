@@ -2,7 +2,7 @@
 
 > 原规则按适用范围无损迁移；触发对应工作时必须完整读取相关章节。
 
-<!-- microi-progressive:chunk id=microi-system-delivery-002 sha256=1cf73c1365e3f8245b2069f5f2e24bcbfdc7f6e67c0f13524998b16f7bbf029b -->
+<!-- microi-progressive:chunk id=microi-system-delivery-002 sha256=06e1849e7de865ed63e7baed3b40086c46321a52199f030fe1178c47180f0b9c -->
 ## 平台安全与存量兼容验收（强制）
 
 AI 零代码交付不能只验证管理员帐号和页面能打开。任何涉及 FormEngine、菜单、角色、子表、文件、SaaS 或登录协议的交付，都必须按以下服务端边界设计和验收：
@@ -26,7 +26,7 @@ AI 零代码交付不能只验证管理员帐号和页面能打开。任何涉�
 
 ### 上传、私有文件与 SaaS
 
-- 上传业务默认值为 100 MB/文件、200 MB/次、10 文件、2 GB/帐号/日、20 GB/租户/日。有效值只按当前租户 `sys_osclients` → 代码安全默认值解析，租户可以提高或降低业务默认值；不得为上传开关、额度或硬上限新增 API 环境变量或 `appsettings` 节点。最终仍受代码内不可突破的灾难保护、HTTP/Multipart/Form 和反向代理上限约束。共享 Redis 原子预留，Redis 故障失败关闭。
+- 普通上传默认每个文件和每次请求各 500 MB、每次最多 10 个文件，按 UTC 日期累计每帐号 10 GiB、每租户 100 GiB。租户 `sys_osclients` 显式配置优先。已鉴权的 MCP 专用附件上传和应用发布免计日额度，业务 V8 仍按普通规则计量。超限时明确说明限制对象、上限、恢复时间和管理员调额方法，详见 [上传分层限制](../../v8-file-upload/SKILL.md#普通业务上传的分层限制)。禁止新增 API 环境变量或 `appsettings` 节点。HTTP/Multipart/Form 和反向代理上限同时生效。普通日额度使用共享 Redis 原子预留，故障时拒绝上传。
 - 无字段上下文的普通交互式上传默认私有桶，一级安全目录为 `file`、`img`、`avatar`、`editor`；可由管理员在普通 `sys_config.HdfsUploadRules` 按真实角色授权业务目录与公有权限。通配符必须有界并先校验实际路径，保留目录与跨租户不能放行。标准表单仍按权威字段配置执行。可信后端 V8 仍受全局文件大小硬上限。
 - 普通客户端私有文件签名必须提交 `FormEngineKey`、`FormDataId`、`FieldId`、`SysMenuId` 并验证记录字段真实引用；不能把后端 `V8.Method.GetPrivateFileUrl({FilePathName})` 的可信调用方式照搬到浏览器。
 - Upgrade16 六个上传字段全部可空，空值保持老租户兼容；升级后回读字段元数据、租户值并刷新 SaaS 缓存。

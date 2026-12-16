@@ -72,12 +72,11 @@
 公开目标缺少 `publishPublic=true` 或对应 `PUBLIC:` 确认时只返回预览，不执行上传。
 不要把监控原片、员工人脸或样本库默认当作公开资料；上述授权只针对明确选定的文件。
 
-传输格式硬上限为单文件 32 GiB、分片 16 MiB；实际文件大小仍受 SaaS 的 `FileUploadMaxFileMB`
-及 `FileUploadMaxRequestMB` 限制，并共用 `FileUploadDailyUserQuotaMB` / `FileUploadDailyTenantQuotaMB`
-的每日额度。`DisableFileUpload` 仍生效，不能凭管理员身份绕过；先核对 Capabilities 的实际上限。
+传输格式硬上限为单文件 32 GiB、分片 16 MiB。实际文件大小受 SaaS 的 `FileUploadMaxFileMB`
+及 `FileUploadMaxRequestMB` 限制，`DisableFileUpload` 开关仍生效。上传前先查询当前目标的 `Capabilities`。
 普通上传的单文件和总请求绝对上限仍为 2 GiB；32 GiB 仅是分片清单格式能力，不代表租户可绕过限额。
 Capabilities 不连接存储证明权限；`StorageProviderSupported=false` 时先停止，实际上传前还会核验私桶策略。
-首次写入的分片预留日额度，已确认分片续传不重复预留，失败尝试按原上传规则不退款。
+当 `DailyQuotaApplies=false` 时，MCP 分片上传免计帐号和租户日额度，已确认的分片可直接续传。
 相同请求号绑定原始大小、SHA-256、分片清单、操作者、
 租户及存储配置；结果未知时先 `Status` 回读，再用原请求号续传。换文件内容需要新请求号。
 MCP 在本机保留不含凭据的恢复检查点；跨电脑恢复应保留回执中的 `StorageBindingHash` 并作为
@@ -378,10 +377,21 @@ https://<API公网域名>/api/WeChatContentSecurity/Callback--OsClient--<OsClien
 | `FileUploadMaxFileMB` | 500 MB |
 | `FileUploadMaxRequestMB` | 500 MB |
 | `FileUploadMaxCount` | 10 |
-| `FileUploadDailyUserQuotaMB` | 2048 MB |
-| `FileUploadDailyTenantQuotaMB` | 20480 MB |
+| `FileUploadDailyUserQuotaMB` | 10 GiB（10240 MB） |
+| `FileUploadDailyTenantQuotaMB` | 100 GiB（102400 MB） |
 
-业务值最终再与平台代码中的固定灾难保护上限取较小值：单文件 2048 MB、单次总量 2048 MB、单次 100 个文件、帐号和租户日额度各 10 TB。这些硬上限不是安装配置项，普通租户不能放大。管理员可以把单文件与单次总量配置为 1024 MB 或 2048 MB；空值使用 500 MB 默认值。
+**每日额度用于控制普通附件的累计写入量。** 同一帐号在同一租户内上传的附件共用帐号额度，租户额度汇总该租户所有帐号的用量。
+例如同一帐号连续上传 10 个 300 MB 的模型，每次传一个文件，共占用帐号和租户各 3000 MB。
+统计日从北京时间每天 08:00（UTC 00:00）开始，字段中的 1 MB 按 1024 × 1024 字节计算。
+
+全部 API 节点升级后，留空的额度字段自动使用新版默认值。已填写的正整数继续生效，包括手动填写的旧值。
+管理员可在 SaaS 引擎中将对应字段留空以跟随平台默认值，或填写所需额度。
+
+经服务端鉴权的 MCP 专用分片上传、Base64 文件上传和应用资产发布免计日额度。开发人员批量更新模型时，
+普通用户的附件余额不会减少。通过 MCP 执行业务接口引擎时，接口内的普通交互式上传仍计入业务日额度。
+
+平台固定上限为单文件 2048 MB、单次总量 2048 MB、单次 100 个文件、帐号和租户每天各 10 TiB。
+普通业务的单次总量还受两项日额度中较小者约束，单文件上限也受单次总量约束。
 
 Kestrel HTTP 正文和 Multipart 接收硬顶统一为 2048 MB，普通表单单值硬顶为 128 MB；它们是所有租户共享的安全边界，不要求安装者再配置环境变量。租户业务配置仍负责其自身的最终额度，反向代理还必须允许请求进入 API。
 
@@ -461,21 +471,36 @@ Upgrade16/Upgrade35 会在 `sys_osclients` 为每个租户补齐下列现行可�
 
 每日配额用于阻断短时间滥用，不等于租户全生命周期容量上限。生产对象存储还必须按租户或桶配置独立的总容量/账单告警与生命周期规则，并定期以对象存储实际用量对账；否则用户即使每天都低于应用配额，长期累计仍可能消耗大量空间。应用层 Redis 计数不能代替存储提供方的硬容量边界。
 
-#### 通过 MCP 调整租户上传配额
+#### 通过 MCP 核对和调整租户上传配额
 
-平台超级管理员可以通过标准 MCP 工具修改 `sys_osclients` 中的六项租户业务配置，无需编写临时 SQL 或清空 Redis。容量字段单位均为 MB，例如 20 GB 应写为 `20480`。
+普通上传超出日额度时，`DataAppend` 会给出对应字段、日上限、已用量、剩余量、本次请求字节数和恢复时间。
+如果当天需要继续上传，管理员可以在 SaaS 引擎中调高对应的日额度，或通过下方 MCP 操作修改。
 
-1. 先调用 `microi_get_table_data` 查询 `sys_osclients`，按目标 `OsClient` 和 `IsEnable=1` 筛选，并回读 `Id`、`OsClientType`、`OsClientNetwork` 以及六个 `FileUpload*` 字段。
-2. 同一租户可能同时存在 `Internal`、`Internet` 等多条启用记录。对每条记录调用 `microi_update_form_data`，传入 `tableName: "sys_osclients"`、包含 `Id` 的字段补丁以及 `confirmExecution: "sys_osclients"`，避免负载均衡节点读取到不同配置。
-3. 再次调用 `microi_get_table_data` 逐条回读。FormEngine 保存 `sys_osclients` 后会触发 SaaS 运行配置重载；等待重载完成后，用一次真实小文件上传验证错误提示中的有效额度或上传结果。
+| 提示或错误码 | 处理方法 |
+|---|---|
+| 帐号日额度不足 `UploadDailyUserQuotaExceeded` | 核对该帐号当天用量和 `FileUploadDailyUserQuotaMB` |
+| 租户日额度不足 `UploadDailyTenantQuotaExceeded` | 核对所有帐号的累计用量和 `FileUploadDailyTenantQuotaMB` |
+| 配额服务不可用 `UploadQuotaServiceUnavailable` | 检查 Redis 连接与服务状态 |
+| `PrivateUploadSizeLimit` | 对照 `MaxBytes` 检查单文件和单次总量设置 |
+| HTTP 413 | 检查网关与 API 的请求体上限 |
 
-示例字段补丁：
+使用 MCP 分片上传前，调用 `microi_manage_file_stream_upload`，传入 `action=Capabilities` 和实际 `target`。
+`MaxBytes` 是当前文件上限。`DailyQuotaApplies=false` 表示 MCP 免计日额度，
+`DailyUserQuotaBytes` 和 `DailyTenantQuotaBytes` 显示普通业务的日上限，单位均为字节。
+旧 API 缺少此标志时，`PrivateUploadDailyQuotaUnavailableOrExceeded` 可能来自日额度或 Redis 故障。
+先核对原始错误和服务状态，升级全部 API 节点后再回读标志。
+
+1. 平台超级管理员调用 `microi_get_administrative_capabilities` 核验权限，通过 `microi_admin_table_data` 的 `query` 操作按 `OsClient + OsClientType + OsClientNetwork` 定位 `sys_osclients` 中唯一启用的记录，回读 `Id` 和上传配置。
+2. 用同一工具的 `update` 操作提交 `tableName: "sys_osclients"`、包含该 `Id` 和待调整字段的 `row`，并将 `confirmExecution` 设为 `UPDATE:sys_osclients:<Id>`。
+3. 重新查询同一条记录，等待 SaaS 配置重载后回读 `Capabilities`，再从原来的普通附件入口上传小文件验证。
+
+例如，管理员希望将某租户的额度收紧到每帐号 20 GiB、全租户 200 GiB，可提交以下 `row`。
 
 ```json
 {
   "Id": "<sys_osclients.Id>",
   "FileUploadDailyUserQuotaMB": 20480,
-  "FileUploadDailyTenantQuotaMB": 20480
+  "FileUploadDailyTenantQuotaMB": 204800
 }
 ```
 

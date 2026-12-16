@@ -28,6 +28,102 @@ public class FileUploadSecurityTests
         Assert.Equal(2048L * 1024 * 1024, twoGigabytes.MaxTotalBytes);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("{'FileUploadDailyUserQuotaMB':null,'FileUploadDailyTenantQuotaMB':''}")]
+    [InlineData("{'FileUploadDailyUserQuotaMB':0,'FileUploadDailyTenantQuotaMB':-1}")]
+    public void DailyQuotaDefaults_AllowTenGiBPerUserAndOneHundredGiBPerTenant(string? config)
+    {
+        var options = FileUploadSecurityOptions.Load(config == null ? null : JObject.Parse(config));
+
+        const long gibibyte = 1024L * 1024 * 1024;
+        Assert.Equal(10 * gibibyte, options.DailyUserQuotaBytes);
+        Assert.Equal(100 * gibibyte, options.DailyTenantQuotaBytes);
+    }
+
+    [Fact]
+    public void DailyQuotaDefaults_RespectExplicitTenantLimitsIncludingPreviousDefaults()
+    {
+        const long mebibyte = 1024L * 1024;
+        var configured = FileUploadSecurityOptions.Load(new JObject
+        {
+            ["FileUploadDailyUserQuotaMB"] = 2048,
+            ["FileUploadDailyTenantQuotaMB"] = 20480
+        });
+        Assert.Equal(2048 * mebibyte, configured.DailyUserQuotaBytes);
+        Assert.Equal(20480 * mebibyte, configured.DailyTenantQuotaBytes);
+
+        // 租户只设一项时，另一项独立回退。较小的日额度仍要约束一次请求。
+        var limited = FileUploadSecurityOptions.Load(new JObject
+        {
+            ["FileUploadDailyTenantQuotaMB"] = "64"
+        });
+        Assert.Equal(10240 * mebibyte, limited.DailyUserQuotaBytes);
+        Assert.Equal(64 * mebibyte, limited.DailyTenantQuotaBytes);
+        Assert.Equal(64 * mebibyte, limited.MaxTotalBytes);
+        Assert.Equal(64 * mebibyte, limited.MaxFileBytes);
+    }
+
+    [Fact]
+    public void McpUploads_IgnoreBothDailyCapsButRespectSingleRequestAndTenantPolicy()
+    {
+        const long mebibyte = 1024L * 1024;
+        var tenant = new JObject
+        {
+            ["FileUploadMaxFileMB"] = 30,
+            ["FileUploadMaxRequestMB"] = 20,
+            ["FileUploadDailyUserQuotaMB"] = 1,
+            ["FileUploadDailyTenantQuotaMB"] = 2
+        };
+        var forged = JObject.Parse("{'DailyQuotaApplies':false,'IsMcpUpload':true,'_TrustedServerInvocation':true}")
+            .ToObject<DiyUploadParam>()!;
+        var ordinary = FileUploadSecurityOptions.LoadForUpload(tenant, forged);
+        var mcp = FileUploadSecurityOptions.LoadForUpload(tenant, new McpFileUploadParam());
+        var stream = FileUploadSecurityOptions.Load(tenant, applyDailyQuota: false);
+        Assert.True(ordinary.DailyQuotaApplies);
+        Assert.Equal(mebibyte, ordinary.MaxFileBytes);
+        Assert.False(mcp.DailyQuotaApplies);
+        Assert.False(stream.DailyQuotaApplies);
+        Assert.Equal(20 * mebibyte, stream.MaxFileBytes);
+        Assert.Equal(stream.MaxFileBytes, mcp.MaxFileBytes);
+        Assert.Equal(mebibyte, stream.DailyUserQuotaBytes);
+        Assert.Equal(2 * mebibyte, stream.DailyTenantQuotaBytes);
+
+        var input = new DiyUploadParam { Files = new() { ["model.glb"] = new MemoryStream(new byte[mebibyte + 1]) } };
+        Assert.Equal(0, FileUploadSecurity.ValidatePayload(input, ordinary).Code);
+        Assert.Null(FileUploadSecurity.ValidatePayload(input, mcp));
+        tenant["DisableFileUpload"] = 1;
+        tenant["FileUploadMaxFileMB"] = 1;
+        var restricted = FileUploadSecurityOptions.Load(tenant, applyDailyQuota: false);
+        Assert.False(restricted.UploadEnabled);
+        Assert.Equal(0, FileUploadSecurity.ValidatePayload(input, restricted).Code);
+    }
+
+    [Theory]
+    [InlineData(true, "账号", "FileUploadDailyUserQuotaMB", "UploadDailyUserQuotaExceeded", 9, 1)]
+    [InlineData(false, "租户", "FileUploadDailyTenantQuotaMB", "UploadDailyTenantQuotaExceeded", 12, 0)]
+    public void DailyQuotaError_IdentifiesScopeRemainingBytesAndReset(
+        bool user, string label, string field, string errorType, int used, int remaining)
+    {
+        const long mb = 1024L * 1024;
+        var now = new DateTime(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc);
+        var error = FileUploadSecurity.CreateDailyQuotaExceededResult(user, 10 * mb, used * mb, 2 * mb, now);
+        var details = JObject.FromObject(error.DataAppend);
+        Assert.Equal(0, error.Code);
+        Assert.Contains(label, error.Msg);
+        Assert.Contains(remaining == 0 ? "已用尽" : "不足", error.Msg);
+        Assert.Contains("01-01 08:00", error.Msg);
+        Assert.Contains(field, error.Msg);
+        Assert.Equal(errorType, details.Value<string>("ErrorType"));
+        Assert.Equal(field, details.Value<string>("ConfigField"));
+        Assert.Equal(10 * mb, details.Value<long>("LimitBytes"));
+        Assert.Equal(used * mb, details.Value<long>("UsedBytes"));
+        Assert.Equal(remaining * mb, details.Value<long>("RemainingBytes"));
+        Assert.Equal(2 * mb, details.Value<long>("RequestedBytes"));
+        Assert.Equal(now.Date.AddDays(1), details.Value<DateTime>("ResetAtUtc"));
+    }
+
     [Fact]
     public void LegacyOrdinaryUserPolicy_ForcesPrivateAndAllowsOnlyKnownRoot()
     {

@@ -130,7 +130,11 @@ test('server receipt never substitutes a public bucket, wrong target or wrong by
 test('MCP tool discovery keeps private default and public upload/complete requires explicit public intent', async () => {
   const calls: unknown[] = [];
   const backend = {
-    uploadPrivateFileStream: async (input: unknown) => { calls.push(input); return { Code: 1, Data: { fixture: true } }; },
+    uploadPrivateFileStream: async (input: { requestId: string }) => {
+      calls.push(input);
+      if (input.requestId === 'legacy-quota') return { Code: 0, Msg: 'PrivateUploadDailyQuotaUnavailableOrExceeded' };
+      return { Code: 1, Data: { fixture: true } };
+    },
     privateFileUploadControl: async (input: unknown) => { calls.push(input); return { Code: 1, Data: { fixture: true } }; },
   } as unknown as MicroiClient;
   const server = createMcpServer(backend, { osClient: 'itdos', apiBaseUrl: 'https://api.example.test', label: 'public import test' });
@@ -142,6 +146,7 @@ test('MCP tool discovery keeps private default and public upload/complete requir
   };
   try {
     const tool = (await client.listTools()).tools.find(item => item.name === 'microi_upload_file_stream'); assert.ok(tool);
+    assert.match(String((tool.inputSchema.properties!.maxBytes as Record<string, unknown>).description), /DailyQuotaApplies/);
     assert.equal((tool.inputSchema.properties!.target as Record<string, unknown>).default, 'Primary');
     const base = { localFilePath: '/does/not/exist.mp4', target: 'BackupPublic', requestId: 'public-intent-fixture' };
     assert.equal((await call(tool.name, { ...base, confirmExecution: base.requestId })).dryRun, true);
@@ -165,6 +170,12 @@ test('MCP tool discovery keeps private default and public upload/complete requir
     assert.equal(calls.length, 3);
     assert.equal((await call('microi_manage_file_stream_upload', { ...publication, publishPublic: true, confirmExecution: 'PUBLIC:' + sessionId })).Code, 1);
     assert.deepEqual(calls.at(-1), { Action: 'PublishPublic', Target: 'BackupPublic', SessionId: sessionId, StorageBindingHash: 'b'.repeat(64), PublishPublic: true });
+    const legacy = await call(tool.name, { localFilePath: base.localFilePath, requestId: 'legacy-quota', confirmExecution: 'legacy-quota' });
+    assert.equal(legacy.Code, 0);
+    assert.equal(legacy.Msg, 'PrivateUploadDailyQuotaUnavailableOrExceeded');
+    assert.match(legacy.hint, /Redis/);
+    assert.match(legacy.hint, /microi_admin_table_data/);
+    assert.equal(calls.length, 5);
   } finally { await client.close(); await server.close(); }
 });
 

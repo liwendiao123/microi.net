@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Net;
 using System.Net.Sockets;
 using Microi.net;
@@ -327,7 +329,20 @@ public class PrivateFileUploadTests
     }
 
     [Fact]
-    public async Task SharedDailyQuota_IsChargedForNewPartsOnly_AndDenialStopsStorageWrite()
+    public void McpUploadAndAssetPublish_DoNotReserveRedisDailyQuota()
+    {
+        // 检查实际编译的 MCP 程序集，覆盖分片回调和新旧资产发布的异步状态机。
+        using var assembly = File.OpenRead(typeof(V8McpLogic).Assembly.Location);
+        using var reader = new PEReader(assembly);
+        var metadata = reader.GetMetadataReader();
+        var methods = metadata.MemberReferences.Select(handle =>
+            metadata.GetString(metadata.GetMemberReference(handle).Name)).ToHashSet();
+        Assert.Contains(nameof(FileUploadSecurity.ValidatePayload), methods);
+        Assert.DoesNotContain(nameof(FileUploadSecurity.ReserveDailyQuotaAsync), methods);
+    }
+
+    [Fact]
+    public async Task CustomHostBudget_IsChargedForNewPartsOnly_AndDenialStopsStorageWrite()
     {
         var f = new Fixture(); long reserved = 0; var denied = false;
         var p = new PrivateFileUploadProtocol(f.Store, "itdos", "admin", "BackupPrivate", Binding, "unit-private-upload-signing-key",
