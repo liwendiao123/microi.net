@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -26,6 +27,14 @@ namespace Microi.net
         private Dictionary<string, string> legacyOwners = new Dictionary<string, string>();
         private DateTimeOffset legacyCatalogAt = DateTimeOffset.MinValue;
         private int previousPollClaimedWork;
+        private long firstPoll;
+        private long lastClaim;
+
+        internal static int StartupClaimInterval(int tenants, TimeSpan elapsed)
+        {
+            if (tenants <= StartupMaintenance.SmallInstallation || elapsed >= TimeSpan.FromSeconds(45)) return 0;
+            return elapsed < TimeSpan.FromSeconds(15) ? 500 : 125;
+        }
         protected virtual Task<Dictionary<string, bool>> ReadSchedulingSettings() => MicroiTaskSchedulingPolicy.ReadTenantsAsync();
         protected virtual Task<bool> IsSchedulingDisabled(string tenant) => MicroiTaskSchedulingPolicy.IsDisabledAsync(tenant);
         protected virtual Task WriteSchedulingSkip(string tenant, IOperableTrigger trigger) => MicroiDisabledScheduleObserver.WriteSkip(
@@ -174,9 +183,27 @@ namespace Microi.net
             DateTimeOffset noLaterThan, int maxCount, TimeSpan timeWindow,
             Dictionary<string, int?> executionLimits, CancellationToken cancellationToken = default)
         {
+            var now = Stopwatch.GetTimestamp();
+            Interlocked.CompareExchange(ref firstPoll, now, 0);
+            var elapsed = Stopwatch.GetElapsedTime(Volatile.Read(ref firstPoll), now);
+            var interval = elapsed.TotalSeconds >= 45 ? 0 : StartupClaimInterval(OsClientExtend.ClientList.Count, elapsed);
+            if (interval > 0)
+            {
+                maxCount = Math.Min(1, maxCount);
+                var previousClaim = Volatile.Read(ref lastClaim);
+                if (previousClaim != 0)
+                {
+                    var wait = TimeSpan.FromMilliseconds(interval) - Stopwatch.GetElapsedTime(previousClaim);
+                    if (wait > TimeSpan.Zero) await Task.Delay(wait, cancellationToken).ConfigureAwait(false);
+                }
+            }
             if (Delegate is not MicroiTenantMySqlDelegate mySql)
-                return await base.AcquireNextTriggers(noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken)
+            {
+                var batch = await base.AcquireNextTriggers(noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken)
                     .ConfigureAwait(false);
+                if (interval > 0 && batch.Count > 0) Volatile.Write(ref lastClaim, Stopwatch.GetTimestamp());
+                return batch;
+            }
 
             var previous = idleOfficialJobs.Value;
             try
@@ -191,6 +218,7 @@ namespace Microi.net
                 var claimed = await base.AcquireNextTriggers(noLaterThan, maxCount, timeWindow, executionLimits, cancellationToken)
                     .ConfigureAwait(false);
                 Volatile.Write(ref previousPollClaimedWork, claimed.Count == 0 ? 0 : 1);
+                if (interval > 0 && claimed.Count > 0) Volatile.Write(ref lastClaim, Stopwatch.GetTimestamp());
                 return claimed;
             }
             finally { idleOfficialJobs.Value = previous; }

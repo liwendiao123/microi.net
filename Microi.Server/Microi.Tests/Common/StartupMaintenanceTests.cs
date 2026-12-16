@@ -7,6 +7,19 @@ namespace Microi.Tests.Common;
 [Collection("TenantContextGlobal")]
 public sealed class StartupMaintenanceTests
 {
+    [Theory]
+    [InlineData(1, 0, 0)]
+    [InlineData(8, 5, 0)]
+    [InlineData(120, 0, 500)]
+    [InlineData(120, 14, 500)]
+    [InlineData(120, 15, 125)]
+    [InlineData(120, 44, 125)]
+    [InlineData(120, 45, 0)]
+    public void StartupClaimsGraduallyReturnToNormal(int tenants, int seconds, int expected)
+    {
+        Assert.Equal(expected, MicroiTaskSchedulingJobStore.StartupClaimInterval(tenants, TimeSpan.FromSeconds(seconds)));
+    }
+
     [Fact]
     public async Task MultipleSchedulerLoopsBoundColdReadsAndRetainEveryDecision()
     {
@@ -50,6 +63,9 @@ public sealed class StartupMaintenanceTests
         Assert.False(StartupMaintenance.IsBusy(sample, now.AddSeconds(4), 8, 0));
         sample.ProcessCpuPercentRaw = 15;
         Assert.False(StartupMaintenance.IsBusy(sample, now, 8, 0));
+        sample.HostCpu = new HostCpuInterval { BusyPercent = 96 };
+        Assert.True(StartupMaintenance.IsBusy(sample, now, 8, 0));
+        sample.HostCpu = null;
         sample.GcPauseMs = 240;
         Assert.True(StartupMaintenance.IsBusy(sample, now, 8, 0));
         Assert.True(StartupMaintenance.IsBusy(null, now, 8, 345));

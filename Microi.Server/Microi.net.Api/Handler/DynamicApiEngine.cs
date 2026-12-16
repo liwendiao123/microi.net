@@ -360,7 +360,8 @@ namespace Microi.net.Api
                 // 不同（例如 /get-microi-store-list -> get-microi-store），因此不能
                 // 先用路径片段命中另一个同名 Key。只有地址明确未配置时才退回 Key。
                 var addressCacheKey = ApiEngineRouteCache.Key(osClient, apiPathLower);
-                var cached = await cacheClient.GetAsync<object>(addressCacheKey);
+                var cached = ApiEngineRouteCache.CanReadCached(osClient, addressCacheKey)
+                    ? await cacheClient.GetAsync<object>(addressCacheKey) : null;
                 object apiModel = null;
                 if (cached != null)
                 {

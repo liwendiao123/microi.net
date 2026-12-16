@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Dos.Common;
+using Microsoft.Extensions.Caching.Memory;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -11,6 +12,30 @@ namespace Microi.net
     /// <summary>接口执行和 HTTP 路由共同使用的主库快照缓存。</summary>
     public static class ApiEngineRouteCache
     {
+        private static readonly MemoryCache Confirmed = new(new MemoryCacheOptions { SizeLimit = 32768 });
+        private static volatile HashSet<string> deferredTenants = new(StringComparer.OrdinalIgnoreCase);
+
+        internal static void ConfigureStartup(IEnumerable<string> tenants, string primary)
+        {
+            var names = new HashSet<string>(tenants.Where(name => !string.IsNullOrWhiteSpace(name)),
+                StringComparer.OrdinalIgnoreCase);
+            if (names.Count <= StartupMaintenance.SmallInstallation || string.IsNullOrWhiteSpace(primary)
+                || !names.Remove(primary)) names.Clear();
+            Confirmed.Clear();
+            deferredTenants = names;
+        }
+
+        internal static bool IsDeferred(string osClient) => deferredTenants.Contains(osClient);
+
+        internal static bool CanReadCached(string osClient, string key) =>
+            !IsDeferred(osClient) || Confirmed.TryGetValue((osClient, key), out _);
+
+        private static void ConfirmRead(string osClient, string key)
+        {
+            if (IsDeferred(osClient) && key.Length <= 1024)
+                Confirmed.Set((osClient, key), true, new MemoryCacheEntryOptions { Size = 1 });
+        }
+
         private static readonly string[] RequiredFields =
         {
             "ApiAddress", "ApiRole", "ApiV8Code"
@@ -74,7 +99,8 @@ namespace Microi.net
         }
 
         internal static async Task<bool> StoreAliasesAsync(
-            IMicroiCache cache, string osClient, object authoritativeModel, string additionalAlias = null)
+            IMicroiCache cache, string osClient, object authoritativeModel, string additionalAlias = null,
+            string lookupAlias = null)
         {
             if (!TryReadSnapshot(authoritativeModel, out var snapshot)) return false;
             var aliases = new HashSet<string>(ApiEngineRouteAliases.GetCacheAliases(snapshot),
@@ -82,9 +108,16 @@ namespace Microi.net
             if (!string.IsNullOrWhiteSpace(additionalAlias)) aliases.Add(additionalAlias);
             // 显式 null 也是已知数据库值，避免通用对象序列化忽略 null 后被当成缺列。
             var json = snapshot.ToString(Formatting.None);
-            var written = await Task.WhenAll(aliases.Select(alias => cache.SetAsync(Key(osClient, alias), json)))
-                .ConfigureAwait(false);
-            return written.Length > 0 && written.All(success => success);
+            foreach (var batch in aliases.Chunk(ApiEngineRouteCacheInitializer.WriteBatchSize))
+            {
+                var written = await Task.WhenAll(batch.Select(alias => cache.SetAsync(Key(osClient, alias), json)))
+                    .ConfigureAwait(false);
+                if (!written.All(success => success)) return false;
+            }
+            var requested = lookupAlias ?? additionalAlias;
+            if (!string.IsNullOrWhiteSpace(requested) && aliases.Contains(requested))
+                ConfirmRead(osClient, Key(osClient, requested));
+            return aliases.Count > 0;
         }
 
         /// <summary>

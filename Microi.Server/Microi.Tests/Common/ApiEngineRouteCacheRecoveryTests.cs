@@ -18,6 +18,48 @@ public sealed class ApiEngineRouteCacheRecoveryTests
     private const string MultiRoute = "/api/fixture-upload-legacy";
     private const string InferredRoute = "/apiengine/" + EngineKey;
 
+    [Fact]
+    public async Task LargeTenantStartupValidatesOldCompleteSnapshotsOnFirstLookup()
+    {
+        using var fixture = new RouteFixture();
+        var tenants = Enumerable.Range(1, 119).Select(index => $"startup-{index}").Append(fixture.Tenant);
+        var direct = new ApiEngineParam { OsClient = fixture.Tenant, ApiEngineKey = EngineKey };
+        var addressKey = ApiEngineRouteCache.Key(fixture.Tenant, Address);
+        var directKey = ApiEngineRouteCache.Key(fixture.Tenant, EngineKey);
+        try
+        {
+            Assert.Equal(1, (await new ApiEngine().GetApiEngineModel(direct)).Code);
+            Assert.True(ApiEngineRouteCache.TryReadSnapshot(fixture.Cached(Address), out var stale));
+            Assert.Equal(0, stale.Value<int>("StopHttp"));
+            fixture.Database.Run("UPDATE sys_apiengine SET StopHttp=1, AllowAnonymous=0");
+            ApiEngineRouteCache.ConfigureStartup(tenants, "startup-1");
+            Assert.False(ApiEngineRouteCache.IsDeferred("startup-1"));
+            Assert.True(ApiEngineRouteCache.IsDeferred(fixture.Tenant));
+            Assert.False(ApiEngineRouteCache.CanReadCached(fixture.Tenant, addressKey));
+            var context = new DefaultHttpContext();
+            context.Request.Path = Address;
+            context.Request.Method = "GET";
+            context.Request.QueryString = new QueryString("?OsClient=" + fixture.Tenant);
+            var values = await new DynamicRoute().TransformAsync(context, new RouteValueDictionary());
+            Assert.Equal("StopHttp", values["action"]);
+            Assert.True(ApiEngineRouteCache.CanReadCached(fixture.Tenant, addressKey));
+            Assert.False(ApiEngineRouteCache.CanReadCached("startup-2", addressKey));
+            Assert.False(ApiEngineRouteCache.CanReadCached(fixture.Tenant, directKey));
+            fixture.Database.Run("UPDATE sys_apiengine SET IsEnable=0");
+            var disabled = await new ApiEngine().GetApiEngineModel(direct);
+            Assert.NotEqual(1, disabled.Code);
+            Assert.False(ApiEngineRouteCache.CanReadCached(fixture.Tenant, directKey));
+            fixture.Database.Run("UPDATE sys_apiengine SET IsEnable=1");
+            Assert.Equal(1, (await new ApiEngine().GetApiEngineModel(direct)).Code);
+            Assert.True(ApiEngineRouteCache.CanReadCached(fixture.Tenant, directKey));
+            ApiEngineRouteCache.ConfigureStartup(tenants, "startup-1");
+            Assert.False(ApiEngineRouteCache.CanReadCached(fixture.Tenant, directKey));
+            ApiEngineRouteCache.ConfigureStartup(tenants.Take(8), "startup-1");
+            Assert.False(ApiEngineRouteCache.IsDeferred("startup-2"));
+        }
+        finally { ApiEngineRouteCache.ConfigureStartup(Array.Empty<string>(), null); }
+    }
+
     [Theory]
     [InlineData(1, 1, 0, "Run_Request_Get")]
     [InlineData(0, 1, 0, "Run_Request_Get")]
