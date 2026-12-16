@@ -127,6 +127,48 @@ test('普通问答与有权业务分析可引用公开检索，业务口径保�
   }
 });
 
+test('自然语言查天气按城市和日期读取中国天气网，拒绝过期或不匹配的预报', async () => {
+  const f = fixture({ user: roleUser, modelAnswer: '{"city":"宁波","query":"宁波天气"}' });
+  const requests = [];
+  let day = '06';
+  f.V8.Http.Get = async ({ Url }) => {
+    requests.push(Url);
+    if (Url.includes('toy1.weather.com.cn')) return '([{"ref":"101210401~zhejiang~宁波~Ningbo~宁波~Ningbo~574~315000~NB~浙江"}])';
+    if (Url.endsWith('/101210401.shtml')) return '<title>宁波天气预报</title><input id="fc_24h_internal_update_time" value="202609' + day +
+      '08"/><li class="sky skyid lv3 on"><h1>6日（今天）</h1><p title="小雨" class="wea">小雨</p><p class="tem"><span>26</span>/<i>22℃</i></p></li>';
+    throw new Error('unavailable');
+  };
+  const params = { Action: 'WebSearch', Question: '宁波今天天气怎么样', AiModelId: 'model-current' };
+  const result = await f.run(params);
+  assert.equal(result.Code, 1, result.Msg);
+  assert.match(result.Data.Sources[0].Snippet, /2026-09-06.*小雨.*26/);
+  assert.match(result.Data.Sources[0].Url, /101210401/);
+  assert.ok(requests.every(url => !decodeURIComponent(url).includes('今天天气怎么样')));
+  day = '05';
+  assert.equal((await f.run(params)).Code, 0);
+});
+
+test('选定模型提取公开词，多来源检索、失败回退，敏感问题和邮件禁止外发', async () => {
+  const f = fixture({ user: roleUser, modelAnswer: '{"query":"新能源汽车 行业动态"}' });
+  const requests = [];
+  f.V8.Http.Get = async ({ Url }) => {
+    requests.push(Url);
+    if (Url.includes('bing.com')) throw new Error('offline');
+    return '<rss><item><title>行业动态</title><link>https://example.org/news</link><description>新能源汽车</description></item></rss>';
+  };
+  const search = Question => f.run({ Action: 'WebSearch', Question, AiModelId: 'model-current' });
+  const result = await search('请结合我司业务分析新能源汽车行业动态');
+  assert.equal(result.Code, 1, result.Msg);
+  assert.equal(f.posted[0].PostParam.model, 'test-chat');
+  assert.ok(requests.some(url => !url.includes('bing.com')));
+  assert.ok(requests.every(url => !decodeURIComponent(url).includes('我司')));
+  const before = requests.length;
+  for (const question of ['我的密码是abc', '今天有哪些邮件要回', '搜索 alice@example.com']) {
+    assert.equal((await search(question)).Code, 0);
+  }
+  assert.equal(requests.length, before);
+});
+
 test('联网搜索不可用时明确失败，不把普通模型知识当作联网结果', async () => {
   const f = fixture({ user: roleUser });
   f.V8.Http.Get = async () => '<html>网页不可用</html>';
