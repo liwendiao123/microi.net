@@ -20,6 +20,8 @@ namespace Microi.net
         private static readonly ConcurrentDictionary<string, DateTimeOffset> RetryAfter = new(StringComparer.OrdinalIgnoreCase);
         internal static string ReadFailure(string tenant) => FailureMessages.TryGetValue(tenant ?? "", out var failure) ? failure : null;
         private static readonly ConcurrentDictionary<string, Lazy<Task<bool>>> PendingReads = new ConcurrentDictionary<string, Lazy<Task<bool>>>(StringComparer.OrdinalIgnoreCase);
+        internal const int MaxConcurrentReads = 8;
+        private static readonly SemaphoreSlim ReadSlots = new(MaxConcurrentReads, MaxConcurrentReads);
 
         private static Task<bool> ReadBounded(string tenant, Func<string, Task<bool>> readSetting)
         {
@@ -41,7 +43,13 @@ namespace Microi.net
             {
                 // 缓存客户端初始化也可能在首个 await 之前同步等待连接。
                 // 将它纳入同一个在途任务和超时窗口，不能让同步初始化绕过领取时限。
-                task = Task.Run(() => readSetting(tenant));
+                if (!await ReadSlots.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false))
+                    throw new TimeoutException("系统设置读取队列繁忙，本轮不领取该租户任务。");
+                task = Task.Run(async () =>
+                {
+                    try { return await readSetting(tenant).ConfigureAwait(false); }
+                    finally { ReadSlots.Release(); }
+                });
                 try { return await task.WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false); }
                 catch (TimeoutException) when (!task.IsCompleted)
                 {
@@ -98,7 +106,7 @@ namespace Microi.net
             var result = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
             readSetting = readSetting ?? ReadSettingAsync;
             var loaded = OsClientExtend.ClientList.Where(x => x.Value != null).Select(x => x.Key).ToArray();
-            var reads = loaded.Select(async tenant =>
+            async Task<(string Tenant, bool Disabled, bool Confirmed)> ReadTenantAsync(string tenant)
             {
                 // 故障窗口内领取继续拒绝，观察器不做任务目录 I/O；健康租户每次仍读取实际开关。
                 if (RetryAfter.TryGetValue(tenant, out var retry) && retry > DateTimeOffset.UtcNow)
@@ -125,8 +133,13 @@ namespace Microi.net
                     }
                     return (Tenant: tenant, Disabled: true, Confirmed: false);
                 }
-            }).ToArray();
-            foreach (var row in await Task.WhenAll(reads).ConfigureAwait(false))
+            }
+            var rows = new (string Tenant, bool Disabled, bool Confirmed)[loaded.Length];
+            await Parallel.ForEachAsync(Enumerable.Range(0, loaded.Length),
+                new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentReads },
+                async (index, _) => { rows[index] = await ReadTenantAsync(loaded[index]).ConfigureAwait(false); })
+                .ConfigureAwait(false);
+            foreach (var row in rows)
                 if (!confirmedDisabledOnly || (row.Confirmed && row.Disabled)) result[row.Tenant] = row.Disabled;
             foreach (var removed in Failures.Keys.Where(x => !OsClientExtend.ClientList.ContainsKey(x)))
             {

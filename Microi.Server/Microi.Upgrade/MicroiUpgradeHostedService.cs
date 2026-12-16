@@ -64,6 +64,8 @@ namespace Microi.net
                 foreach (var index in pending)
                 {
                     stoppingToken.ThrowIfCancellationRequested();
+                    if (index != 0)
+                        await StartupMaintenance.WaitForHeadroomAsync(stoppingToken).ConfigureAwait(false);
                     var tenantName = tenantNames[index];
                     using var progress = UpgradeProgress.EnterTenant(tenantName, index + 1, tenantNames.Count, batch);
                     DosResult result;

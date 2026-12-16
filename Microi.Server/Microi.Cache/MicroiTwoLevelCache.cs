@@ -32,7 +32,7 @@ namespace Microi.net
     /// <summary>
     /// 二级缓存实现 - 结合本地内存和Redis，支持分布式环境
     /// </summary>
-    public class MicroiTwoLevelCache : IMicroiCache
+    public class MicroiTwoLevelCache : IMicroiCache, IRouteCacheRefresh
     {
         #region 字段和属性
 
@@ -449,6 +449,15 @@ namespace Microi.net
             return result;
         }
 
+        Task<bool> IRouteCacheRefresh.WriteAsync(string key, string value)
+            => _redisCache.SetAsync(key, value);
+
+        async Task IRouteCacheRefresh.InvalidateAsync(string pattern)
+        {
+            InvalidateLocalCacheByPattern(pattern);
+            await PublishInvalidatePatternAsync(pattern).ConfigureAwait(false);
+        }
+
         /// <summary>
         /// 异步删除父键（模式匹配）
         /// </summary>
@@ -619,10 +628,12 @@ namespace Microi.net
             {
                 // 将通配符转换为正则表达式
                 var regexPattern = "^" + Regex.Escape(pattern).Replace("\\*", ".*") + "$";
-                var regex = new Regex(regexPattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
+                var prefix = pattern.EndsWith('*') && pattern.IndexOf('*') == pattern.Length - 1
+                    ? pattern[..^1] : null;
+                var regex = prefix == null ? new Regex(regexPattern, RegexOptions.IgnoreCase) : null;
 
                 var keysToRemove = _localCache.Keys
-                    .Where(k => regex.IsMatch(k))
+                    .Where(key => prefix != null ? key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) : regex.IsMatch(key))
                     .ToList();
 
                 foreach (var key in keysToRemove)

@@ -28,7 +28,7 @@ namespace Microi.net
 {
     public class MicroiCacheTenant : IMicroiCacheTenant
     {
-        private static readonly ConcurrentDictionary<string, IMicroiCache> _caches = new ConcurrentDictionary<string, IMicroiCache>();
+        private static readonly ConcurrentDictionary<string, Lazy<IMicroiCache>> _caches = new();
         private readonly IServiceProvider _serviceProvider;
 
         // public IMicroiCache DefaultCache => Cache("default");
@@ -45,14 +45,17 @@ namespace Microi.net
 
         public IMicroiCache Cache(string osClient)
         {
-            return _caches.GetOrAdd(osClient, client =>
+            var pending = _caches.GetOrAdd(osClient, static client =>
+                new Lazy<IMicroiCache>(() => new MicroiTwoLevelCache(new MicroiCacheRedis(client), client)));
+            try
             {
-                // 创建 Redis 缓存实例
-                var redisCache = new MicroiCacheRedis(client);
-
-                // 包装为二级缓存（本地内存 + Redis）
-                return new MicroiTwoLevelCache(redisCache, client);
-            });
+                return pending.Value;
+            }
+            catch
+            {
+                _caches.TryRemove(new KeyValuePair<string, Lazy<IMicroiCache>>(osClient, pending));
+                throw;
+            }
         }
     }
     /// <summary>
@@ -489,13 +492,16 @@ namespace Microi.net
             foreach (var endpoint in endpoints)
             {
                 var server = connection.GetServer(endpoint);
-                var keys = server.Keys(_redisDb.Database, parentKey, pageSize: 1000);
-
-                foreach (var key in keys)
+                var pending = new List<Task<bool>>(16);
+                await foreach (var key in server.KeysAsync(_redisDb.Database, parentKey, pageSize: 1000).ConfigureAwait(false))
                 {
-                    if (await _redisDb.KeyDeleteAsync(key).ConfigureAwait(false))
-                        deletedCount++;
+                    pending.Add(_redisDb.KeyDeleteAsync(key));
+                    if (pending.Count < 16) continue;
+                    deletedCount += (await Task.WhenAll(pending).ConfigureAwait(false)).Count(deleted => deleted);
+                    pending.Clear();
                 }
+                if (pending.Count > 0)
+                    deletedCount += (await Task.WhenAll(pending).ConfigureAwait(false)).Count(deleted => deleted);
             }
 
             return deletedCount;

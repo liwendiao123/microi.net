@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Microi.Tests")]
 [assembly: InternalsVisibleTo("Microi.Job")]
+[assembly: InternalsVisibleTo("Microi.Cache")]
 [assembly: InternalsVisibleTo("Microi.net")]
 [assembly: InternalsVisibleTo("Microi.net.Api")]
 [assembly: InternalsVisibleTo("Microi.Upgrade")]
