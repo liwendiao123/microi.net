@@ -135,7 +135,8 @@
 						</view>
 						<mci-visit-target-fields v-else-if="tenantFieldPresentation(field).type === 'visit-target-fields'"
 							ref="visitTargetFields" :target-type="checkinTargetType" :target-name="checkinTargetName"
-							:target-id="checkinTargetId" :readonly="mode === 'View'" :query-scope="visitTargetQueryScope"
+							:target-id="tenantFieldPresentation(field).targetId || checkinTargetId" :readonly="mode === 'View' || tenantFieldPresentation(field).readonly"
+							:query-scope="visitTargetQueryScope"
 							:permission-menu-id="visitTargetQueryScope === 'checkin' ? menuId : ''" @update:target-type="updateCheckinTargetType"
 							@update:target-name="updateCheckinTargetName" @update:target-id="updateCheckinTargetId"
 							@select="selectVisitTarget"
@@ -288,6 +289,7 @@
 					:show-preview-header="!standaloneListMode"
 					:preview-limit="relatedPresentation(relatedTab.field).previewLimit || 2"
 					:independent-scroll="standaloneListMode"
+					:floating-add-bottom="relatedAddBottom"
 					:viewport-height="relatedListViewportHeight"
 					@data-count="handleRelatedCount" />
 				<mci-join-form v-else-if="relatedTab.type === 'join'" :field="relatedTab.field"
@@ -326,8 +328,7 @@
 				</view>
 				<text>{{ tenantFormPresentation.floatingAction.label }}</text>
 			</view>
-			<view v-if="!loading && !error && mode === 'View' && rowId && (canEditRecord || moduleFormActions.length || tenantFormPresentation.viewActions?.length) && !openSelectorField"
-				class="form-view-actions">
+			<view v-if="showFormViewActions" class="form-view-actions">
 				<button v-if="moduleFormActions.length" class="form-view-action" :loading="moduleActionRunning"
 					:disabled="moduleActionRunning || tenantFormPresentation.actionsBusy" hover-class="edit-command--pressed"
 					@tap="runModuleFormAction(moduleFormActions[0])"><text class="module-action-icon">{{ moduleFormActions[0].ActionType === 'ApiEngine' ? '✓' : '↗' }}</text><text>{{ moduleFormActions[0].Label }}</text></button>
@@ -341,7 +342,7 @@
 					<view class="edit-command__icon"></view><text>{{ tenantFormPresentation.editLabel || '编辑' }}</text>
 				</button>
 			</view>
-			<view v-if="!loading && !error && mode !== 'View'" class="form-actions">
+			<view v-if="showFormSubmitActions" class="form-actions">
 				<view class="form-actions__secondary" hover-class="form-actions__pressed" @tap="goBack"><text>取消</text>
 				</view>
 				<view class="form-actions__primary" :class="{ disabled: saving }" hover-class="form-actions__pressed"
@@ -521,6 +522,18 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			recordReadOnly() { return isReadOnlyTable(this.tableName, businessModules) },
 			canEditRecord() {
 				return !this.recordReadOnly && canEditMenuRecord(this.menuId, getUser() || {})
+			},
+			showFormViewActions() {
+				return !this.loading && !this.error && this.mode === 'View' && this.rowId && !this.openSelectorField &&
+					(this.canEditRecord || this.moduleFormActions.length || this.tenantFormPresentation.viewActions?.length)
+			},
+			showFormSubmitActions() {
+				return !this.loading && !this.error && this.mode !== 'View'
+			},
+			relatedAddBottom() {
+				return this.showFormViewActions || this.showFormSubmitActions
+					? 'calc(var(--form-action-bar-height) + var(--mci-safe-bottom) + 24rpx)'
+					: ''
 			},
 			detailPosterPresentation() {
 				if (this.mode !== 'View') return null
@@ -1387,8 +1400,9 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 					[isFollowup ? 'KehuMC' : 'BaifangDX']: String(value || '')
 				}
 			},
-			updateCheckinTargetId(value) {
+			async updateCheckinTargetId(value) {
 				this.form = { ...this.form, KehuID: this.checkinTargetType === '客户' ? String(value || '') : '' }
+				if (!value) await handleTenantFormFieldChange(this.tenantFormContext(), { source: 'visit-target-clear' })
 			},
 			async selectVisitTarget(payload) {
 				const isFollowup = String(this.tableName || '').toLowerCase() === 'diy_genjinjl'
@@ -1590,6 +1604,9 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 <style scoped>
 	.native-form-page {
 		--form-control-height: 82rpx;
+		--form-action-height: 84rpx;
+		--form-action-padding: 18rpx;
+		--form-action-bar-height: calc(var(--form-action-height) + var(--form-action-padding) + var(--form-action-padding) + 1px);
 	}
 
 	/* zhy: 下拉打开时让正文高于固定底栏和 AI 悬浮入口。 */
@@ -1638,7 +1655,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 
 	.edit-command {
 		width: 100%;
-		height: 84rpx;
+		height: var(--form-action-height);
 		margin: 0;
 		padding: 0;
 		border: 0;
@@ -1690,7 +1707,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		left: var(--mci-safe-left);
 		right: var(--mci-safe-right);
 		bottom: 0;
-		padding: 18rpx 22rpx calc(18rpx + var(--mci-safe-bottom));
+		padding: var(--form-action-padding) 22rpx calc(var(--form-action-padding) + var(--mci-safe-bottom));
 		border-top: 1px solid #dfe8eb;
 		background: rgba(255, 255, 255, .98);
 	}
@@ -1698,7 +1715,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 	.form-view-action {
 		flex: 1;
 		min-width: 0;
-		height: 84rpx;
+		height: var(--form-action-height);
 		margin: 0;
 		padding: 0 8rpx;
 		display: flex;
@@ -2541,14 +2558,14 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		display: grid;
 		grid-template-columns: 220rpx minmax(0, 1fr);
 		gap: 16rpx;
-		padding: 18rpx 22rpx calc(18rpx + var(--mci-safe-bottom));
+		padding: var(--form-action-padding) 22rpx calc(var(--form-action-padding) + var(--mci-safe-bottom));
 		border-top: 1px solid #dfe8eb;
 		background: rgba(255, 255, 255, .98);
 	}
 
 	.form-actions__secondary,
 	.form-actions__primary {
-		height: 84rpx;
+		height: var(--form-action-height);
 		display: flex;
 		align-items: center;
 		justify-content: center;

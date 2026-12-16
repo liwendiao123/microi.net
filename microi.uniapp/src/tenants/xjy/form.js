@@ -67,6 +67,7 @@ import {
   customerFollowScopeValues
 } from './customer-follow-scope.mjs'
 import { followupApprovalDefaultValues } from './followup-approval-defaults.mjs'
+import { SUPPLIER_CONTACT_TABLE, followupParty, followupPartyValues, followupContactQuery } from './followup-party.mjs'
 import { leadFollowupDefaultValues } from './lead-followup-defaults.mjs'
 import {
   normalizedOrderProductPrices,
@@ -556,6 +557,10 @@ function visitTargetNameField(context) {
 
 function isContactForm(context) {
   return String(context.tableName || '').toLowerCase() === CONTACT_TABLE.toLowerCase()
+}
+
+function isSupplierContactForm(context) {
+  return String(context.tableName || '').toLowerCase() === SUPPLIER_CONTACT_TABLE.toLowerCase()
 }
 
 function isCustomerCareForm(context) {
@@ -1492,15 +1497,21 @@ async function resolveContactCustomer(context, requireUnique = false) {
   }
 }
 
-async function loadFollowupContacts(context, customerId, clearSelection = false) {
-  // zhy：按 KehuID 分页读取该客户绑定的全部联系人，并同步刷新联系人下拉选项。
+async function loadFollowupContacts(context, party, clearSelection = false) {
   const contactFields = findFieldCopies(context, FOLLOWUP_FIELDS.contacts, '联系人')
   const contactField = contactFields[0]
   if (!contactField) return
-  const normalizedCustomerId = String(customerId || '').trim()
+  const requestId = (context.state.followupContactsRequestId || 0) + 1
+  context.state.followupContactsRequestId = requestId
+  const isCurrent = () => requestId === context.state.followupContactsRequestId
+  const source = followupContactQuery(party)
   if (clearSelection) context.patchForm({ [contactField.Name]: [] })
-  if (!normalizedCustomerId) {
-    contactFields.forEach((field) => setLocalFieldOptions(field, []))
+  if (!source) {
+    contactFields.forEach((field) => {
+      setLocalFieldOptions(field, [])
+      field.optionsLoading = false
+      field.optionError = ''
+    })
     return
   }
 
@@ -1512,22 +1523,14 @@ async function loadFollowupContacts(context, customerId, clearSelection = false)
     const rows = []
     const pageSize = 200
     for (let pageIndex = 1; pageIndex <= 50; pageIndex += 1) {
-      const result = await V8.FormEngine.GetTableData(CONTACT_TABLE, {
-        _Where: [['KehuID', '=', normalizedCustomerId]],
-        _SelectFields: [
-          'Id',
-          'Xingming',
-          'ShoujiH',
-          'Zhiwu',
-          'Bumen',
-          'GuanjianJCR',
-          'KehuID'
-        ],
+      const result = await V8.FormEngine.GetTableData(source.table, {
+        ...source.query,
         _OrderBy: 'CreateTime',
         _OrderByType: 'ASC',
         _PageIndex: pageIndex,
         _PageSize: pageSize
       })
+      if (!isCurrent()) return
       if (!result || Number(result.Code) !== 1) {
         throw new Error((result && result.Msg) || '联系人加载失败')
       }
@@ -1545,6 +1548,7 @@ async function loadFollowupContacts(context, customerId, clearSelection = false)
       })
     }
   } catch (error) {
+    if (!isCurrent()) return
     contactFields.forEach((field) => {
       setLocalFieldOptions(field, [])
       field.optionError = error.message || error.Msg || '联系人加载失败'
@@ -1554,7 +1558,7 @@ async function loadFollowupContacts(context, customerId, clearSelection = false)
       icon: 'none'
     })
   } finally {
-    contactFields.forEach((field) => {
+    if (isCurrent()) contactFields.forEach((field) => {
       field.optionsLoading = false
     })
   }
@@ -1570,7 +1574,9 @@ function initializeFollowup(context) {
   const targetTypeName = fieldName(context, FOLLOWUP_FIELDS.targetType, '拜访对象类型')
 
   if (user) updates[userName] = [user]
-  if (!String((context.defaultValues || {})[targetTypeName] || '').trim()) updates[targetTypeName] = '客户'
+  if (context.form.GongyingSID) updates[targetTypeName] = '供应商'
+  else if (context.form.XiangmuHHRID) updates[targetTypeName] = '项目合伙人'
+  else if (!String((context.defaultValues || {})[targetTypeName] || '').trim()) updates[targetTypeName] = '客户'
   if (!String((context.defaultValues || {})[timeName] || '').trim()) {
     updates[timeName] = currentMinuteTimestamp()
   }
@@ -1609,7 +1615,9 @@ function initializeFollowupTarget(context) {
   const customerIdName = fieldName(context, FOLLOWUP_FIELDS.customerId, '客户Id')
   const legacyCustomerName = fieldName(context, FOLLOWUP_FIELDS.customerName, '客户名称')
   const updates = {}
-  if (!String(context.form[targetTypeName] || '').trim()) updates[targetTypeName] = '客户'
+  if (context.form.GongyingSID) updates[targetTypeName] = '供应商'
+  else if (context.form.XiangmuHHRID) updates[targetTypeName] = '项目合伙人'
+  else if (!String(context.form[targetTypeName] || '').trim()) updates[targetTypeName] = '客户'
   if (!String(context.form[targetName] || '').trim() &&
     (context.form[customerIdName] || context.form[legacyCustomerName])) {
     updates[targetName] = String(context.form[legacyCustomerName] || '').trim()
@@ -2079,6 +2087,7 @@ export function createState() {
     leadFollowupInitialized: false,
     followupCustomerId: '',
     followupCustomerName: '',
+    followupContactsRequestId: 0,
     openingFollowupCheckin: false,
     followupCheckinSucceeded: false,
     proposalInitialized: false,
@@ -2238,7 +2247,24 @@ export async function initialize(context) {
         [fieldName(context, FOLLOWUP_FIELDS.customerId, '客户Id')]: customer.id
       })
     }
-    await loadFollowupContacts(context, customer.id)
+    const party = followupParty(context.form)
+    await loadFollowupContacts(context, party?.type === '客户' ? { ...party, id: customer.id } : party)
+  }
+  if (isSupplierContactForm(context) && context.form.GongyingSID && !context.form.SuoshuGYS) {
+    const party = followupParty(context.form, '供应商')
+    try {
+      const menu = await findMenu(party.menus, party.table)
+      if (menu?.Id) {
+        const result = await V8.FormEngine.GetFormData(party.table, {
+          Id: party.id, _SysMenuId: menu.Id, _SelectFields: ['Mingcheng']
+        })
+        if (Number(result?.Code) === 1 && result.Data?.Mingcheng) {
+          context.patchForm({ SuoshuGYS: result.Data.Mingcheng })
+        }
+      }
+    } catch (error) {
+      uni.showToast({ title: error?.message || '所属供应商加载失败', icon: 'none' })
+    }
   }
   if (isLeadFollowupForm(context)) {
     // zhy：线索跟进表字段与客户跟进表不同，仅复用日期时间展示并填入当前登录人员。
@@ -2520,7 +2546,15 @@ export function getFieldPresentation(context, field) {
     const name = String(field.Name || '').toLowerCase()
     const typeName = fieldName(context, CHECKIN_FIELDS.targetType, '拜访对象类型').toLowerCase()
     const targetName = visitTargetNameField(context).toLowerCase()
-    if (name === typeName) return { type: 'visit-target-fields' }
+    if (name === typeName) {
+      const party = isPrimaryFollowupForm(context) ? followupParty(context.form) : null
+      return {
+        type: 'visit-target-fields',
+        targetId: party?.id,
+        readonly: Boolean(party && party.type !== '客户' &&
+          (context.rowId || context.defaultValues?.[party.idField]) && party.id)
+      }
+    }
     if (name === targetName) return { type: 'visit-target-member', clearable: false }
   }
   if (isVisitTargetPresentationForm(context) && field &&
@@ -2670,6 +2704,17 @@ export function getRelatedPresentation(context, field) {
   }
 }
 
+function formParty(context) {
+  if (isContactForm(context)) {
+    return { ...followupParty(context.form, '客户'), field: fieldName(context, CONTACT_FIELDS.customerName, '所属客户') }
+  }
+  if (isSupplierContactForm(context)) {
+    return { ...followupParty(context.form, '供应商'), field: fieldName(context, 'SuoshuGYS', '所属供应商') }
+  }
+  const party = isFollowupForm(context) ? followupParty(context.form) : null
+  return party && { ...party, field: fieldName(context, FOLLOWUP_FIELDS.targetName, '拜访对象') }
+}
+
 export function getFieldActions(context, field) {
   if (!field) return []
   const name = String(field.Name || '').toLowerCase()
@@ -2688,14 +2733,9 @@ export function getFieldActions(context, field) {
     }
     return actions
   }
-  // 客户名称只是快照，跳转只使用当前表单保存的关联 Id，避免同名客户串单。
-  const customerField = isContactForm(context)
-    ? fieldName(context, CONTACT_FIELDS.customerName, '所属客户')
-    : isPrimaryFollowupForm(context) ? fieldName(context, FOLLOWUP_FIELDS.targetName, '拜访对象') : ''
-  if (customerField && name === customerField.toLowerCase() &&
-    (!isPrimaryFollowupForm(context) || !context.form.BaifangDXLX || context.form.BaifangDXLX === '客户')) {
-    return [{ key: 'xjy-related-customer-detail', label: '查看客户详情', position: 'label',
-      disabled: !String(context.form.KehuID || '').trim() }]
+  const party = formParty(context)
+  if (party && name === party.field.toLowerCase()) {
+    return [{ key: 'xjy-related-party-detail', label: `查看${party.label}详情`, position: 'label', disabled: !party.id }]
   }
   if (isInstallationPositionForm(context) && isReusedInstallationPosition(context.form) && name === 'yulansbxq') {
     return [{ key: 'xjy-renewal-device-detail', label: '查看沿用设备', icon: '▤', disabled: !context.form.ReuseKehuSBID }]
@@ -2800,21 +2840,22 @@ export async function runFieldAction(context, field, action) {
     uni.showToast({ title: '保存后解除IoT关联', icon: 'none' })
     return
   }
-  if (action?.key === 'xjy-related-customer-detail') {
-    const customerId = String(context.form.KehuID || '').trim()
-    if (!customerId || (isPrimaryFollowupForm(context) && context.form.BaifangDXLX && context.form.BaifangDXLX !== '客户')) {
-      throw new Error('请先选择已建档的客户')
-    }
-    const menu = await findMenu(['客户管理', '客户列表', '我的客户'], CUSTOMER_TABLE)
-    if (!menu?.Id) throw new Error('当前账号没有客户查看权限')
-    // 与客户列表复用同一业务详情页，统计面板、合同汇总和底部操作由原页面统一加载。
-    await new Promise((resolve, reject) => {
-      uni.navigateTo({
-        url: `/pages/business/detail?key=customers&id=${encodeURIComponent(customerId)}&menuId=${encodeURIComponent(menu.Id)}`,
-        success: resolve,
-        fail: () => reject(new Error('客户详情页面打开失败，请重试'))
+  if (action?.key === 'xjy-related-party-detail') {
+    const party = formParty(context)
+    if (!party?.id) throw new Error(`请先选择已建档的${party?.label || '拜访对象'}`)
+    const menu = await findMenu(party.menus, party.table)
+    if (!menu?.Id) throw new Error(`当前账号没有${party.label}查看权限`)
+    if (party.detailKey) {
+      await new Promise((resolve, reject) => {
+        uni.navigateTo({
+          url: `/pages/business/detail?key=${party.detailKey}&id=${encodeURIComponent(party.id)}&menuId=${encodeURIComponent(menu.Id)}`,
+          success: resolve,
+          fail: () => reject(new Error(`${party.label}详情页面打开失败，请重试`))
+        })
       })
-    })
+    } else {
+      await openForm({ table: party.table, rowId: party.id, mode: 'View', title: `${party.label}详情`, menuId: menu.Id })
+    }
     return { handled: true }
   }
   if (action?.key === 'xjy-renewal-device-detail') {
@@ -3152,15 +3193,20 @@ export async function handleFieldSelect(context, payload) {
       const targetType = String(payload.targetType || context.form[targetTypeName] || '客户').trim()
       const targetName = String(payload.value || '').trim()
       const customer = targetType === '客户' ? selectedCustomer(context, payload) : { id: '', name: '' }
+      const targetId = targetType === '客户' ? customer.id : personValue(selectedRow(payload), ['Id', 'id'])
+      const partyValues = isPrimaryFollowupForm(context) ? followupPartyValues(targetType, targetId) : {}
       context.state.followupCustomerId = String(customer.id || '').trim()
       context.state.followupCustomerName = String(customer.name || '').trim()
       context.patchForm({
         [targetTypeName]: targetType,
         [targetNameField]: targetName,
+        ...partyValues,
         [customerIdName]: context.state.followupCustomerId
       })
       context.patchForm({ [fieldName(context, FOLLOWUP_FIELDS.effective, '是否有效拜访')]: false })
-      await loadFollowupContacts(context, context.state.followupCustomerId, true)
+      await loadFollowupContacts(context, followupParty({
+        ...partyValues, [customerIdName]: context.state.followupCustomerId
+      }, targetType), true)
       return { handled: true }
     }
   }
@@ -3212,6 +3258,13 @@ export async function handleFieldSelect(context, payload) {
 }
 
 export async function handleFieldChange(context, payload) {
+  if (isPrimaryFollowupForm(context) && payload?.source === 'visit-target-clear') {
+    context.patchForm(followupPartyValues('', ''))
+    context.state.followupCustomerId = ''
+    context.state.followupCustomerName = ''
+    await loadFollowupContacts(context, null, true)
+    return { handled: true }
+  }
   if (isInstallationPositionAdd(context) && Object.prototype.hasOwnProperty.call(INSTALLATION_CONTACT_FIELDS, payload?.field?.Name)) {
     context.state.installationContactsEdited.add(payload.field.Name)
   }
@@ -3584,6 +3637,7 @@ export async function beforeSubmit(context) {
     context.state.followupCustomerName = customer.name
     return {
       ...approvalDefaults,
+      ...(isPrimaryFollowupForm(context) ? followupPartyValues(targetType, followupParty(context.form, targetType)?.id) : {}),
       [targetTypeName]: targetType,
       [targetNameField]: targetName,
       [customerIdName]: linkedCustomer.id,
@@ -3695,6 +3749,7 @@ export function getBusyMessage(context) {
 }
 
 export function dispose(context) {
+  if (isFollowupForm(context)) context.state.followupContactsRequestId += 1
   if (isAfterSalesForm(context)) {
     context.state.afterSalesCustomerRequestId = (context.state.afterSalesCustomerRequestId || 0) + 1
     context.state.afterSalesCustomerLoading = false

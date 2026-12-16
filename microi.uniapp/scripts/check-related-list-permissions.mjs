@@ -14,8 +14,10 @@ const permissionSource = fs.readFileSync(permissionFile, 'utf8')
 
 assert.match(source, /canAddMenuRecord\(this\.relatedFormTarget \? this\.relatedFormTarget\.menuId : \(this\.menuId \|\| this\.childMenuId\), this\.currentUser\)/,
   '客户详情各 Tab 沿用原子菜单 Add/新增权限')
-assert.match(source, /showFloatingAdd && canAdd && !isPreview/,
-  '编辑页关联列表悬浮新增按钮必须受 canAdd 控制')
+assert.match(source, /showFullAdd\(\)\s*\{\s*return this\.canAdd && !this\.isPreview/,
+  '完整子表新增入口必须受 canAdd 控制')
+assert.match(source, /v-if="showFloatingAdd && showFullAdd" class="floating-add"/,
+  '子表浮动新增按钮必须使用统一的展示权限')
 assert.match(source, /v-if="canAdd" class="preview-action preview-action--add"/,
   '详情页关联列表新增按钮必须受 canAdd 控制')
 assert.match(source, /if \(!this\.canAdd\)[\s\S]*?当前账号没有新增权限/,

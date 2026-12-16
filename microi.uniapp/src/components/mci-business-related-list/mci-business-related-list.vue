@@ -300,13 +300,13 @@
       </template>
       <template v-else>
         <text>暂无{{ config.title || sectionTitle }}</text>
-        <text v-if="canAdd && !isPreview && !isCollectionCardLayout">点击右下角加号新增</text>
+        <text v-if="showFloatingAdd && showFullAdd">点击右下角加号新增</text>
       </template>
     </view>
     </view>
     </scroll-view>
 
-    <view v-if="showFloatingAdd && canAdd && !isPreview && !isCollectionCardLayout && !proposalBatchSelecting" class="floating-add" :style="floatingStyle"
+    <view v-if="showFloatingAdd && showFullAdd" class="floating-add" :style="floatingStyle"
       hover-class="floating-add--pressed" @tap="openAdd"><text>＋</text></view>
 
     <view v-if="previewContentVisible && isPreview && !waitingForParentSave && previewActionCount" class="preview-actions"
@@ -748,6 +748,7 @@ export default {
     relationValueOverride: { type: [String, Number], default: '' },
     presentation: { type: Object, default: () => ({}) },
     showFloatingAdd: { type: Boolean, default: true },
+    floatingAddBottom: { type: String, default: '' },
     independentScroll: { type: Boolean, default: false },
     viewportHeight: { type: Number, default: 0 },
     parentTableChildAuth: { type: Object, default: null },
@@ -1067,6 +1068,9 @@ export default {
         canAddMenuRecord(this.relatedFormTarget ? this.relatedFormTarget.menuId : (this.menuId || this.childMenuId), this.currentUser)
       )
     },
+    showFullAdd() {
+      return this.canAdd && !this.isPreview && !this.isCollectionCardLayout && !this.proposalBatchSelecting
+    },
     filterFields() {
       // 虚拟日志时间虽登记为文本列，查询接口需要完整时间边界；字段与显式精度仍由后台决定。
       return (this.config.filterFields || []).map(field => field.field === this.config.timeRangeField && field.type === 'date-range'
@@ -1100,9 +1104,9 @@ export default {
     },
     floatingStyle() {
       return {
-        bottom: this.parentMode === 'View'
+        bottom: this.floatingAddBottom || (this.parentMode === 'View'
           ? 'calc(34rpx + var(--mci-safe-bottom))'
-          : 'calc(132rpx + var(--mci-safe-bottom))'
+          : 'calc(132rpx + var(--mci-safe-bottom))')
       }
     },
     independentRootStyle() {
