@@ -9,7 +9,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-directory-members
- * Version: v1.0.1
+ * Version: v1.0.2
  * Function:
  * - 在角色和部门中分页选择人员，增量维护角色、主部门和兼职部门。
  */
@@ -67,6 +67,23 @@ if (action === 'List') {
     if (keyword) {
         where.push(['AND', '(', 'Name', 'Like', keyword], ['OR', 'Account', 'Like', keyword, ')']);
     }
+    var filter = request.FilterDeptId || '';
+    if (filter) {
+        if (!validId(filter)) return fail('部门标识无效，请重新选择。');
+        // 和系统账号使用同一个授权树快照。只信任服务端返回的后代，客户传入的范围和菜单一律忽略。
+        var reply = V8.ApiEngine.Run('platform-left-tree-scope', { SysMenuId: userMenu, SelectedId: filter });
+        var scope = reply && reply.Code === 1 && JSON.parse(JSON.stringify(reply.Data || {}));
+        if (!scope || scope.Protocol !== 'LeftTreeScope/1' || scope.MenuId !== userMenu || scope.SelectedId !== filter ||
+            scope.RightField !== 'DeptId' || !scope.IncludeDescendants || !Array.isArray(scope.Values) ||
+            scope.Values.indexOf(filter) < 0 || !scope.Values.every(validId)) return fail('部门范围不可用，请刷新系统账号的组织树配置。');
+        // 主部门与兼职路径并集必须整体和人员关键词、租户取交集，先筛选再计数及分页。
+        where.push(['AND', '(', 'DeptId', 'In', scope.Values]);
+        scope.Values.forEach(function (id, index) {
+            var clause = ['OR', 'DeptIds', 'Like', JSON.stringify(id)];
+            if (index === scope.Values.length - 1) clause.push(')');
+            where.push(clause);
+        });
+    }
     var page = Math.max(1, parseInt(request.Page, 10) || 1);
     var size = Math.min(100, Math.max(1, parseInt(request.Size, 10) || 50));
     var list = V8.FormEngine.GetTableData('sys_user', {
@@ -78,7 +95,7 @@ if (action === 'List') {
         return { Id: row.Id, Name: row.Name, Account: row.Account, DeptId: row.DeptId, DeptName: row.DeptName,
             Relation: relation(row), CanChange: canChange(row) };
     });
-    return { Code: 1, Data: people, DataCount: list.DataCount, DataAppend: { TargetName: target.Name } };
+    return { Code: 1, Data: people, DataCount: list.DataCount, DataAppend: { TargetName: target.Name, FilterDeptId: filter } };
 }
 
 var selected = request.Users;

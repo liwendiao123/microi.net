@@ -1518,7 +1518,7 @@ test('官网资源回读后以独立第二次 RPC 投影 Managed 并保留 Creat
   assert.equal(members.packageName, 'app.microi.saas-engine.json');
   assert.deepEqual(members.policy, { Ownership: 'Platform', UpgradePolicy: 'Managed' });
   assert.equal(members.engine.Id, '01M9YKS28NDHW4PJ7EQZ8WPTEF');
-  assert.equal(members.engine.Version, 'v1.0.1');
+  assert.equal(members.engine.Version, 'v1.0.2');
   assert.equal(members.engine.ApiAddress, '/apiengine/platform-directory-members');
   assert.equal(members.engine.AllowAnonymous, 0);
   assert.equal(members.engine.ApiV8Code, await readFile(resolve(testDirectory, 'platform-directory-members.js'), 'utf8'));

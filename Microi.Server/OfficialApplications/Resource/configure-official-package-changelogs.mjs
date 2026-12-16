@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v9.5.13",
+  "version": "v9.5.14",
   "serverMinVersion": "9.6.3",
   "clientMinVersion": "9.6.3",
-  "title": "完善子租户授权信息",
+  "title": "按组织树选择角色和部门成员",
   "changeType": "Feature",
-  "content": "子租户管理员可只读查看授权公司、硬件指纹、当前与主租户和授权格式。主租户保留激活账号、联系人及节点管理权限。",
-  "releaseTime": "2026-12-16 13:38:32"
+  "content": "角色和部门的管理成员窗口复用系统账号组织树，按选中部门、下级、主部门和兼职部门筛选，分页和全选使用相同范围。",
+  "releaseTime": "2026-12-16 15:24:08"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",

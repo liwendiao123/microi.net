@@ -67,6 +67,36 @@ function fixture() {
     return { apply, v8, writes, users, roles };
 }
 
+test('角色与部门共用账号树，服务端解析节点范围，分页及全选不接受客户端提供的下级', () => {
+    const { apply, v8 } = fixture();
+    const menu = '33441a33-de79-4e8a-ae65-b96175e1d334';
+    v8.ApiEngine = { Run(key, params) {
+        assert.equal(key, 'platform-left-tree-scope');
+        assert.deepEqual(params, { SysMenuId: menu, SelectedId: 'root' });
+        return { Code: 1, Data: { MenuId: menu, Protocol: 'LeftTreeScope/1', SelectedId: 'root',
+            IncludeDescendants: true, RightField: 'DeptId', Values: ['root', 'team'] } };
+    } };
+    const queries = [];
+    v8.FormEngine.GetTableData = (key, params) => {
+        assert.equal(key, 'sys_user');
+        queries.push(params);
+        return { Code: 1, Data: [], DataCount: 0 };
+    };
+    for (const Size of [50, 100]) {
+        const result = apply('List', { Size, FilterDeptId: 'root', Values: ['other'], Keyword: '访客' });
+        assert.equal(result.DataAppend.FilterDeptId, 'root');
+    }
+    assert.deepEqual(queries[0]._Where, queries[1]._Where);
+    assert.deepEqual(queries[0]._Where.slice(-3), [
+        ['AND', '(', 'DeptId', 'In', ['root', 'team']],
+        ['OR', 'DeptIds', 'Like', '"root"'], ['OR', 'DeptIds', 'Like', '"team"', ')']
+    ]);
+    v8.ApiEngine.Run = () => ({ Code: 0 });
+    assert.equal(apply('List', { FilterDeptId: 'root' }).Code, 0);
+    assert.equal(apply('List', { FilterDeptId: ['root'] }).Code, 0);
+    assert.equal(queries.length, 2);
+});
+
 test('100 人按角色增量分配和移出，回读关系与级别，重试不重复写入', () => {
     const { apply, users, writes } = fixture();
     assert.equal(apply('Add', { DryRun: true }).Data.Changed, 100);
