@@ -1567,6 +1567,7 @@ fi
 if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-}" ]; then
     # 隔离工作树可能没有内部解决方案或 UniApp 本地依赖。先复用真实回归用例检查发布输入。
     run_release_command node --test Microi.Server/Microi.Tests/Mcp/mcp-library-boundary.test.mjs \
+        Microi.Server/Microi.Tests/UniApp/customer-contract-totals.test.mjs \
         Microi.Server/Microi.Tests/V8/home-header.test.mjs \
         || print_fail "内部解决方案或 UniApp 运行依赖预检失败，请核对隔离工作树的输入后续发。"
     # 桌面壳与详情态复用同一个弹窗入口，前移原行为检查，避免在全量回归末尾发现漂移。
@@ -1585,6 +1586,8 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
         Microi.Client/tests/official-reminder-brand.spec.mjs \
         Microi.Server/OfficialApplications/Resource/framework-status-live-package.test.mjs \
         Microi.Server/OfficialApplications/Resource/official-api-engine-notice.test.mjs \
+        Microi.Server/OfficialApplications/Resource/official-api-engine-call-closure.test.mjs \
+        Microi.Client/tests/xjy-service-record-edit.spec.mjs \
         Microi.Server/OfficialApplications/Resource/official-current-vs-historical-release.test.mjs \
         Microi.Server/OfficialApplications/Resource/resource-sync.test.mjs \
         || print_fail "授权、表头、任务中心、历史应用包或接口投影预检失败，请按失败用例修复后续发。"

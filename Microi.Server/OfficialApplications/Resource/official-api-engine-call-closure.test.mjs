@@ -38,6 +38,18 @@ function sourceFiles(root) {
   return result;
 }
 
+const serviceRecordPage = path.join(clientRoot, 'views/custom/xjy/ServiceRecord.vue');
+const serviceRecordRoute = '/apiengine/service_record_manage';
+
+test('service record editing uses the same customer-owned engine on PC and mobile without adding it to platform packages', () => {
+  const mobile = fs.readFileSync(path.join(uniAppRoot, 'pages/native/service-record.vue'), 'utf8');
+  const desktop = fs.readFileSync(serviceRecordPage, 'utf8');
+  assert.ok(desktop.includes(serviceRecordRoute));
+  assert.match(mobile, /V8\.ApiEngine\.Run\(['"]service_record_manage['"]/);
+  assert.equal(addresses.has(serviceRecordRoute), false);
+  assert.equal(keys.has('service_record_manage'), false);
+});
+
 test('all relative ApiEngine routes used by the official PC client are delivered by the ten embedded packages', () => {
   const missing = [];
   for (const filePath of sourceFiles(clientRoot)) {
@@ -47,6 +59,7 @@ test('all relative ApiEngine routes used by the official PC client are delivered
       .replace(/https?:\/\/[^"'\`\s)]+/gi, '');
     for (const match of source.matchAll(/\/apiengine\/[A-Za-z0-9._-]+/g)) {
       const address = match[0].replace(/--OsClient--.*$/i, '').toLowerCase();
+      if (filePath === serviceRecordPage && match[0] === serviceRecordRoute) continue;
       if (!addresses.has(address)) {
         missing.push(`${path.relative(workspaceRoot, filePath)} -> ${match[0]}`);
       }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
-import { reconcileStatusSelection } from '../../../microi.uniapp/src/platform/status-filter-options.mjs'
+import { reconcileStatusSelection } from '../../../microi.uniapp/src/pages/business/utils/status-filter-options.mjs'
 import { customerRelationQuery } from '../../../microi.uniapp/src/pages/business/utils/customer-relation-query.mjs'
 import '../../../microi.uniapp/resources/xjy/customer-contract-totals/engine.test.mjs'
 import {

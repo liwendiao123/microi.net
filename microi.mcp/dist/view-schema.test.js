@@ -196,6 +196,16 @@ test('canonicalizes menu badge aliases while retaining the complete ViewSchema',
     assert.equal(result.data.menuBadgeEnabled, undefined);
     assert.equal(result.data.menuBadgeApiEngineKey, undefined);
 });
+test('accepts declarative PageTabs without requiring a legacy V8 script', () => {
+    const filters = [
+        { Id: 'all', Name: '全部', FilterWhere: [] },
+        { Id: 'mine', Name: '我的待办', FilterWhere: [['AssigneeId', '=', '$CurrentUser.Id$']] },
+    ];
+    const normalized = normalizeAllMenuJson({ PageTabs: filters });
+    assert.deepEqual(normalized.errors, []);
+    assert.deepEqual(JSON.parse(String(normalized.data.PageTabs)).map((tab) => tab.FilterWhere), filters.map(tab => tab.FilterWhere));
+    assert.ok(normalizeAllMenuJson({ PageBtns: filters }).errors.length);
+});
 test('retains ApiEngine statistic badge configuration on PageTabs', () => {
     const result = normalizeAllMenuJson({
         PageTabs: [{
