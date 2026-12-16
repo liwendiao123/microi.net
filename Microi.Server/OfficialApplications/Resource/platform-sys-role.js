@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-sys-role
- * Version: v1.1.0
+ * Version: v1.1.1
  * Function:
  * - 系统角色查询与维护，旧地址固定动作并复用目录权限校验。
  */
@@ -37,6 +37,74 @@ if (Object.prototype.hasOwnProperty.call(legacyRouteActions, legacyRequestPath))
 // Version: v1.0.0
 // 角色目录业务编排由应用商城交付；非管理员列表仍服从 sys_user 表权限与可分配角色范围。
 var action = String((V8.Param && V8.Param.Action) || '').trim();
+// 只增减一个菜单的已登记操作。角色管理、MCP 与运行时均以同一份 Menu 权限为准。
+if (action === 'ModuleButtonPermissions') {
+    var authorization = V8.Method.ManageSystemDirectory({ Domain: 'SysRole', Action: 'AuthorizeMcpRoleManagement' });
+    if (!authorization || authorization.Code !== 1) return { Code: 0, Msg: '需要当前租户管理员权限。' };
+    var input = JSON.parse(JSON.stringify(V8.Param));
+    var roleKey = input.RoleId, menuKey = input.SysMenuId;
+    if (![roleKey, menuKey].every(function (id) { return typeof id === 'string' && /^[\w-]{1,64}$/.test(id); }))
+        return { Code: 0, Msg: '请选择明确的角色和菜单。' };
+    var subject = V8.FormEngine.GetFormData('sys_role', { Id: roleKey, _SelectFields: ['Id', 'Name', 'Level'] }, V8.DbTrans);
+    if (!subject || subject.Code !== 1 || !subject.Data || subject.Data.Id !== roleKey || Number(subject.Data.Level) >= 9999)
+        return { Code: 0, Msg: '请选择当前租户的普通业务角色。' };
+    var resolved = V8.ApiEngine.Run('platform-module-actions', { Action: 'List', SysMenuId: menuKey });
+    if (!resolved || resolved.Code !== 1 || !resolved.Data || resolved.Data.SysMenuId !== menuKey)
+        return { Code: 0, Msg: '模块不存在、无权访问或按钮标识重复。' };
+    var catalog = JSON.parse(JSON.stringify(resolved.Data.Buttons)).map(function (button) {
+        return { Id: button.Id, Name: button.Name, Group: button.Group };
+    });
+    var grant = input.Grant || [], revoke = input.Revoke || [];
+    var known = catalog.map(function (button) { return button.Id; });
+    if (!Array.isArray(grant) || !Array.isArray(revoke) || grant.concat(revoke).some(function (id) {
+        return known.indexOf(id) < 0 || grant.indexOf(id) >= 0 && revoke.indexOf(id) >= 0;
+    })) return { Code: 0, Msg: '按钮未登记或同时指定了授予和撤销。' };
+    function readGrant() {
+        var result = V8.FormEngine.GetTableData('sys_rolelimit', {
+            _Where: [['Type', '=', 'Menu'], ['RoleId', '=', roleKey], ['FkId', '=', menuKey]],
+            _SelectFields: ['Id', 'Permission'], _PageSize: 2
+        }, V8.DbTrans);
+        if (!result || result.Code !== 1 || !result.Data || result.Data.length > 1) throw new Error('角色菜单授权异常，请先核对角色管理。');
+        return result.Data[0] || null;
+    }
+    var record = readGrant(), raw = record && record.Permission;
+    var previous = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(previous) || previous.some(function (item) { return typeof item !== 'string'; }))
+        return { Code: 0, Msg: '已有授权格式异常，请核对角色管理。' };
+    // 旧版会在 Id 旁附加名称，撤销时只清除没有其它用途的名称，避免误删同名权限。
+    var next = previous.filter(function (id) { return revoke.indexOf(id) < 0; });
+    if (grant.length && input.GrantRead === true && next.indexOf('Read') < 0) next.push('Read');
+    grant.forEach(function (id) { if (next.indexOf(id) < 0) next.push(id); });
+    catalog.forEach(function (button) {
+        if (revoke.indexOf(button.Id) < 0 || known.indexOf(button.Name) >= 0 ||
+            /^(Read|Add|Edit|Del|Import|Export|Insert|Update|Delete)$/i.test(button.Name)) return;
+        if (!catalog.some(function (b) { return b.Name === button.Name && next.indexOf(b.Id) >= 0; }))
+            next = next.filter(function (item) { return item !== button.Name; });
+    });
+    var needsRead = grant.length > 0 && next.indexOf('Read') < 0;
+    var payload = JSON.stringify(next);
+    var fingerprint = V8.EncryptHelper.Sha256Hex(JSON.stringify([roleKey, menuKey, record && record.Id, raw, catalog, next]));
+    var changed = payload !== JSON.stringify(previous);
+    if (input.Apply === true && changed) {
+        if (needsRead) return { Code: 0, Msg: '该角色缺少菜单读取权限，请明确授予读取权限后重新预演。' };
+        if (input.ExpectedPlan !== fingerprint) return { Code: 0, Msg: '授权方案已变化，请重新预演。' };
+        var saved = record ? V8.FormEngine.UptFormDataByWhere('sys_rolelimit', {
+            _Where: [['Id', '=', record.Id], ['RoleId', '=', roleKey], ['FkId', '=', menuKey], ['Type', '=', 'Menu'], ['Permission', '=', raw]],
+            Permission: payload
+        }, V8.DbTrans) : V8.FormEngine.AddFormData('sys_rolelimit', {
+            Id: V8.EncryptHelper.Sha256Hex('Menu:' + roleKey + ':' + menuKey).slice(0, 32),
+            RoleId: roleKey, FkId: menuKey, Type: 'Menu', Permission: payload
+        }, V8.DbTrans);
+        if (!saved || saved.Code !== 1 || (record && Number(saved.DataCount) !== 1))
+            return { Code: 0, Msg: '授权已变化或写入失败，请重新读取。' };
+        var confirmed = readGrant();
+        if (!confirmed || confirmed.Permission !== payload) return { Code: 0, Msg: '角色权限回读不一致。' };
+    }
+    return { Code: 1, Data: { RoleId: roleKey, RoleName: subject.Data.Name, SysMenuId: menuKey,
+        ModuleEngineKey: resolved.Data.ModuleEngineKey, DiyTableId: resolved.Data.DiyTableId,
+        Buttons: catalog, Previous: previous, Proposed: next, NeedsRead: needsRead,
+        Applied: input.Apply === true, Changed: changed, Plan: fingerprint } };
+}
 // 此片段由配置脚本嵌入 platform-sys-role。角色授权与角色编辑共用 sys_rolelimit。
 if (action == 'GetMcpRolePermissions' || action == 'SaveMcpRolePermissions') {
     var authorized = V8.Method.ManageSystemDirectory({ Domain: 'SysRole', Action: 'AuthorizeMcpRoleManagement' });

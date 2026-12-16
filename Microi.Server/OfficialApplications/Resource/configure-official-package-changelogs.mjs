@@ -59,13 +59,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.saas-engine.json": Object.freeze({
-  "version": "v9.5.14",
+  "version": "v9.5.15",
   "serverMinVersion": "9.6.3",
   "clientMinVersion": "9.6.3",
-  "title": "按组织树选择角色和部门成员",
+  "title": "按操作标识维护角色菜单权限",
   "changeType": "Feature",
-  "content": "角色和部门的管理成员窗口复用系统账号组织树，按选中部门、下级、主部门和兼职部门筛选，分页和全选使用相同范围。",
-  "releaseTime": "2026-12-16 15:24:08"
+  "content": "管理员可通过 MCP 查看、预演、增减单个菜单的按钮权限，保存前复核登记按钮和角色权限版本，保存后回读。",
+  "releaseTime": "2026-12-16 16:05:08"
 }),
   "app.microi.sso.json": Object.freeze({
   "version": "v8.3.7",
