@@ -9,7 +9,7 @@
                     </svg>
                 </div>
                 <div class="header-text">
-                    <h1>{{ licenseTitle }}</h1>
+                    <h1>授权管理</h1>
                     <p>LICENSE CENTER <span>授权与服务，一目了然</span></p>
                 </div>
             </div>
@@ -44,7 +44,6 @@
                     :current-os-client="currentOsClient"
                     :main-os-client="mainOsClient"
                     :can-manage-license="canManageLicense"
-                    :issuer-host="issuerHost"
                     :is-cs-work="isCsWork"
                     :verifying="verifying"
                     @refresh="refreshLicense"
@@ -55,15 +54,15 @@
                     <template #header>
                         <div class="card-title"><el-icon><Upload /></el-icon> 上传 License 文件授权</div>
                     </template>
-                    <p>在{{ licenseWebsiteLabel }}个人中心生成 License 文件。上传后，服务器会验证签名、授权期限和本机硬件指纹 HID。</p>
+                    <p>在授权门户生成 License 文件。上传后，服务器会验证签名、授权期限和本机硬件指纹 HID。</p>
                     <p v-if="hid" class="upload-hid">当前服务器 HID：<code>{{ hid }}</code></p>
                     <div class="license-upload-actions">
                         <input ref="licenseFileInput" type="file" accept=".lic,.json" :disabled="deploying" aria-label="选择 License 授权文件" @change="uploadLicenseFile" />
                         <el-button :loading="deploying" :disabled="deploying" @click="$refs.licenseFileInput.click()">
                             <el-icon><Upload /></el-icon> 选择文件并部署
                         </el-button>
-                        <el-link :href="licenseWebsiteUrl" target="_blank" rel="noopener noreferrer">前往{{ licenseWebsiteLabel }}生成 License</el-link>
-                        <el-button v-if="isCsWork" @click="showApply = true; activeTab = 'apply'; loadCaptcha()">使用 CSWork 账号在线申请</el-button>
+                        <el-link :href="licenseWebsiteUrl" target="_blank" rel="noopener noreferrer">前往授权门户生成 License</el-link>
+                        <el-button v-if="isLicensed && !showApply" @click="showApply = true; activeTab = 'apply'; loadCaptcha()">在线申请授权</el-button>
                     </div>
                 </el-card>
 
@@ -152,12 +151,12 @@
                                     <el-row :gutter="20">
                                         <el-col :span="12" :xs="24">
                                             <el-form-item label="授权账号" required>
-                                            <el-input v-model="applyForm.Account" :placeholder="isCsWork ? 'CSWork 账号' : '平台账号'" clearable />
+                                            <el-input v-model="applyForm.Account" placeholder="请输入授权账号" clearable />
                                             </el-form-item>
                                         </el-col>
                                         <el-col :span="12" :xs="24">
                                             <el-form-item label="授权密码" required>
-                                            <el-input v-model="applyForm.Password" type="password" :placeholder="isCsWork ? 'CSWork 密码' : '平台密码'" show-password clearable />
+                                            <el-input v-model="applyForm.Password" type="password" placeholder="请输入授权密码" show-password clearable />
                                             </el-form-item>
                                         </el-col>
                                     </el-row>
@@ -223,7 +222,7 @@
                                         <!-- 已作废 -->
                                         <el-alert v-if="checkResult.Revoked" type="error" :closable="false" show-icon class="result-alert">
                                             <template #title><strong>该License已被作废</strong></template>
-                                            此 HID 的授权已被管理员作废，如有疑问请联系{{ issuerLabel }}。
+                                            此 HID 的授权已被管理员作废，如有疑问请联系授权服务方。
                                         </el-alert>
                                         <!-- 已驳回 -->
                                         <el-alert v-else-if="checkResult.Status === 'Rejected'" type="error" :closable="false" show-icon class="result-alert">
@@ -258,7 +257,7 @@
                                                     <el-icon><Upload /></el-icon> 自动部署到服务器
                                                 </el-button>
                                                 <el-button size="default" @click="downloadLicense">
-                                                    <el-icon><Download /></el-icon> 下载 {{ licenseFileName }} 文件
+                                                    <el-icon><Download /></el-icon> 下载授权文件
                                                 </el-button>
                                             </div>
                                         </template>
@@ -327,13 +326,8 @@ export default {
     components: { LicenseSummary, Refresh, Monitor, CopyDocument, EditPen, Promotion, Search, Download, Upload, Connection },
     data() {
         return {
+            licenseWebsiteUrl: `${LICENSE_WEBSITE_URL}/profile.html#/${LICENSE_POWER_BY ? "license-issue" : "license-files"}`,
             isCsWork: LICENSE_POWER_BY === "cswork",
-            licenseTitle: LICENSE_POWER_BY ? "CSWork 授权管理" : "授权管理",
-            licenseFileName: LICENSE_POWER_BY ? "cswork.lic" : "microi.net.lic",
-            issuerLabel: LICENSE_POWER_BY ? "CSWork 官方" : "吾码官方",
-            licenseWebsiteLabel: LICENSE_POWER_BY ? "CSWork官网" : "吾码官网",
-            licenseWebsiteUrl: `${LICENSE_WEBSITE_URL}/profile.html#/license-files`,
-            issuerHost: new URL(LICENSE_API_BASE).hostname,
             wasDeactivated: false,
             pageLoading: true,
             licenseStateError: "",
@@ -407,13 +401,15 @@ export default {
     methods: {
         formatLicenseExpiration,
         formatLicenseMessage(message) {
-            if (!this.isCsWork || typeof message !== "string") return message;
-            if (message.startsWith("未找到License文件。请将microi.net.lic文件放置到程序运行目录。")) {
-                return "未找到已部署的 License，请在本页上传 CSWork 官网签发的授权文件。";
+            if (typeof message !== "string") return message;
+            if (/^未找到\s*License\s*文件/i.test(message)) {
+                return "未找到已部署的 License，请在本页上传已签发的授权文件。";
             }
-            return message.replace(/(?:Microi[ \t]*吾码|Microi|吾码)[ \t]*官网/gi, "CSWork官网")
-                .replace(/(?:Microi[ \t]*吾码|Microi|吾码)[ \t]*官方/gi, "CSWork 官方")
-                .replace(/Microi[ \t]*吾码/gi, "CSWork");
+            return message.replace(/\b(?:cswork\.lic|microi\.net\.lic(?:ense)?)\b/gi, "授权文件")
+                .replace(/(?:https?:\/\/)?(?:api\.|www\.)?(?:microi\.net|chongstech\.com)(?:\/[^\s，。；、）]*)?/gi, "授权服务")
+                .replace(/(?:Microi[ \t]*吾码|Microi|吾码|CSWork)[ \t]*官网/gi, "授权门户")
+                .replace(/(?:Microi[ \t]*吾码|Microi|吾码|CSWork)[ \t]*官方/gi, "授权服务方")
+                .replace(/Microi[ \t]*吾码|Microi|吾码|CSWork/gi, "平台");
         },
         async init() {
             this.pageLoading = true;
@@ -458,15 +454,15 @@ export default {
                     self.currentOsClient = d.CurrentOsClient || "";
                     self.mainOsClient = d.MainOsClient || "";
                     self.licenseInfo = {
-                        HID: self.hid,
+                        HID: d.HID || "",
                         ProductType: d.ProductType || "",
                         Company: d.Company || "",
-                        Name: d.Name || "",
-                        Account: d.Account || "",
-                        AccountName: d.AccountName || "",
-                        Phone: d.Phone || "",
+                        Name: self.canManageLicense ? d.Name || "" : "",
+                        Account: self.canManageLicense ? d.Account || "" : "",
+                        AccountName: self.canManageLicense ? d.AccountName || "" : "",
+                        Phone: self.canManageLicense ? d.Phone || "" : "",
                         ExpirationDate: d.ExpirationDate || "",
-                        UpdateExpirationDate: d.UpdateExpirationDate || "",
+                        UpdateExpirationDate: self.canManageLicense ? d.UpdateExpirationDate || "" : "",
                         IssuedDate: d.IssuedDate || "",
                         LicenseVersion: d.LicenseVersion || null,
                         OnlineAiLicensed: d.OnlineAiLicensed === true,
@@ -760,9 +756,8 @@ export default {
             const file = input.files && input.files[0];
             if (!file || this.deploying || !this.ensureMainTenant()) return;
             try {
-                const content = await readLicenseFile(file, this.licenseFileName);
-                const fileName = this.isCsWork && /^microi\.net\.lic(?:ense)?$/i.test(file.name) ? this.licenseFileName : file.name;
-                await this.writeLicenseContent(content, fileName);
+                const content = await readLicenseFile(file);
+                await this.writeLicenseContent(content);
             } catch (error) {
                 ElMessage.error(this.formatLicenseMessage(error.message) || "读取 License 文件失败");
             } finally {
@@ -813,7 +808,7 @@ export default {
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = this.licenseFileName;
+            a.download = LICENSE_POWER_BY ? "cswork.lic" : "microi.net.lic";
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);

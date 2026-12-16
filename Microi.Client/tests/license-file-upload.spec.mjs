@@ -24,15 +24,15 @@ test("empty, oversized, malformed and unsigned uploads fail before a server requ
     ]) await assert.rejects(readLicenseFile(file));
 });
 
-test("signed file validation accepts branded download names and shows the expected name in errors", async () => {
+test("signed file validation accepts both download names and explains invalid files without branding", async () => {
     const { readLicenseFile } = await import(helper);
     const content = JSON.stringify({ LicenseData: '{"HID":"customer-hid"}', Signature: "c2lnbmF0dXJl" });
     for (const name of ["microi.net.lic", "cswork.lic"]) {
-        assert.equal(await readLicenseFile({ name, size: content.length, text: async () => content }, "cswork.lic"), content);
+        assert.equal(await readLicenseFile({ name, size: content.length, text: async () => content }), content);
     }
     await assert.rejects(
-        readLicenseFile({ name: "unsigned.lic", size: 4, text: async () => "{}" }, "cswork.lic"),
-        /官网下载的 cswork\.lic 文件/
+        readLicenseFile({ name: "unsigned.lic", size: 4, text: async () => "{}" }),
+        /请上传已签发的授权文件/
     );
 });
 
@@ -44,7 +44,7 @@ test("upload remains available for licensed servers and uses the protected deplo
     assert.match(upload, /:href="licenseWebsiteUrl"/);
     assert.doesNotMatch(upload, /(?<!:)href\s*=\s*["']https?:\/\//i);
     assert.match(source, /async uploadLicenseFile/);
-    assert.match(source, /readLicenseFile\(file, this\.licenseFileName\)/);
+    assert.match(source, /readLicenseFile\(file\)/);
     assert.match(source, /writeLicenseContent\(content/);
     assert.match(source, /WriteLicenseFile/);
     const summary = await readFile(new URL("../src/views/system/components/license-summary.vue", import.meta.url), "utf8");
@@ -104,17 +104,28 @@ test("read-only child keeps the effective grant and never requests the protected
         stateResponse: { Code: 1, Data: {
             IsLicensed: true, ProductType: "Enterprise", ExpirationDate: "2036-09-03 22:55:26",
             IssuedDate: "2026-11-30 07:02:06", OnlineAiLicensed: true, CurrentOsClient: "child",
-            MainOsClient: "", IsMainTenant: false, CanManageLicense: false, CanReadServerNodes: false,
+            MainOsClient: "owner", IsMainTenant: false, CanManageLicense: false, CanReadServerNodes: false,
+            Company: "示例企业", HID: "signed-hid", LicenseVersion: 2, Phone: "private", Account: "private",
         } },
     });
     await instance.init();
     assert.deepEqual(reads, ["/api/License/GetManagementState"]);
     assert.equal(instance.licenseInfo.ProductType, "Enterprise");
     assert.equal(instance.licenseInfo.IssuedDate, "2026-11-30 07:02:06");
-    assert.equal(instance.licenseInfo.LicenseVersion, null);
+    assert.equal(instance.licenseInfo.LicenseVersion, 2);
+    assert.equal(instance.licenseInfo.Company, "示例企业");
+    assert.equal(instance.licenseInfo.HID, "signed-hid");
+    assert.equal(instance.mainOsClient, "owner");
+    assert.equal(instance.hid, "");
+    assert.equal(instance.licenseInfo.Phone, "");
+    assert.equal(instance.licenseInfo.Account, "");
+    const summary = await readFile(new URL("../src/views/system/components/license-summary.vue", import.meta.url), "utf8");
+    assert.doesNotMatch(summary, /issuerHost|<dt>授权服务|更新服务到期/);
+    assert.match(summary, /<h2[^>]*>.*info.Company/);
+    assert.match(summary, /联系电话[\s\S]+激活账号\/姓名/);
+    assert.match(summary, /技术支持到期/);
     assert.equal(instance.canManageLicense, false);
     assert.equal(instance.canReadServerNodes, false);
-    assert.equal(instance.issuerHost, "api.chongstech.com");
 });
 
 test("main node reads support the legacy contract and distinguish a failed read from an empty inventory", async () => {
@@ -186,16 +197,15 @@ test("license issuer follows the exact deployment brand and the password stays o
     for (const powerBy of [undefined, "CSWork", "cswork ", "cswork"]) {
         const cswork = powerBy === "cswork";
         const { instance, requests, issuerReads, downloads } = await deploymentFixture({ powerBy });
-        assert.equal(instance.licenseWebsiteLabel, cswork ? "CSWork官网" : "吾码官网");
-        assert.equal(instance.licenseWebsiteUrl, `https://${cswork ? "www.chongstech.com" : "microi.net"}/profile.html#/license-files`);
-        assert.equal(instance.licenseTitle, cswork ? "CSWork 授权管理" : "授权管理");
-        assert.equal(instance.licenseFileName, cswork ? "cswork.lic" : "microi.net.lic");
+        assert.equal(instance.licenseWebsiteUrl, cswork
+            ? "https://www.chongstech.com/profile.html#/license-issue"
+            : "https://microi.net/profile.html#/license-files");
         const legacy = "请通过 Microi吾码 官网获取授权，并联系 Microi官方。";
-        assert.equal(instance.formatLicenseMessage(legacy), cswork ? "请通过 CSWork官网获取授权，并联系 CSWork 官方。" : legacy);
+        assert.equal(instance.formatLicenseMessage(legacy), "请通过 授权门户获取授权，并联系 授权服务方。");
         const missingFile = "未找到License文件。请将microi.net.lic文件放置到程序运行目录。您的HID: fixture";
-        assert.equal(instance.formatLicenseMessage(missingFile), cswork ? "未找到已部署的 License，请在本页上传 CSWork 官网签发的授权文件。" : missingFile);
+        assert.equal(instance.formatLicenseMessage(missingFile), "未找到已部署的 License，请在本页上传已签发的授权文件。");
         instance.downloadLicense();
-        assert.deepEqual(downloads, [instance.licenseFileName]);
+        assert.deepEqual(downloads, [cswork ? "cswork.lic" : "microi.net.lic"]);
         instance.checkLicense();
         assert.equal(issuerReads[0].url, `https://${cswork ? "api.chongstech.com" : "api.microi.net"}/api/License/Check`);
         assert.deepEqual(JSON.parse(issuerReads[0].options.body), { HID: "current-hid" });

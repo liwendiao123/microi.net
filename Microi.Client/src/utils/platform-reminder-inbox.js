@@ -1,4 +1,16 @@
 // The database owns reminder state. A realtime event is only a wake-up hint.
+export function projectOfficialReminder(item, powerBy) {
+    if (!item || powerBy !== 'cswork' || !['Official', 'SystemLicense'].includes(item.Source)) return item;
+    const brand = text => typeof text === 'string'
+        ? text.replace(/https?:\/\/(?:www\.|api\.)?(?:microi\.net|itdos\.com)(?:\/[^\s，。]*)?/gi, 'https://www.chongstech.com/')
+            .replace(/microi\s*吾码|microi|吾码/gi, 'CSWork')
+        : text;
+    const oldSite = /^https?:\/\/(?:[\w-]+\.)*(?:microi\.net|itdos\.com)(?:[/:?#]|$)/i.test(item.LinkUrl || '');
+    return { ...item, Title: brand(item.Title), Content: brand(item.Content),
+        LinkText: oldSite ? '访问 CSWork 官网' : brand(item.LinkText),
+        LinkUrl: oldSite ? 'https://www.chongstech.com/' : item.LinkUrl };
+}
+
 export function safeReminderLink(value, origin) {
     const text = String(value || '');
     if (!text || /[\u0000-\u0020\\]/.test(text) || text.startsWith('//')) return '';

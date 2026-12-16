@@ -460,13 +460,14 @@ namespace Microi.net.Api
             var licenseInfo = MicroiLicense.GetLicenseInfo();
             var aiLicense = _microiAi.GetOnlineAiLicenseState();
 
-            data["Name"] = licenseInfo?.Name ?? "";
-            data["Account"] = licenseInfo?.Account ?? "";
-            data["AccountName"] = licenseInfo?.AccountName ?? "";
-            data["Phone"] = licenseInfo?.Phone ?? "";
-            data["UpdateExpirationDate"] = licenseInfo != null
-                ? licenseInfo.UpdateExpirationDate.ToString("yyyy-MM-dd HH:mm:ss")
-                : "";
+            if (scope.IsMainTenant)
+            {
+                data["Name"] = licenseInfo?.Name ?? "";
+                data["Account"] = licenseInfo?.Account ?? "";
+                data["AccountName"] = licenseInfo?.AccountName ?? "";
+                data["Phone"] = licenseInfo?.Phone ?? "";
+                data["UpdateExpirationDate"] = licenseInfo?.UpdateExpirationDate.ToString("yyyy-MM-dd HH:mm:ss") ?? "";
+            }
             data["LicenseVersion"] = licenseInfo?.Version ?? 0;
             data["OnlineAiLicensed"] = aiLicense?.IsLicensed == true;
             data["AiProductType"] = aiLicense?.ProductType ?? "OpenSource";
@@ -476,6 +477,7 @@ namespace Microi.net.Api
             data["MainOsClient"] = scope.MainOsClient;
             data["IsMainTenant"] = scope.IsMainTenant;
             data["CanManageLicense"] = scope.IsMainTenant;
+            data["CanReadServerNodes"] = scope.IsMainTenant;
             return data;
         }
 

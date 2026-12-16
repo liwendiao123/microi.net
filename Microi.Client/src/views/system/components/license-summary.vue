@@ -3,8 +3,11 @@
         <div class="mci-license-pass">
             <div class="mci-license-pass__content">
                 <span class="mci-license-valid"><span aria-hidden="true">✓</span> 授权有效</span>
-                <div class="mci-license-pass__title"><h2>{{ enterprise ? '企业版' : '个人版' }}</h2><span>{{ enterprise ? 'Enterprise' : 'Personal' }}</span><b>{{ enterprise ? '企业专属' : '个人专属' }}</b></div>
-                <p class="mci-license-pass__subtitle">{{ enterprise ? '以可靠授权，承载每一次业务创新。' : '让每一个想法，都拥有自由创造的空间。' }}</p>
+                <div class="mci-license-pass__title">
+                    <h2>{{ info.Company || (enterprise ? '企业版' : '个人版') }}</h2>
+                    <span v-if="info.Company" class="mci-license-edition">{{ enterprise ? '企业版' : '个人版' }}</span>
+                </div>
+                <p class="mci-license-pass__subtitle">{{ enterprise ? 'Enterprise' : 'Personal' }} · {{ canManageLicense ? '授权详情与部署管理' : '当前租户生效授权' }}</p>
                 <dl class="mci-license-metrics">
                     <div><dt>授权到期</dt><dd>{{ formatLicenseExpiration(info.ExpirationDate) }}</dd></div>
                     <div><dt>在线 AI</dt><dd>{{ info.OnlineAiLicensed === true ? '已授权' : '未授权' }}</dd></div>
@@ -54,13 +57,14 @@
             <section class="mci-license-panel">
                 <h3><el-icon><Document /></el-icon>{{ canManageLicense ? '授权详情' : '授权信息' }}<span>LICENSE DETAILS</span></h3>
                 <dl class="mci-license-details" :class="{ 'is-single': !canManageLicense }">
+                    <div v-if="canManageLicense || info.Company"><dt>授权公司</dt><dd>{{ info.Company || '—' }}</dd></div>
                     <template v-if="canManageLicense">
-                        <div><dt>授权公司</dt><dd>{{ info.Company || '—' }}</dd></div><div><dt>授权联系人</dt><dd>{{ info.Name || '—' }}</dd></div>
-                        <div><dt>激活账号</dt><dd>{{ info.Account || '—' }}</dd></div><div><dt>账号姓名</dt><dd>{{ info.AccountName || '—' }}</dd></div>
-                        <div><dt>联系电话</dt><dd>{{ info.Phone || '—' }}</dd></div><div class="is-wide"><dt>硬件指纹 HID</dt><dd><code>{{ info.HID || '—' }}</code></dd></div>
+                        <div><dt>授权联系人</dt><dd>{{ info.Name || '—' }}</dd></div>
+                        <div><dt>联系电话</dt><dd>{{ info.Phone || '—' }}</dd></div>
+                        <div><dt>激活账号/姓名</dt><dd>{{ [info.Account, info.AccountName].filter(Boolean).join('/') || '—' }}</dd></div>
                     </template>
+                    <div v-if="canManageLicense || info.HID" class="is-wide"><dt>硬件指纹 HID</dt><dd><code>{{ info.HID || '—' }}</code></dd></div>
                     <div><dt>签发时间</dt><dd>{{ info.IssuedDate || '—' }}</dd></div>
-                    <div><dt>授权服务</dt><dd>{{ issuerHost }}</dd></div>
                 </dl>
                 <p v-if="canManageLicense && !info.Account" class="mci-license-note"><el-icon><InfoFilled /></el-icon>签发文件未包含激活账号，可重新申请补全。</p>
             </section>
@@ -68,11 +72,9 @@
                 <h3><el-icon><Cpu /></el-icon>在线 AI 授权<el-tag :type="info.OnlineAiLicensed === true ? 'success' : 'info'" size="small">{{ info.OnlineAiLicensed === true ? '已授权' : '未授权' }}</el-tag></h3>
                 <dl class="mci-license-details is-single">
                     <div><dt>AI 产品版本</dt><dd>{{ aiProductLabel }}</dd></div>
-                    <template v-if="canManageLicense">
-                        <div><dt>当前 / 主租户</dt><dd>{{ currentOsClient || '—' }} / {{ mainOsClient || '—' }}</dd></div>
-                        <div><dt>更新服务到期</dt><dd>{{ info.UpdateExpirationDate || '—' }}</dd></div>
-                        <div><dt>License 格式</dt><dd>{{ info.LicenseVersion ? `v${info.LicenseVersion}` : '—' }}</dd></div>
-                    </template>
+                    <div v-if="canManageLicense || mainOsClient"><dt>当前 / 主租户</dt><dd>{{ currentOsClient || '—' }} / {{ mainOsClient || '—' }}</dd></div>
+                    <div v-if="canManageLicense"><dt>技术支持到期</dt><dd>{{ formatLicenseExpiration(info.UpdateExpirationDate) }}</dd></div>
+                    <div v-if="canManageLicense || info.LicenseVersion"><dt>License 格式</dt><dd>{{ info.LicenseVersion ? `v${info.LicenseVersion}` : '—' }}</dd></div>
                     <div><dt>授权组件版本</dt><dd>{{ info.LicenseProviderAssemblyVersion || '未登记' }}</dd></div>
                 </dl>
             </section>
@@ -89,7 +91,6 @@ const props = defineProps({
     currentOsClient: String,
     mainOsClient: String,
     canManageLicense: Boolean,
-    issuerHost: String,
     isCsWork: Boolean,
     verifying: Boolean
 });
@@ -109,9 +110,8 @@ const aiProductLabel = computed(() => ({ Enterprise: '企业版 Enterprise', Per
 .mci-license-valid { display:inline-flex; gap:9px; align-items:center; color:#d5f8dc; font-size:13px; font-weight:600; background:#1d513f70; border:1px solid #7ad29a26; padding:5px 12px 5px 6px; border-radius:30px; }
 .mci-license-valid > span { display:grid; place-items:center; background:#6dc585; color:#102f1c; width:23px; height:23px; border-radius:50%; font-weight:800; }
 .mci-license-pass__title { display:flex; align-items:center; flex-wrap:wrap; gap:13px; margin:15px 0 8px; color:var(--mci-license-metal-high); }
-.mci-license-pass__title h2 { margin:0; font-size:clamp(29px,2.6vw,42px); line-height:1.2; letter-spacing:1px; font-weight:750; }
-.mci-license-pass__title > span { font-size:24px; font-weight:350; }
-.mci-license-pass__title b { border:1px solid var(--mci-license-metal); padding:5px 10px; border-radius:6px; font-size:12px; letter-spacing:1px; }
+.mci-license-pass__title h2 { margin:0; min-width:0; overflow-wrap:anywhere; font-size:clamp(26px,2.6vw,42px); line-height:1.25; letter-spacing:1px; font-weight:750; }
+.mci-license-edition { margin-left:auto; white-space:nowrap; color:var(--mci-license-metal-high); border-left:1px solid var(--mci-license-metal); padding-left:20px; font-size:clamp(22px,2.1vw,36px); font-weight:700; letter-spacing:2px; }
 .mci-license-pass__subtitle { color:#c6cfdb; margin:0; font-size:13px; line-height:1.7; }
 .mci-license-metrics { display:flex; flex-wrap:wrap; gap:16px 28px; margin:23px 0; }
 .mci-license-metrics > div { min-width:110px; }

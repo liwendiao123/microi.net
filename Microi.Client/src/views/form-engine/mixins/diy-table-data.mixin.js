@@ -695,6 +695,8 @@ export default {
 
         GetDiyTableRow(recParam,type) {
             let self = this;
+            if (self._colMenuVisible) self.hideColHeaderMenu();
+            self.columnValuesQuery = null;
             // 内置 MQTT 日志菜单由专用只读组件查询 MongoDB/关系库故障兜底。
             // 元数据和菜单权限仍按原流程加载，这里不再对隐藏的旧表格发起 MySQL 列表查询。
             if (!self._IsTableChild && self.CurrentDiyTableModel?.Name === 'mci_mqtt_log') return;
@@ -1030,6 +1032,10 @@ export default {
             };
             const extendsPreviewRows = !isAppendMode || (previousPreviewSource?.rows === self.DiyTableRowList
                 && previousPreviewSource?.scope === formContext?.scope && previousPreviewSource?.key === formContext?.key);
+            const columnQuery = !self.SysMenuModel?.SelectApi && !self.PropsSelectApi && !self.ActiveListQueryOption
+                && !param.DataSourceKey && !param._Top && !self.IsPreview
+                ? { data: { ...param }, url: self.CurrentDiyTableModel.IsTree ? "/api/FormEngine/GetTableData" : url, requestIsCurrent }
+                : null;
             self.DiyCommon.Post({
                 url,
                 data: param,
@@ -1040,6 +1046,7 @@ export default {
                     let loaded = false;
                     try {
                         if (!requestIsCurrent() || !self.DiyCommon.Result(result)) return;
+                        self.columnValuesQuery = columnQuery;
                         self.ModuleResolvedFieldAccess = result.DataAppend?.FieldAccess || null;
                         console.log('[数据加载调试] 返回数据条数:', result.Data?.length, '总数:', result.DataCount);
                         console.log('[数据加载调试] isAppendMode:', isAppendMode, 'IsPhoneView:', self.diyStore.IsPhoneView);

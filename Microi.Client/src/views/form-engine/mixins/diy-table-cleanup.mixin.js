@@ -222,7 +222,8 @@ beforeUnmount() {
 
         // ========== 10. 清理全局菜单事件监听器 ==========
         document.removeEventListener('click', self.hideMoreMenu);
-        document.removeEventListener('click', self.hideColHeaderMenu);
+        self.cancelColumnValues?.();
+        document.removeEventListener('click', self.hideColHeaderMenu, true);
         document.removeEventListener('click', self.hideColumnSettings, true);
         if (self._columnPreferenceSaveTimer) {
             clearTimeout(self._columnPreferenceSaveTimer);
