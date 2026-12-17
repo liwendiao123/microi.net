@@ -261,6 +261,35 @@ export async function loadApprovalOpinions() {
   }
 }
 
+// 同一个留言弹窗在响应丢失后可沿用原请求编号重试，不把留言草稿写到业务行或持久缓存。
+const pendingVisitMessages = new WeakMap()
+
+async function submitVisitMessage(id, input, user, context) {
+  const content = String(input ?? '').trim()
+  if (!content) throw new Error('请输入留言内容')
+  if (content.length > 20000) throw new Error('留言内容不能超过 20000 字')
+  const action = context.action || context
+  const menuId = context.menuId || MENU_IDS.visits
+  const identity = JSON.stringify([V8.config?.apiBase, V8.config?.osClient, user?.Id, menuId, id, content])
+  let pending = pendingVisitMessages.get(action)
+  if (pending?.identity !== identity) {
+    pending = { identity, requestId: newCopyOperationId() }
+    pendingVisitMessages.set(action, pending)
+  }
+  const result = await V8.post('/api/FormEngine/AddFormComment', {
+    ParentFormEngineKey: 'Diy_GenjinJL',
+    ParentTableRowId: id,
+    _SysMenuId: menuId,
+    ...(context.tableChildAuth ? { _TableChildAuth: context.tableChildAuth } : {}),
+    Content: content,
+    RequestId: pending.requestId
+  }, { checkCode: false, silentError: true }).catch(error => {
+    throw new Error(error?.Msg || error?.message || '留言提交结果未确认，请保留内容后重试')
+  })
+  ensure(result, result?.DataAppend?.DataCommentUnavailableMessage || '留言失败，请检查跟进记录的数据评论配置')
+  if (pendingVisitMessages.get(action) === pending) pendingVisitMessages.delete(action)
+}
+
 export async function executeBusinessRowAction(actionKey, row = {}, input = '', user = getUser() || {}, context = {}) {
   const id = row.Id
   let rowPatch = null
@@ -331,12 +360,7 @@ export async function executeBusinessRowAction(actionKey, row = {}, input = '', 
     }
   }
   if (actionKey === 'visit-message') {
-    ensure(await V8.FormEngine.AddFormData('microi_datalog', {
-      Title: `[${user.Name || user.Account || '用户'}]留言：${input}`,
-      Type: 'Update', Content: '{}', DataId: id,
-      TableId: 'c56bb1a1-50dd-42cb-a3aa-64fd219975ee', TableName: 'Diy_GenjinJL',
-      Avatar: user.Avatar || '', Account: user.Account || '', _InvokeType: 'Client'
-    }), '留言失败')
+    await submitVisitMessage(id, input, user, context)
   }
   removeCachePrefix('module:')
   return { Code: 1, rowPatch }

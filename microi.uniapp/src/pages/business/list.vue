@@ -1530,6 +1530,7 @@ export default {
       uni.showLoading({ title: '正在处理', mask: true })
       try {
         const result = await executeBusinessRowAction(action.key, row, input, this.currentUser, {
+          action,
           menuId: this.menuId,
           moduleEngineKey: this.config.key || ''
         })

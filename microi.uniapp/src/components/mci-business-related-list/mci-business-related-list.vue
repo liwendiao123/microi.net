@@ -3015,6 +3015,7 @@ export default {
       uni.showLoading({ title: '正在处理', mask: true })
       try {
         await executeBusinessRowAction(action.key, row, input, this.currentUser, {
+          action,
           menuId: this.menuId || this.childMenuId,
           moduleEngineKey: this.config.moduleEngineKey || this.menu?.ModuleEngineKey || '',
           tableChildAuth: this.tableChildAuth

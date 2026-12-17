@@ -1584,6 +1584,8 @@ if [ "$MICROI_COMPLETE_PLATFORM_RELEASE" = true ] && [ -z "${_resume_candidate:-
         Microi.Client/tests/table-column-values.spec.mjs \
         Microi.Client/tests/license-file-upload.spec.mjs \
         Microi.Client/tests/official-reminder-brand.spec.mjs \
+        Microi.Server/OfficialApplications/Resource/ai-app-create-starter.test.mjs \
+        Microi.Server/OfficialApplications/Resource/form-related-data-contract.test.mjs \
         Microi.Server/OfficialApplications/Resource/framework-status-live-package.test.mjs \
         Microi.Server/OfficialApplications/Resource/official-api-engine-notice.test.mjs \
         Microi.Server/OfficialApplications/Resource/official-api-engine-call-closure.test.mjs \

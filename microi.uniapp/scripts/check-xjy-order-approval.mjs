@@ -28,7 +28,7 @@ assert.match(actionsSource, /hasExactMenuPermission\(menuId, \['Edit', '编辑'\
   '编辑必须精确匹配平台 Edit/编辑权限')
 assert.doesNotMatch(listSource, /class="nav-icon"[^>]*@tap="openAdd"/,
   '列表顶部不得重复展示新增按钮')
-assert.match(listSource, /v-if="canAddRecord" class="floating-add"/,
+assert.match(listSource, /<mci-list-add\s+v-if="canAddRecord"\s+@add="openAdd"\s*\/>/,
   '列表悬浮新增按钮必须按新增权限显示')
 assert.match(listSource, /if \(!this\.canAddRecord\)[\s\S]*?当前账号没有新增权限/,
   '列表新增方法必须二次校验新增权限')

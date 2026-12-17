@@ -198,12 +198,80 @@ public sealed class FormUpdateLogSqlTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task SharedNewValuePreservesEachOfThreeHundredHistories(bool byWhere, bool distinctOldValues)
+    {
+        using var scope = new Scope(rows: 300);
+        scope.Store.Run(distinctOldValues
+            ? "UPDATE audit_items SET Unit='old-' || Id"
+            : "UPDATE audit_items SET Unit='old'");
+        var originals = scope.Store.Run("SELECT Id,Unit FROM audit_items").AsEnumerable()
+            .ToDictionary(row => (string)row["Id"], row => (string)row["Unit"]);
+        scope.Commands.Clear();
+        using var tenant = V8TenantContext.Enter(scope.Store.Tenant, "fixture");
+        var result = byWhere
+            ? await scope.Engine.UptFormDataByWhereAsync("audit_items", new
+            {
+                _Where = new[] { new[] { "Memo", "=", "original" } }, _CurrentUser = Scope.User, Unit = "done"
+            })
+            : await scope.Engine.UptDiyTableRowBatch(originals.Keys.Select(id => scope.Row(id, "done")).ToList());
+        Assert.True(result.Code == 1, result.Msg);
+
+        // 只合并 SQL、复用参数，不合并各单据历史。旧值不同的场景允许按绑定参数上限拆分。
+        var inserts = scope.Count("INSERT", "microi_datalog");
+        var logs = scope.Logs();
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"条件更新={byWhere}, 旧值种类={originals.Values.Distinct().Count()}, 明细日志={logs.Count}, 日志 INSERT={inserts}");
+        if (distinctOldValues) Assert.InRange(inserts, 1, 2);
+        else Assert.Equal(1, inserts);
+        Assert.Equal(300, logs.Count);
+        Assert.Equal(300, logs.Select(log => (string)log["Id"]).Distinct().Count());
+        Assert.Equal(300, logs.Select(log => (string)log["DataId"]).Distinct().Count());
+        Assert.Equal(300L, scope.Store.Run("SELECT COUNT(*) FROM audit_items WHERE Unit='done'").Rows[0][0]);
+        foreach (var log in logs)
+        {
+            var change = Assert.Single(JArray.Parse((string)log["Content"]));
+            Assert.Equal("items", log["TableId"]);
+            Assert.Equal("audit_items", log["TableName"]);
+            Assert.Equal("operator", log["UserId"]);
+            Assert.Equal("Unit", (string?)change["Name"]);
+            Assert.Equal(originals[(string)log["DataId"]], (string?)change["OVal"]);
+            Assert.Equal("done", (string?)change["NVal"]);
+        }
+    }
+
+    [Fact]
+    public async Task ConditionalUpdateFailureAfterMoreThanFiveHundredRowsRollsBackEarlierInserts()
+    {
+        using var scope = new Scope(rows: 513);
+        // 拒绝最后一条日志，确认前面已成功插入的日志与跨块业务修改一起回滚。
+        scope.Store.Run("""
+            CREATE TRIGGER reject_last BEFORE INSERT ON microi_datalog
+            WHEN NEW.DataId='0513'
+            BEGIN SELECT RAISE(ABORT,'reject last audit'); END
+            """);
+        using var tenant = V8TenantContext.Enter(scope.Store.Tenant, "fixture");
+        var result = await scope.Engine.UptFormDataByWhereAsync("audit_items", new
+        {
+            _Where = new[] { new[] { "Memo", "=", "original" } }, _CurrentUser = Scope.User, Unit = "changed"
+        });
+        Assert.NotEqual(1, result.Code);
+        Assert.Contains("reject last audit", result.Msg);
+        Assert.True(scope.Count("INSERT", "microi_datalog") >= 2);
+        Assert.Empty(scope.Logs());
+        Assert.Equal(513L, scope.Store.Run("SELECT COUNT(*) FROM audit_items WHERE Unit='' AND UpdateTime IS NULL").Rows[0][0]);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LogInsertFailureAbortsBusinessChangesIncludingEarlierBatch(bool batch)
+    public async Task LogInsertFailureAbortsSingleAndPerRowUpdates(bool batch)
     {
         using var scope = new Scope(rows: batch ? 70 : 1);
-        // 第二次分块写入才失败，必须连同第一次成功的日志及业务 UPDATE 一起回滚。
+        // 批量模式下拒绝最后一条，整批业务 UPDATE 都不能留下。
         scope.Store.Run("""
             CREATE TRIGGER reject_log BEFORE INSERT ON microi_datalog
             WHEN NEW.DataId IN ('0070','0001') AND (NEW.DataId='0070' OR (SELECT count(*) FROM audit_items)=1)

@@ -33,13 +33,13 @@ export const localMediaReleaseDefinitions = Object.freeze({
 
 export const officialPackageChangeLogDefinitions = Object.freeze({
   "app.microi.form-engine.json": Object.freeze({
-  "version": "v7.8.10",
+  "version": "v7.8.11",
   "serverMinVersion": "v9.2.6",
   "clientMinVersion": "v9.2.5",
-  "title": "企业统一管理组织同步与批量授权",
-  "changeType": "Update",
-  "content": "同步平台服务 v2.0.62，企业统一管理增加组织树、独立组织同步、成员分页和跨页批量授权。请配套更新系统账号应用及 API 至支持该能力的版本。",
-  "releaseTime": "2026-12-14 02:33:40"
+  "title": "缩短表单修改日志的查询时间",
+  "changeType": "Improvement",
+  "content": "按所属表、记录、删除状态和创建时间建立组合索引，加快表单详情中修改日志的计数和按时间倒序加载。",
+  "releaseTime": "2026-12-17 15:16:42"
 }),
   "app.microi.module-engine.json": Object.freeze({
   "version": "v8.4.16",
@@ -50,13 +50,13 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 20:43:27"
 }),
   "app.microi.store.json": Object.freeze({
-  "version": "v9.6.0",
+  "version": "v9.6.1",
   "serverMinVersion": "8.7.10",
   "clientMinVersion": "8.5.10",
-  "title": "修复导入随包记录时的自动编号冲突",
+  "title": "修复新建应用的表单修改日志参数",
   "changeType": "Fix",
-  "content": "导入随包数据时区分临时生成的编号和包内原号，保留原号并在安装事务内回读。真实唯一键冲突会终止安装。",
-  "releaseTime": "2026-12-14 20:43:27"
+  "content": "新建 Web 应用和微服务使用更新后的前端 SDK。表单修改时会移除客户端传入的日志标题和正文，保留版本备注，由后端按实际保存结果生成修改日志。",
+  "releaseTime": "2026-12-17 15:16:42"
 }),
   "app.microi.saas-engine.json": Object.freeze({
   "version": "v9.5.15",
