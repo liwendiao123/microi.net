@@ -2,6 +2,7 @@ using System.Data;
 using System.Reflection;
 using Dos.Common;
 using Dos.ORM;
+using Jint;
 using Microi.net;
 using Microsoft.Extensions.DependencyInjection;
 using Newtonsoft.Json.Linq;
@@ -77,6 +78,40 @@ public sealed class FormUpdateLogSqlTests
         tx.Rollback();
         Assert.Empty(scope.Logs());
         Assert.Equal("", scope.Unit());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task RejectedSubmitAfterCannotBeCommittedByAnOuterCaller(bool byWhere, bool proxy)
+    {
+        using var scope = new Scope(rows: 2);
+        scope.Store.Run("UPDATE diy_table SET SubmitAfterServerV8=@script WHERE Id='items'",
+            new() { ["script"] = "return {Code:0, Msg:'fixture veto'};" });
+        using var owner = scope.Store.Db.BeginTransaction();
+        var transaction = proxy ? new SafeTransactionProxy(owner, "fixture") : owner;
+        var request = scope.Row("0001", "changed");
+        request._InvokeType = "Client";
+        if (byWhere)
+        {
+            request.Id = null;
+            request._SearchEqual = new() { ["Memo"] = "original" };
+        }
+        var result = byWhere
+            ? await scope.Engine.UptDiyDataListByWhere(request, transaction)
+            : await scope.Engine.UptDiyTableRow(request, transaction);
+
+        // 必须先到达实际 UPDATE 和后置脚本，不能因授权、配置或 SQL 错误而误判为回滚成功。
+        Assert.Equal(0, result.Code);
+        Assert.Equal("fixture veto", result.Msg);
+        Assert.Equal(1, scope.Count("UPDATE", "audit_items"));
+        // 即便外部调用者忽略错误并试图继续提交，业务数据与已经写入的批量日志都不得落库。
+        Assert.Throws<InvalidOperationException>(() => owner.Commit());
+        Assert.Equal(DbTransactionCompletion.RolledBack, owner.Completion);
+        Assert.Empty(scope.Logs());
+        Assert.Equal(0L, scope.Store.Run("SELECT COUNT(*) FROM audit_items WHERE Unit <> ''").Rows[0][0]);
     }
 
     [Theory]
@@ -193,14 +228,19 @@ public sealed class FormUpdateLogSqlTests
 
         public Scope(int rows = 1, bool enabled = true)
         {
+            var cache = DispatchProxy.Create<IMicroiCache, FormCache>();
             services = new PasswordMemorySessionScope(Engine, DispatchProxy.Create<IMongoDB, FormPresentationMetadataTests.MetadataLogProxy>(),
-                registrations => registrations.AddSingleton<IDbFactory>(new FixtureOrm()));
+                registrations => registrations.AddSingleton<IDbFactory>(new FixtureOrm())
+                    .AddSingleton<IMicroiCacheTenant>(new TenantCache(cache))
+                    .AddSingleton<IV8Engine>(new FormEvents()));
+            var cacheState = (FormCache)cache;
+            cacheState.Database = services.Database;
             DiyHttpContext.Current.Request.Headers["OsClient"] = Store.Tenant;
             var client = OsClientExtend.ClientList[Store.Tenant];
             client.DataBases = [];
             client.DataBasesInitialized = true;
             client.DataBasesLoadedAtUtc = DateTime.UtcNow;
-            services.CacheState.Values[$"Microi:{Store.Tenant}:SysConfig"] = """{"Id":"cfg","IsEnable":1}""";
+            cacheState.Values[$"Microi:{Store.Tenant}:SysConfig"] = """{"Id":"cfg","IsEnable":1}""";
             Store.Run("CREATE TABLE audit_items(Id TEXT PRIMARY KEY,Unit TEXT,Origin TEXT,Memo TEXT,Qty INTEGER,UpdateTime TEXT,IsDeleted INTEGER)");
             Store.Run("CREATE TABLE microi_datalog(Id TEXT PRIMARY KEY,CreateTime TEXT,UpdateTime TEXT,UserId TEXT,UserName TEXT,Avatar TEXT,DataId TEXT,TableId TEXT,TableName TEXT,Type TEXT,Title TEXT,Content TEXT,IsDeleted INTEGER)");
             if (!Store.Run("SELECT * FROM diy_table LIMIT 0").Columns.Contains("EnableDataLog"))
@@ -229,6 +269,38 @@ public sealed class FormUpdateLogSqlTests
         public List<DataRow> Logs() => Store.Run("SELECT * FROM microi_datalog ORDER BY DataId").Rows.Cast<DataRow>().ToList();
         public string Unit() => (string)Store.Run("SELECT Unit FROM audit_items").Rows[0][0];
         public void Dispose() { services.Dispose(); Store.Dispose(); }
+    }
+
+    private sealed class TenantCache(IMicroiCache cache) : IMicroiCacheTenant
+    {
+        public IMicroiCache Cache(string osClient) => cache;
+        public IMicroiCache Default() => cache;
+    }
+
+    // 只为全局函数库提供空快照，避免委托查询真实租户配置。
+    private class FormCache : PasswordMemorySessionScope.CacheProxy
+    {
+        public FormCache() { }
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
+        {
+            "Get" when method.ReturnType == typeof(GlobalFunctionSnapshot) => new GlobalFunctionSnapshot { Rows = new(), Fingerprint = "empty" },
+            "Get" => null,
+            "Set" => true,
+            _ => base.Invoke(method, args)
+        };
+    }
+
+    // 使用真实 Jint 执行表定义中的后置拒绝脚本，不加载网络、外部服务及租户插件。
+    private sealed class FormEvents : IV8Engine
+    {
+        public Engine CreateEngine(CreateV8EngineParam? options = null) => new();
+        public void ReturnEngine(Engine engine) => engine?.Dispose();
+        public Task<DosResult<V8EngineParam>> Run(V8EngineParam param)
+        {
+            if (param.EventName == "FormSubmitAfter")
+                param.Result = JObject.FromObject(param.Engine.Evaluate("(function(){" + param.V8Code + "})()").ToObject()!);
+            return Task.FromResult(new DosResult<V8EngineParam>(1, param));
+        }
     }
 
     // 借用同样使用方括号的标识符和日期格式，事务及全部 SQL 实际由 SQLite 执行。
