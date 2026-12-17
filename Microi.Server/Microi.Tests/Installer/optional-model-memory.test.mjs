@@ -171,7 +171,9 @@ test('per-model limits and worker limits are independent of the API environment'
   assert(ocr.includes('cpus: "${MICROI_OCR_CPUS}"'));
   assert(ocr.includes('OMP_NUM_THREADS=${MICROI_OCR_THREADS}'));
   assert.match(ocr, /cpu_shares: 512/);
-  assert.match(ocr, /limit_side_len=\$\{MICROI_OCR_DET_EDGE\}/);
+  assert.ok(ocr.includes('MICROI_OCR_DET_EDGE=${MICROI_OCR_DET_EDGE}'));
+  assert.ok(ocr.includes('MICROI_OCR_SERVICE_PORT=${OCR_INTERNAL_PORT}'));
+  assert.match(ocr, /limit_side_len=edge/);
   assert.match(translate, /mem_limit: 1024m/); assert.match(translate, /memswap_limit: 1024m/);
   assert.match(translate, /cpus: 0\.75/);
   assert.match(translate, /OMP_NUM_THREADS=1/);

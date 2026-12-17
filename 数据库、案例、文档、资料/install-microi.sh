@@ -7067,19 +7067,126 @@ ${OCR_COMPOSE_SERVICE_NETWORK}
       - OPENBLAS_NUM_THREADS=1
       - MKL_NUM_THREADS=${MICROI_OCR_THREADS}
       - NUMEXPR_NUM_THREADS=1
-    # 只限制检测的工作尺寸，文字识别仍从传入的高清图取字。
+      - MICROI_OCR_DET_EDGE=${MICROI_OCR_DET_EDGE}
+      - MICROI_OCR_SERVICE_PORT=${OCR_INTERNAL_PORT}
+      - PADDLE_PDX_MODEL_SOURCE=bos
+      - PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
+      - ONEDNN_PRIMITIVE_CACHE_CAPACITY=256
+    # 复用已固定的 PaddleX 3.6.1，按图像类型选择处理路径。
     entrypoint: ["python", "-c"]
     command:
       - |
-        import os, yaml
+        import copy
+        import os
+        import time
+        from concurrent.futures import ThreadPoolExecutor
         from importlib.util import find_spec
         from pathlib import Path
+        from threading import Barrier, local
+
+        import cv2
+        import numpy as np
+        import yaml
+        from paddlex import create_pipeline
+        from paddlex.inference.serving.basic_serving import create_pipeline_app, run_server
+
+        # 复用固定镜像的原始产线和服务协议。高清与方向处理仍走原模型。
+        cv2.setNumThreads(1)
         source = Path(find_spec('paddlex').origin).parent / 'configs/pipelines/OCR.yaml'
-        config = yaml.safe_load(source.read_text())
-        config['SubModules']['TextDetection'].update(limit_type='max', limit_side_len=${MICROI_OCR_DET_EDGE})
-        pipeline = '/tmp/microi-ocr.yaml'
-        Path(pipeline).write_text(yaml.safe_dump(config))
-        os.execlp('paddlex', 'paddlex', '--serve', '--pipeline', pipeline, '--device', 'cpu', '--host', '0.0.0.0', '--port', '${OCR_INTERNAL_PORT}')
+        base = yaml.safe_load(source.read_text())
+        edge = int(os.environ['MICROI_OCR_DET_EDGE'])
+        base['SubModules']['TextDetection'].update(limit_type='max', limit_side_len=edge)
+        precise = create_pipeline(config=copy.deepcopy(base), device='cpu')
+        count = min(8, max(1, int(os.environ['PADDLE_PDX_CPU_NUM_THREADS'])))
+        workers = ThreadPoolExecutor(max_workers=count)
+        state = local()
+
+        def warm_worker(barrier):
+            # 每个线程独占一个预测器。每个预测器只使用一个计算线程，防止嵌套并行。
+            from paddlex.inference.models import create_predictor
+            from paddlex.inference.models.runners.paddle_static.config.pp_option import PaddlePredictorOption
+            state.rec = create_predictor(
+                model_name='PP-OCRv4_mobile_rec', device='cpu', batch_size=4,
+                pp_option=PaddlePredictorOption(cpu_threads=1))
+            list(state.rec([np.full((48, 320, 3), 255, dtype=np.uint8)]))
+            barrier.wait(timeout=45)
+
+        def recognize_lines(batch):
+            return list(state.rec(batch, return_word_box=False))
+
+        class ParallelRead:
+            def __init__(self, original):
+                self.original = original
+
+            def __call__(self, crops, return_word_box=False):
+                if return_word_box or len(crops) < 10 or count == 1:
+                    yield from self.original(crops, return_word_box=return_word_box)
+                    return
+                # PaddleX 按宽高比排好序。先派发长行，按原序收取，文字与多边形一一对应。
+                chunks = [crops[i:i + 3] for i in range(0, len(crops), 3)]
+                jobs = [workers.submit(recognize_lines, batch) for batch in reversed(chunks)]
+                try:
+                    for job in reversed(jobs):
+                        yield from job.result()
+                finally:
+                    for job in jobs:
+                        job.cancel()
+
+        def prepare_fast():
+            config = copy.deepcopy(base)
+            config.update(use_doc_preprocessor=False, use_textline_orientation=False)
+            models = config['SubModules']
+            models['TextDetection'].update(
+                model_name='PP-OCRv4_mobile_det', limit_side_len=960, unclip_ratio=1.45)
+            models['TextRecognition'].update(model_name='PP-OCRv4_mobile_rec', batch_size=6)
+            pipeline = create_pipeline(config=config, device='cpu')
+            barrier = Barrier(count)
+            jobs = [workers.submit(warm_worker, barrier) for _ in range(count)]
+            for job in jobs:
+                job.result()
+            pipeline._pipeline.text_rec_model = ParallelRead(pipeline.text_rec_model)
+            return pipeline
+
+        fast = None
+        # 小内存档避免同时加载两组模型。模型源不可用时继续提供原服务。
+        if edge >= 1792 and count > 1:
+            try:
+                fast = prepare_fast()
+                print('Microi OCR parallel ready', count)
+            except Exception as exc:
+                print('Microi OCR using server only', type(exc).__name__)
+                workers.shutdown(wait=True, cancel_futures=True)
+
+        def suitable(images, options):
+            if fast is None or len(images) != 1 or options.get('return_word_box'):
+                return False
+            flags = ('use_doc_orientation_classify', 'use_doc_unwarping', 'use_textline_orientation')
+            if not all(options.get(key) is False for key in flags):
+                return False
+            h, w = images[0].shape[:2]
+            return 1152 <= h < 3750 and h >= w and h <= 3 * w
+
+        class OcrRouter:
+            def predict(self, images, **options):
+                start = time.perf_counter()
+                if suitable(images, options):
+                    try:
+                        pages = list(fast.predict(images, **options))
+                        page = pages[0]
+                        scores = [score for score, text in zip(page['rec_scores'], page['rec_texts'])
+                                  if len(text.strip()) >= 2]
+                        if len(pages) == 1 and len(scores) >= 6 and sum(scores) >= .90 * len(scores):
+                            print('OCR upright ms', round((time.perf_counter() - start) * 1000))
+                            yield page
+                            return
+                    except Exception as exc:
+                        print('OCR precision fallback', type(exc).__name__)
+                # 低置信度、稀疏文字或异常时重新处理完整输入。日志只记录路径和耗时。
+                yield from precise.predict(images, **options)
+                print('OCR precision ms', round((time.perf_counter() - start) * 1000))
+
+        app = create_pipeline_app(OcrRouter(), base)
+        run_server(app, host='0.0.0.0', port=int(os.environ.get('MICROI_OCR_SERVICE_PORT', '8080')))
     restart: unless-stopped
     ports:
       - "127.0.0.1:${OCR_PORT}:${OCR_INTERNAL_PORT}"

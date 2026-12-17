@@ -55,6 +55,21 @@ test('PaddleX inference threads follow each deployment profile', () => {
   }
 });
 
+test('OCR standalone and installer share the same bounded fast path and server fallback', () => {
+  const yaml = readFileSync(resolve(root, 'Microi.Server/Microi.OCR/deploy/paddlex/compose.cpu.yml'), 'utf8');
+  const command = text => text.replaceAll('\r\n', '\n').match(/entrypoint: \["python", "-c"\]\n    command:\n      - \|\n([\s\S]*?)(?=\n    [a-z_]+:)/)?.[1];
+  const script = command(yaml);
+  const installer = source.slice(source.indexOf('  microi-install-ocr:'), source.indexOf("echo 'Microi：OCR 编排文件已生成"));
+  assert.ok(script);
+  assert.equal(command(installer), script);
+  assert.match(script, /PP-OCRv4_mobile_det/);
+  assert.match(script, /PP-OCRv4_mobile_rec/);
+  assert.match(script, /ThreadPoolExecutor\(max_workers=count\)/);
+  assert.match(script, /PaddlePredictorOption\(cpu_threads=1\)/);
+  assert.match(script, /yield from precise.predict/);
+  assert.doesNotMatch(script, /print\(.*(?:rec_texts|crops|images|kwargs)/);
+});
+
 function run(choice, mode) {
   // 执行安装器真实暂停区块；模拟外部命令结果，确保失败时不能继续启动 API。
   const input = ['set -e', 'database_exec_sql() {',
