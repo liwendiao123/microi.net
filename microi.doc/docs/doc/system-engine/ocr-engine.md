@@ -223,17 +223,27 @@ services:
         def suitable(images, options):
             if fast is None or len(images) != 1 or options.get('return_word_box'):
                 return False
-            flags = ('use_doc_orientation_classify', 'use_doc_unwarping', 'use_textline_orientation')
-            if not all(options.get(key) is False for key in flags):
-                return False
             h, w = images[0].shape[:2]
-            return 1152 <= h < 3750 and h >= w and h <= 3 * w
+            if not (1152 <= h < 3750 and h >= w and h <= 3 * w):
+                return False
+            flags = ('use_doc_orientation_classify', 'use_doc_unwarping', 'use_textline_orientation')
+            if all(options.get(key) is False for key in flags):
+                return True
+            # 保留显式设置和部分传参的原有含义。仅在全部省略时自动判断纸张和方向。
+            if any(options.get(key) is not None for key in flags):
+                return False
+            preview = cv2.resize(images[0], (96, 128), interpolation=cv2.INTER_AREA)
+            if np.mean(preview.min(axis=2) > 218) <= 0.68:
+                return False
+            # 复用已加载的文档方向模型，倒置、侧转或方向存疑时按原始选项处理。
+            direction = list(precise.doc_preprocessor_pipeline.doc_ori_classify_model(images))[0]
+            return int(direction['label_names'][0]) == 0 and float(direction['scores'][0]) >= 0.90
 
         class OcrRouter:
             def predict(self, images, **options):
                 start = time.perf_counter()
-                if suitable(images, options):
-                    try:
+                try:
+                    if suitable(images, options):
                         pages = list(fast.predict(images, **options))
                         page = pages[0]
                         scores = [score for score, text in zip(page['rec_scores'], page['rec_texts'])
@@ -242,8 +252,8 @@ services:
                             print('OCR upright ms', round((time.perf_counter() - start) * 1000))
                             yield page
                             return
-                    except Exception as exc:
-                        print('OCR precision fallback', type(exc).__name__)
+                except Exception as exc:
+                    print('OCR precision fallback', type(exc).__name__)
                 # 低置信度、稀疏文字或异常时重新处理完整输入。日志只记录路径和耗时。
                 yield from precise.predict(images, **options)
                 print('OCR precision ms', round((time.perf_counter() - start) * 1000))
@@ -379,7 +389,9 @@ curl -fsS http://127.0.0.1:18080/health
 
 #### 纵向印刷件加速
 
-竖版合同、表单和清晰印刷件可关闭文档方向、展平和文本行方向。对满足条件的单页，
+新版编排支持只传文件。竖版合同和表单默认先判断纸张亮度和方向。
+对于已确认正向的清晰印刷件，可同时关闭文档方向、展平和文本行方向，跳过这两项判断。
+对满足条件的单页，
 编排使用 PP-OCRv4 轻量模型检测文字，并让多个独立预测器同时识别长行。
 服务按原始区域顺序返回结果。每个识别线程独占一个单线程预测器，最多 8 个。
 
@@ -397,8 +409,9 @@ const result = await V8.OCR.Recognize({
 | 条件 | 服务处理方式 |
 | --- | --- |
 | 单页，高度 1152 至 3749，宽高比在 1∶3 至 1∶1 之间，关闭以上四项 | 轻量模型按长边 960 检测，使用输入图片取字 |
+| 同样尺寸的单页，省略三个方向和展平选项，关闭或省略词级框 | 浅色背景占比超过 68%、整页正向且方向置信度至少 90% 时尝试轻量模型。其余按原始参数处理 |
 | 有效文字行少于 6，或平均置信度低于 90% | 使用原 PP-OCRv5 服务端模型重新识别整页 |
-| 多页、横图、超清原件、启用方向处理或词级框 | 直接使用原服务端模型 |
+| 多页、横图、尺寸超出上述范围、只传部分预处理项、显式启用方向处理、展平或词级框 | 直接使用原服务端模型 |
 
 以上有效行指去除首尾空白后至少有两个字符的行。行数和置信度只能帮助选择处理方式。
 金额、账号或编号请核对原件。需要更高细节时，在线试用勾选“细节优先”。

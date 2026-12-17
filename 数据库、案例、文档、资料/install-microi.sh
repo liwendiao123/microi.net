@@ -7160,17 +7160,27 @@ ${OCR_COMPOSE_SERVICE_NETWORK}
         def suitable(images, options):
             if fast is None or len(images) != 1 or options.get('return_word_box'):
                 return False
-            flags = ('use_doc_orientation_classify', 'use_doc_unwarping', 'use_textline_orientation')
-            if not all(options.get(key) is False for key in flags):
-                return False
             h, w = images[0].shape[:2]
-            return 1152 <= h < 3750 and h >= w and h <= 3 * w
+            if not (1152 <= h < 3750 and h >= w and h <= 3 * w):
+                return False
+            flags = ('use_doc_orientation_classify', 'use_doc_unwarping', 'use_textline_orientation')
+            if all(options.get(key) is False for key in flags):
+                return True
+            # 保留显式设置和部分传参的原有含义。仅在全部省略时自动判断纸张和方向。
+            if any(options.get(key) is not None for key in flags):
+                return False
+            preview = cv2.resize(images[0], (96, 128), interpolation=cv2.INTER_AREA)
+            if np.mean(preview.min(axis=2) > 218) <= 0.68:
+                return False
+            # 复用已加载的文档方向模型，倒置、侧转或方向存疑时按原始选项处理。
+            direction = list(precise.doc_preprocessor_pipeline.doc_ori_classify_model(images))[0]
+            return int(direction['label_names'][0]) == 0 and float(direction['scores'][0]) >= 0.90
 
         class OcrRouter:
             def predict(self, images, **options):
                 start = time.perf_counter()
-                if suitable(images, options):
-                    try:
+                try:
+                    if suitable(images, options):
                         pages = list(fast.predict(images, **options))
                         page = pages[0]
                         scores = [score for score, text in zip(page['rec_scores'], page['rec_texts'])
@@ -7179,8 +7189,8 @@ ${OCR_COMPOSE_SERVICE_NETWORK}
                             print('OCR upright ms', round((time.perf_counter() - start) * 1000))
                             yield page
                             return
-                    except Exception as exc:
-                        print('OCR precision fallback', type(exc).__name__)
+                except Exception as exc:
+                    print('OCR precision fallback', type(exc).__name__)
                 # 低置信度、稀疏文字或异常时重新处理完整输入。日志只记录路径和耗时。
                 yield from precise.predict(images, **options)
                 print('OCR precision ms', round((time.perf_counter() - start) * 1000))

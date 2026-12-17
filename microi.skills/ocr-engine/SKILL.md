@@ -137,7 +137,7 @@ HTTP沿原 `platform-ocr-recognize` 传相同typed字段；Managed正文已完�
 - 默认 OCR 预算为逻辑 CPU 的 75%，RAM 和 RAM+Swap 上限相同，最多 8192 MiB。一键安装从父池扣除核心服务与所选翻译预算，剩余按 128 MiB 向下取整，OCR 最低准入 2048 MiB。安装时需物理内存至少 7680 MiB，可用内存至少为 `max(2048 MiB, 已选模型预算合计)`。不足时沿用安装器跳过机制。首次压测应查大图和多页 PDF 的峰值、退出码、OOM 记录及同窗负载。
 - 独立部署在上述目录用 `bash ocr-compose.sh config` 按目标 Docker 容量生成 YAML，再用 `bash ocr-compose.sh up -d --no-build` 启动。内存取 Docker 内存一半、最多 8 GiB。PaddleX 3.6.1 的 `PADDLE_PDX_CPU_NUM_THREADS`、OMP 和 MKL 使用配额向下取整的 1 至 8 个线程。单核 NAS 兼容示例仍用单线程。用 `docker inspect` 回读 NanoCpus、Memory 和 MemorySwap。
 - 检测与上传分辨率分开评估。完整模型在内存达到 6 GiB 时检测长边默认 2432，4 至不足 6 GiB 用 1792，低于 4 GiB 用 1440。4K、8K 保留高清底图，分别核对 EXIF、坐标、细字字段与耗时。
-- 当前 CPU 编排的纵向印刷件加速需要至少 4 GiB 和两个线程，首次从官方 BOS 缓存 PP-OCRv4 移动模型。单页高 1152 至 3749，宽高比 1∶3 至 1∶1，明确关闭文档方向、展平、文本行方向及词级框时可按长边 960 检测并行读行。多字符有效行不足 6 或均分低于 0.90 时整页回退 PP-OCRv5。检查日志中的 `Microi OCR parallel ready`、`OCR upright ms`、`OCR precision ms`。官网细节优先可使用完整模型。
+- CPU 编排在至少 4 GiB 和两个线程时启用纵向印刷件加速，首次从官方 BOS 缓存 PP-OCRv4 移动模型。限单页高 1152 至 3749、宽高比 1∶3 至 1∶1，关闭或省略词级框。文档方向、展平、文本行方向都关闭时直接尝试轻量识别。三项都省略时先判断浅色纸张及整页方向，只有正向且方向置信度至少 0.90 才尝试。其它组合保留原处理。按长边 960 检测并行读行，多字符有效行不足 6 或均分低于 0.90 时整页回退 PP-OCRv5。验收分别实测仅传文件、三项关闭、倒置及显式开启校正，检查日志中的 `Microi OCR parallel ready`、`OCR upright ms`、`OCR precision ms`。官网细节优先使用完整模型。
 - 客户对比时用同一原件及参数分别直调、经 MCP 和真实页面上传，记录浏览器总计、网关耗时和模型计时。核对每处重复金额和小数点、编号、长行、印章、阅读顺序与原图坐标。模型置信度不能直接作为字符准确率。
 - 吾码官方试用通过 [OCR 文字识别](https://api.microi.net/micro-app/itdos/microi-ocr/index.html) 体验。仅向公开试用提交可公开测试的文件。对有文本层的 PDF 先用 `V8.PDF.ExtractText`，按 `OcrPageNumbers` 决定是否识别扫描页。大文件的同步识别与后台入队分别测试；当 UTF-8 任务参数达到 64 KiB 时，MySQL 会检查独立参数表。
 - OCR 使用固定不可变版本，不加入只跟踪 API/Web 浮动标签的 Watchtower 自动更新列表；升级镜像时先发布新 tag、匿名回读 digest/架构，再修改 Compose 与安装器。

@@ -66,6 +66,12 @@ test('OCR standalone and installer share the same bounded fast path and server f
   assert.match(script, /PP-OCRv4_mobile_rec/);
   assert.match(script, /ThreadPoolExecutor\(max_workers=count\)/);
   assert.match(script, /PaddlePredictorOption\(cpu_threads=1\)/);
+  // 省略三项预处理不应再让所有清晰正向单页走完整模型。方向不明确和显式参数须保留。
+  assert.match(script, /all\(options\.get\(key\) is False for key in flags\)/);
+  assert.match(script, /any\(options\.get\(key\) is not None for key in flags\)/);
+  assert.match(script, /doc_ori_classify_model\(images\)/);
+  assert.match(script, /int\(direction\['label_names'\]\[0\]\) == 0/);
+  assert.match(script, /float\(direction\['scores'\]\[0\]\) >= 0\.90/);
   assert.match(script, /yield from precise.predict/);
   assert.doesNotMatch(script, /print\(.*(?:rec_texts|crops|images|kwargs)/);
 });
