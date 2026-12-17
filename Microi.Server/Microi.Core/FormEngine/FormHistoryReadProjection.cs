@@ -123,10 +123,14 @@ namespace Microi.net
             return snapshot.Properties().Any(x => x.Name != "Id" && !x.Name.StartsWith("__", StringComparison.Ordinal)) ? snapshot : null;
         }
 
-        private bool CanReadField(string tableName, JObject field)
+        private bool CanReadField(string tableName, JObject field) =>
+            CanStoreField(tableName, field) && readable.Contains((string)field["Name"]);
+
+        // 写入和回显共用敏感字段规则。回显还必须独立校验查看者当前的可读范围。
+        internal static bool CanStoreField(string tableName, JObject field)
         {
-            var name = (string)field["Name"];
-            if (string.IsNullOrWhiteSpace(name) || name.StartsWith("_", StringComparison.Ordinal) || !readable.Contains(name) || Sensitive(name)) return false;
+            var name = (string)field?["Name"];
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith("_", StringComparison.Ordinal) || Sensitive(name)) return false;
             if (string.Equals(tableName, "sys_config", StringComparison.OrdinalIgnoreCase) && TenantConfigurationSecurity.IsSensitiveSysConfigField(name)) return false;
             if (string.Equals(tableName, "sys_osclients", StringComparison.OrdinalIgnoreCase) && !SafeTenantMetadata.Contains(name)) return false;
             var component = (string)field["Component"] ?? "";
@@ -156,7 +160,7 @@ namespace Microi.net
         private static bool Enabled(JToken value) => value != null
             && (string.Equals(value.ToString(), "true", StringComparison.OrdinalIgnoreCase) || value.ToString() == "1");
 
-        private static JToken Redact(JToken value, int depth = 0)
+        internal static JToken Redact(JToken value, int depth = 0)
         {
             if (value == null) return JValue.CreateNull();
             if (depth >= 32) return JValue.CreateNull();

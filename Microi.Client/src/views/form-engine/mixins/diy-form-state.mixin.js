@@ -1346,7 +1346,6 @@ export default {
             //2020-07-28 这里临时注释 ，采用computed去实现，
             FormDiyTableModel: {},
             OldForm: {},
-            OldFormData: {},
             BusinessDataTranslateLoading: false,
             BusinessDataTranslateRaw: {},
             // 表单分组徽标仅属于呈现层；失败时回退字段数，不影响表单数据和提交链。

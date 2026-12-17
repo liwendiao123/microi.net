@@ -272,15 +272,6 @@ LoadFabPosition() {
             } catch (e) { /* ignore */ }
             return formData;
         },
-        _BuildDataLog(payload) {
-            return [{
-                Name: payload.field.Name,
-                Label: payload.field.Label || payload.field.Name,
-                Component: payload.field.Component,
-                OVal: payload.oldValue == null ? '' : payload.oldValue,
-                NVal: payload.newValue == null ? '' : payload.newValue
-            }];
-        },
         /** Auto 模式：立即保存整行。 */
         async _SaveRowAuto(payload) {
             var self = this;
@@ -291,16 +282,15 @@ LoadFabPosition() {
                 FormEngineKey: formEngineKey,
                 TableId: self.TableId,
                 Id: row.Id,
-                _FormData: formData,
-                _DataLog: JSON.stringify(self._BuildDataLog(payload))
+                _FormData: formData
             };
             var apiUrl = self.DiyApi.UptDiyTableRow;
             if (self.CurrentDiyTableModel && self.CurrentDiyTableModel.ApiReplace && self.CurrentDiyTableModel.ApiReplace.Update) {
                 apiUrl = self.DiyCommon.RepalceUrlKey(self.CurrentDiyTableModel.ApiReplace.Update);
             }
-            var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Update', rowId: row.Id, formData, dataLog: param._DataLog });
+            var activityPlan = self.CreateRecordActivityPlan?.({ action: 'Update', rowId: row.Id, formData });
             var pending = self._RecordActivityRowSaves || (self._RecordActivityRowSaves = new Set());
-            var saveKey = JSON.stringify([self.TableId, row.Id, param._FormData, param._DataLog]);
+            var saveKey = JSON.stringify([self.TableId, row.Id, param._FormData]);
             if (pending.has(saveKey)) return false;
             pending.add(saveKey);
             if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
@@ -378,14 +368,7 @@ LoadFabPosition() {
                 return;
             }
             if (!row.Id) return;
-            var entry = self._PendingSaveChanges.updates[row.Id];
-            if (!entry) {
-                entry = { __row: row, __dataLog: [] };
-                self._PendingSaveChanges.updates[row.Id] = entry;
-            } else {
-                entry.__row = row;
-            }
-            entry.__dataLog.push(self._BuildDataLog(payload)[0]);
+            self._PendingSaveChanges.updates[row.Id] = { __row: row };
             row._DataStatus = 'Edit';
         },
         IsBatchSubmitMode() {
@@ -432,8 +415,7 @@ LoadFabPosition() {
                     uptList.push({
                         FormEngineKey: formEngineKey,
                         Id: rowId,
-                        _FormData: self._BuildFullRowFormData(entry.__row),
-                        _DataLog: JSON.stringify(entry.__dataLog || [])
+                        _FormData: self._BuildFullRowFormData(entry.__row)
                     });
                 });
             }
@@ -441,7 +423,7 @@ LoadFabPosition() {
             var plans = [];
             for (const [action, rows] of [['Add', addList], ['Update', uptList]]) {
                 for (const item of rows) {
-                    var activityPlan = self.CreateRecordActivityPlan?.({ action, rowId: item.Id, formData: item._FormData, dataLog: item._DataLog });
+                    var activityPlan = self.CreateRecordActivityPlan?.({ action, rowId: item.Id, formData: item._FormData });
                     if (activityPlan && self.HasRecordActivityEvents(activityPlan, 'BeforeClient')) {
                         var activityBefore = await self.RunRecordActivityBefore(activityPlan);
                         if (Number(activityBefore.Code) !== 1) {
@@ -467,7 +449,22 @@ LoadFabPosition() {
                 if (self.DiyCommon.Result(result)) {
                     // 后置客户端错误不能留下待提交队列，否则用户会把已成功的数据再次写入。
                     self._PendingSaveChanges = { adds: [], updates: {} };
-                    for (const plan of plans) await self.RunRecordActivityAfter(plan, result);
+                    // 同表批量保存按行分发回执，保留服务端分配新增 Id 的兼容逻辑。
+                    const receipts = result.DataAppend?.RecordActivities;
+                    const byRow = new Map();
+                    if (Array.isArray(receipts)) {
+                        for (const receipt of receipts) {
+                            const id = String(receipt.ParentRecordId || '');
+                            if (!byRow.has(id)) byRow.set(id, []);
+                            byRow.get(id).push(receipt);
+                        }
+                    }
+                    for (const plan of plans) {
+                        if (!self.HasRecordActivityEvents(plan, 'AfterClient')) continue;
+                        const activity = plan.drafts[0].Activity;
+                        const useAll = !Array.isArray(receipts) || (activity.Action === 'Add' && result.Data?.Id);
+                        await self.RunRecordActivityAfter(plan, result, useAll ? receipts : byRow.get(activity.ParentRecordId) || []);
+                    }
                     if (plans.some(plan => !plan.current())) return;
                     self.DiyCommon.Tips(self.$t('Msg.Success'));
                     self.GetDiyTableRow();

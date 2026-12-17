@@ -709,7 +709,7 @@ export default {
             // ========== 表内编辑【提交一起保存】模式 ==========
             // SysMenuModel.SaveType = 'Auto'(默认 值变更实时存) | 'Submit'(提交一起保存)
             // _PendingSaveChanges 仅在 Submit 模式下使用，记录待提交变更
-            //   updates: { [rowId]: { __row: rowRef, __dataLog: [...], __snapshot: 完整_FormData } }
+            //   updates: { [rowId]: { __row: rowRef } }，同一行只提交最后一次编辑的值。
             //   adds:    [ rowRef, ... ]
             _PendingSaveChanges: { adds: [], updates: {} },
             _BatchSaveLoading: false

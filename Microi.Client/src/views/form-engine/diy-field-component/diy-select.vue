@@ -1148,16 +1148,6 @@ export default {
                     _FormData: {}
                 };
                 param._FormData[self.field.Name] = self.ModelValue;
-                let dataLog = [
-                    {
-                        Name: field.Name,
-                        Label: field.Label || field.Name,
-                        Component: field.Component,
-                        OVal: self.LastModelValue || "",
-                        NVal: self.ModelValue || ""
-                    }
-                ];
-                param._DataLog = JSON.stringify(dataLog);
                 self.DiyCommon.ForRowModelHandler(param._FormData, self.DiyFieldList);
                 param._FormData = self.DiyCommon.ConvertRowModel(param._FormData);
 

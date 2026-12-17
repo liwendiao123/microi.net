@@ -235,16 +235,6 @@ export default {
                 self.$emit("CallbackInTableEditSave", __interceptPayload);
                 if (__interceptPayload.handled === true) { self.LastModelValue = self.ModelValue; return; }
             }
-            let dataLog = [
-                {
-                    Name: self.field.Name,
-                    Label: self.field.Label || key,
-                    Component: self.field.Component,
-                    OVal: self.LastModelValue || "", //老值
-                    NVal: self.ModelValue || "" //新值
-                }
-            ];
-            // param._DataLog = JSON.stringify(dataLog);
         },
         GetFieldReadOnly(field) {
             var self = this;

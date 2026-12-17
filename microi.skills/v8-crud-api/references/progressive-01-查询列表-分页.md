@@ -2,7 +2,7 @@
 
 > 按需读取；本文件由 SKILL.md 的原章节无损拆分。
 
-<!-- microi-progressive:chunk id=v8-crud-api-007 sha256=66648d1a9ca67cc9cb1cdc0dd231f73c61723fbc48fc197cbd74ba6a2cde4319 -->
+<!-- microi-progressive:chunk id=v8-crud-api-007 sha256=bddc0026ebfbd6b907372cfb09d3663999a5be1b4782fe44cfa7d8446b09e803 -->
 ## 查询列表（分页）
 
 ```javascript
@@ -47,21 +47,12 @@ var result = V8.FormEngine.GetTableData('SysUser', {
 });
 ```
 
-### 匿名查询（无需登录）
+### 匿名查询与新增
 
-```javascript
-var result = V8.FormEngine.GetTableDataAnonymous('Article', {
-  _Where: [['IsPublished', '=', 1]],
-  _PageSize: 10
-});
-```
-
-匿名新增的公开入口是
-`POST /api/formengine/AddFormDataAnonymous`，且目标表必须显式允许匿名新增。
-当前后端 `V8.FormEngine` 接口不公开
-`V8.FormEngine.AddFormDataAnonymous`；接口引擎内部仍使用
-`V8.FormEngine.AddFormData(...)` 并遵守可信执行身份。不要仅因为历史文档出现
-该名称就为匿名业务接口关闭服务端校验。
+匿名查询列表使用 `POST /api/formengine/GetTableDataAnonymous`，匿名新增使用
+`POST /api/DiyTable/AddDiyTableRowAnonymous`。目标表必须显式允许相应操作。
+后端 V8 按当前执行身份调用 `V8.FormEngine.GetTableData(...)` 或 `V8.FormEngine.AddFormData(...)`，
+不要将匿名 HTTP 路由当作 V8 方法，也不要为兼容旧代码关闭服务端校验。
 
 ### 获取树形数据
 
@@ -80,7 +71,7 @@ var result = V8.FormEngine.GetTableDataCount('SysUser', {
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-crud-api-008 sha256=3ac0bc88bec40eb1a24e0d4829fae58094760efd3a5b77d1cc52d87c5931a58b -->
+<!-- microi-progressive:chunk id=v8-crud-api-008 sha256=52200d417292629a62c599b6bcb89e4e2c6786e3cd884c6983bb5a8215150e0b -->
 ## 更新
 
 ```javascript
@@ -95,12 +86,15 @@ var result = V8.FormEngine.UptFormData('SysUser', {
   _NotSaveField: ['Account'],  // 可选：忽略这些字段不更新
   _NoLineForAdd: true,         // 可选：数据不存在时自动插入
   _ForceUpt: true              // 可选：强制修改自动编号字段
-});
+}, V8.DbTrans);
 
 return { Code: result.Code, Msg: result.Code === 1 ? '更新成功' : result.Msg };
 ```
 
 ### 批量更新
+
+每行修改不同值时，提交一个行数组。各行只传要写入的字段，后端按表单配置记录实际变更。
+使用前先校验调用者对目标记录的权限、输入数量和字段值，不要从请求透传表名或 `_DataLog`。
 
 ```javascript
 var uptList = [];
@@ -111,7 +105,7 @@ for (var i = 0; i < V8.Param.items.length; i++) {
     Status: V8.Param.items[i].Status
   });
 }
-V8.FormEngine.UptTableData(uptList);
+return V8.FormEngine.UptTableData(uptList, V8.DbTrans);
 ```
 
 <!-- /microi-progressive:chunk -->
@@ -138,16 +132,16 @@ V8.FormEngine.DelTableData(delList);
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-crud-api-010 sha256=620f7edf12046f4cc4f7142b9e8dbae4495d826b38efb97abdf36fde4206e7d4 -->
+<!-- microi-progressive:chunk id=v8-crud-api-010 sha256=f9e1316896406f4119864825f102ae0f548ed373bb3a942e18953f4f0b582cdb -->
 ## 按条件批量操作
 
 ```javascript
-// 按条件更新
-V8.FormEngine.UptFormDataByWhere('SysUser', {
+// 按条件统一赋值，先验证部门范围。已启用日志的表单按每行旧值判断变更。
+var updated = V8.FormEngine.UptFormDataByWhere('SysUser', {
   _Where: [['DeptId', '=', V8.Param.deptId]],
-  Status: 0,
-  _NoLineForAdd: true  // 可选：不存在时插入
-});
+  Status: 0
+}, V8.DbTrans);
+if (updated.Code !== 1) return updated;
 
 // 按条件删除（不支持 _Where 以外的删除方式）
 V8.FormEngine.DelFormDataByWhere('SysUser', {
@@ -156,7 +150,7 @@ V8.FormEngine.DelFormDataByWhere('SysUser', {
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-crud-api-011 sha256=8bfaf89705627a0c0dd1a7723c09832cb00a1206910e3ed70ebdbde7ffa832f4 -->
+<!-- microi-progressive:chunk id=v8-crud-api-011 sha256=1d33477ca773b723918c919a1f2efd232b385cbc26a6eb90aed897e07d82c2cc -->
 ## 事务处理
 
 ```javascript
@@ -166,7 +160,7 @@ V8.FormEngine.DelFormDataByWhere('SysUser', {
 // 返回字符串/数字/数组/布尔/null且未异常：提交
 // 手动调用 V8.DbTrans.Commit() 或 Rollback() 无效，由平台统一管理
 
-// FormEngine 可传入事务对象（第三个参数）
+// 表名加参数的写法在第三个参数传事务，批量行数组的写法在第二个参数传事务
 V8.FormEngine.AddFormData('Table1', { Name: '测试' }, V8.DbTrans);
 V8.FormEngine.UptFormData('Table2', { Id: 'xxx', Status: 1 }, V8.DbTrans);
 

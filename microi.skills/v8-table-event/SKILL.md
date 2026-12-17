@@ -51,7 +51,7 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 | `DataFilterV8.js` | **后端** | `DataFilter` | 获取列表/表单数据后 | 每行数据加工、脱敏、补充字段 |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-table-event-002 sha256=cbcfbe20d02e4dcf34652bdffa9c0b45d25f83d653ea42426c6467a1640bce14 -->
+<!-- microi-progressive:chunk id=v8-table-event-002 sha256=ac76bc3314e35835ddfbc25821f4d34063e435d019037d604e2436d1082e8d50 -->
 ## 事件触发规则
 
 - 后端 V8 事件 / 接口引擎中调用 `V8.FormEngine` 增删改 → **不触发**表单 V8 事件
@@ -88,9 +88,10 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
 | `DataVersionAfterClientV8` | 前端数据版本写入后V8事件 |
 
 顺序为前端 BeforeClient → 后端 BeforeServer → 写活动 → 后端 AfterServer → 提交 → 前端 AfterClient。
-仅该类功能启用、且该类四事件至少一项非空时启用新原子管线；全空保持存量日志/版本流程，
-不得据此声称旧异步流程也具有新事务保证。无浏览器调用只执行两个后端阶段，读取、计数、
-预览不触发。后端任一失败或异常向外传播并回滚父事务；跨不同 writer/辅助库无法共享事务时
+该类功能启用且四个事件中至少一项非空时，执行已配置的事件。只需开启 `EnableDataLog` 即可记录修改，
+四个日志事件都留空时仍会记录。后端在同一事务中复用旧值，按实际更新列比对数据库保存前后的值。
+普通批量修改分块写入日志，配置日志事件后逐行处理实际变更。无浏览器调用只执行后端阶段，
+读取、计数、预览不触发。后端失败或异常向外传播并回滚父事务。跨不同 writer/辅助库无法共享事务时
 必须拒绝并回滚，不能静默拆成两个事务。AfterServer 仍在提交前。
 
 - `V8.Form` 是活动行的白名单增量，不是父业务整行；`V8.OldForm` 为适用的旧活动或空。
@@ -98,9 +99,10 @@ AI 本地开发表单 V8 事件时，优先修改 `microi-v8-engine/<租户>/<�
   `V8.Param` 只含 Activity 与 Form 的副本。
 - 后端 `TableModel` 是权威父表，`CurrentUser` 来自真实会话，`DbTrans` 共享父事务。
   不信任前端传来的表模型、后端脚本、用户或绕过标志，不向普通客户端返回六个 Server 事件源码。
-- 客户端 `_ActivityData` 只允许 `DataLog.Title`、`DataVersion.Remark`。评论的 Content /
-  ParentCommentId 与日志 `_DataLog` 继续按既有入口传递。Version.Data 必须由服务器实际行重建，
-  客户端提交前只能预览和校验，不能替换审计快照。
+- 客户端 `_ActivityData` 只提交 `DataVersion.Remark`。评论通过评论接口传入 `Content` 和 `ParentCommentId`。
+  后端忽略 HTTP 或 V8 传入的 `_DataLog` 和 `_ActivityData.DataLog`，根据真实变更生成日志标题和内容，
+  并根据实际记录重建版本快照。前端日志提交前事件可以阻止请求。其 `Content` 为兼容旧脚本的空数组字符串，
+  修改本地标题或正文不会改写日志。
 - `DataAppend.RecordActivities` 仅包含实际新写活动的类型、动作、Id 等元数据，不含内容或代码；
   无差异、无操作、幂等重放不触发 AfterClient。客户端提交后拿到的是本地合法草稿、回执元数据
   和正常 Result，不是数据库最终权威快照；前端失败不能撤销已提交记录，也不能诱导自动重放。

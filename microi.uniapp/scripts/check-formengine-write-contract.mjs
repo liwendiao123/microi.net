@@ -85,4 +85,35 @@ async function verifySdk(name, createMicroiV8) {
 await verifySdk('project-sdk', createProjectSdk)
 await verifySdk('standard-sdk', createStandardSdk)
 
+const updates = []
+const sdk = createProjectSdk({
+  apiBase: 'https://api.example.test',
+  osClient: 'qa',
+  requestAdapter: async ({ url, data }) => {
+    if (/getFormData/i.test(url)) return { statusCode: 200, data: { Code: 1, Data: { Id: '1' } } }
+    updates.push(data)
+    return { statusCode: 200, data: { Code: 1 } }
+  }
+})
+const row = {
+  Id: '1', _DataLog: 'forged',
+  _ActivityData: { DataLog: { Title: 'forged' }, DataVersion: { Remark: 'memo' } },
+  _RowModel: { _dAtALOG: 'forged', Enabled: false }, _FormData: { Count: 0, _DataLog: 'forged' }
+}
+const original = structuredClone(row)
+await sdk.FormEngine.UptFormData('Orders', row)
+await sdk.FormEngine.UptFormData(row)
+await sdk.FormEngine.UptFormDataByWhere(row)
+await sdk.FormEngine.UptFormDataBatch([row])
+await sdk.FormEngine.UptTableData([row])
+await sdk.FormEngine.Request('UptFormData', 'Orders', row)
+assert.deepEqual(row, original)
+assert.equal(updates.length, 6)
+for (const item of updates.flat()) {
+  assert.equal(JSON.stringify(item).includes('forged'), false)
+  assert.equal(item._FormData.Count, 0)
+  assert.equal((item._RowModel || item._FormData).Enabled, false)
+  assert.deepEqual(item._ActivityData, { DataVersion: { Remark: 'memo' } })
+}
+
 console.log('FormEngine write contract checks passed.')

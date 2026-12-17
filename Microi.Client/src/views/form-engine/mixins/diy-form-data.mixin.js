@@ -225,7 +225,6 @@ export default {
 
             // ========== 3. 清理历史数据 ==========
             self.OldForm = {};
-            self.OldFormData = {};
 
             // ========== 4. 清理修改字段列表 ==========
             self.ModifiedFields = [];

@@ -55,15 +55,27 @@ namespace Microi.net
             return DynamicHelper.GetDynamicBoolValue(table, "Enable" + kind, false);
         }
 
+        internal static void EnsureReceipts(DosResult destination)
+        {
+            // 已启用事件但无业务变化时用空数组表示已处理，避免新 PC 将其误判为旧服务器。
+            if (destination?.Code != 1) return;
+            if (destination.DataAppend != null && destination.DataAppend is not JObject
+                && JToken.FromObject(destination.DataAppend) is not JObject) return;
+            var append = destination.DataAppend == null ? new JObject() : destination.DataAppend as JObject ?? JObject.FromObject(destination.DataAppend);
+            if (append["RecordActivities"] is not JArray) append["RecordActivities"] = new JArray();
+            destination.DataAppend = append;
+        }
+
         public static void AppendReceipts(DosResult destination, DosResult source)
         {
             if (destination == null || source?.Code != 1) return;
-            var incoming = source.DataAppend == null ? null : JObject.FromObject(source.DataAppend)["RecordActivities"] as JArray;
-            if (incoming == null || incoming.Count == 0) return;
-            var append = destination.DataAppend == null ? new JObject() : JObject.FromObject(destination.DataAppend);
+            var incoming = source.DataAppend == null ? null : (source.DataAppend as JObject ?? JObject.FromObject(source.DataAppend))["RecordActivities"] as JArray;
+            if (incoming == null) return;
+            // 批量逐行追加时只复制新回执，避免反复序列化已经累计的整批回执。
+            var append = destination.DataAppend == null ? new JObject() : destination.DataAppend as JObject ?? JObject.FromObject(destination.DataAppend);
             var items = append["RecordActivities"] as JArray ?? new JArray();
             foreach (var item in incoming) items.Add(item.DeepClone());
-            append["RecordActivities"] = items;
+            if (items.Parent == null) append["RecordActivities"] = items;
             destination.DataAppend = append;
         }
 

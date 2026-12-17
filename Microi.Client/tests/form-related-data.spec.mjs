@@ -56,6 +56,29 @@ test('a mismatched log detail cannot be rendered, and failure is retryable', asy
   assert.equal(item.HistoryContentMode, 'Authorized');
 });
 
+test('history renders old and new values without treating zero or false as empty', async () => {
+  const changes = [
+    { Name: 'FinalUnit', Label: '最终生产单元', OVal: null, NVal: 'test' },
+    { Name: 'Count', OVal: 0, NVal: false },
+    { Name: 'Source', OVal: { Id: '1' }, NVal: { Id: '2' } }
+  ];
+  for (const Content of [changes, JSON.stringify(changes)]) {
+    const item = { Id: 'log', HistoryContentMode: 'OnDemand' };
+    const ctx = { ...panel.methods, EnsureDataLogContent: data.EnsureDataLogContent,
+      GetFormRelatedData(_, done) {
+        done({Code:1, DataAppend:{HistoryContentMode:'Authorized'}, Data:[{Id:'log', Content}]});
+      }
+    };
+    await data.LoadDataLogContent.call(ctx, item);
+    const [unit, count, source] = item.Content;
+    assert.deepEqual([ctx.GetDisplayValue(unit.OVal), ctx.GetDisplayValue(unit.NVal)], ['空', 'test']);
+    assert.deepEqual([ctx.GetDisplayValue(count.OVal), ctx.GetDisplayValue(count.NVal)], ['0', 'false']);
+    ctx.OpenLogDiff(source, item);
+    assert.deepEqual(JSON.parse(ctx.GetLogDiffValue('OVal')), { Id: '1' });
+    assert.deepEqual(JSON.parse(ctx.GetLogDiffValue('NVal')), { Id: '2' });
+  }
+});
+
 test('logs recognize role arrays from the form and JSON from prefetched metadata', () => {
   for (const [roles, expected] of [
     [['log-reader'], true],

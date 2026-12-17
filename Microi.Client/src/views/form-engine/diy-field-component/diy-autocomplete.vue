@@ -333,16 +333,6 @@ export default {
                         _FormData: {}
                     };
                     param._FormData[self.field.Name] = self.ModelValue;
-                    let dataLog = [
-                        {
-                            Name: field.Name,
-                            Label: field.Label || key,
-                            Component: field.Component,
-                            OVal: self.LastModelValue || "", //老值
-                            NVal: self.ModelValue || "" //新值
-                        }
-                    ];
-                    param._DataLog = JSON.stringify(dataLog);
                     //liucheng2025-10-8 可配置，表内编辑保存一起提交，值变更不会实时更新子表数据。
                     if (self.SysMenuModel && self.SysMenuModel.AddBtnType == "InTable" && self.SysMenuModel.SaveType == "提交一起保存") {
                         if (!self.FormDiyTableModel._DataStatus) {

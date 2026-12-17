@@ -32,12 +32,13 @@ description: 移动端 / 外部系统通过 HTTP 直接调用 Microi FormEngine�
 | `/api/formengine/GetTableData`           | 取列表（分页） |
 | `/api/formengine/AddFormData`            | 新增 |
 | `/api/formengine/UptFormData`            | 按 Id 修改 |
+| `/api/formengine/UptTableData` 或 `/api/formengine/UptFormDataBatch` | 批量修改，Body 为数组，每行包含 FormEngineKey、Id 和待改字段 |
 | `/api/formengine/UptFormDataByWhere`     | 按 _Where 批量改 |
 | `/api/formengine/DelFormData`            | 删除（Id / Ids） |
 | `/api/formengine/DelFormDataByWhere`     | 按 _Where 批量删 |
 | `/api/formengine/GetFormDataAnonymous`   | 匿名取一条 |
 | `/api/formengine/GetTableDataAnonymous`  | 匿名取列表 |
-| `/api/formengine/AddFormDataAnonymous`   | 匿名新增 |
+| `/api/DiyTable/AddDiyTableRowAnonymous`  | 匿名新增 |
 
 ### 形式二：动态短路由（表名写进 URL，URL-friendly）
 | URL 前缀 | 等价于 |
@@ -90,6 +91,13 @@ URL 中的表名小写最稳，平台不区分大小写。匿名版本目前**�
 - 客户端新增、修改、删除分别校验真实菜单的 `Add`、`Edit`、`Del` 权限。`SqlWhere` / `SqlJoin` 是模块查询过滤，不是行级写权限：不得把它们追加到写入 SQL，也不得因查询包含 Join 拒绝已获授权的主表写入。
 - 进入 `SubmitBeforeServerV8` / `SubmitAfterServerV8` 后，事件内 FormEngine/数据库调用与接口引擎一样属于可信服务器执行，可实现当前租户内的跨表事务。需要“只能修改本人数据”等业务约束以及归属字段写入时，应在这里或专用接口引擎中完成。
 
+## 表单修改日志
+
+表单开启 `EnableDataLog` 后，单条、行数组和按条件修改都由后端按实际更新列逐行比对保存前后的值。
+后端忽略请求中的 `_DataLog`。客户端只传待改字段和授权上下文，无需为日志预查原记录。
+前端用 `await V8.FormEngine.UptFormDataBatch(rows)` 批量提交。后端使用 `V8.FormEngine.UptTableData(rows, V8.DbTrans)`。
+后端在同一事务中复用旧值。普通批量修改分块写入日志，有日志事件时逐行处理实际变更。
+
 ## 原生详情关联数据
 
 - `POST /api/FormEngine/GetFormRelatedData` 接收父表 `ParentFormEngineKey`、父记录
@@ -99,9 +107,10 @@ URL 中的表名小写最稳，平台不区分大小写。匿名版本目前**�
   必须再执行 Client `GetFormDataAsync`，让父记录不存在或 `ServerDataV8` 拒绝阻断关联查询。
 - 固定辅助表查询使用服务端新构造的 CLR 参数与可信来源；`JObject` 中写
   `_InvokeType:'Server'` 仍是非可信参数。不得通过给普通角色开放辅助表权限来修复此类拒绝。
-- 日志和版本返回固定元信息，`DataAppend.HistoryContentMode='MetadataOnly'`；
-  当前行脱敏不授予历史 `Content/Data` 原文。客户端不能据元信息开放预览、对比、加载。
-- 评论必须同时按真实 `TableId + TableRowId` 过滤。缺少 `TableId` 时，Counts 返回
+- 日志和版本列表只返回元信息。`DataAppend.HistoryContentMode` 为 `MetadataOnly` 时不能查看正文，
+  `OnDemand` 时按 `LogId` 或 `VersionId` 请求单条，只有 `Authorized` 时展示获准读取的内容。
+  当前行可读不授予历史 `Content/Data` 原文。
+- 评论必须同时按真实父表（`ParentTableId` 或已有的 `TableId`）和 `TableRowId` 过滤。缺少父表绑定时，Counts 返回
   `DataComment=null`，以 `DataAppend.DataCommentUnavailableReason/Message` 显式说明；
   评论详情失败。不能按单键兼容、猜旧数据归属、假报零条或承诺不存在的可用升级包。
 - 回归须区分实际 HTTP 与替身组件测试：普通角色父行可读、同菜单另一归属被 DataFilter

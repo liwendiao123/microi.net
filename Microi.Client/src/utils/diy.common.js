@@ -28,6 +28,7 @@ import { DEFAULT_PAGE_SIZES } from "./page-size-config.js";
 import { formatApiErrorMessage, shouldNotifyApiError } from "./api-error-message.js";
 import { applyLegacySysMenuConfigFallback } from "./sys-menu-legacy-compat.js";
 import { prepareCodeEditorTransport } from "./code-editor-transport.js";
+import { projectFormUpdatePayload } from "./form-update-payload.js";
 import { decodeLegacyDiyFieldSources, decodeLegacyFieldSource } from "./field-source-codec.js";
 import { normalizeTableChildFieldRelations } from "./table-child-relations.js";
 import { normalizeFormSwitchValue, prepareFormSwitchModelValue } from "./form-switch-value.js";
@@ -5165,10 +5166,12 @@ var DiyCommon = {
         async CommonFormEngineFunc(url, paramOrKey, callbackOrParam, callback) {
             var param = {};
             if (typeof paramOrKey == "string") {
-                param = callbackOrParam || {};
-                param.FormEngineKey = paramOrKey;
+                param = { ...callbackOrParam, FormEngineKey: paramOrKey };
             } else {
                 param = paramOrKey;
+            }
+            if (url === DiyApi.FormEngine.UptFormData || url === DiyApi.FormEngine.UptFormDataByWhere) {
+                param = projectFormUpdatePayload(param);
             }
             var result = await DiyCommon.PostAsync(url, param, null, null, "json");
             if (callback) {
@@ -5204,7 +5207,7 @@ var DiyCommon = {
             return await DiyCommon.FormEngine.CommonFormEngineFunc(DiyApi.FormEngine.UptFormData, paramOrKey, callbackOrParam, callback);
         },
         async UptFormDataBatch(param, callback) {
-            var result = await DiyCommon.PostAsync(DiyApi.FormEngine.UptFormDataBatch, param, null, null, "json");
+            var result = await DiyCommon.PostAsync(DiyApi.FormEngine.UptFormDataBatch, projectFormUpdatePayload(param), null, null, "json");
             if (callback) {
                 callback(result);
             }

@@ -640,6 +640,11 @@ var result = V8.Notification.Send({
 
 见平台文档：[FormEngine 用法](https://microi.net/doc/v8-engine/form-engine.html)。
 
+在接口引擎或后端 V8 中调用 [UptFormData](./form-engine.md#uptformdata) 时，后端按表单配置生成修改日志。
+后端复用同一事务中的原记录，按实际更新列比对保存前后的数据库值。
+脚本无需额外查询，也无需为记录日志开启 `_InvokeType: 'Client'`。
+多行分别赋值用 [UptTableData](./form-engine.md#upttabledata)，按条件统一赋值用 [UptFormDataByWhere](./form-engine.md#uptformdatabywhere)。
+
 ### 授权数据库聚合
 
 支持聚合的 API 运行时提供 `V8.FormEngine.GetTableDataAggregate(table, operation, field, conditions)`。
@@ -657,7 +662,7 @@ var result = V8.Notification.Send({
 
 提交前、提交后事件可能复用同一个 Jint 全局环境。生成公共库时，不要在两段事件里重复声明同名顶层 `let/const`；使用各事件独立函数作用域，或允许重复初始化的 `var`。单独编译两段脚本无法覆盖此问题，必须执行真实表单的完整 Before → After 链路并确认事务成功。
 
-前端/外部 HTTP 的菜单授权、历史无 `_SysMenuId` 推断、TableChild 委托和行级权限规则详见 [FormEngine 安全授权](./form-engine.md#安全授权模型)。
+前端/外部 HTTP 的菜单授权、历史无 `_SysMenuId` 推断、TableChild 委托和行级权限规则详见 [FormEngine 安全授权](./form-engine.md#http-授权边界)。
 
 平台内部的多层封装也必须保留来源：如果一个已校验管理员的设计器或升级任务在内部再次调用 FormEngine，应传递原管理员上下文，或由服务器构造带 `_TrustedServerInvocation` 的强类型参数；不要把数据转成裸 `JObject` 后依赖类型推断。可信标记是服务端实现细节，V8 代码和 HTTP 客户端都不需要、也不能自行设置。
 
@@ -1497,6 +1502,9 @@ var userName = V8.CurrentUser.Name;
 ## 数据库对象 V8.Db
 >* 数据库访问对象，由 Dos.ORM 提供
 >* `FromSql` 只传 SQL 字符串；动态值请使用 `.AddInParameter("@p0", value)` 链式绑定，不要写 `FromSql(sql, value)`。
+
+直接执行 SQL 更新可省去表单引擎的原记录读取、字段校验、事件和修改日志写入。业务需要追溯修改前后值时，
+请使用 [UptFormData](./form-engine.md#uptformdata) 或 [UptTableData](./form-engine.md#upttabledata)。
 
 业务接口引擎禁止执行前端传来的 SQL 正文或片段，包括改名、嵌套、编码后传入的表名、列名、
 WHERE/JOIN/ORDER BY、运算符和存储过程名。前端只传业务值或有限 `queryKey`；服务端选择
@@ -3267,8 +3275,8 @@ SaaS 应用通过以下固定 Key 调用可信原子。它们不能作为任意�
 
 表单属性提供 `Data{Log|Comment|Version}{BeforeClient|BeforeServer|AfterServer|AfterClient}V8`
 十二个独立事件，`V8.EventName` 为属性名去掉末尾 `V8`。仅功能启用且该类四事件至少一项非空时，
-按“前端 BeforeClient → 后端 BeforeServer → 写活动 → 后端 AfterServer → 提交事务 → 前端 AfterClient”执行；
-全空保持旧日志/版本流程。无浏览器调用只执行后端两阶段，读取、计数和预览不触发。
+按“前端 BeforeClient → 后端 BeforeServer → 写活动 → 后端 AfterServer → 提交事务 → 前端 AfterClient”执行。
+只开启数据日志即可自动记录修改，四个日志事件均可留空。无浏览器调用只执行后端阶段，读取、计数和预览不触发写入事件。
 
 后端 `Form` 是活动行白名单增量，`OldForm` 为适用旧活动或空；
 `Activity={Kind,Action,ParentTableId,ParentTableName,ParentRecordId,RequestId}`，
@@ -3276,8 +3284,8 @@ SaaS 应用通过以下固定 Key 调用可信原子。它们不能作为任意�
 `DbTrans` 共享父事务。后端失败或异常回滚；AfterServer 仍在提交前。
 跨不同 writer/辅助库不能共享事务时拒绝新事件流程，不能声称跨库原子性。
 
-客户端 `_ActivityData` 只接受 `DataLog.Title`、`DataVersion.Remark`；评论 Content / ParentCommentId
-与日志 `_DataLog` 保持原接口，版本 Data 由服务器实际行重建，前端只能预览和校验。
+客户端 `_ActivityData` 只提交 `DataVersion.Remark`。评论通过评论接口传入 `Content` 和 `ParentCommentId`。
+后端生成日志标题和字段差异，并根据实际记录重建版本快照。后端忽略调用方传入的 `_DataLog` 和 `_ActivityData.DataLog`。
 `DataAppend.RecordActivities` 只返回实际新写项的元数据/Id，不含活动内容或脚本；
 无差异和幂等重放不触发 AfterClient。前端 After 取得的是本地合法草稿及回执/Result，
 不能视为数据库最终快照，也不能撤销已提交结果。六个 Server 事件源码仅供授权设计期维护。

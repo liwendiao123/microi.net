@@ -602,11 +602,12 @@ namespace Microi.net
         /// <summary>选项回显批次：字段 Id 到保存值；只补键/标签，不改变候选分页和业务记录。</summary>
         public Dictionary<string, List<string>> _SelectedValues { get; set; }
         /// <summary>
-        /// 数据日志
+        /// 仅保留旧版 CLR 二进制兼容。修改日志只接受服务端事务快照。
         /// </summary>
         [DisplayFormat(ConvertEmptyStringToNull = false)]
-        public string _DataLog { get; set; }
-        /// <summary>活动前端事件的受限输入，仅允许日志 Title 和版本 Remark；身份、脚本及审计快照由服务端重建。</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string _DataLog { get => null; set { } }
+        /// <summary>版本备注兼容输入。修改日志的标题、正文和身份由后端构造。</summary>
         public JObject _ActivityData { get; set; }
         /// <summary>仅由后端验证父子授权链后设置的外键名，不能从客户端绑定或作为授权事实传入。</summary>
         [Newtonsoft.Json.JsonIgnore]

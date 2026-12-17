@@ -1124,7 +1124,8 @@ export function createMicroiV8(options = {}) {
     const actionKey = String(action || '').toLowerCase();
     const readActions = ['gettabledata', 'getformdata', 'gettabledatatree'];
     const isRead = readActions.indexOf(actionKey) >= 0;
-    const body = { OsClient: config.osClient, FormEngineKey: table, ...(data || {}) };
+    const payload = ['uptformdata', 'uptformdatabywhere', 'uptformdatabatch', 'upttabledata'].includes(actionKey) ? projectFormUpdatePayload(data) : data;
+    const body = { OsClient: config.osClient, FormEngineKey: table, ...(payload || {}) };
 
     if (isRead && config.formQueryEngineKey && options.readUseQueryEngine !== false) {
       return apiEngineRun(config.formQueryEngineKey, { Action: actionKey, ...body }, { checkCode: false, ...options });
@@ -1174,10 +1175,36 @@ export function createMicroiV8(options = {}) {
     return { data, callback };
   }
 
+  // 只过滤表单引擎保留的日志参数，保留业务对象、权限上下文和版本备注。
+  function projectFormUpdatePayload(data) {
+    if (Array.isArray(data)) return data.map(projectFormUpdatePayload);
+    if (!data || typeof data !== 'object') return data;
+    let result = data;
+    for (const key of Object.keys(data)) {
+      const name = key.toLowerCase();
+      if (name === '_datalog') {
+        if (result === data) result = { ...data };
+        delete result[key];
+      } else if (name === '_activitydata' && data[key] && typeof data[key] === 'object') {
+        const activity = data[key];
+        if (!Object.keys(activity).some(kind => kind.toLowerCase() === 'datalog')) continue;
+        if (result === data) result = { ...data };
+        result[key] = Object.fromEntries(Object.entries(activity).filter(([kind]) => kind.toLowerCase() !== 'datalog'));
+        if (!Object.keys(result[key]).length) delete result[key];
+      } else if (name === '_formdata' || name === '_rowmodel') {
+        const row = projectFormUpdatePayload(data[key]);
+        if (row === data[key]) continue;
+        if (result === data) result = { ...data };
+        result[key] = row;
+      }
+    }
+    return result;
+  }
+
   // zhy：表单写入的权限、租户和执行控制参数必须保留在请求外层，不能混入业务表单字段。
   const formWriteOuterKeys = new Set([
     'FormEngineKey', 'OsClient', 'Id', '_SysMenuId', '_TableChildAuth',
-    '_InvokeType', '_NotSaveField', '_NoLineForAdd', '_ForceUpt', '_DataLog', '_Lang'
+    '_InvokeType', '_NotSaveField', '_NoLineForAdd', '_ForceUpt', '_ActivityData', '_Lang'
   ]);
 
   // zhy：同时兼容新版小写请求选项与旧 SDK 的首字母大写选项，避免切换标准接口后丢失请求头。
@@ -1195,10 +1222,10 @@ export function createMicroiV8(options = {}) {
   function formEngineUpdate(first, second, third) {
     if (typeof first !== 'string') {
       const { data, callback } = normalizeLegacyFormArgs(first, second, third);
-      return withCallback(legacyPost(legacyApi.UptFormData, data), callback);
+      return withCallback(legacyPost(legacyApi.UptFormData, projectFormUpdatePayload(data)), callback);
     }
 
-    const source = second && typeof second === 'object' ? { ...second } : {};
+    const source = second && typeof second === 'object' ? projectFormUpdatePayload(second) : {};
     const callback = typeof third === 'function' ? third : null;
     const options = normalizeFormWriteOptions(third && typeof third === 'object' ? third : {});
     const rowId = source.Id;
@@ -1865,13 +1892,13 @@ export function createMicroiV8(options = {}) {
       return formEngineUpdate(first, second, third);
     },
     UptFormDataByWhere(param, callback) {
-      return withCallback(legacyPost(legacyApi.UptFormDataByWhere, param || {}), callback);
+      return withCallback(legacyPost(legacyApi.UptFormDataByWhere, projectFormUpdatePayload(param || {})), callback);
     },
     UptFormDataBatch(param, callback) {
-      return withCallback(legacyPost(legacyApi.UptFormDataBatch, param || {}), callback);
+      return withCallback(legacyPost(legacyApi.UptFormDataBatch, projectFormUpdatePayload(param || {})), callback);
     },
     UptTableData(param, callback) {
-      return withCallback(legacyPost(legacyApi.UptFormDataBatch, param || {}), callback);
+      return withCallback(legacyPost(legacyApi.UptFormDataBatch, projectFormUpdatePayload(param || {})), callback);
     },
     GetFormData(first, second, third) {
       const { data, callback } = normalizeLegacyFormArgs(first, second, third);

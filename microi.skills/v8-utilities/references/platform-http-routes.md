@@ -29,12 +29,13 @@
 | `POST /api/formengine/GetFormData` | 查询单条 |
 | `POST /api/formengine/AddFormData` | 新增 |
 | `POST /api/formengine/UptFormData` | 更新 |
+| `POST /api/formengine/UptTableData` 或 `POST /api/formengine/UptFormDataBatch` | 批量更新，按行提交表名、Id 和待修改字段 |
 | `POST /api/formengine/DelFormData` | 删除 |
 | `POST /api/formengine/UptFormDataByWhere` | 按条件更新 |
 | `POST /api/formengine/DelFormDataByWhere` | 按条件删除 |
 | `POST /api/formengine/GetTableDataAnonymous` | 表配置允许时匿名查列表 |
 | `POST /api/formengine/GetFormDataAnonymous` | 表配置允许时匿名查单条 |
-| `POST /api/formengine/AddFormDataAnonymous` | 表配置允许时匿名新增 |
+| `POST /api/DiyTable/AddDiyTableRowAnonymous` | 表配置允许时匿名新增 |
 
 动态路由还支持
 `/api/formengine/{operation}-{FormEngineKey}`（兼容无连字符操作名与连字符操作名）。

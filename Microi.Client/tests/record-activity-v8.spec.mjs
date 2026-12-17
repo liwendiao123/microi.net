@@ -7,6 +7,7 @@ import { parse, compileTemplate } from '@vue/compiler-sfc';
 import { recordActivityV8Mixin, createRecordActivityPlan, runRecordActivityBefore, applyRecordActivityDrafts, runRecordActivityAfter } from '../src/views/form-engine/record-activity-v8.js';
 import { createChildSaveBatchPayload, resolveChildSaveBatchResult } from '../src/views/form-engine/form-child-save-batch.js';
 import { projectCredentialFormPayload } from '../src/views/form-engine/credential-form-payload.mjs';
+import { projectFormUpdatePayload } from '../src/utils/form-update-payload.js';
 
 const base = new URL('../src/views/form-engine/', import.meta.url);
 const source = fs.readFileSync(new URL('mixins/diy-form-full-data.mixin.js', base), 'utf8');
@@ -15,15 +16,15 @@ vm.runInNewContext(source.replace(/^import[^\n]+\n/gm, '').replace('export defau
 const methods = sandbox.subject.methods;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const ts = createRequire(new URL('../../microi.mcp/package.json', import.meta.url))('typescript');
-function actualMethod(file, name) {
+function actualMethod(file, name, globals = {}) {
     let content = fs.readFileSync(new URL(file, base), 'utf8');
     if (file.endsWith('.vue')) content = parse(content).descriptor.script.content;
     const tree = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
     let found;
     function walk(node) { if (ts.isMethodDeclaration(node) && node.name.getText(tree) === name) found = node.getText(tree); ts.forEachChild(node, walk); }
     walk(tree); assert.ok(found, `actual ${file}:${name}`);
-    return new Function('_', 'createChildSaveBatchPayload', 'resolveChildSaveBatchResult', 'projectCredentialFormPayload', `return ({${found}})[${JSON.stringify(name)}]`)(
-        { find: (list, predicate) => list.find(predicate) }, createChildSaveBatchPayload, resolveChildSaveBatchResult, projectCredentialFormPayload);
+    return new Function('_', 'createChildSaveBatchPayload', 'resolveChildSaveBatchResult', 'projectCredentialFormPayload', ...Object.keys(globals), `return ({${found}})[${JSON.stringify(name)}]`)(
+        { find: (list, predicate) => list.find(predicate) }, createChildSaveBatchPayload, resolveChildSaveBatchResult, projectCredentialFormPayload, ...Object.values(globals));
 }
 function host() {
     const requests = [], tips = [], executions = [];
@@ -40,7 +41,7 @@ function receipt(kind, action = kind === 'DataComment' ? 'Comment' : 'Update', e
     return { Kind: kind, Action: action, Id: 'activity-1', ParentTableId: 'table-1', ParentTableName: 'Orders', ParentRecordId: 'row-1', RequestId: kind === 'DataComment' ? 'request-1' : '', ...extra };
 }
 function plan(c, overrides = {}) {
-    return createRecordActivityPlan(c, { action: 'Update', rowId: 'row-1', formData: { Id: 'row-1', Name: 'new' }, dataLog: [{ Name: 'Name', OVal: 'old', NVal: 'new' }], ...overrides });
+    return createRecordActivityPlan(c, { action: 'Update', rowId: 'row-1', formData: { Id: 'row-1', Name: 'new' }, ...overrides });
 }
 
 test('comment BeforeClient Code=0 rejects before HTTP and before-client awaits keep duplicate clicks locked', async () => {
@@ -72,15 +73,44 @@ test('late before-client event cannot post into a changed tenant, user or reopen
     }
 });
 
-test('activity drafts send only supported mutable business values, never client version Data or routing context', async () => {
-    const { c } = host();
+test('desktop V8 update overloads discard legacy audit payloads and preserve business data and version remarks', async () => {
+    const requests = [];
+    const DiyCommon = { PostAsync: async (url, data) => { requests.push({ url, data }); return { Code: 1 }; } };
+    const DiyApi = { FormEngine: { UptFormData: '/update', UptFormDataByWhere: '/where', UptFormDataBatch: '/batch' } };
+    const methods = {};
+    for (const name of ['CommonFormEngineFunc', 'UptFormDataBatch']) {
+        methods[name] = actualMethod('../../utils/diy.common.js', name, { DiyCommon, DiyApi, projectFormUpdatePayload });
+    }
+    const original = { Id: 'row-1', _DataLog: 'forged', _ActivityData: { DataLog: { Title: 'forged' }, DataVersion: { Remark: 'memo' } },
+        _FormData: { Count: 0, _dataLOG: 'forged', Business: { DataLog: 'allowed' } }, _SysMenuId: 'menu-1' };
+    const snapshot = structuredClone(original);
+    await methods.CommonFormEngineFunc('/update', 'Orders', original);
+    await methods.CommonFormEngineFunc('/where', original);
+    await methods.UptFormDataBatch([original]);
+    assert.deepEqual(original, snapshot);
+    assert.equal(requests[0].data.FormEngineKey, 'Orders');
+    for (const row of [requests[0].data, requests[1].data, requests[2].data[0]]) {
+        assert.equal(row._SysMenuId, 'menu-1');
+        assert.deepEqual(row._ActivityData, { DataVersion: { Remark: 'memo' } });
+        assert.deepEqual(row._FormData, { Count: 0, Business: { DataLog: 'allowed' } });
+        assert.equal(Object.hasOwn(row, '_DataLog'), false);
+    }
+});
+
+test('client events can veto but cannot send or replay a forged audit title or diff', async () => {
+    const { c, executions } = host();
     c.CurrentDiyTableModel.DataLogBeforeClientV8 = "V8.Form.Title='changed title'; V8.Form.Content=[{Name:'Name',NVal:'shown'}]; V8.Activity.ParentRecordId='foreign'; return {Code:1};";
+    c.CurrentDiyTableModel.DataLogAfterClientV8 = "V8.Trace([V8.Form.Id,V8.Form.Title,V8.Form.Content]);";
     c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "V8.Form.Data='forged'; V8.Form.Remark='review note'; return {Code:1};";
-    const pending = plan(c); assert.equal((await runRecordActivityBefore(c, pending)).Code, 1);
+    const pending = plan(c, { dataLog: [{ Name: 'Name', NVal: 'forged' }] }); assert.equal((await runRecordActivityBefore(c, pending)).Code, 1);
     const param = applyRecordActivityDrafts(pending, { _FormData: { Name: 'new' } });
-    assert.equal(JSON.parse(param._DataLog)[0].NVal, 'shown');
-    assert.deepEqual(param._ActivityData, { DataLog: { Title: 'changed title' }, DataVersion: { Remark: 'review note' } });
+    assert.equal(Object.hasOwn(param, '_DataLog'), false);
+    assert.deepEqual(param._ActivityData, { DataVersion: { Remark: 'review note' } });
     assert.equal(param._FormData.Name, 'new'); assert.equal(JSON.stringify(param).includes('forged'), false); assert.equal(JSON.stringify(param).includes('foreign'), false);
+    await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [] } });
+    assert.deepEqual(executions, []);
+    await runRecordActivityAfter(c, pending, { Code: 1, DataAppend: { RecordActivities: [receipt('DataLog')] } });
+    assert.deepEqual(executions, [['activity-1', undefined, undefined]]);
 });
 
 test('after events require a successful matching actual-write receipt; no-op, replay and stale replies do not execute', async () => {
@@ -128,6 +158,23 @@ function savingHost() {
     c.DiyTableModel.ApiReplace = {};
     return f;
 }
+
+test('dispatch form saves null-to-text changes without guessing the diff from a serialized empty selector', async () => {
+    const { c, requests, executions } = savingHost();
+    c.DiyFieldList = [{ Name: 'FinalUnit', Label: '最终生产单元', Component: 'Text' }, { Name: 'Source', Label: '派工来源', Component: 'Select' }];
+    c.OldFormData = { FinalUnit: null, Source: '' };
+    c.FormDiyTableModel = { Id: 'row-1', FinalUnit: 'test', Source: '{}' };
+    c.DiyTableModel.DataLogBeforeClientV8 = "V8.Trace(V8.EventName); V8.Form.Content = 'invalid'; V8.Form.Title = 'forged';";
+    c.DiyTableModel.DataLogAfterClientV8 = "V8.Trace(V8.Form.Id);";
+    await c.FormSubmitFuncton({ FormMode: 'Edit', TableRowId: 'row-1', SavedType: 'Close' }, () => {});
+    await tick();
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].param._FormData.FinalUnit, 'test');
+    assert.equal(Object.hasOwn(requests[0].param, '_DataLog'), false);
+    assert.equal(requests[0].param._ActivityData, undefined);
+    await requests[0].callback({ Code: 1, Data: { Id: 'row-1' }, DataAppend: { RecordActivities: [receipt('DataLog')] } });
+    assert.deepEqual(executions, ['DataLogBeforeClient', 'activity-1']);
+});
 
 test('actual main save rejects activity precheck without HTTP; normal and alternate-workflow success run actual after receipts', async () => {
     const rejected = savingHost();
@@ -199,12 +246,21 @@ test('actual main save with pending children keeps the activity receipt pipeline
 
 function inlineHost() {
     const f = host(), c = f.c;
-    for (const name of ['_SaveRowAuto', '_BuildFullRowFormData', '_BuildDataLog', 'SubmitBatchSave', 'HasPendingBatchChanges']) c[name] = actualMethod('mixins/diy-table-ui.mixin.js', name);
+    for (const name of ['_SaveRowAuto', '_BuildFullRowFormData', '_RecordPendingChange', 'SubmitBatchSave', 'HasPendingBatchChanges']) c[name] = actualMethod('mixins/diy-table-ui.mixin.js', name);
     Object.assign(c, { DiyFieldList: [], DiyApi: { UptDiyTableRow: '/update', SaveBatch: '/batch' },
         _ApplySavedRowToTable: () => { c.applied = true; }, RestoreInTableEditFieldValue: () => { c.restored = true; }, GetDiyTableRow: () => {} });
     Object.assign(c.DiyCommon, { ForRowModelHandler: () => {}, ConvertRowModel: value => value, Result: result => result?.Code === 1 });
     return f;
 }
+
+test('single-field inline fallback sends the changed business value and no audit payload', async () => {
+    const { c, requests } = inlineHost();
+    const field = { Name: 'Count' };
+    Object.assign(c, { TableInEdit: true, FormDiyTableModel: { Id: 'row-1' }, field,
+        ModelValue: 0, LastModelValue: 12, $emit: () => {} });
+    await actualMethod('diy-field-component/diy-input.vue', 'InputOnBlur').call(c, {}, field);
+    assert.deepEqual(requests[0].param, { TableId: 'table-1', Id: 'row-1', _FormData: { Count: 0 } });
+});
 
 test('actual inline save applies prechecks, sends allowed drafts and treats after errors as already committed', async () => {
     const { c, requests, tips } = inlineHost();
@@ -216,8 +272,25 @@ test('actual inline save applies prechecks, sends allowed drafts and treats afte
     const save = c._SaveRowAuto(payload); await tick();
     assert.equal(await c._SaveRowAuto(payload), false, 'identical pending save is not posted twice');
     assert.equal(requests[0].param._ActivityData.DataVersion.Remark, 'inline note');
+    assert.equal(Object.hasOwn(requests[0].param, '_DataLog'), false);
     await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } });
     assert.equal(await save, true); assert.equal(c.applied, true); assert.equal(requests.length, 1); assert.match(tips.join(), /数据已提交.*inline after failed/);
+});
+
+test('inline batch keeps one final edit per row and routes actual log receipts to matching rows only', async () => {
+    const { c, requests, executions } = inlineHost();
+    c._PendingSaveChanges = { adds: [], updates: {} };
+    c.CurrentDiyTableModel.DataLogAfterClientV8 = "V8.Trace([V8.Activity.ParentRecordId,V8.Form.Id]);";
+    for (const [Id, Name] of [['row-1', 'temp'], ['row-1', 'final'], ['row-2', 'unchanged']]) {
+        c._RecordPendingChange({ row: { Id, Name }, field: { Name: 'Name' }, newValue: Name });
+    }
+    assert.deepEqual(Object.keys(c._PendingSaveChanges.updates['row-1']), ['__row']);
+    await c.SubmitBatchSave();
+    assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0].param.UptList.map(item => item._FormData.Name), ['final', 'unchanged']);
+    assert.ok(requests[0].param.UptList.every(item => !Object.hasOwn(item, '_DataLog')));
+    await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataLog'), receipt('DataLog')] } });
+    assert.deepEqual(executions, [['row-1', 'activity-1']]);
 });
 
 test('actual inline batch checks every row before one request and clears committed pending rows before after execution', async () => {
@@ -228,6 +301,7 @@ test('actual inline batch checks every row before one request and clears committ
     c.CurrentDiyTableModel.DataVersionBeforeClientV8 = "V8.Form.Remark='batch note';";
     c.CurrentDiyTableModel.DataVersionAfterClientV8 = "V8.Trace('batch after'); throw Error('failed');";
     await c.SubmitBatchSave(); assert.equal(requests.length, 1); assert.equal(requests[0].param.UptList[0]._ActivityData.DataVersion.Remark, 'batch note');
+    assert.equal(Object.hasOwn(requests[0].param.UptList[0], '_DataLog'), false);
     await requests[0].callback({ Code: 1, DataAppend: { RecordActivities: [receipt('DataVersion')] } });
     assert.deepEqual(executions, ['batch after']); assert.equal(Object.keys(c._PendingSaveChanges.updates).length, 0); assert.equal(c._BatchSaveLoading, false);
 });

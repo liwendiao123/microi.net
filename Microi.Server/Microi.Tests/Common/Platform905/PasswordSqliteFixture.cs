@@ -11,6 +11,8 @@ internal sealed class PasswordSqliteFixture : IDisposable
     private readonly SqliteDatabase database=new();
     internal string Tenant { get; }="password-"+Guid.NewGuid().ToString("N");
     internal DbSession Db { get; }
+    // 只观察实际执行的 SQL 模板，以便断言读取次数，不捕获绑定参数或改变执行结果。
+    internal Action<string>? OnExecuting { set => database.OnExecuting = value; }
     internal PasswordSqliteFixture()
     {
         var provider=new Dos.ORM.SqlServer.SqlServerProvider("Database=password-in-memory",new Factory(database));
@@ -94,6 +96,7 @@ internal sealed class PasswordSqliteFixture : IDisposable
     {
         private readonly object gate = new();
         internal bool FailAfterCommit { get; set; }
+        internal Action<string>? OnExecuting { get; set; }
         private IntPtr db;
         private readonly Native.SqlFunction concat;
         internal SqliteDatabase()
@@ -109,6 +112,7 @@ internal sealed class PasswordSqliteFixture : IDisposable
         {
             lock (gate)
             {
+                OnExecuting?.Invoke(sql);
                 if (System.Text.RegularExpressions.Regex.IsMatch(sql,@"^\s*SELECT\s+TOP\s+1\s+",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                     sql=System.Text.RegularExpressions.Regex.Replace(sql,@"^\s*SELECT\s+TOP\s+1\s+","SELECT ",System.Text.RegularExpressions.RegexOptions.IgnoreCase)+" LIMIT 1";
                 Check(Native.Prepare(db, sql, -1, out var statement, IntPtr.Zero));

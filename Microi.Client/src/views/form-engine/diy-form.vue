@@ -1959,7 +1959,6 @@ export default {
                     }
                 });
                 self.OldForm = { ...self.FormDiyTableModel };
-                self.OldFormData = { ...formData };
                 self.$nextTick(function () {
                     if (!isCurrent()) return;
                     if (callback) {
@@ -2543,32 +2542,6 @@ export default {
                         }
                     }
 
-                    //2023-10-18数据日志
-                    if (self.DiyTableModel.EnableDataLog) {
-                        var dataLog = [];
-                        for (let key in param._FormData) {
-                            if (param._FormData[key] != self.OldFormData[key] && !key.endsWith("_RealPath") && !key.endsWith("_TmpEngineResult")) {
-                                if (param._FormData[key] != undefined && self.OldFormData[key] != undefined) {
-                                    var fieldModel = _.find(self.DiyFieldList, function (item2) {
-                                        return item2.Name == key;
-                                    });
-                                    var label = "";
-                                    if (!fieldModel) {
-                                        fieldModel = {};
-                                    }
-                                    dataLog.push({
-                                        Name: key,
-                                        Label: fieldModel.Label || key,
-                                        Component: fieldModel.Component,
-                                        OVal: self.OldFormData[key] || "", //老值
-                                        NVal: param._FormData[key] || "" //新值
-                                    });
-                                }
-                            }
-                        }
-                        param._DataLog = JSON.stringify(dataLog);
-                    }
-
                     if (self.NotSaveField && self.NotSaveField.length > 0) {
                         param._NotSaveField = self.NotSaveField;
                     }
@@ -2579,7 +2552,7 @@ export default {
                         return;
                     }
                     var activityPlan = self.CreateRecordActivityPlan({ action: actionType, rowId: param.Id,
-                        formData: param._FormData, dataLog: param._DataLog });
+                        formData: param._FormData });
                     if (self.HasRecordActivityEvents(activityPlan, 'BeforeClient') || self.HasRecordActivityEvents(activityPlan, 'AfterClient')) {
                         if (self._RecordActivityFormSave?.current()) return;
                         activitySaveToken = activityPlan;
@@ -2713,7 +2686,7 @@ export default {
                         }
                         } finally { releaseActivitySave(); }
                     }
-                    // 编码仅存在于最后发送的网络副本；前端V8、数据日志、表单状态及
+                    // 编码仅存在于最后发送的网络副本；前端V8、表单状态及
                     // SubmitCallback仍使用明文，后端会在服务端V8事件和入库前解码。
                     var transportParam = Object.assign({}, param, {
                         _FormData: projectCredentialFormPayload(param.FormEngineKey, Object.assign({}, param._FormData))

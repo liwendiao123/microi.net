@@ -4,12 +4,16 @@
 
 ---
 
-## 📌 前后端 V8 语法差异
+<div id="📌-前后端-v8-语法差异"></div>
+
+## V8.FormEngine
+
+前后端 V8 都可以调用表单引擎。以下是调用方式、事务与事件的主要差异。
 
 | 端 | 说明 |
 | :--: | ---- |
-| 服务器端 | `V8.FormEngine` 对表的所有操作均支持第二个参数传入 `V8.DbTrans` 数据库事务对象 |
-| 服务器端 | `V8.FormEngine` 操作**不会触发**表单属性的任何事件（除非传入 `_InvokeType:'Client'`） |
+| 服务器端 | 单条操作使用 `(表名, 参数, V8.DbTrans)`，批量操作使用 `(行数组, V8.DbTrans)` 共享事务 |
+| 服务器端 | 默认跳过客户端式提交事件。需要执行这些事件时传 `_InvokeType: 'Client'`。修改日志由后端按表单配置生成 |
 | 前端 | `V8.FormEngine` 操作**会触发**表单属性事件 |
 | 前端 | 直接调用 FormEngine 对应的接口地址也会触发服务器端 V8 事件 |
 
@@ -18,13 +22,19 @@
 :::
 >* __<span class="mci-doc-danger">注意：从Microi.net.dll v3.0.2开始，在删除、修改数据时若数据库受影响行数为0，仍然返回Code=1成功，并且会额外返回DataCount值为实际受影响行数（之前版本是返回Code=1006）</span>__
 
-## 🌐 HTTP 直接调用（重要）
+<div id="🌐-http-直接调用-重要"></div>
+
+## HTTP
 
 > 移动端/外部系统不通过 V8 引擎调用 FormEngine 时，必须使用以下 RESTful 路由。**不要拼出 `/formengine/{表名}/gettabledata` 这种地址，那是错误写法，会得到 404。**
 
-平台路由由 `Microi.net.Api/Handler/DynamicApiEngine.cs` 的 `FormEngineRoutes` 字典决定，所有 FormEngine HTTP 接口共有两种调用形式：
+建议使用标准路由。部分单表操作还支持在 URL 中指定表名。
 
-### 形式一：标准 Controller 路由（推荐，FormEngineKey 放 Body）
+<div id="形式一-标准-controller-路由-推荐-formenginekey-放-body"></div>
+
+### Controller routes
+
+标准路由在请求体中传入 `FormEngineKey`，批量修改时每行单独指定目标表。
 
 | Method | URL | Body |
 | --- | --- | --- |
@@ -32,18 +42,24 @@
 | POST | `/api/formengine/GetTableData`    | `{ "OsClient":"xxx", "FormEngineKey":"<表名>", "_Where":[...], "_PageIndex":1, "_PageSize":20 }` |
 | POST | `/api/formengine/AddFormData`     | `{ "OsClient":"xxx", "FormEngineKey":"<表名>", ...字段 }` |
 | POST | `/api/formengine/UptFormData`     | `{ "OsClient":"xxx", "FormEngineKey":"<表名>", "Id":"...", ...字段 }` |
+| POST | `/api/formengine/UptTableData` 或 `/api/formengine/UptFormDataBatch` | `[{ "FormEngineKey":"<表名>", "Id":"...", "Status":"Done" }]` |
 | POST | `/api/formengine/UptFormDataByWhere` | `{ "OsClient":"xxx", "FormEngineKey":"<表名>", "_Where":[...], ...字段 }` |
 | POST | `/api/formengine/DelFormData`     | `{ "OsClient":"xxx", "FormEngineKey":"<表名>", "Id":"..." }` 或 `{ "Ids":[...] }` |
 | POST | `/api/formengine/DelFormDataByWhere` | `{ "OsClient":"xxx", "FormEngineKey":"<表名>", "_Where":[...] }` |
 
-匿名版本（无需 Token，需在 `diy_table.IsAnonymous` 中允许）：
-| POST | `/api/formengine/GetFormDataAnonymous`     | 同上 |
-| POST | `/api/formengine/GetTableDataAnonymous`    | 同上 |
-| POST | `/api/formengine/AddFormDataAnonymous`     | 同上 |
+匿名访问需要先在目标表授权允许的操作。以下接口无需登录 Token。
 
-### 形式二：动态短路由别名（FormEngineKey 写在 URL 里）
+| Method | URL | 用途 |
+| --- | --- | --- |
+| POST | `/api/formengine/GetFormDataAnonymous` | 匿名查询一条数据 |
+| POST | `/api/formengine/GetTableDataAnonymous` | 匿名查询列表 |
+| POST | `/api/DiyTable/AddDiyTableRowAnonymous` | 匿名新增一条数据 |
 
-`DynamicApiEngine` 维护以下前缀映射，效果与形式一完全一致：
+<div id="形式二-动态短路由别名-formenginekey-写在-url-里"></div>
+
+### Dynamic routes
+
+动态短路由将表名写在 URL 里。以下前缀分别对应标准路由中的操作。
 
 ```
 POST /api/formengine/getformdata-{表名}        → GetFormData
@@ -60,7 +76,11 @@ POST /api/formengine/del-formdata-{表名}       → DelFormData
 
 URL 中的表名建议小写。Body 仍可传 `FormEngineKey` 用于校验，多余时以 URL 为准。
 
-### 必传 Header
+<div id="必传-header"></div>
+
+### Headers
+
+调用表单接口时按下表设置请求头。
 
 | Header | 说明 |
 | --- | --- |
@@ -68,7 +88,9 @@ URL 中的表名建议小写。Body 仍可传 `FormEngineKey` 用于校验，多
 | `OsClient` | 当前租户标识；也可作为 querystring `?OsClient=xxx` 或 body 字段传入 |
 | `Token` | 登录后获得的 Token；匿名接口可省略 |
 
-### HTTP 授权边界
+<div id="http-授权边界"></div>
+
+### Authorization
 
 ::: warning Token 不是数据授权
 Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此读取或修改任意表。浏览器、移动端和其它外部客户端发起的 FormEngine 请求，服务端会继续校验表、菜单、角色、操作类型和数据范围；隐藏前端按钮不能代替服务端授权。
@@ -89,7 +111,9 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 
 旧版 PC/UniApp 的单表字段请求可在菜单缺失或过期时回退到当前用户另一个已授权且引用同表的菜单。调用 `GetDiyFieldByDiyTables` 时还可能一次提交“主表 + 多张关联表”：服务端按原顺序把第一张表视为主表授权锚点，主表无权时返回 `NoAuth`；主表有权时，后续关联表逐张校验并只返回有权表的字段，未授权表和当前操作仍要求超级管理员的平台表会被剔除而不会使整张业务表单失败。元数据兼容不会授予关联表的数据行访问权。
 
-#### 表单详情的关联记录
+<div id="表单详情的关联记录"></div>
+
+#### GetFormRelatedData
 
 原生详情通过 `POST /api/FormEngine/GetFormRelatedData` 读取日志、评论和版本记录。
 请求固定携带 `ParentFormEngineKey`、`ParentTableRowId`、`_SysMenuId`，
@@ -102,12 +126,14 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 
 | 返回能力 | 当前边界 |
 | --- | --- |
-| 日志 | 仅操作类型、时间、记录 Id，不返回历史 `Content`、自由文本标题或人员资料 |
-| 版本 | 仅版本号、动作、时间、记录 Id，不返回历史 `Data`、备注或人员资料 |
-| 评论 | 必须存在真实 `TableId` 绑定；不能仅用 `TableRowId` 猜测旧评论归属 |
+| 日志 | 列表只返回操作类型、时间和记录 Id。按 `LogId` 请求一条日志的字段变更 |
+| 版本 | 列表只返回版本号、动作、时间和记录 Id。按 `VersionId` 请求一条版本的快照 |
+| 评论 | 必须通过 `ParentTableId` 或已有的 `TableId` 绑定父表，单独的 `TableRowId` 无法确定归属 |
 
-`DataAppend.HistoryContentMode = 'MetadataOnly'` 表示只有历史元信息，前端禁用预览、对比和加载。
-当前行经脱敏后可读，不等于其历史原始字段可读。
+`DataAppend.HistoryContentMode` 为 `MetadataOnly` 时只显示历史元信息。
+为 `OnDemand` 时，有权查看正文的管理员可按上述 Id 单独请求详情。服务端复核身份、父记录归属和字段权限，
+仅在返回 `Authorized` 时显示获准读取的内容。详见[记录评论与历史内容](../form-engine/form-engine-info.md#记录评论与历史内容)。
+
 评论缺少父表绑定时，`Counts` 仍返回可用的日志和版本计数，但 `DataComment = null`，
 并以 `DataAppend.DataCommentUnavailableReason/Message` 说明原因；评论详情返回明确失败。
 界面显示“暂不可用”，不能显示成“0 条”。
@@ -115,7 +141,11 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 这项兼容修复需要对应前后端版本。安全评论写入及旧评论归属处理是独立能力，
 当前不能仅更新应用包便宣称已开放，也不会自动补猜或迁移旧评论。
 
-#### 数据范围和子表委托
+<div id="数据范围和子表委托"></div>
+
+#### TableChild
+
+查询数据范围、主表写入权限与子表委托分开校验。
 
 - 菜单 `SqlWhere`、`SqlJoin` / `JoinTables` 只进入真实列表、计数和导出 SQL，不能只在界面或查询后过滤；单行详情不应用这些模块列表过滤配置，它们也不是行级写权限。
 - 模块设计器在桌面端采用“左侧图形配置、右侧实时 SQL”的布局，可见范围右侧的最终 `SqlWhere` 始终可以手动编辑；左侧图形配置变化时会按最新配置重新生成右侧正文，关联关系右侧继续展示自动生成的 `SqlJoin`；窄屏自动改为上下布局。自动生成的 `SqlWhere` 会在每个权限语义块前使用 `-- 【权限说明】` 中文行注释，解释租户隔离、AND/OR、角色/部门/本人范围及括号作用。图形回显状态使用紧凑、明文可读的 `-- MICROI_DATA_PERMISSION_CONFIG:{...}` 首行保存，默认值和关联关系不重复写入；旧 `-- MICROI_DATA_PERMISSION_V1:...` Base64 标记仅作读取兼容，不再新生成。服务端执行查询前会移除这些平台专用注释、兼容的历史 `-- 【吾码权限说明】` 以及旧版设计器块注释，数据库最终只接收可执行条件；用户手写 SQL 注释保持原样。
@@ -124,7 +154,9 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 - 导入校验菜单 `Import` 权限；导出校验 `Export` 并继续应用查询范围。
 - `TableChild` 隐藏子菜单不要求存量角色逐个补权限。后端会验证父菜单、父表的 TableChild 字段配置、子菜单绑定、父记录数据范围、父键唯一性及子表外键，再把外键条件强制写入查询/写入。伪造 `_TableChildAuth`、跨父记录或脱离父表直接访问都会失败。
 
-#### 原生 SQL 身份占位符
+<div id="原生-sql-身份占位符"></div>
+
+#### SQL placeholders
 
 原生查询的 `$CurrentUser.Id$`、`$CurrentUser.RoleIds$`、`$CurrentUser.Level$`
 使用本次后端授权快照中的用户 Id、有效角色 Id 与有效级别。即使旧 Token 仍含已撤销角色，
@@ -141,7 +173,9 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 这项修复不改变查询数据源：只读副本延迟、父事务已有旧快照，以及 SQL 联查的业务授权表，
 仍需分别验证其一致性。Count 和 SUM 早于数据过滤事件执行，不能只靠逐行脱敏保护统计范围。
 
-#### 按表选择主库读取
+<div id="按表选择主库读取"></div>
+
+#### ReadPrimary
 
 安全关系等不能接受副本延迟的数据表，可在表单设计器“表单信息”中启用“主库读取”，
 或通过 `microi_update_table` 设置 `readPrimary: 1`。这是可信 `diy_table.ReadPrimary`
@@ -165,7 +199,9 @@ SQL 联查的授权关系如果位于父事务已有的 RR 快照中，仍可能
 二进制。MCP 应逐项回读 `ReadPrimary`，不能把保存 `Code=1` 代替落库验收。完整验收还应
 覆盖普通身份的列表、计数、汇总、导出和撤权旧会话，并区分真实数据库测试与离线连接选择测试。
 
-#### 服务端可信调用与缓存
+<div id="服务端可信调用与缓存"></div>
+
+#### Server calls
 
 后端接口引擎、后端表单 V8 和平台内部调用由服务端创建不可由 HTTP JSON 伪造的可信上下文，调用 `V8.FormEngine` 时不要求 `_SysMenuId`。`_InvokeType:'Server'` 只是事件语义，不是客户端授权开关。`sys_apiengine` 的标准管理菜单允许管理员显式委托可信开发角色，不要求提升到 9999；只读授权不包含代码修改，写接口权限意味着执行可信服务端代码的能力，应谨慎授予。其它控制面门禁、接口运行权限及 MCP 专用开发授权仍独立执行，菜单授权不能替代它们。
 
@@ -173,14 +209,18 @@ SQL 联查的授权关系如果位于父事务已有的 RR 快照中，仍可能
 
 授权校验使用按 `OsClient` 隔离的 Redis `epoch`、用户授权快照、短 TTL L1 与共享 L2 缓存，不会每次请求都重新查询所有权限表。用户、角色、菜单、数据范围和角色授权变化后提升共享 `epoch`，所有 API/Worker 节点自然丢弃旧快照，无需逐节点重启或清空 Redis；共享缓存不可用时按平台策略回源主库。
 
-#### 兼容迁移
+<div id="兼容迁移"></div>
+
+#### Migration
 
 - 标准后台菜单继续继承菜单权限，不需要维护“角色 × 所有业务表”的巨大矩阵；【高级表权限】只用于没有菜单入口的 SDK、定制页面。
 - 新页面应携带真实菜单上下文；历史前端 V8 无菜单请求继续由后端安全推断，不应为兼容而加全局表白名单。
 - 匿名读取/新增仍须由 `diy_table` 明确开启；包括 `mic_page`、`mic_print` 和只读委托表在内的全部平台表都不会因匿名开关而放行。
 - 完整安全模型、CORS/SSRF、登录会话和文件权限见 [平台安全与兼容基线](../more/security)。
 
-### 常见错误对照
+<div id="常见错误对照"></div>
+
+### Errors
 
 | 错误现象 | 原因 |
 | --- | --- |
@@ -190,7 +230,11 @@ SQL 联查的授权关系如果位于父事务已有的 RR 快照中，仍可能
 | `Code:0 无权限` | 当前角色没有目标表菜单/操作权限、列表范围无法安全合并、写入使用错误菜单、向只读委托表写入，或普通帐号访问管理员专用表 |
 | `Code:0 表不存在` | `FormEngineKey` 大小写或拼写错误（实际不区分大小写，但表必须存在于 `diy_table`） |
 
-### 移动端 uni-app 调用示例
+<div id="移动端-uni-app-调用示例"></div>
+
+### uni-app
+
+移动端可以用 `uni.request` 调用表单引擎。以下示例通过动态短路由查询列表。
 
 ```javascript
 const BASE = 'https://api.microi.net';
@@ -222,9 +266,14 @@ const r = await formEngineGet('mall_product', {
 
 ---
 
-## 前端V8异步、同步用法
+<div id="前端v8异步、同步用法"></div>
+
+## Client V8
+
+前端调用返回 Promise，可以用 `await` 等待结果，也可以传入回调函数。
+
 ```javascript
-//前端同步执行：
+// 等待查询结果
 var result = await V8.FormEngine.GetTableData('表名或表Id，不区分大小写', {
     _Where : []
 });
@@ -244,36 +293,51 @@ V8.FormEngine.GetTableData('表名或表Id，不区分大小写', {
 });
 ```
 
-## 后端V8异步、同步用法
+<div id="后端v8异步、同步用法"></div>
+
+## Server V8
+
+后端支持同步和异步调用。以下两种写法都将查询加入当前事务。
+
 ```javascript
-//后端同步执行，第3个参数均支持传入V8.DbTrans数据库事务对象
+// 同步查询
 var result = V8.FormEngine.GetTableData('表名或表Id，不区分大小写', {
     _Where : [],
 }, V8.DbTrans);
 
-//后端异步执行，支持await转为同步
-V8.FormEngine.GetTableDataAsync('表名或表Id，不区分大小写', {
+// 异步查询
+var asyncResult = await V8.FormEngine.GetTableDataAsync('表名或表Id，不区分大小写', {
     _Where : [],
-});
+}, V8.DbTrans);
 ```
 
-## 后端.NET二次开发C#用法
+<div id="后端-net二次开发c-用法"></div>
+
+## C#
+
+在 .NET 后端通过表单引擎查询数据，使用 `await` 获取异步结果。
+
 ```csharp
-var _formEngine = new FormEngine();
-var result = await _formEngine.GetTableDataAsync('表名或表Id，不区分大小写', new {
-    _Where = new List<DiyWhere>(){ 
-        new DiyWhere(){
-            Name = "Xingming", Value = '张三', Type = "Like"
-        }
-     }
+var result = await MicroiEngine.FormEngine.GetTableDataAsync("Diy_Contact", new {
+    _Where = new List<DiyWhere> {
+        new DiyWhere { Name = "Xingming", Value = "张三", Type = "Like" }
+    }
 });
 var dataList = result.Data;
 ```
 
-## _Where条件
->* 见平台文档：[Where条件](https://microi.net/doc/v8-engine/where.html)
+<div id="where条件"></div>
 
-## 获取一条数据 GetFormData
+## _Where
+
+指定查询或按条件修改、删除数据的筛选范围，详见 [Where 条件](./where.md)。
+
+<div id="获取一条数据-getformdata"></div>
+
+## GetFormData
+
+获取一条数据。通过 `Id` 或 `_Where` 定位记录，用 `_SelectFields` 指定需要返回的字段。
+
 ```javascript
 //必须传入Id或_Where
 var result = await V8.FormEngine.GetFormData('表名或表Id，不区分大小写', {
@@ -291,7 +355,12 @@ if(result.Code != 1){
 var data = result.Data;//格式：{}
 ```
 
-## 获取数据列表 GetTableData
+<div id="获取数据列表-gettabledata"></div>
+
+## GetTableData
+
+获取数据列表。通过 `_Where` 筛选，按 `_PageIndex` 和 `_PageSize` 分页。结果中的 `DataCount` 是符合条件的总条数。
+
 ::: details 展开查看 JavaScript 代码（22 行）
 ```javascript
 var result = V8.FormEngine.GetTableData('表名或表Id，不区分大小写', {
@@ -319,39 +388,57 @@ var data = result.Data;//格式：[]
 ```
 :::
 
-### 匿名获取数据列表 GetTableDataAnonymous
->* 用法和以上GetTableData一致
->* 注意如果是在前端V8中使用，必须要在表单属性中开启【允许匿名读取】
+<div id="匿名获取数据列表-gettabledataanonymous"></div>
 
-### 仅获取数据条数 GetTableDataCount
->* 用法和以上GetTableData一致
+### GetTableDataAnonymous
+
+匿名获取数据列表。先在表单属性中开启【允许匿名读取】，再通过 `POST /api/formengine/GetTableDataAnonymous` 调用。查询参数与 [GetTableData](#gettabledata) 相同。
+
+<div id="仅获取数据条数-gettabledatacount"></div>
+
+### GetTableDataCount
+
+仅获取符合条件的数据条数。后端 V8 从结果的 `DataCount` 读取总数。
+
 ```js
+var result = V8.FormEngine.GetTableDataCount('Diy_Order', {
+    _Where: [['Status', '=', 'Pending']]
+});
+if (result.Code !== 1) return result;
 var dataCount = result.DataCount;
 ```
 
-### 获取树形数据列表 GetTableDataTree
->* 用法和以上GetTableData一致
->* 注意表单属性中必须开启【树形结构】配置
+<div id="获取树形数据列表-gettabledatatree"></div>
 
+### GetTableDataTree
 
-## 新增一条数据 AddFormData
+获取树形数据列表。先在表单属性中开启【树形结构】。后端 V8 调用 `GetTableDataTree`，前端 V8 调用 `GetTableTree`。
+
+<div id="新增一条数据-addformdata"></div>
+
+## AddFormData
+
+新增一条数据。省略 `Id` 时，服务器会生成主键。下面在后端 V8 中同时启用表单提交事件。
+
 ```javascript
 var result = V8.FormEngine.AddFormData('表名或表Id，不区分大小写', {
-    Id : '',//可选，若不传则由服务器端自动生成guid值
     Sex : '男',
     Age : 18,
+    _InvokeType: 'Client'
 });
-//其它可选参数
-_InvokeType : 'Client',//若是在服务器端V8代码中传入此参数值，则也会触发表单属性服务器端V8事件（反之不会触发表单属性服务器端V8事件）。其它方法同理。
 
 //返回 { Code : 1/0, Data : {新增后的数据对象，包含Id、CreateTime、UserId等默认字段}, Msg : '错误信息！' }
 //当表单属性中开启【允许匿名新增数据】时，未登录客户端可调用
-//POST /api/formengine/AddFormDataAnonymous；参数与上面一致，并传入 OsClient。
+//POST /api/DiyTable/AddDiyTableRowAnonymous，并传入 OsClient。
 //当前后端 V8.FormEngine 不公开匿名新增方法，V8 内部代码仍使用 AddFormData 并遵守当前执行身份。
 ```
 
-## 批量新增数据 AddTableData
->* 等于老版的`AddFormDataBatch`
+<div id="批量新增数据-addtabledata"></div>
+
+## AddTableData
+
+批量新增数据。后端 V8 可传入多行组成的数组，每行用 `FormEngineKey` 指定目标表。前端 V8 调用 `AddFormDataBatch`。
+
 ```javascript
 //自带事务，也可第二个参数传入V8.DbTrans事务对象。
 //每条数据支持不同的表FormEngineKey
@@ -365,64 +452,98 @@ addList.push({
 var addResult = V8.FormEngine.AddTableData(addList);
 ```
 
-## 修改一条数据 UptFormData
->* __<span class="mci-doc-danger">注意：仅支持传入Id进行单条数据的修改，若要根据其它条件修改，考虑到安全性（防止批量误操作更新），请使用【UptFormDataByWhere】</span>__
+<div id="修改一条数据-uptformdata"></div>
+
+## UptFormData
+
+按 `Id` 修改一条数据。只提交要修改的字段。多条记录分别赋值用 [UptTableData](#upttabledata)，
+符合相同条件的记录统一赋值用 [UptFormDataByWhere](#uptformdatabywhere)。
+
+例如，在后端接口引擎中把一条工单的生产单元从空值改为「装配一组」。
+如果该表单已启用数据日志，保存后日志会显示「生产单元：空 → 装配一组」。再次提交相同值时，该字段不会重复记入日志。
 
 ```javascript
-V8.FormEngine.UptFormData('表名或表Id，不区分大小写', {
-    Id : '',//必传。 注意：如果想根据_Where条件进行修改，请使用【UptFormDataByWhere】
-    Age : 20, //要修改的字段，注意字段值不能是{}或[]，需要序列化
-    Sex : '女'
-});
-//其它可选参数：
-//有时候传入的对象中包含的字段数量过多，可传入此参数忽略部分字段的修改
-_NotSaveField : ['字段名1', '字段名2', '字段名3']
-//当要修改的数据不存在时，则执行数据插入动作。默认值false（UptFormDataBatch、UptFormDataByWhere 同理）
-_NoLineForAdd : true
-//如果是【自动编号】字段，默认不支持修改，若要强制修改自动编号字段，请额外传入参数
-_ForceUpt : true //UptFormDataBatch、UptFormDataByWhere 同理
+return V8.FormEngine.UptFormData('Diy_WorkOrder', {
+    Id: V8.Param.Id,
+    ProductionUnit: '装配一组'
+}, V8.DbTrans);
 ```
 
-## 根据where条件批量修改数据 UptFormDataByWhere
+**修改日志如何生成**
+
+在表单属性中打开【启用数据日志】（`EnableDataLog`）即可，无需配置日志事件。
+后端在同一事务中复用修改前已读取的原记录，按本次实际更新的字段比对旧值和数据库保存后的值。
+日志只记录有实际差异的字段及其前后值。被 `_NotSaveField` 排除的字段不会出现在修改日志中。
+页面保存、外部 HTTP 和接口引擎通过表单引擎修改时都适用。后端忽略调用方传入的 `_DataLog`。
+
+**为什么表单修改有额外开销**
+
+直接执行 SQL `UPDATE` 可以只发送一条更新语句。表单引擎还要读取表单配置、校验字段，并按需读取旧值、
+执行事件和写入日志。即使关闭日志，表单校验和事件仍可能需要原记录。开启日志后，读取保存结果、
+比对字段和写入变更都会增加耗时。后端复用已有旧值，避免为了日志重复查询修改前的记录。
+调用方也无需为了生成日志提前执行 `GetFormData`。
+
+直接用 `V8.Db.FromSql(...).ExecuteNonQuery()` 更新业务表会绕过表单引擎的事件与修改日志。
+需要追溯字段变更时请使用表单引擎。查看记录和权限规则见[表单历史内容](../form-engine/form-engine-info.md#记录评论与历史内容)。
+
+| 可选参数 | 用途 |
+| --- | --- |
+| `_NotSaveField` | 指定本次忽略的字段名数组，例如 `['Remark']` |
+| `_NoLineForAdd` | 默认关闭。明确需要在更新未命中时尝试新增，且当前权限允许时，设置为 `true` |
+| `_ForceUpt` | 需要修改自动编号字段时设置为 `true` |
+
+<div id="根据where条件批量修改数据-uptformdatabywhere"></div>
+
+## UptFormDataByWhere
+
+根据 `_Where` 条件批量修改数据，为符合条件的记录统一赋值。必须提供有效条件。
+开启日志后，每行都要按自己的旧值判断是否发生变化。例如，同一批次中已有目标值的行会跳过该字段的日志。
+条件命中范围越大，需要比对的记录越多。可用有索引的业务条件缩小范围。
+
 ```javascript
-//，谨慎操作。如果未传入条件，则返回错误
-//对应sql：update diy_content set Name='xxx' where ContentKey like '%test%'
-var result = V8.FormEngine.UptFormDataByWhere('表名或表Id，不区分大小写', {
-    _Where : [
-        ['ContentKey', 'Like'， 'test']
-    ],
-    Name : 'xxx'
-});
-//支持传入【_NoLineForAdd:true】，当修改数据受影响行数为0时，则会执行插入数据动作
+return V8.FormEngine.UptFormDataByWhere('Diy_WorkOrder', {
+    _Where: [['BatchNo', '=', 'WO-2026-001']],
+    ProductionUnit: '装配一组'
+}, V8.DbTrans);
 ```
 
-## 批量修改数据 UptTableData
->* 等于老版的`UptFormDataBatch`
+<div id="批量修改数据-upttabledata"></div>
+
+## UptTableData
+
+批量修改数据。每行指定 `FormEngineKey`、`Id` 和该行要修改的字段，适用于多条记录分别赋值。
+后端 V8 使用 `UptTableData`，前端 V8 使用 `await V8.FormEngine.UptFormDataBatch(rows)`。
+HTTP 可向 `/api/formengine/UptTableData` 或 `/api/formengine/UptFormDataBatch` 直接提交同样的 JSON 数组。
+
 ```javascript
-//批量修改，自带事务，也可第二个参数传入V8.DbTrans事务对象。
-//每条数据支持不同的表FormEngineKey
-var uptList = [];
-uptList.push({
-    FormEngineKey : '表名或表Id，不区分大小写',
-    Id : '',//必传
-    Age : 20,
-    Sex : '女'
-});
-var uptResult = V8.FormEngine.UptTableData(uptList);
-//支持传入【_NoLineForAdd:true】，当修改数据受影响行数为0时，则会执行插入数据动作
+var rows = [
+    { FormEngineKey: 'Diy_WorkOrder', Id: 'WO-001', ProductionUnit: '装配一组' },
+    { FormEngineKey: 'Diy_WorkOrder', Id: 'WO-002', ProductionUnit: '装配二组' }
+];
+return V8.FormEngine.UptTableData(rows, V8.DbTrans);
 ```
 
-## 删除一条数据 DelFormData
+批量提交可减少客户端的请求往返。后端按每行所属表单的日志开关处理，分别记录各行的实际变更。
+未配置日志事件时，后端把日志分块写入，减少数据库往返。配置了日志事件时，后端逐行处理有变更的记录，
+让事件在对应记录的上下文中执行。耗时会随记录数、变更字段数、日志内容大小和事件工作量增加。
+大批量任务可按业务允许的事务范围分批提交，避免在循环中逐条预查旧值。
+
+<div id="删除一条数据-delformdata"></div>
+
+## DelFormData
+
+通过 `Id` 删除一条数据，或通过 `Ids` 删除指定的多条记录。按条件删除请使用 [DelFormDataByWhere](#delformdatabywhere)。
+
 ```javascript
-V8.FormEngine.DelFormData('表名或表Id，不区分大小写', {
-    Id : '',//可选，与Ids必传其一
-    Ids : [1, 2, 3],//可选，与Id必传其一，等同于：_Where : [['Id', 'In', JSON.stringify([1,2,3])]]
-    //注意：为了防止用户误传错误的_Where批量删除了业务数据，因此此处不支持传入_Where，根据_Where条件进行批量删除请使用 DelFormDataByWhere
-});
+return V8.FormEngine.DelFormData('Diy_WorkOrder', { Id: V8.Param.Id }, V8.DbTrans);
 ```
 
-## 批量删除数据 DelTableData
->* 等于老版的`DelFormDataBatch`
+<div id="批量删除数据-deltabledata"></div>
+
+## DelTableData
+
+批量删除数据。每行指定目标表与记录 Id，前端 V8 调用 `DelFormDataBatch`。
+
 ```javascript
 //也可第二个参数传入V8.DbTrans事务对象。
 //每条数据支持不同的表FormEngineKey
@@ -434,7 +555,12 @@ delList.push({
 var delResult = V8.FormEngine.DelTableData(delList);
 ```
 
-## 根据where条件批量删除数据 DelFormDataByWhere
+<div id="根据where条件批量删除数据-delformdatabywhere"></div>
+
+## DelFormDataByWhere
+
+根据 `_Where` 条件批量删除数据。必须提供有效条件，执行前请确认筛选范围。
+
 ```javascript
 //谨慎操作。如果未传入条件，则返回错误
 //对应sql：DELETE FROM diy_content WHERE ContentKey LIKE '%test%'
@@ -445,8 +571,14 @@ var result = V8.FormEngine.DelFormDataByWhere('表名或表Id，不区分大小�
 });
 ```
 
-## 多表联合查询
->* 后端 V8 的 `V8.ModuleEngine.GetTableData` 接收包含 `ModuleEngineKey` 的查询对象，并让对应模块的关联表配置生效。当前标准前端 V8 没有公开挂载 `V8.ModuleEngine`；前端需要多表数据时应调用受控接口引擎/数据源引擎。
+<div id="多表联合查询"></div>
+
+## JOIN
+
+多表联合查询可以复用模块的关联表配置，也可以在后端执行参数化 SQL。
+后端 V8 的 `V8.ModuleEngine.GetTableData` 接收包含 `ModuleEngineKey` 的查询对象，
+使该模块的关联表配置生效。前端需要多表数据时应调用受控接口引擎或数据源引擎。
+
 ```js
 // 方式一：后端 V8 使用已经配置好关联字段的模块
 var moduleResult = V8.ModuleEngine.GetTableData({
@@ -465,9 +597,13 @@ var rows = V8.Db.FromSql(sql)
     .ToArray();
 ```
 
-## 新增一个字段 AddField
+<div id="新增一个字段-addfield"></div>
+
+## AddField
+
+在后端 V8 中为目标表新增一个字段。
+
 ```javascript
-//暂时仅支持服务器端V8。新增一个字段
 var addField = V8.FormEngine.AddField({
     TableName : 'Diy_Test',//表名
     Name : 'Age',//字段名
@@ -478,12 +614,17 @@ var addField = V8.FormEngine.AddField({
     Visible : 1 //是否显示
 });
 ```
-## 新增一张表 AddTable
->* 暂时仅支持服务器端V8。新增一张表
+<div id="新增一张表-addtable"></div>
 
-## 表单设计器批量保存字段
+## AddTable
 
-`/api/DiyField/UptDiyFieldList` 是 PC 表单设计器使用的平台控制面接口，不是普通业务角色或前端 V8 的通用批量写接口。
+在后端 V8 中新增一张表。
+
+<div id="表单设计器批量保存字段"></div>
+
+## UptDiyFieldList
+
+PC 表单设计器通过 `/api/DiyField/UptDiyFieldList` 批量保存字段定义。此接口限平台管理员使用。
 
 - 入口要求 `Level >= 9999`，并在批次开始时完成一次管理员身份与目标表校验。
 - 每个字段必须属于请求中的同一 `TableId`；混入其它表字段会整体回滚。
@@ -492,15 +633,24 @@ var addField = V8.FormEngine.AddField({
 - 该内部元数据批处理不逐条触发 `diy_field` 的通用 FormEngine V8/数据日志管线。业务数据需要逐行事件时应继续使用 `V8.FormEngine.UptTableData` 或受控接口引擎。
 
 
-## 获取某个字段配置的数据源 GetFieldData
+<div id="获取某个字段配置的数据源-getfielddata"></div>
 
-## 在事务中执行增删改查、调用其它接口引擎
-::: details 展开查看 JavaScript 代码（37 行）
+## GetFieldData
+
+获取某个字段配置的数据源。后端 V8 通过 `_FieldId` 指定字段 Id。
+
+<div id="在事务中执行增删改查、调用其它接口引擎"></div>
+
+## V8.DbTrans
+
+在同一事务中执行增删改查和调用其它接口引擎。向每次调用传入 `V8.DbTrans`，遇到失败立即返回。
+
+::: details 展开查看 JavaScript 代码
 ```js
 //业务逻辑1：查询数据
 var selectResult = V8.FormEngine.GetTableData('tableName', {
     _Where: [
-        ['Id', 'In', '(1, 2, 3)']
+        ['Id', 'In', [1, 2, 3]]
     ]
 }, V8.DbTrans);
 if(selectResult.Code != 1){
@@ -526,13 +676,11 @@ if(delResult.Code != 1){
 var apiEngineResult = V8.ApiEngine.Run('apiEngineKey', {
     Id : 1,
 }, V8.DbTrans);
-//防止某些接口引擎未返回数据，而是返回的null导致apiEngineResult.Code报错，所以这里的判断是【apiEngineResult && apiEngineResult.Code != 1】
-if(apiEngineResult && apiEngineResult.Code != 1){
-    return apiEngineResult;//平台会自动回滚事务，无需手动执行V8.DbTrans.Rollback();
+// 本例要求被调用的接口引擎返回标准结果。
+if (!apiEngineResult || apiEngineResult.Code !== 1) {
+    return { Code: 0, Msg: apiEngineResult?.Msg || '接口未返回成功结果' };
 }
-//当Code=1时平台会自动提交事务，无需手动执行V8.DbTrans.Commit();
-//注意：当返回值未指定Code的值时，平台默认自动提交事务，而不是回滚
-//注意：只要指定了Code的值，并且不等于1，则平台会自动回滚事务
+// 使用标准结果对象时，平台仅在 Code=1 时提交，其余情况回滚。
 return { Code : 1, Msg : '操作成功！' };
 ```
 :::

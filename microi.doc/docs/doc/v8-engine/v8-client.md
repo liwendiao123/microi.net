@@ -251,10 +251,11 @@ WFNodeStart：流程节点开始V8事件
 
 日志、评论和数据版本分别支持 `Data{Log|Comment|Version}BeforeClientV8` 与
 `Data{Log|Comment|Version}AfterClientV8`。`V8.EventName` 为属性名去掉末尾 `V8`；
-前端提交前可校验白名单草稿，提交后仅针对后端回执中实际新写入的活动执行。
+前端提交前可校验草稿并阻止请求。`DataLogBeforeClientV8` 的 `Content` 是兼容旧脚本的空数组字符串，
+修改草稿中的标题或正文不会写入日志。日志标题和字段差异由后端生成。提交后仅针对后端回执中实际新写入的活动执行。
 幂等重放、无差异、读取和预览不触发提交后事件。前端 After 中的 Form 是本地合法草稿，
 不能视为数据库最终快照，事件失败也不能撤销已提交结果。
-后端共享事务与 `_ActivityData` 白名单见[日志、评论与数据版本写入事件](v8-server.md#日志评论与数据版本写入事件)。
+后端共享事务与 `_ActivityData` 白名单见[日志、评论与数据版本写入事件](v8-server.md#日志、评论与数据版本写入事件)。
 
 ## V8.CurrentToken
 >* 当前登陆身份token
@@ -1463,6 +1464,10 @@ var rowResult = await V8.FormEngine.GetFormData({
 ```
 
 ### 菜单上下文、跨表兼容与性能
+
+修改时提交记录 Id 和待保存的业务字段即可。表单启用数据日志后，后端自动比对修改前后的值，忽略客户端传入的 `_DataLog`。
+前端无需为日志预查原记录或自行拼接差异。批量更新调用 `UptFormDataBatch(rows)`，减少逐条发送 HTTP 请求的开销。
+详见 [UptFormData 的日志与性能说明](./form-engine.md#uptformdata) 和 [UptTableData 的批量处理](./form-engine.md#upttabledata)。
 
 独立微服务内嵌 SDK 的 `AddFormData(table, row)` 会把第二参数整体封装为 `_RowModel`。需要同时传菜单上下文时，使用完整参数对象，避免把控制参数当作业务字段：
 

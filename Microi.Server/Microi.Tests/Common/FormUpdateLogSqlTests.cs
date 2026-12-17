@@ -1,0 +1,240 @@
+using System.Data;
+using System.Reflection;
+using Dos.Common;
+using Dos.ORM;
+using Microi.net;
+using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json.Linq;
+
+namespace Microi.Tests.Common;
+
+/// <summary>真实执行表单更新和日志 SQL。缓存、用户、租户和 SQLite 实例仅在本次用例内存活。</summary>
+[Collection("TenantContextGlobal")]
+public sealed class FormUpdateLogSqlTests
+{
+    [Fact]
+    public async Task SingleUsesActualStoredValueAndIgnoresEmptySelectionAndForgedLog()
+    {
+        using var scope = new Scope();
+        scope.Store.Run("""
+            CREATE TRIGGER normalize AFTER UPDATE OF Unit ON audit_items
+            BEGIN UPDATE audit_items SET Unit=trim(NEW.Unit) WHERE Id=NEW.Id; END
+            """);
+        var request = scope.Row("0001", "  finished  ");
+        request._RowModel["Origin"] = new JObject();
+        request._RowModel["Memo"] = "ignored";
+        request._NotSaveField = ["Memo"];
+        request._DataLog = """[{"Name":"Memo","NVal":"fake"}]""";
+        request._ActivityData = JObject.Parse("""{"DataLog":{"Title":"fake","Content":"fake"}}""");
+        var result = await scope.Engine.UptDiyTableRow(request);
+        Assert.True(result.Code == 1, result.Msg);
+        Assert.Equal(2, scope.Count("SELECT", "audit_items"));
+        var log = Assert.Single(scope.Logs());
+        Assert.Equal("0001", log["DataId"]);
+        Assert.Equal("operator", log["UserId"]);
+        Assert.DoesNotContain("fake", (string)log["Title"]);
+        var change = Assert.Single(JArray.Parse((string)log["Content"]));
+        Assert.Equal("Unit", (string?)change["Name"]);
+        Assert.Equal("单元", (string?)change["Label"]);
+        Assert.Equal("Text", (string?)change["Component"]);
+        Assert.Equal("", (string?)change["OVal"]);
+        Assert.Equal("finished", (string?)change["NVal"]);
+        Assert.Equal("original", scope.Store.Run("SELECT Memo FROM audit_items").Rows[0][0]);
+    }
+
+    [Fact]
+    public async Task NullEmptyAndZeroAreDistinctForPhysicalFields()
+    {
+        using var scope = new Scope();
+        scope.Store.Run("UPDATE audit_items SET Unit=NULL WHERE Id='0001'");
+        var request = scope.Row("0001", "filled");
+        request._RowModel["Qty"] = 0;
+        request._RowModel["Memo"] = JValue.CreateNull();
+        var result = await scope.Engine.UptDiyTableRow(request);
+        Assert.True(result.Code == 1, result.Msg);
+        var changes = JArray.Parse((string)Assert.Single(scope.Logs())["Content"]).ToDictionary(x => (string)x["Name"]!);
+        Assert.Equal(3, changes.Count);
+        Assert.Equal(JTokenType.Null, changes["Unit"]["OVal"]!.Type);
+        Assert.Equal("filled", (string?)changes["Unit"]["NVal"]);
+        Assert.Equal(0, (int?)changes["Qty"]["NVal"]);
+        Assert.Equal("original", (string?)changes["Memo"]["OVal"]);
+        Assert.Equal(JTokenType.Null, changes["Memo"]["NVal"]!.Type);
+    }
+
+    [Fact]
+    public void ApiUpdateWorksWithoutClientDiffAndRollsBackWithSharedTransaction()
+    {
+        using var scope = new Scope();
+        using var tx = scope.Store.Db.BeginTransaction();
+        using var tenant = V8TenantContext.Enter(scope.Store.Tenant, "fixture", dbTrans: tx);
+        var result = scope.Engine.UptFormData("audit_items", new
+        {
+            Id = "0001", Unit = "real", _CurrentUser = Scope.User
+        }, tx);
+        Assert.True(result.Code == 1, result.Msg);
+        Assert.Equal("real", scope.Unit());
+        Assert.Equal("real", (string?)JArray.Parse((string)Assert.Single(scope.Logs())["Content"])[0]!["NVal"]);
+        tx.Rollback();
+        Assert.Empty(scope.Logs());
+        Assert.Equal("", scope.Unit());
+    }
+
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "changed")]
+    public async Task DisabledOrUnchangedDoesNotPersistCallerContent(bool enabled, string value)
+    {
+        using var scope = new Scope(enabled: enabled);
+        using var tenant = V8TenantContext.Enter(scope.Store.Tenant, "fixture");
+        var result = await scope.Engine.UptFormDataAsync("audit_items", new
+        {
+            Id = "0001", _CurrentUser = Scope.User, _DataLog = new[] { new { Name = "Memo", NVal = "forged" } },
+            _FormData = new { Unit = value, _DataLog = "fake" }, _ActivityData = new { DataLog = new { Title = "fake" } }
+        });
+        Assert.True(result.Code == 1, result.Msg);
+        Assert.Equal(0, scope.Count("INSERT", "microi_datalog"));
+        Assert.Equal(value, scope.Unit());
+        Assert.Empty(scope.Logs());
+    }
+
+    [Fact]
+    public async Task DifferentRowsUseTheirOwnValuesAndShareLogInserts()
+    {
+        using var scope = new Scope(rows: 70);
+        var rows = Enumerable.Range(1, 70).Select(i => scope.Row(i.ToString("D4"), "new-" + i)).ToList();
+        var result = await scope.Engine.UptDiyTableRowBatch(rows);
+        Assert.True(result.Code == 1, result.Msg);
+        Assert.InRange(scope.Count("INSERT", "microi_datalog"), 1, 2);
+        Assert.InRange(scope.Count("SELECT", "audit_items"), 1, 72);
+        var logs = scope.Logs();
+        Assert.Equal(70, logs.Count);
+        foreach (var row in logs)
+            Assert.Equal("new-" + int.Parse((string)row["DataId"]), (string?)JArray.Parse((string)row["Content"])[0]!["NVal"]);
+    }
+
+    [Fact]
+    public async Task RepeatedIdPreservesBothIntermediateValuesAndActors()
+    {
+        using var scope = new Scope();
+        var first = scope.Row("0001", "intermediate");
+        var second = scope.Row("0001", "final");
+        second._CurrentUser["Id"] = "second";
+        var result = await scope.Engine.UptDiyTableRowBatch([first, second]);
+        Assert.True(result.Code == 1, result.Msg);
+        var logs = scope.Logs().ToDictionary(row => (string)row["UserId"],
+            row => Assert.Single(JArray.Parse((string)row["Content"])));
+        Assert.Equal(2, logs.Count);
+        Assert.Equal("", (string?)logs["operator"]["OVal"]);
+        Assert.Equal("intermediate", (string?)logs["operator"]["NVal"]);
+        Assert.Equal("intermediate", (string?)logs["second"]["OVal"]);
+        Assert.Equal("final", (string?)logs["second"]["NVal"]);
+        Assert.Equal("final", scope.Unit());
+    }
+
+    [Fact]
+    public async Task ConditionalUpdateDoesNotLoseRowsThatExitPredicateAndAvoidsPerRowSql()
+    {
+        using var scope = new Scope(rows: 301);
+        scope.Store.Run("UPDATE audit_items SET IsDeleted=1 WHERE Id='0301'");
+        scope.Store.Run("UPDATE audit_items SET Unit='outside' WHERE Id='0300'");
+        scope.Store.Run("UPDATE audit_items SET Unit='stage' WHERE Unit=''");
+        scope.Commands.Clear();
+        using var tenant = V8TenantContext.Enter(scope.Store.Tenant, "fixture");
+        var result = await scope.Engine.UptFormDataByWhereAsync("audit_items", new
+        {
+            _Where = new[] { new[] { "Unit", "=", "stage" } }, _CurrentUser = Scope.User, Unit = "done"
+        });
+        Assert.True(result.Code == 1, result.Msg);
+        Assert.Equal(299, result.DataCount);
+        Assert.InRange(scope.Count("SELECT", "audit_items"), 1, 5);
+        Assert.InRange(scope.Count("UPDATE", "audit_items"), 1, 2);
+        Assert.InRange(scope.Count("INSERT", "microi_datalog"), 1, 6);
+        var logs = scope.Logs();
+        Assert.Equal(299, logs.Select(x => x["DataId"]).Distinct().Count());
+        Assert.Equal(299, logs.Count);
+        Assert.Equal(299L, scope.Store.Run("SELECT COUNT(*) FROM audit_items WHERE Unit='done'").Rows[0][0]);
+        Assert.DoesNotContain(logs, row => (string)row["DataId"] is "0300" or "0301");
+        foreach (var row in logs)
+        {
+            var diff = Assert.Single(JArray.Parse((string)row["Content"]));
+            Assert.Equal("stage", (string?)diff["OVal"]);
+            Assert.Equal("done", (string?)diff["NVal"]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LogInsertFailureAbortsBusinessChangesIncludingEarlierBatch(bool batch)
+    {
+        using var scope = new Scope(rows: batch ? 70 : 1);
+        // 第二次分块写入才失败，必须连同第一次成功的日志及业务 UPDATE 一起回滚。
+        scope.Store.Run("""
+            CREATE TRIGGER reject_log BEFORE INSERT ON microi_datalog
+            WHEN NEW.DataId IN ('0070','0001') AND (NEW.DataId='0070' OR (SELECT count(*) FROM audit_items)=1)
+            BEGIN SELECT RAISE(ABORT,'reject audit'); END
+            """);
+        var result = batch
+            ? await scope.Engine.UptDiyTableRowBatch(Enumerable.Range(1, 70).Select(i => scope.Row(i.ToString("D4"), "changed")).ToList())
+            : await scope.Engine.UptDiyTableRow(scope.Row("0001", "changed"));
+        Assert.NotEqual(1, result.Code);
+        Assert.True(scope.Count("INSERT", "microi_datalog") >= 1, result.Msg);
+        Assert.Empty(scope.Logs());
+        Assert.Equal(0L, scope.Store.Run("SELECT COUNT(*) FROM audit_items WHERE Unit <> ''").Rows[0][0]);
+    }
+
+    private sealed class Scope : IDisposable
+    {
+        public PasswordSqliteFixture Store { get; } = new();
+        public FormEngine Engine { get; } = new();
+        public List<string> Commands { get; } = new();
+        public static JObject User => new() { ["Id"] = "operator", ["Name"] = "Tester" };
+        private readonly PasswordMemorySessionScope services;
+
+        public Scope(int rows = 1, bool enabled = true)
+        {
+            services = new PasswordMemorySessionScope(Engine, DispatchProxy.Create<IMongoDB, FormPresentationMetadataTests.MetadataLogProxy>(),
+                registrations => registrations.AddSingleton<IDbFactory>(new FixtureOrm()));
+            DiyHttpContext.Current.Request.Headers["OsClient"] = Store.Tenant;
+            var client = OsClientExtend.ClientList[Store.Tenant];
+            client.DataBases = [];
+            client.DataBasesInitialized = true;
+            client.DataBasesLoadedAtUtc = DateTime.UtcNow;
+            services.CacheState.Values[$"Microi:{Store.Tenant}:SysConfig"] = """{"Id":"cfg","IsEnable":1}""";
+            Store.Run("CREATE TABLE audit_items(Id TEXT PRIMARY KEY,Unit TEXT,Origin TEXT,Memo TEXT,Qty INTEGER,UpdateTime TEXT,IsDeleted INTEGER)");
+            Store.Run("CREATE TABLE microi_datalog(Id TEXT PRIMARY KEY,CreateTime TEXT,UpdateTime TEXT,UserId TEXT,UserName TEXT,Avatar TEXT,DataId TEXT,TableId TEXT,TableName TEXT,Type TEXT,Title TEXT,Content TEXT,IsDeleted INTEGER)");
+            if (!Store.Run("SELECT * FROM diy_table LIMIT 0").Columns.Contains("EnableDataLog"))
+                Store.Run("ALTER TABLE diy_table ADD COLUMN EnableDataLog INTEGER");
+            Store.Run("INSERT INTO diy_table(Id,Name,EnableDataLog,IsDeleted) VALUES('items','audit_items',@enabled,0),('logs','microi_datalog',0,0)",
+                new() { ["enabled"] = enabled ? 1 : 0 });
+            Store.Run("""
+                INSERT INTO diy_field(Id,TableId,Name,Label,Component,Type,IsDeleted) VALUES
+                ('u','items','Unit','单元','Text','varchar(50)',0),
+                ('s','items','Origin','来源','Select','varchar(50)',0),
+                ('q','items','Qty','数量','Number','int',0),
+                ('m','items','Memo','备注','Text','varchar(50)',0)
+                """);
+            for (var i = 1; i <= rows; i++)
+                Store.Run("INSERT INTO audit_items VALUES(@id,'','','original',1,NULL,0)", new() { ["id"] = i.ToString("D4") });
+            Store.OnExecuting = Commands.Add;
+        }
+
+        public DiyTableRowParam Row(string id, string value) => new()
+        {
+            FormEngineKey = "audit_items", Id = id, OsClient = Store.Tenant, _CurrentUser = User,
+            _TrustedServerInvocation = true, _InvokeType = "Server", _RowModel = new JObject { ["Unit"] = value }
+        };
+        public int Count(string verb, string table) => Commands.Count(sql =>
+            sql.TrimStart().StartsWith(verb, StringComparison.OrdinalIgnoreCase) && sql.Contains(table, StringComparison.OrdinalIgnoreCase));
+        public List<DataRow> Logs() => Store.Run("SELECT * FROM microi_datalog ORDER BY DataId").Rows.Cast<DataRow>().ToList();
+        public string Unit() => (string)Store.Run("SELECT Unit FROM audit_items").Rows[0][0];
+        public void Dispose() { services.Dispose(); Store.Dispose(); }
+    }
+
+    // 借用同样使用方括号的标识符和日期格式，事务及全部 SQL 实际由 SQLite 执行。
+    private sealed class FixtureOrm : IDbFactory
+    {
+        private readonly SqlServerService orm = new();
+        public IMicroiORM Create(DatabaseType type) => type == DatabaseType.Sqlite3 ? orm : throw new NotSupportedException(type.ToString());
+    }
+}

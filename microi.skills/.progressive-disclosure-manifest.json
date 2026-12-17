@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-16T09:46:21.403Z",
+  "generatedAt": "2026-12-17T06:07:46.425Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -1971,11 +1971,11 @@
       ]
     },
     "v8-crud-api": {
-      "originalSha256": "6bb8aece2f493d1287da5539ced251fcd2f44914543d95b1787977ceb88433c1",
-      "originalLines": 407,
+      "originalSha256": "0849269acf325d3ebb9be94abab8a7b58f1756200441bde1bd517f11545f7394",
+      "originalLines": 402,
       "prefixSha256": "13f655834028b792eb87f441f2929a90688ca77dd56029bb932af229a9946162",
       "prefixBytes": 818,
-      "entryLines": 182,
+      "entryLines": 183,
       "chunks": [
         {
           "id": "v8-crud-api-000",
@@ -1989,8 +1989,8 @@
           "id": "v8-crud-api-001",
           "ordinal": 1,
           "destination": "v8-crud-api/SKILL.md",
-          "sha256": "2a6abff4cdc1c1f3d163e4cce0c5c3eec63ce254a77bf6f1aca4ff008b103de5",
-          "lines": 18,
+          "sha256": "508a7d6f92279fa073613212e0102d0c3453d2054402b15b4833817b09aea982",
+          "lines": 19,
           "heading": "核心规则"
         },
         {
@@ -2037,16 +2037,16 @@
           "id": "v8-crud-api-007",
           "ordinal": 5,
           "destination": "v8-crud-api/references/progressive-01-查询列表-分页.md",
-          "sha256": "66648d1a9ca67cc9cb1cdc0dd231f73c61723fbc48fc197cbd74ba6a2cde4319",
-          "lines": 77,
+          "sha256": "bddc0026ebfbd6b907372cfb09d3663999a5be1b4782fe44cfa7d8446b09e803",
+          "lines": 68,
           "heading": "查询列表（分页）"
         },
         {
           "id": "v8-crud-api-008",
           "ordinal": 8,
           "destination": "v8-crud-api/references/progressive-01-查询列表-分页.md",
-          "sha256": "3ac0bc88bec40eb1a24e0d4829fae58094760efd3a5b77d1cc52d87c5931a58b",
-          "lines": 34,
+          "sha256": "52200d417292629a62c599b6bcb89e4e2c6786e3cd884c6983bb5a8215150e0b",
+          "lines": 37,
           "heading": "更新"
         },
         {
@@ -2061,7 +2061,7 @@
           "id": "v8-crud-api-010",
           "ordinal": 10,
           "destination": "v8-crud-api/references/progressive-01-查询列表-分页.md",
-          "sha256": "620f7edf12046f4cc4f7142b9e8dbae4495d826b38efb97abdf36fde4206e7d4",
+          "sha256": "f9e1316896406f4119864825f102ae0f548ed373bb3a942e18953f4f0b582cdb",
           "lines": 17,
           "heading": "按条件批量操作"
         },
@@ -2069,7 +2069,7 @@
           "id": "v8-crud-api-011",
           "ordinal": 11,
           "destination": "v8-crud-api/references/progressive-01-查询列表-分页.md",
-          "sha256": "8bfaf89705627a0c0dd1a7723c09832cb00a1206910e3ed70ebdbde7ffa832f4",
+          "sha256": "1d33477ca773b723918c919a1f2efd232b385cbc26a6eb90aed897e07d82c2cc",
           "lines": 18,
           "heading": "事务处理"
         },
@@ -2999,11 +2999,11 @@
       ]
     },
     "v8-table-event": {
-      "originalSha256": "8d4ea5e1e6e680c5c37d3811236439bd85df1bf64a4a62b21bad99f8ce41fdf8",
-      "originalLines": 461,
+      "originalSha256": "9672ff38fe4faef144382ea1e81605e5657c071cd6ce7a1182ba0f15339971c1",
+      "originalLines": 463,
       "prefixSha256": "e5e476797c36afccdac42a3e05d9ecb50415013274b84f4f89212b0b1a6b7621",
       "prefixBytes": 778,
-      "entryLines": 239,
+      "entryLines": 241,
       "chunks": [
         {
           "id": "v8-table-event-000",
@@ -3025,8 +3025,8 @@
           "id": "v8-table-event-002",
           "ordinal": 2,
           "destination": "v8-table-event/SKILL.md",
-          "sha256": "cbcfbe20d02e4dcf34652bdffa9c0b45d25f83d653ea42426c6467a1640bce14",
-          "lines": 64,
+          "sha256": "ac76bc3314e35835ddfbc25821f4d34063e435d019037d604e2436d1082e8d50",
+          "lines": 66,
           "heading": "事件触发规则"
         },
         {

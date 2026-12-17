@@ -38,7 +38,7 @@ Microi.net.Api 普通本地启动不要额外设置 `ASPNETCORE_ENVIRONMENT` / `
 生成接口引擎代码时，代码内容本身（文件头、普通注释、`console.log`、返回 `Msg` 等）不要包含 `Microi`、`吾码` 等平台品牌文字，除非业务数据或字段值本身必须如此。生成代码要有可维护注释：每个 `function` 前写清用途、关键参数和返回值；跨表事务、权限校验、状态机、金额/库存计算、复杂 `_Where` 条件等代码段前写短注释说明业务原因；避免“给变量赋值”这类无信息量注释。
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-crud-api-001 sha256=2a6abff4cdc1c1f3d163e4cce0c5c3eec63ce254a77bf6f1aca4ff008b103de5 -->
+<!-- microi-progressive:chunk id=v8-crud-api-001 sha256=508a7d6f92279fa073613212e0102d0c3453d2054402b15b4833817b09aea982 -->
 ## 核心规则
 
 - 接口引擎文件是纯 JavaScript（Jint 引擎，非 Node.js）
@@ -52,8 +52,9 @@ Microi.net.Api 普通本地启动不要额外设置 `ASPNETCORE_ENVIRONMENT` / `
 - 同租户 `V8.ApiEngine.Run` 嵌套调用缺少身份时，后端从本次重新验证的 DiyToken 恢复独立身份副本；不要让客户端补传 `_CurrentUser`。跨租户公开调用清空原租户身份，匿名仍匿名，可信后台任务保留任务身份。旧节点须更新包含修复的后端；实际验收同时覆盖普通账号 HTTP 嵌套调用、跨租户、匿名与后台任务，不能只用离线夹具证明上线。
 - 高精度 `decimal(p,s)` / 带小数位 `number(p,s)` 的金额、数量、换算率使用无分组、英文小数点的十进制字符串，避免先 `Number()` / `parseFloat()` 或浮点运算丢位。后端使用固定文化解析，拒绝逗号分组、本地化逗号小数、指数、非数字和越界；业务层仍须按字段约束精度、小数位、范围和权限。空值兼容不变，不能从舍入后的历史值重建精度或擅自回填。用真实 HTTP、数据库写后读与目标租户验收，不能把 CLR 参数绑定冒充数据库成功。
 - 返回结果统一格式：`{ Code: 1, Data: any, Msg: '成功' }`
-- 所有 FormEngine 方法在服务器端支持第三个参数传入 `V8.DbTrans`（事务对象）
-- 服务端调用 FormEngine 默认**不触发**表单 V8 事件，加 `_InvokeType: 'Client'` 才触发
+- 共享事务时使用 `UptFormData(表名, 参数, V8.DbTrans)`、`UptFormDataByWhere(表名, 参数, V8.DbTrans)` 或 `UptTableData(行数组, V8.DbTrans)`。每个批量更新行包含 `FormEngineKey`、`Id` 和待改字段。
+- 服务端需要触发客户端式表单提交事件时传 `_InvokeType: 'Client'`。修改日志独立按表单的 `EnableDataLog` 开关生成，后端忽略调用方传入的 `_DataLog`。
+- 后端在同一事务中复用旧值，按实际更新列比对数据库保存前后的值。不要为日志逐行预查旧值。普通批量修改分块写入日志，有日志事件时逐行处理实际变更。直接 SQL 更新绕过表单事件和修改日志。
 - 接口内 `return Code=1` 自动提交事务、`Code≠1` 自动回滚事务，**禁止**手动 Commit/Rollback
 
 <!-- /microi-progressive:chunk -->

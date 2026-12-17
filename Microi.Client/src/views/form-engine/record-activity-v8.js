@@ -18,7 +18,7 @@ function identity(host) {
         host._v8FormGeneration, host.FormRelatedGeneration, host._sysMenuCloseGeneration]);
 }
 
-export function createRecordActivityPlan(host, { action, rowId, formData = {}, dataLog, comment, requestId = '' }) {
+export function createRecordActivityPlan(host, { action, rowId, formData = {}, comment, requestId = '' }) {
     const table = tableFor(host);
     const capturedIdentity = identity(host), capturedForm = host.FormDiyTableModel;
     const activity = {
@@ -31,10 +31,9 @@ export function createRecordActivityPlan(host, { action, rowId, formData = {}, d
     if (comment) {
         drafts.push({ Kind: 'DataComment', Form: clone(comment), Activity: { ...activity, Kind: 'DataComment', Action: 'Comment' } });
     } else {
-        let changes = dataLog;
-        if (typeof changes === 'string') { try { changes = JSON.parse(changes); } catch { changes = []; } }
-        if (enabled(table.EnableDataLog) && ['Update', 'Restore'].includes(activity.Action) && Array.isArray(changes) && changes.length) {
-            drafts.push({ Kind: 'DataLog', Form: { Content: JSON.stringify(changes), Title: '' }, Activity: { ...activity, Kind: 'DataLog' } });
+        if (enabled(table.EnableDataLog) && ['Update', 'Restore'].includes(activity.Action)) {
+            // 旧脚本可继续解析空数组并拦截提交。标题与真实差异由服务端生成。
+            drafts.push({ Kind: 'DataLog', Form: { Content: '[]', Title: '' }, Activity: { ...activity, Kind: 'DataLog' } });
         }
         if (enabled(table.EnableDataVersion)) {
             // 仅供客户端预览/校验，版本 Data 最终由服务端真实持久行生成，不上传客户端快照。
@@ -59,15 +58,15 @@ async function execute(host, draft, phase) {
     const V8 = await host.DiyCommon.InitV8Code({}, host.$router);
     host.SetV8DefaultValue?.(V8);
     V8.EventName = draft.Kind + phase;
-    V8.Form = draft.Form;
+    V8.Form = draft.Kind === 'DataLog' ? { ...draft.Form } : draft.Form;
     V8.Activity = { ...draft.Activity };
     V8.OldForm = {};
     V8.Param = { Activity: clone(draft.Activity), Form: clone(draft.Form) };
     V8.Result = undefined;
-    const returned = await runV8ButtonVisibilityCodeAsync(code, { V8, self: host, row: draft.Form });
+    const returned = await runV8ButtonVisibilityCodeAsync(code, { V8, self: host, row: V8.Form });
     if (phase === 'BeforeClient') {
         if (!V8.Form || typeof V8.Form !== 'object' || Array.isArray(V8.Form)) return { Code: 0, Msg: '活动提交前事件的 Form 必须是对象。' };
-        draft.Form = V8.Form;
+        if (draft.Kind !== 'DataLog') draft.Form = V8.Form;
     }
     const value = V8.Result !== undefined ? V8.Result : returned;
     if (value === false) return { Code: 0, Msg: '事件已阻止本次操作。' };
@@ -97,13 +96,6 @@ export function applyRecordActivityDrafts(plan, param) {
             param.Content = draft.Form.Content;
             if (draft.Form.ParentCommentId) param.ParentCommentId = draft.Form.ParentCommentId;
             else delete param.ParentCommentId;
-        } else if (draft.Kind === 'DataLog') {
-            const content = typeof draft.Form.Content === 'string' ? JSON.parse(draft.Form.Content) : draft.Form.Content;
-            if (!Array.isArray(content)) throw new Error('数据日志 Content 必须是字段变更数组。');
-            param._DataLog = JSON.stringify(content);
-            if (draft.Form.Title) {
-                activityData.DataLog = { Title: String(draft.Form.Title) };
-            }
         } else if (draft.Kind === 'DataVersion' && draft.Form.Remark) {
             activityData.DataVersion = { Remark: String(draft.Form.Remark) };
         }
@@ -113,15 +105,16 @@ export function applyRecordActivityDrafts(plan, param) {
     return param;
 }
 
-export async function runRecordActivityAfter(host, plan, result) {
+export async function runRecordActivityAfter(host, plan, result, receipts = result?.DataAppend?.RecordActivities) {
     // 服务端只回传实际新写入项的元数据。幂等重放、无变化、失败及旧响应不执行后置事件。
     if (host.LoadMode === 'Design' || Number(result?.Code) !== 1 || !plan.current()) return;
-    if (!Array.isArray(result.DataAppend?.RecordActivities)) {
-        if (hasRecordActivityEvents(host, plan, 'AfterClient')) host.DiyCommon.Tips('数据已提交，但服务器未返回活动事件回执，后置事件未执行；请检查后端版本。', false);
+    if (!hasRecordActivityEvents(host, plan, 'AfterClient')) return;
+    if (!Array.isArray(receipts)) {
+        host.DiyCommon.Tips('数据已提交，但服务器未返回活动事件回执，后置事件未执行；请检查后端版本。', false);
         return;
     }
     const seen = plan.completedReceipts, failures = [];
-    for (const receipt of result.DataAppend.RecordActivities) {
+    for (const receipt of receipts) {
         if (!plan.current()) break;
         const draft = plan.drafts.find(item => item.Kind === receipt.Kind && item.Activity.Action === receipt.Action
             && item.Activity.ParentTableId === String(receipt.ParentTableId || '')
@@ -133,7 +126,7 @@ export async function runRecordActivityAfter(host, plan, result) {
         const key = JSON.stringify([receipt.Kind, receipt.Id, receipt.ParentRecordId]);
         if (seen.has(key)) continue;
         seen.add(key);
-        const afterDraft = { Kind: draft.Kind, Form: { ...clone(draft.Form), Id: receipt.Id }, Activity: {
+        const afterDraft = { Kind: draft.Kind, Form: draft.Kind === 'DataLog' ? { Id: receipt.Id } : { ...clone(draft.Form), Id: receipt.Id }, Activity: {
             Kind: receipt.Kind, Action: receipt.Action, ParentTableId: receipt.ParentTableId,
             ParentTableName: receipt.ParentTableName, ParentRecordId: receipt.ParentRecordId, RequestId: receipt.RequestId || ''
         } };
@@ -150,5 +143,5 @@ export const recordActivityV8Mixin = { methods: {
     HasRecordActivityEvents(plan, phase) { return hasRecordActivityEvents(this, plan, phase); },
     RunRecordActivityBefore(plan) { return runRecordActivityBefore(this, plan); },
     ApplyRecordActivityDrafts(plan, param) { return applyRecordActivityDrafts(plan, param); },
-    RunRecordActivityAfter(plan, result) { return runRecordActivityAfter(this, plan, result); }
+    RunRecordActivityAfter(plan, result, receipts) { return runRecordActivityAfter(this, plan, result, receipts); }
 } };

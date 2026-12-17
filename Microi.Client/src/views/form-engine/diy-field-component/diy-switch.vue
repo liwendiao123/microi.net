@@ -368,16 +368,6 @@ export default {
                     _FormData: {}
                 };
                 param._FormData[self.field.Name] = self.ModelValue ? 1 : 0;
-                let dataLog = [
-                    {
-                        Name: field.Name,
-                        Label: field.Label || field.Name,
-                        Component: field.Component,
-                        OVal: self.LastModelValue ? 1 : 0, //老值
-                        NVal: self.ModelValue ? 1 : 0 //新值
-                    }
-                ];
-                param._DataLog = JSON.stringify(dataLog);
 
                 var apiUrl = self.DiyApi.UptDiyTableRow;
                 if (self.DiyTableModel && self.DiyTableModel.ApiReplace && self.DiyTableModel.ApiReplace.Update) {

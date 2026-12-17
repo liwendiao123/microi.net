@@ -409,6 +409,11 @@ MCP 可用 `microi_repair_audit_fields` 按 `tableId` 或 `tableName` 修复任�
 
 ## 记录评论与历史内容
 
+在表单属性打开【启用数据日志】后，后端根据原记录和本次保存值生成修改日志。
+同一字段重复保存相同值时会跳过该字段。表单页面、HTTP 和接口引擎通过表单引擎更新时都适用。
+直接执行 SQL 会绕过表单修改日志。单条与批量的读取、比对及写入开销见
+[UptFormData](../v8-engine/form-engine.md#uptformdata) 和 [UptTableData](../v8-engine/form-engine.md#upttabledata)。
+
 评论、日志、版本和角标均绑定当前菜单、父表及记录。切换记录会清空旧列表、回复草稿和历史弹窗，
 过期请求或头像解析完成后也不能覆盖新记录。评论提交的作者、父表及回复关系由服务器核验。
 

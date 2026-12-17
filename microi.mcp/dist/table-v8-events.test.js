@@ -7,6 +7,7 @@ import { MicroiClient } from './microi-client.js';
 import { buildPlan, manifestGuide, registerAdvancedTools } from './advanced-tools.js';
 import { ACTIVITY_V8_EVENT_FIELDS, TABLE_V8_EVENT_TYPES, normalizeTableV8Event, tableV8Snapshot } from './table-v8-events.js';
 import { prepareV8VersionedCode, v8CodeBodyForComparison } from './v8-version.js';
+import { v8SourceSha256 } from './v8-source-merge.js';
 test('catalog contains twelve distinct persisted activity events and snapshots protect every event', () => {
     assert.equal(ACTIVITY_V8_EVENT_FIELDS.length, 12);
     assert.equal(new Set(ACTIVITY_V8_EVENT_FIELDS).size, 12);
@@ -23,15 +24,21 @@ test('catalog contains twelve distinct persisted activity events and snapshots p
 test('actual client and MCP wire accept all declared events and reject unsupported names before I/O', async () => {
     const requests = [];
     const transport = Object.create(MicroiClient.prototype);
+    const baseCode = 'return { Code: 1 };';
     transport.config = { osClient: 'test' };
-    transport.post = async (_path, body) => { requests.push(body); return { Code: 1, Data: { Code: '' } }; };
+    transport.post = async (_path, body) => {
+        requests.push(body);
+        return { Code: 1, Data: { V8Code: baseCode, SourceSha256: v8SourceSha256(baseCode) } };
+    };
     for (const event of ACTIVITY_V8_EVENT_FIELDS)
         await transport.getEventCode('Biz_Order', event);
     const before = requests.length;
     await assert.rejects(() => transport.getEventCode('Biz_Order', 'unknown'), /Unsupported/);
     assert.equal(requests.length, before);
     for (const event of ACTIVITY_V8_EVENT_FIELDS) {
-        await transport.saveEventCode('Biz_Order', event, '  \n ');
+        const cleared = await transport.saveEventCode('Biz_Order', event, '  \n ', { baseCode });
+        assert.equal(cleared.Code, 1);
+        assert.equal(requests.at(-1).ExpectedSourceSha256, v8SourceSha256(baseCode));
         assert.equal(requests.at(-1).V8Code, '', 'clear must not add a version-only header and accidentally enable the atomic hook path');
     }
     const saves = [];
@@ -42,9 +49,18 @@ test('actual client and MCP wire accept all declared events and reject unsupport
     try {
         await Promise.all([server.connect(b), client.connect(a)]);
         const tools = await client.listTools();
-        assert.deepEqual(tools.tools.find(tool => tool.name === 'microi_save_event_code').inputSchema.properties.eventType.enum, TABLE_V8_EVENT_TYPES);
+        const catalog = manifestGuide('test').tableEventCatalog;
+        for (const name of ['microi_get_event_code', 'microi_save_event_code']) {
+            const eventType = tools.tools.find(tool => tool.name === name).inputSchema.properties.eventType;
+            assert.deepEqual(eventType.enum, TABLE_V8_EVENT_TYPES);
+            assert.ok(eventType.description.includes(catalog.activityContract));
+            assert.match(eventType.description, /EnableDataLog.*without event scripts/);
+            assert.match(eventType.description, /ignores _DataLog.*HTTP and V8/);
+            assert.match(eventType.description, /ignores _ActivityData\.DataLog/);
+            assert.match(eventType.description, /UptTableData.*UptFormDataByWhere/);
+        }
         for (const eventType of ACTIVITY_V8_EVENT_FIELDS) {
-            const result = await client.callTool({ name: 'microi_save_event_code', arguments: { formEngineKey: 'Biz_Order', eventType, code: 'return { Code: 1 };' } });
+            const result = await client.callTool({ name: 'microi_save_event_code', arguments: { formEngineKey: 'Biz_Order', eventType, code: 'return { Code: 1 };', baseCode: '' } });
             assert.notEqual(result.isError, true);
         }
         assert.equal(saves.length, 12);
