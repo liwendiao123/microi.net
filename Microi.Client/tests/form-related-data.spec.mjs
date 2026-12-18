@@ -80,9 +80,14 @@ test('history renders old and new values without treating zero or false as empty
 });
 
 test('logs recognize role arrays from the form and JSON from prefetched metadata', () => {
-  for (const [roles, expected] of [
+  for (const [roles, expected, userRoles = ['log-reader']] of [
     [['log-reader'], true],
     ['["log-reader"]', true],
+    ['[{"Id":"LOG-reader"}]', true, '["log-reader"]'],
+    [['log-reader'], true, [{Id:'log-reader'}]],
+    ['["log-reader"]', false, '[broken'],
+    [[{}], false],
+    ['null', false],
     ['["other-role"]', false],
     ['[broken JSON', false],
     ['[]', true],
@@ -90,7 +95,7 @@ test('logs recognize role arrays from the form and JSON from prefetched metadata
     let calls = 0;
     const context = {
       CurrentDiyTableModel: { EnableDataLog: 1, DataLogRole: roles },
-      GetCurrentUser: { RoleIds: ['log-reader'] },
+      GetCurrentUser: { RoleIds: userRoles },
       FormMode: 'View',
       TableRowId: 'row',
       DiyCommon: { IsNull: value => !value },

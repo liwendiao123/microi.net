@@ -615,6 +615,8 @@ export default {
         },
         async LoadDataLogContent(item) {
             if (!item?.Id || item.ContentLoading || item.HistoryContentMode !== "OnDemand") return;
+            // 与可见行正文并行，私有文件服务合并同一操作人的签名请求。
+            if (item._LogAvatarSource) void this.LoadDataLogAvatar(item);
             item.ContentLoading = true;
             item.ContentError = false;
             try {

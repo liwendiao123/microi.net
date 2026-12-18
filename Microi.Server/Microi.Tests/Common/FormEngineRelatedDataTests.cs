@@ -325,6 +325,123 @@ public class FormEngineRelatedDataTests
         var result = await Run(f, "DataLog");
         Assert.Equal("OnDemand", result["DataAppend"]!["HistoryContentMode"]!.Value<string>());
         Assert.DoesNotContain("Content", Assert.Single(f.AuxiliaryArguments)._SelectFields);
+        Assert.Equal("原作者", (string?)result["Data"]![0]!["UserName"]);
+        Assert.DoesNotContain("Title", f.AuxiliaryArguments[0]._SelectFields);
+        Assert.DoesNotContain("Avatar", f.AuxiliaryArguments[0]._SelectFields);
+        Assert.Null(result["Data"]![0]!["OperatorProfile"]);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SummaryCannotRequestOperatorInformation(bool admin, bool key)
+    {
+        var f = new RelatedDataFixture { IsAdministrator = admin, AccessKeySession = key };
+        var request = Request("DataLog");
+        request["_SelectFields"] = new JArray("UserName", "UserId", "Avatar", "OperatorProfile");
+        request["UserId"] = "original-author";
+        var result = await Run(f, request);
+        Assert.Equal("MetadataOnly", (string?)result["DataAppend"]!["HistoryContentMode"]);
+        Assert.Equal(new[] { "Id", "Type", "CreateTime" }, Assert.Single(f.AuxiliaryArguments)._SelectFields);
+        Assert.DoesNotContain("原作者", result.ToString());
+        Assert.DoesNotContain("original-author", result.ToString());
+        Assert.DoesNotContain("OperatorProfile", result.ToString());
+    }
+
+    [Fact]
+    public async Task LogOperatorUsesOnlyAuthorizedStoredIdsAndCurrentDirectory()
+    {
+        using var db = new PasswordSqliteFixture();
+        var userColumns = db.Run("SELECT * FROM sys_user LIMIT 0").Columns;
+        foreach (var column in new[] { "Name", "TenantId", "DeptName", "Avatar", "RoleIds" })
+            if (!userColumns.Contains(column)) db.Run($"ALTER TABLE sys_user ADD COLUMN {column} TEXT");
+        db.Run("CREATE TABLE sys_role (Id TEXT PRIMARY KEY, Name TEXT, TenantId TEXT, IsDeleted INTEGER)");
+        db.Run("""
+            INSERT INTO sys_user (Id,Name,Account,TenantId,State,IsDeleted,RoleIds,DeptName,Avatar,Pwd) VALUES
+            ('actor','查看者','reader','company',1,0,'[]','后台','',''),
+            ('original-author','现姓名','worker','company',1,0,'["r1",{"Id":"r2"},"r1","other","removed"]','质检','[{"Path":"/current.png","Metadata":"PRIVATE-EXTRA"}]','DO-NOT-RETURN'),
+            ('another-user','其他租户','foreign','other',1,0,'[]','外部','','')
+            """);
+        db.Run("INSERT INTO sys_role VALUES ('r1','审核员','company',0),('r2','值班长','company',0),('other','外部','other',0),('removed','已删','company',1)");
+        var commands = new List<string>();
+        db.OnExecuting = commands.Add;
+        var f = new RelatedDataFixture { IsAdministrator = true, DirectoryTenant = db.Tenant, LogRoles = "[\"log-reader\"]" };
+        var request = Request("DataLog");
+        request["UserId"] = "another-user";
+        request["OperatorProfile"] = new JObject { ["Name"] = "fake" };
+        var row = (await Run(f, request))["Data"]![0]!;
+        Assert.Equal("原作者", (string?)row["UserName"]);
+        Assert.Equal("/current.png", (string?)row["Avatar"]);
+        var card = (JObject)row["OperatorProfile"]!;
+        Assert.Equal("现姓名", (string?)card["Name"]);
+        Assert.Equal("worker", (string?)card["Account"]);
+        Assert.Equal("质检", (string?)card["DeptName"]);
+        Assert.Equal(new[] { "审核员", "值班长" }, card["RoleNames"]!.Values<string>());
+        Assert.Equal(4, card.Count);
+        Assert.DoesNotContain("DO-NOT-RETURN", row.ToString());
+        Assert.DoesNotContain("PRIVATE-EXTRA", row.ToString());
+        Assert.Equal(2, commands.Count);
+        commands.Clear();
+        var page = Enumerable.Range(0, 200).Select(i => new JObject { ["UserId"] = i == 199 ? "another-user" : "original-author" }).ToList();
+        FormLogOperatorDirectory.Attach(db.Tenant, "actor", page);
+        Assert.Equal(2, commands.Count);
+        Assert.Equal(199, page.Count(p => p["OperatorProfile"] != null));
+        Assert.Null(page.Last()["Avatar"]);
+        Assert.Null(page.Last()["OperatorProfile"]);
+        db.Run("UPDATE sys_user SET Avatar='[broken' WHERE Id='original-author'");
+        var damaged = (await Run(f, request))["Data"]![0]!;
+        Assert.Equal("worker", (string?)damaged["OperatorProfile"]!["Account"]);
+        Assert.True(string.IsNullOrEmpty((string?)damaged["Avatar"]));
+        db.Run("UPDATE sys_user SET IsDeleted=1 WHERE Id='original-author'");
+        var old = (await Run(f, request))["Data"]![0]!;
+        Assert.Equal("原作者", (string?)old["UserName"]);
+        Assert.Null(old["OperatorProfile"]);
+        Assert.Null(old["Avatar"]);
+    }
+
+    [Theory]
+    [InlineData("log-reader", "different-role", "actor", true, false)]
+    [InlineData("granted", "granted", "actor", true, true)]
+    [InlineData("log-reader", "log-reader", "other", true, false)]
+    [InlineData("log-reader", "log-reader", "actor", false, false)]
+    [InlineData("log-reader", "log-reader", null, true, false)]
+    public async Task LogRoleUsesCurrentParentAuthorization(string required, string effective, string? viewer, bool active, bool visible)
+    {
+        // 令牌始终携带旧的 log-reader，只有父表授权时重新核实过的有效角色生效。
+        var f = new RelatedDataFixture {
+            IsAdministrator = true, LogRoles = new JArray(required).ToString(),
+            Authorization = viewer == null ? null : new FormEngineAuthorizationSnapshot
+            {
+                IsActiveUser = active, UserId = viewer, EffectiveRoleIds = new() { effective }
+            }
+        };
+        var request = Request("DataLog");
+        request["_AuthorizationSnapshot"] = new JObject { ["UserId"] = "actor", ["IsActiveUser"] = true, ["EffectiveRoleIds"] = new JArray(required) };
+        var result = await Run(f, request);
+        Assert.Equal(visible, result["Data"]![0]!["UserName"] != null);
+        Assert.Equal(visible ? 1 : 0, f.DirectoryReads);
+    }
+
+    [Fact]
+    public async Task LogRoleAcceptsStoredRoleObjects()
+    {
+        var f = new RelatedDataFixture { IsAdministrator = true, LogRoles = """[{"Id":"LOG-reader"}]""" };
+        var result = await Run(f, "DataLog");
+        Assert.Equal("原作者", (string?)result["Data"]![0]!["UserName"]);
+    }
+
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("[\"another-role\"]")]
+    [InlineData("[{}]")]
+    public async Task LogRoleCannotBeOverriddenByTheRequest(string roles)
+    {
+        var f = new RelatedDataFixture { IsAdministrator = true, LogRoles = roles };
+        var req = Request("DataLog");
+        req["DataLogRole"] = new JArray("log-reader");
+        var result = await Run(f, req);
+        Assert.Null(result["Data"]![0]!["UserName"]);
+        Assert.Equal(0, f.DirectoryReads);
     }
 
     [Fact]
@@ -348,6 +465,8 @@ public class FormEngineRelatedDataTests
         Assert.Equal(1,(int)result["Code"]!);Assert.Equal("Authorized",(string?)result["DataAppend"]!["HistoryContentMode"]);
         var changes=JArray.Parse((string)result["Data"]![0]!["Content"]!);Assert.Single(changes);Assert.Equal("字段Name",(string?)changes[0]!["Label"]);
         Assert.DoesNotContain("OLD-",result.ToString());Assert.Equal(1,Assert.Single(f.AuxiliaryArguments)._PageSize);
+        Assert.Equal(0, f.DirectoryReads);
+        Assert.Null(result["Data"]![0]!["UserName"]);
     }
 
     [Theory]
@@ -499,6 +618,7 @@ public class FormEngineRelatedDataTests
         var service = File.ReadAllText(servicePath)
             .Replace("namespace Microi.net", "namespace Microi.Tests.Generated")
             .Replace("public static class FormRelatedDataService", "public class FormRelatedDataRuntime")
+            .Replace("FormLogOperatorDirectory.Attach(", "MicroiEngine.AttachLogOperators(")
             .Replace("public static Task<object>", "public Task<object>")
             .Replace("private static async Task<object>", "private async Task<object>")
             .Replace("public Task<object> GetAsync", "public RelatedDataFixture MicroiEngine {get;} public RelatedDataFixture PlatformAdministratorSecurity => MicroiEngine; public FormRelatedDataRuntime(RelatedDataFixture f) {MicroiEngine=f;} public Task<object> GetAsync");
@@ -541,6 +661,21 @@ public class RelatedDataFixture
     public string? CommentBeforeServer { get; set; }
     public string CommentBindingField { get; set; } = "ParentTableId";
     public bool IsAdministrator { get; set; }
+    public string? DirectoryTenant { get; set; }
+    public string? LogRoles { get; set; }
+    public FormEngineAuthorizationSnapshot? Authorization { get; set; } = new()
+    {
+        IsActiveUser = true, UserId = "actor", EffectiveRoleIds = new() { "log-reader" }
+    };
+    public int DirectoryReads { get; private set; }
+    public void AttachLogOperators(string tenant, string viewerId, List<JObject> rows)
+    {
+        Assert.Equal("tenant-a", tenant);
+        Assert.Equal("actor", viewerId);
+        DirectoryReads++;
+        // 只替换租户到数据库的映射，运行与线上相同的目录查询和结果投影。
+        if (DirectoryTenant != null) FormLogOperatorDirectory.Attach(DirectoryTenant, viewerId, rows);
+    }
     public bool AccessKeySession { get; set; }
     public bool RemoveNameInProjection { get; set; }
     public string? StoredVersion { get; set; }
@@ -550,7 +685,7 @@ public class RelatedDataFixture
     public bool IsCurrentPlatformAdministrator(string osClient, JObject user) => IsAdministrator;
     public Task<DosResult<dynamic>> GetDiyTable(string id, string osClient, string lang) =>
         Task.FromResult(new DosResult<dynamic>(1, new JObject { ["Id"] = id, ["Name"] = ParentTableName, ["EnableDataComment"] = CommentEnabled,
-            ["DataCommentBeforeServerV8"] = CommentBeforeServer }));
+            ["DataCommentBeforeServerV8"] = CommentBeforeServer, ["EnableDataLog"] = 1, ["DataLogRole"] = LogRoles }));
     public Task<DosResult> AddFormDataAsync(DiyTableRowParam p)
     {
         Assert.Equal("diy_comment", p.FormEngineKey); Assert.True(IsTrusted(p));
@@ -567,7 +702,7 @@ public class RelatedDataFixture
     public class TokenContext
     {
         public string OsClient => "tenant-a";
-        public JObject CurrentUser => new() { ["Id"] = "actor", ["Level"] = 10 };
+        public JObject CurrentUser => new() { ["Id"] = "actor", ["Level"] = 10, ["RoleIds"] = new JArray("log-reader") };
     }
 
     public Task<DosResult> AuthorizeClientTableOperationAsync(DiyTableRowParam param, string operation)
@@ -576,6 +711,7 @@ public class RelatedDataFixture
         Calls.Add("authorize"); Assert.Equal("Client", param._InvokeType); Assert.False(param._TrustedServerInvocation);
         Assert.Equal("Read", operation); Assert.Equal("tenant-a", param.OsClient);
         param.TableId = "canonical-table-a";
+        param._AuthorizationSnapshot = Authorization;
         return Task.FromResult(new DosResult(MenuAllowed ? 1 : 0, null, MenuAllowed ? "" : "PARENT_MENU_FORBIDDEN"));
     }
 

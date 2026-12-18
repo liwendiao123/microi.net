@@ -163,16 +163,22 @@ namespace Microi.net
             var versionId = param["VersionId"].Val<string>()?.Trim();
             var logId = param["LogId"].Val<string>()?.Trim();
             string codeTableName = null;
+            var includeOperators = false;
             if (normalizedType == "dataversion" || normalizedType == "datalog")
             {
                 var tableResult = await MicroiEngine.FormEngine.GetDiyTable(parentParam.TableId, osClient, lang);
-                if (tableResult?.Code == 1 && tableResult.Data != null)
-                    codeTableName = JObject.FromObject((object)tableResult.Data)["Name"].Val<string>();
+                var parentTable = tableResult?.Code == 1 && tableResult.Data != null
+                    ? JObject.FromObject((object)tableResult.Data) : null;
+                codeTableName = parentTable?["Name"].Val<string>();
                 var canReadHistory = !string.IsNullOrWhiteSpace(codeTableName)
                     && historyProjection?.IsComplete == true
                     && parentParam._CurrentUser?["_AccessKeySession"].Val<bool>() != true
                     && PlatformAdministratorSecurity.IsCurrentPlatformAdministrator(osClient, parentParam._CurrentUser);
                 append["HistoryContentMode"] = canReadHistory ? "OnDemand" : "MetadataOnly";
+                // 名片与日志正文共用管理员复核，额外服从表单的日志角色配置。摘要、角标和按条读取不查询人员。
+                includeOperators = canReadHistory && normalizedType == "datalog" && string.IsNullOrEmpty(logId)
+                    && RecordActivityWriteService.IsEnabled(parentTable, "DataLog")
+                    && CanViewLogOperators(parentTable["DataLogRole"], parentParam);
                 append["HistoryContentKind"] = V8CodeVersionService.IsSupportedTable(codeTableName) ? "Code" : "Data";
                 if (((normalizedType == "dataversion" && !string.IsNullOrEmpty(versionId))
                     || (normalizedType == "datalog" && !string.IsNullOrEmpty(logId))) && !canReadHistory)
@@ -180,8 +186,9 @@ namespace Microi.net
             }
 
             // 父记录 DataFilter 只证明当前行的投影可读，不授予历史原始 Content/Data。
-            // 查询阶段即排除历史正文、自由文本标题/备注和人员信息，避免在返回前才脱敏。
+            // 快照姓名来自写入时的身份，标题可被事件改写，不能从标题推断作者。
             var logParam = BuildRelatedParam("microi_datalog", "DataId", new List<string> { "Id", "Type", "CreateTime" });
+            if (includeOperators) logParam._SelectFields.AddRange(new[] { "UserId", "UserName" });
             var versionParam = BuildRelatedParam("mic_data_version", "TableRowId", new List<string> { "Id", "Action", "Version", "CreateTime" });
             if (normalizedType == "datalog" && !string.IsNullOrEmpty(logId))
             {
@@ -228,6 +235,12 @@ namespace Microi.net
                 : normalizedType == "dataversion" ? versionParam : commentParam;
             var result = await MicroiEngine.FormEngine.GetTableDataAsync(relatedParam);
             if (result == null) return new DosResult(0, null, "关联数据查询未返回结果。");
+            if (result.Code == 1 && includeOperators && result.Data?.Count > 0)
+            {
+                var rows = result.Data.Select(row => JObject.FromObject((object)row)).ToList();
+                FormLogOperatorDirectory.Attach(osClient, (string)parentParam._CurrentUser["Id"], rows);
+                result.Data = rows.Cast<dynamic>().ToList();
+            }
             if (result.Code == 1 && normalizedType == "dataversion" && !string.IsNullOrEmpty(versionId))
             {
                 if (result.Data == null || result.Data.Count != 1)
@@ -254,6 +267,28 @@ namespace Microi.net
             }
             if (result?.Code == 1) result.DataAppend = append;
             return result;
+        }
+
+        private static bool CanViewLogOperators(JToken configured, DiyTableRowParam parent)
+        {
+            if (configured == null || configured.Type == JTokenType.Null) return true;
+            if (configured.Type == JTokenType.String)
+            {
+                if (string.IsNullOrWhiteSpace((string)configured)) return true;
+                try { configured = JArray.Parse((string)configured); }
+                catch (JsonException) { return false; }
+            }
+            if (configured is not JArray allowed) return false;
+            if (allowed.Count == 0) return true;
+            // 登录时的角色可能已撤销。只用本次父表鉴权绑定的有效角色，避免再次查库和信任旧会话。
+            var snapshot = parent._AuthorizationSnapshot;
+            if (snapshot?.IsActiveUser != true || snapshot.EffectiveRoleIds == null
+                || string.IsNullOrWhiteSpace(snapshot.UserId)
+                || !string.Equals(snapshot.UserId, (string)parent._CurrentUser?["Id"], StringComparison.OrdinalIgnoreCase)) return false;
+            return allowed.Select(token => token is JObject role ? role["Id"] : token)
+                .Where(id => id?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)id))
+                .Select(id => ((string)id).Trim())
+                .Intersect(snapshot.EffectiveRoleIds, StringComparer.OrdinalIgnoreCase).Any();
         }
 
         private static async Task<object> WriteCommentAsync(JObject request, DiyTableRowParam parent, DiyTableRowParam query,

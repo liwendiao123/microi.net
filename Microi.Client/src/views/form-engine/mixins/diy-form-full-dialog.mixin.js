@@ -4,6 +4,20 @@ import { getFormRecordDisplayTitle } from "../field-display-value.js";
 import { normalizeFormOpenMode } from '../form-open-mode.js';
 import { resolveFormDialogHeight } from '../form-dialog-size.js';
 
+// 角色可能来自预热 JSON 或表单缓存。非法值不能变成“不限角色”的空数组。
+function logRoleIds(value) {
+    if (value == null) return [];
+    if (typeof value === "string") {
+        if (!value.trim()) return [];
+        try { value = JSON.parse(value); } catch { return null; }
+    }
+    if (!Array.isArray(value)) return null;
+    const ids = value.map(role => typeof role === "string" ? role : role?.Id)
+        .filter(id => typeof id === "string" && id.trim())
+        .map(id => id.trim().toLowerCase());
+    return value.length && !ids.length ? null : ids;
+}
+
 export default {
     methods: {
         async PrepareDialogSizeMetadata(initToken, metadata) {
@@ -92,16 +106,9 @@ export default {
         // ========== 加载数据日志（可重复调用：保存后、切换 Tab 时） ==========
         LoadDataLog(force) {
             var self = this;
-            // 预热和正式表单分别提供原始角色 JSON 与解析好的数组。无效配置不能当作不限制角色。
-            let logRoles = self.CurrentDiyTableModel?.DataLogRole;
-            if (typeof logRoles === "string") {
-                try { logRoles = logRoles.trim() ? JSON.parse(logRoles) : null; }
-                catch { logRoles = false; }
-            }
-            const userRoleIds = self.GetCurrentUser?.RoleIds;
-            self.isCheckDataLog = logRoles == null || (Array.isArray(logRoles) && (
-                !logRoles.length || (Array.isArray(userRoleIds) && logRoles.some(id => userRoleIds.includes(id)))
-            ));
+            const logRoles = logRoleIds(self.CurrentDiyTableModel?.DataLogRole);
+            const userRoleIds = logRoles?.length ? logRoleIds(self.GetCurrentUser?.RoleIds) : null;
+            self.isCheckDataLog = logRoles !== null && (!logRoles.length || logRoles.some(id => userRoleIds?.includes(id)));
 
             if (!self.CurrentDiyTableModel || !self.CurrentDiyTableModel.EnableDataLog || !self.isCheckDataLog) {
                 self.DataLogListLoading = false;
@@ -126,24 +133,25 @@ export default {
                     if (!current()) return;
                     try {
                         if (result && result.Code == 1 && Array.isArray(result.Data)) {
-                            await Promise.all(result.Data.map(async (item) => {
-                                item.HistoryContentMode = result.DataAppend?.HistoryContentMode;
+                            const rows = result.Data.map(row => {
+                                // 多个等待者可能共用同一响应。各自保留原始头像引用，只有授权后的地址才能绑定到图片。
+                                const item = { ...row, Avatar: "", HistoryContentMode: result.DataAppend?.HistoryContentMode };
                                 if (item.HistoryContentMode === "MetadataOnly" || item.HistoryContentMode === "OnDemand") {
                                     item.Content = [];
                                 } else if (typeof item.Content === "string" && item.Content) {
                                     try { item.Content = JSON.parse(item.Content); } catch (e) { item.Content = []; }
                                 }
                                 if (!Array.isArray(item.Content)) item.Content = [];
-                                var rawAvatar = item.Avatar;
-                                var userId = item.AccountUserId || item.UserId;
-                                item.Avatar = rawAvatar && userId
-                                    ? (await self.DiyCommon.GetUserAvatarUrl(rawAvatar, userId))
-                                        || self.DiyCommon.GetServerPath("./static/img/icon/personal.png")
-                                    : self.DiyCommon.GetServerPath("./static/img/icon/personal.png");
-                            }));
+                                if (item.HistoryContentMode !== "MetadataOnly" && row.Avatar) item._LogAvatarSource = row.Avatar;
+                                return item;
+                            });
                             if (!current()) return;
-                            self.DataLogList = result.Data;
+                            self.DataLogList = rows;
                             self.FormRelatedCounts.DataLog = Number(result.DataCount ?? result.Data.length) || 0;
+                            // 旧接口随列表直接返回正文，没有后续可见行请求。
+                            for (const item of self.DataLogList) {
+                                if (item._LogAvatarSource && item.HistoryContentMode !== "OnDemand") void self.LoadDataLogAvatar(item);
+                            }
                         } else {
                             self.DataLogList = [];
                             self.FormRelatedCounts.DataLog = 0;
@@ -153,6 +161,22 @@ export default {
                     }
                 }
             );
+        },
+        async LoadDataLogAvatar(item) {
+            const rawAvatar = item._LogAvatarSource;
+            if (!rawAvatar || item.HistoryContentMode === "MetadataOnly") return;
+            delete item._LogAvatarSource;
+            const token = this._DataLogLoadToken;
+            const identity = this.GetFormRelatedIdentity();
+            const userId = item.AccountUserId || item.UserId;
+            if (!userId) return;
+            try {
+                const url = await this.DiyCommon.GetUserAvatarUrl(rawAvatar, userId);
+                if (!this._isDestroyed && token === this._DataLogLoadToken && identity === this.GetFormRelatedIdentity())
+                    item.Avatar = url || "";
+            } catch {
+                // 私有文件可能已被替换或撤权，保留姓名首字，不影响正文及单条重试。
+            }
         },
         GetFormRelatedData(relatedType, callback, extra = {}) {
             var self = this;

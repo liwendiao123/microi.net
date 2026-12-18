@@ -40,22 +40,25 @@
                 </template>
                 <div class="panel-card related-panel" :aria-label="GetRelatedTitle('DataLog')">
                     <div class="datalog-timeline" v-mci-loading:list="dataLogListLoading">
-                        <el-timeline v-if="dataLogList && dataLogList.length > 0">
-                            <el-timeline-item
-                                v-for="item in dataLogList"
-                                :key="item.Id"
-                                type="primary"
-                                size="large"
-                            >
-                                <template #dot>
-                                    <el-avatar v-if="item.Avatar && !String(item.Avatar).includes('icon/personal.png')" :size="24" :src="item.Avatar">
-                                        <el-icon><Document /></el-icon>
-                                    </el-avatar>
-                                    <el-icon v-else class="log-marker"><Document /></el-icon>
-                                </template>
+                        <ol v-if="dataLogList && dataLogList.length > 0" class="log-entries">
+                            <li v-for="item in dataLogList" :key="item.Id">
                                 <div class="log-card" :data-log-id="item.Id">
-                                    <div class="log-title">
-                                        <span>{{ item.Title || GetVersionActionText(item.Type) }}</span>
+                                    <div class="log-title log-heading">
+                                        <button v-if="item.HistoryContentMode !== 'MetadataOnly'" type="button" class="log-operator"
+                                            :disabled="!item.OperatorProfile" :aria-expanded="operatorLog === item"
+                                            @mouseenter="ShowOperator(item, $event)" @mouseleave="LeaveOperator"
+                                            @focus="ShowOperator(item, $event)" @blur="HideOperator"
+                                            @click="ShowOperator(item, $event)" @keydown.esc.stop="HideOperator">
+                                            <el-avatar :size="28" :src="OperatorAvatar(item)" class="log-portrait" aria-hidden="true">
+                                                <span v-if="OperatorName(item)">{{ Array.from(OperatorName(item))[0] }}</span>
+                                                <el-icon v-else><User /></el-icon>
+                                            </el-avatar>
+                                            <span class="log-operator-name" :title="item.OperatorProfile ? undefined : OperatorName(item)">
+                                                {{ OperatorName(item) || LogLabel('unknown', '未记录操作人') }}
+                                            </span>
+                                        </button>
+                                        <span v-else class="log-portrait" aria-hidden="true"><el-icon><Document /></el-icon></span>
+                                        <span class="log-action">{{ GetVersionActionText(item.Type) }}</span>
                                         <time>{{ item.CreateTime }}</time>
                                     </div>
                                     <div v-if="item.HistoryContentMode === 'MetadataOnly'" class="history-availability-note">仅显示操作记录，历史字段原文未开放。</div>
@@ -79,9 +82,12 @@
                                                     <span class="log-new">{{ GetLogSummary(log.NVal) }}</span>
                                                 </div>
                                             </div>
-                                            <el-button size="small" text type="primary" @click="OpenLogDiff(log, item)">
+                                            <button type="button" class="log-diff-link" @click="OpenLogDiff(log, item)">
+                                                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round">
+                                                    <path d="M2 5h11m-3-3 3 3-3 3M14 11H3m3-3-3 3 3 3"/>
+                                                </svg>
                                                 {{ $t ? $t('Msg.ViewDiff') : '查看差异' }}
-                                            </el-button>
+                                            </button>
                                         </template>
                                         <template v-else>
                                             <span class="log-field" :title="log.Label || log.Name">{{ log.Label || log.Name }}</span>
@@ -93,8 +99,8 @@
                                         </template>
                                     </div>
                                 </div>
-                            </el-timeline-item>
-                        </el-timeline>
+                            </li>
+                        </ol>
                         <div v-else-if="!dataLogListLoading" class="panel-empty">
                             <template v-if="!recordPending">
                                 <el-icon><Document /></el-icon>
@@ -249,6 +255,31 @@
                 </div>
             </el-tab-pane>
         </el-tabs>
+        <!-- 全页共用一张名片，悬停时才挂载，避免 200 条日志创建 200 个浮层。 -->
+        <el-popover v-if="operatorAnchor && operatorLog?.OperatorProfile" :key="operatorLog.Id"
+            :virtual-ref="operatorAnchor" virtual-triggering :visible="true" teleported
+            placement="bottom-start" :width="'min(252px, calc(100vw - 24px))'" :offset="6"
+            popper-class="form-log-operator-popover">
+            <div class="log-operator-card" @mouseenter="CancelOperatorHide" @mouseleave="LeaveOperator">
+                <div class="log-profile-title">
+                    <el-avatar :size="34" :src="OperatorAvatar(operatorLog)" class="log-portrait" aria-hidden="true">
+                        {{ Array.from(OperatorName(operatorLog))[0] }}
+                    </el-avatar>
+                    <div>
+                        <strong>{{ operatorLog.OperatorProfile.Name || OperatorName(operatorLog) }}</strong>
+                        <small>{{ LogLabel('current', '当前人员资料') }}</small>
+                    </div>
+                </div>
+                <dl>
+                    <dt>{{ $t ? $t('Msg.Account') : '帐号' }}</dt>
+                    <dd>{{ operatorLog.OperatorProfile.Account || '—' }}</dd>
+                    <dt>{{ $t ? $t('Msg.Dept') : '部门' }}</dt>
+                    <dd>{{ operatorLog.OperatorProfile.DeptName || '—' }}</dd>
+                    <dt>{{ $t ? $t('Msg.Role') : '角色' }}</dt>
+                    <dd>{{ operatorRoles }}</dd>
+                </dl>
+            </div>
+        </el-popover>
         <el-dialog
             v-model="showLogDiffDialog"
             class="log-diff-dialog"
@@ -261,11 +292,11 @@
         >
             <div class="log-diff-grid">
                 <div class="log-diff-pane">
-                    <div class="log-diff-pane-title is-old">修改前</div>
+                    <div class="log-diff-pane-title is-old">{{ LogLabel('before', '修改前') }}</div>
                     <pre>{{ GetLogDiffValue('OVal') }}</pre>
                 </div>
                 <div class="log-diff-pane">
-                    <div class="log-diff-pane-title is-new">修改后</div>
+                    <div class="log-diff-pane-title is-new">{{ LogLabel('after', '修改后') }}</div>
                     <pre>{{ GetLogDiffValue('NVal') }}</pre>
                 </div>
             </div>
@@ -325,12 +356,18 @@ export default {
         return {
             innerActiveTab: this.modelValue || "WorkFlow",
             showLogDiffDialog: false,
+            operatorLog: null,
+            operatorAnchor: null,
             currentLogDiff: null,
             expandedCommentQuotes: {},
             visibleLogIds: []
         };
     },
     computed: {
+        operatorRoles() {
+            const roles = this.operatorLog?.OperatorProfile?.RoleNames;
+            return (Array.isArray(roles) && roles.join(" · ")) || "—";
+        },
         activeLoading() {
             return { DataLog: this.dataLogListLoading, DataComment: this.dataCommentListLoading, DataVersion: this.dataVersionListLoading }[this.innerActiveTab];
         },
@@ -395,11 +432,54 @@ export default {
         this.ObserveLogs();
     },
     beforeUnmount() {
+        this.HideOperator();
         this._logObserver?.disconnect();
         this._logObserver = null;
     },
+    deactivated() {
+        this.HideOperator();
+    },
     methods: {
+        LogLabel(key, fallback) {
+            const path = "Msg.FormPresentation.log." + key;
+            const value = this.$t?.(path);
+            return value && value !== path ? value : fallback;
+        },
+        OperatorName(item) {
+            // 不把当前登录人、原始 Id 或可编辑的日志标题当作操作人。
+            return [item.UserName, item.OperatorProfile?.Name, item.OperatorProfile?.Account]
+                .find(value => typeof value === "string" && value.trim())?.trim() || "";
+        },
+        OperatorAvatar(item) {
+            return typeof item.Avatar === "string" && !item.Avatar.includes("icon/personal.png") ? item.Avatar : "";
+        },
+        ShowOperator(item, event) {
+            if (!item.OperatorProfile || this.recordPending || this.dataLogListLoading) return;
+            this.CancelOperatorHide();
+            this.operatorLog = item;
+            this.operatorAnchor = event.currentTarget;
+        },
+        CancelOperatorHide() {
+            if (this._operatorHideTimer) clearTimeout(this._operatorHideTimer);
+            this._operatorHideTimer = null;
+        },
+        LeaveOperator() {
+            this.CancelOperatorHide();
+            this._operatorHideTimer = setTimeout(() => this.HideOperator(), 140);
+        },
+        HideOperator() {
+            this.CancelOperatorHide();
+            this.operatorLog = null;
+            this.operatorAnchor = null;
+        },
         ObserveLogs() {
+            this.HideOperator();
+            // 弹窗挂在 body 上，切换单据或页签后也要及时释放上一条记录的原文。
+            if (this.currentLogDiff && (this.recordPending || this.innerActiveTab !== "DataLog"
+                || !this.dataLogList?.includes(this.currentLogDiff.item))) {
+                this.showLogDiffDialog = false;
+                this.currentLogDiff = null;
+            }
             this._logObserver?.disconnect();
             this._logObserver = null;
             this.visibleLogIds = [];
@@ -510,7 +590,7 @@ export default {
                 Restore: "恢复",
                 Rollback: "回滚"
             };
-            return map[action] || action || "版本";
+            return map[action] ? this.LogLabel(action, map[action]) : action || "版本";
         },
         GetEmptyText() {
             return this.$t ? (this.$t("Msg.EmptyValue") || "空") : "空";
@@ -570,6 +650,7 @@ export default {
             return text.length > 54 ? text.substr(0, 54) + "..." : text;
         },
         OpenLogDiff(log, item) {
+            this.HideOperator();
             this.currentLogDiff = {
                 log: log || {},
                 item: item || {}
@@ -578,7 +659,7 @@ export default {
         },
         GetLogDiffTitle() {
             var log = this.currentLogDiff && this.currentLogDiff.log;
-            return "修改差异" + (log && log.Label ? " - " + log.Label : "");
+            return this.LogLabel("changes", "修改差异") + (log && log.Label ? " - " + log.Label : "");
         },
         GetLogDiffValue(key) {
             var log = this.currentLogDiff && this.currentLogDiff.log;
@@ -812,18 +893,65 @@ export default {
     }
 
     .datalog-timeline {
-        .log-marker {
-            height: 24px;
-            width: 24px;
-            border-radius: 50%;
-            color: var(--mci-text-link, var(--el-color-primary));
-            background: var(--el-color-primary-light-9);
-        }
         :deep(.el-timeline) { padding: 4px 0 0 6px; margin: 0; }
         :deep(.el-timeline-item) { padding-bottom: 12px; }
         :deep(.el-timeline-item__wrapper) { padding-left: 27px; top: 0; }
         :deep(.el-timeline-item__dot) { left: -6px; top: 0; }
         :deep(.el-timeline-item__tail) { border-color: var(--el-border-color-lighter); }
+    }
+    .log-entries {
+        padding: 4px 0 0;
+        margin: 0;
+        list-style: none;
+        > li {
+            position: relative;
+            padding: 0 0 14px 36px;
+            &:not(:last-child)::before {
+                content: "";
+                position: absolute;
+                inset: 32px auto 4px 13px;
+                width: 1px;
+                background: var(--el-border-color-lighter);
+            }
+        }
+    }
+    .log-operator, .log-diff-link {
+        display: inline-flex;
+        align-items: center;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        border-radius: var(--mci-shape-button, 5px);
+        background: transparent;
+        box-shadow: none;
+        font: inherit;
+        cursor: pointer;
+        &:hover, &:focus-visible { color: var(--mci-text-link, var(--el-color-primary)); }
+        &:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
+    }
+    .log-operator {
+        gap: 8px;
+        color: var(--el-text-color-primary);
+        &:disabled { cursor: default; opacity: 1; color: inherit; }
+        &[aria-expanded="true"] { color: var(--mci-text-link, var(--el-color-primary)); }
+    }
+    .log-operator-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        text-align: left;
+    }
+    .log-action { font-size: 12px; color: var(--el-text-color-regular); font-weight: 400; }
+    .log-diff-link {
+        gap: 4px;
+        min-height: 24px;
+        padding: 0 3px;
+        color: var(--el-text-color-regular);
+        line-height: 1.4;
+        font-size: 12px;
+        font-weight: 400;
+        flex: none;
+        &:hover, &:focus-visible { background: var(--el-fill-color-light); }
     }
     .log-card {
         min-width: 0;
@@ -839,6 +967,14 @@ export default {
             color: var(--el-text-color-primary);
             margin-bottom: 2px;
             overflow-wrap: anywhere;
+            &.log-heading {
+                margin-left: -36px;
+                justify-content: flex-start;
+                align-items: center;
+                flex-wrap: nowrap;
+                .log-action { flex: none; }
+                time { margin-left: auto; }
+            }
         }
         .log-row {
             display: flex;
@@ -902,6 +1038,13 @@ export default {
                 .log-large-main {
                     min-width: 0;
                     flex: 1;
+                    .log-field {
+                        display: block;
+                        line-height: 24px;
+                        max-width: 100%;
+                        font-weight: 500;
+                        color: var(--el-text-color-primary);
+                    }
                 }
 
                 .log-large-summary {
@@ -909,7 +1052,7 @@ export default {
                     align-items: center;
                     gap: 4px;
                     min-width: 0;
-                    margin-top: 4px;
+                    margin-top: 2px;
                     color: var(--el-text-color-secondary, #909399);
 
                     .log-old,
@@ -922,12 +1065,12 @@ export default {
                     }
 
                     .log-old {
-                        color: var(--el-text-color-placeholder, #a8abb2);
+                        color: var(--el-text-color-secondary);
                         text-decoration: line-through;
                     }
 
                     .log-new {
-                        color: var(--el-color-danger, #f56c6c);
+                        color: var(--el-text-color-primary);
                         font-weight: 500;
                     }
 
@@ -936,10 +1079,6 @@ export default {
                     }
                 }
 
-                :deep(.el-button) {
-                    flex: 0 0 auto;
-                    padding: 2px 4px;
-                }
             }
         }
 
@@ -1030,11 +1169,55 @@ export default {
         :deep(.form-right-tabs .tab-label .el-icon) { display: none; }
         .version-card time { font-size: 11px; white-space: normal; }
     }
+    @container (max-width: 300px) {
+        .log-card .log-title.log-heading {
+            flex-wrap: wrap;
+            .log-operator { max-width: calc(100% - 68px); }
+            time { width: 100%; margin-left: 36px; }
+        }
+    }
     @media (pointer: coarse) {
+        .log-operator, .log-diff-link { min-height: 44px; }
         .version-card .version-actions button { width: 44px; height: 44px; }
         .panel-refresh { top: 0; width: 44px; height: 44px; }
         .panel-refresh + .form-right-tabs :deep(> .el-tabs__header) { margin-right: 46px; min-height: 44px; }
     }
+}
+
+.log-portrait {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--el-color-primary-light-9);
+    color: var(--mci-text-link, var(--el-color-primary));
+    font-size: 13px;
+    font-weight: 600;
+}
+.log-operator-card {
+    color: var(--el-text-color-primary);
+    font-size: 13px;
+    text-align: left;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    .log-profile-title { display: flex; align-items: center; gap: 10px; }
+    strong { font-size: 14px; font-weight: 600; }
+    small { display: block; font-size: 12px; color: var(--el-text-color-regular); }
+    dl {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 7px 14px;
+        border-top: 1px solid var(--el-border-color-lighter);
+        margin: 10px 0 0;
+        padding: 10px 0 0;
+        max-height: 42vh;
+        overflow: auto;
+    }
+    dt { color: var(--el-text-color-regular); }
+    dd { margin: 0; }
 }
 
 .form-right-panel.is-mobile-drawer {

@@ -126,13 +126,19 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 
 | 返回能力 | 当前边界 |
 | --- | --- |
-| 日志 | 列表只返回操作类型、时间和记录 Id。按 `LogId` 请求一条日志的字段变更 |
+| 日志 | 列表返回操作类型、时间和日志 Id，按权限附带操作人信息。按 `LogId` 请求一条日志的字段变更 |
 | 版本 | 列表只返回版本号、动作、时间和记录 Id。按 `VersionId` 请求一条版本的快照 |
 | 评论 | 必须通过 `ParentTableId` 或已有的 `TableId` 绑定父表，单独的 `TableRowId` 无法确定归属 |
 
 `DataAppend.HistoryContentMode` 为 `MetadataOnly` 时只显示历史元信息。
 为 `OnDemand` 时，有权查看正文的管理员可按上述 Id 单独请求详情。服务端复核身份、父记录归属和字段权限，
 仅在返回 `Authorized` 时显示获准读取的内容。详见[记录评论与历史内容](../form-engine/form-engine-info.md#记录评论与历史内容)。
+
+表单启用数据日志后，有权查看历史正文且符合日志角色配置的管理员可在 `DataLog` 列表中读取
+`UserId` 和操作时记录的 `UserName`。同一企业的人员资料仍可用时，`OperatorProfile` 提供当前姓名
+`Name`、帐号 `Account`、部门 `DeptName` 和角色名称数组 `RoleNames`。`Avatar` 是当前头像的私有文件引用，
+显示时还需按 `UserId` 取得临时访问地址。人员改名后，历史姓名保持原值。
+普通用户与访问密钥会话仅返回 `Id`、`Type` 和 `CreateTime`。角标和按 `LogId` 读取正文时不查询人员资料。
 
 评论缺少父表绑定时，`Counts` 仍返回可用的日志和版本计数，但 `DataComment = null`，
 并以 `DataAppend.DataCommentUnavailableReason/Message` 说明原因；评论详情返回明确失败。

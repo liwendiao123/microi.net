@@ -613,6 +613,8 @@ Object.assign(appearanceEn, {
 });
 
 const presentationZhCn = {
+    log: { current: "当前人员资料", unknown: "未记录操作人", changes: "修改差异", before: "修改前", after: "修改后",
+        Add: "新增", Update: "修改", Delete: "删除", Restore: "恢复", Rollback: "回滚" },
     pageField: "本页{label}", fieldTotal: "{label}合计", filteredResults: "筛选结果",
     pageRecords: "本页展示", recordUnit: "条", defaultDescription: "{label}的业务数据、进度与关键指标",
     recordDetails: "记录详情", relatedDetails: "关联明细", relatedCount: "{label}数量", dateRangeSeparator: "至",
@@ -621,6 +623,8 @@ const presentationZhCn = {
     switchRecord: "搜索并切换记录", totalRecords: "共 {count} 条", statusCompleted: "完成"
 };
 const presentationZhTw = {
+    log: { current: "目前人員資料", unknown: "未記錄操作人", changes: "修改差異", before: "修改前", after: "修改後",
+        Add: "新增", Update: "修改", Delete: "刪除", Restore: "復原", Rollback: "回滾" },
     pageField: "本頁{label}", fieldTotal: "{label}合計", filteredResults: "篩選結果",
     pageRecords: "本頁顯示", recordUnit: "筆", defaultDescription: "{label}的業務資料、進度與關鍵指標",
     recordDetails: "記錄詳情", relatedDetails: "關聯明細", relatedCount: "{label}數量", dateRangeSeparator: "至",
@@ -629,6 +633,8 @@ const presentationZhTw = {
     switchRecord: "搜尋並切換記錄", totalRecords: "共 {count} 筆", statusCompleted: "完成"
 };
 const presentationEn = {
+    log: { current: "Current profile", unknown: "Operator not recorded", changes: "Changes", before: "Before", after: "After",
+        Add: "Created", Update: "Edited", Delete: "Deleted", Restore: "Restored", Rollback: "Rolled back" },
     pageField: "{label} on this page", fieldTotal: "Total {label}", filteredResults: "Filtered results",
     pageRecords: "Records on this page", recordUnit: " records", defaultDescription: "Data, progress and key metrics for {label}",
     recordDetails: "Record details", relatedDetails: "Related records", relatedCount: "Count of {label}", dateRangeSeparator: "to",
@@ -637,6 +643,8 @@ const presentationEn = {
     switchRecord: "Find and switch records", totalRecords: "{count} records", statusCompleted: "Completed"
 };
 const presentationVi = {
+    log: { current: "Thông tin hiện tại", unknown: "Chưa ghi nhận người thao tác", changes: "Nội dung thay đổi", before: "Trước khi sửa", after: "Sau khi sửa",
+        Add: "Đã tạo", Update: "Đã sửa", Delete: "Đã xóa", Restore: "Đã khôi phục", Rollback: "Đã hoàn tác" },
     pageField: "{label} trên trang này", fieldTotal: "Tổng {label}", filteredResults: "Kết quả lọc",
     pageRecords: "Số bản ghi trên trang", recordUnit: " bản ghi", defaultDescription: "Dữ liệu, tiến độ và chỉ số chính của {label}",
     recordDetails: "Chi tiết bản ghi", relatedDetails: "Bản ghi liên quan", relatedCount: "Số lượng {label}", dateRangeSeparator: "đến",
@@ -659,6 +667,7 @@ export const platformUiMessages = {
     vi: { Msg: {
         Mobile: { ai: { voiceInput: "Nhập bằng giọng nói", stopRecording: "Dừng ghi âm", webSearch: "Tìm trên web", autoStop: "Tự động dừng", readAloud: "Đọc thành tiếng", stopReading: "Dừng đọc" } },
         SerialNo: "STT",
+        Account: "Tài khoản", Dept: "Phòng ban", Role: "Vai trò", ViewDiff: "Xem thay đổi",
         DevDesign: "Thiết kế phát triển",
         FormPresentation: presentationVi,
         FrameworkLabels: frameworkLabels.vi

@@ -62,6 +62,48 @@ test('a log avatar await cannot replace newer related data',async()=>{
   assert.equal(c.DataLogList[0].Id,'new');
 });
 
+test('offscreen log portraits do not block the list and a failed private URL keeps the actual operator', async()=>{
+  const c=context(); let callback;
+  const calls=[];
+  c.DiyCommon.GetUserAvatarUrl=async (path,id)=>{calls.push([path,id]);throw new Error('unavailable');};
+  c.GetFormRelatedData=(_,cb)=>{callback=cb;};
+  c.LoadDataLog();
+  await callback({Code:1,DataAppend:{HistoryContentMode:'OnDemand'},Data:[
+    {Id:'log-1',UserId:'operator',UserName:'原作者',Avatar:'/old.jpg',OperatorProfile:{Name:'新姓名'}},
+    {Id:'log-2',UserId:'other',UserName:'其他人',Avatar:'/other.jpg'}
+  ]});
+  assert.equal(c.DataLogListLoading,false);
+  assert.deepEqual(calls,[]);
+  const item=c.DataLogList[0];
+  assert.equal(item.Avatar,'');
+  c.EnsureDataLogContent=async()=>({Content:[{Name:'Unit',NVal:'test'}]});
+  await c.LoadDataLogContent(item);
+  await tick();
+  assert.deepEqual(calls,[['/old.jpg','operator']]);
+  assert.equal(item.Avatar,'');
+  assert.equal(panel.methods.OperatorName(item),'原作者');
+  assert.equal(item.Content[0].NVal,'test');
+  assert.equal(panel.methods.OperatorName({UserId:'viewer',Title:'forged'}),'');
+});
+
+test('private avatar response cannot leak across reused log ids or a change of parent', async()=>{
+  const c=context();let release;
+  c.DiyCommon.GetUserAvatarUrl=()=>new Promise(done=>{release=done;});
+  c.GetFormRelatedData=(_,cb)=>cb({Code:1,DataAppend:{HistoryContentMode:'OnDemand'},
+    Data:[{Id:'same',UserId:'author',UserName:'操作人',Avatar:'/current.jpg'}]});
+  c.LoadDataLog();
+  await tick();
+  const item=c.DataLogList[0];
+  c.EnsureDataLogContent=async()=>({Content:[]});
+  await c.LoadDataLogContent(item);
+  c.TableRowId='record-b';
+  c.LoadDataLog();
+  release('old-signed-url');
+  await tick();
+  assert.equal(item.Avatar,'');
+  assert.equal(c.DataLogList[0].Avatar,'');
+});
+
 test('a completed comment submission cannot clear the next records editor',()=>{
   const c=context();let callback;
   c.CommentContent='old';c.DiyCommon.NewGuid=()=> 'request-id';c.DiyCommon.Post=(_,__,cb)=>{callback=cb;};
