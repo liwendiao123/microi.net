@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-16 14:54:03
+# 版本：v2026-12-21 15:45:02
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -580,7 +580,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-16 14:54:03"
+SCRIPT_VERSION="v2026-12-21 15:45:02"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -609,16 +609,59 @@ configure_install_environments() {
   esac
 }
 
+pull_installer_image() {
+  local image="$1" source="$1" id attempt
+  for attempt in 1 2 3; do
+    if microi_disk_run docker pull --quiet "$source" >/dev/null &&
+       id=$(docker image inspect --format '{{.Id}}' "$source") && [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      echo "Microi：拉取 ${image##*/} 未完成，稍后重试（$attempt/3）。" >&2
+      sleep "$((attempt*3))"
+    fi
+  done
+  echo "Microi：无法下载或核验 ${image##*/}。请检查镜像仓库访问权限、网络和 Docker 可用空间。" >&2
+  return 1
+}
+
+prepare_install_images() {
+  [ -z "${MICROI_OFFLINE_ROOT:-}" ] || return 0
+  local -a images=() verified=()
+  local image prior
+  if [ "$DATABASE_SERVICE_MODE" = managed ]; then images+=("$DATABASE_IMAGE"); fi
+  if [ "$DATABASE_TYPE" = MySql ] && [ -z "${MICROI_INSTALL_MYSQL_CLIENT_IMAGE_OVERRIDE:-}" ]; then
+    images+=("$MYSQL_CLIENT_IMAGE")
+  fi
+  images+=("registry.cn-hangzhou.aliyuncs.com/microios/redis:7.4.2" "registry.cn-hangzhou.aliyuncs.com/microios/mongo:latest")
+  if [ "$MINIO_SERVICE_MODE" = managed ]; then images+=("registry.cn-hangzhou.aliyuncs.com/microios/minio:latest"); fi
+  if [[ "$MINIO_SERVICE_MODE" = managed || "$MINIO_SERVICE_MODE" = external ]]; then
+    [ -n "${MICROI_INSTALL_MINIO_MC_IMAGE_OVERRIDE:-}" ] || images+=("$MINIO_MC_IMAGE")
+  fi
+  [ -n "${MICROI_INSTALL_API_IMAGE_OVERRIDE:-}" ] || images+=("$API_IMAGE")
+  [ -n "${MICROI_INSTALL_CLIENT_IMAGE_OVERRIDE:-}" ] || images+=("$CLIENT_IMAGE")
+  if [ "$INSTALL_DUAL_ENVIRONMENT" = 1 ]; then
+    [ -n "${MICROI_INSTALL_DEV_API_IMAGE_OVERRIDE:-}" ] || images+=("$DEV_API_IMAGE")
+    [ -n "${MICROI_INSTALL_DEV_CLIENT_IMAGE_OVERRIDE:-}" ] || images+=("$DEV_CLIENT_IMAGE")
+  fi
+  for image in "${images[@]}"; do
+    for prior in "${verified[@]}"; do [ "$prior" != "$image" ] || continue 2; done
+    echo "Microi：预拉取并核验 ${image##*/}..."
+    pull_installer_image "$image" || return 1
+    verified+=("$image")
+  done
+}
+
 validate_dual_environment_preflight() {
   [ "${INSTALL_DUAL_ENVIRONMENT:-0}" = 1 ] || return 0
   case "${DATABASE_CHOICE}" in
     1|2|3|6) ;;
     *) echo 'Microi：当前双环境支持 MySQL、SQL Server 和 PostgreSQL；此数据库尚未提供独立开发库还原。' >&2; return 1 ;;
   esac
-  [ "${SQL_SOURCE_MODE}" = official ] || {
-    echo 'Microi：双环境首次安装需要标准空库；自定义业务库请先单环境恢复，再按备份流程建立开发库。' >&2
-    return 1
-  }
+  case "${SQL_SOURCE_MODE}" in
+    official|custom) ;;
+    *) echo 'Microi：数据库来源无效。' >&2; return 1 ;;
+  esac
   [ -z "${MICROI_OFFLINE_ROOT:-}" ] || {
     echo 'Microi：当前冻结离线包只包含一套 API/Web 镜像；双环境请使用在线安装器。' >&2
     return 1
@@ -2924,7 +2967,9 @@ configure_minio_service_mode() {
   echo 'Microi：请选择 MinIO 服务来源：'
   echo '  1. 由本脚本安装新的 MinIO 容器（默认）'
   echo '  2. 使用已有 MinIO 服务（不创建 MinIO 容器和数据目录）'
-  echo 'Microi：请输入 1 或 2，直接按 Enter 默认选择 1：'
+  echo '  3. 稍后配置 MinIO（不安装、不输入连接信息，保留数据库中的存储设置）'
+  echo '  4. 跳过 MinIO，后续手动配置 OSS 云存储 + CDN 云加速'
+  echo 'Microi：请输入 1、2、3 或 4，直接按 Enter 默认选择 1：'
   if [ -n "${MICROI_MINIO_SERVICE_MODE:-}" ]; then
     service_mode_input="${MICROI_MINIO_SERVICE_MODE}"
     echo "Microi：使用环境变量 MICROI_MINIO_SERVICE_MODE=${service_mode_input}"
@@ -2939,8 +2984,18 @@ configure_minio_service_mode() {
     2|external|existing)
       MINIO_SERVICE_MODE='external'
       ;;
+    3|deferred|later)
+      MINIO_SERVICE_MODE='deferred'
+      echo 'Microi：安装后请在 SaaS 引擎主租户中填写 MinIO 参数，并在系统设置中配置 FileServer。'
+      return 0
+      ;;
+    4|skip|oss)
+      MINIO_SERVICE_MODE='skip'
+      echo 'Microi：跳过 MinIO，请后续手动配置 OSS 云存储 + CDN 云加速。'
+      return 0
+      ;;
     *)
-      echo 'Microi：错误：MinIO 服务来源只能是 1（新装）或 2（已有服务）。'
+      echo 'Microi：错误：MinIO 服务来源仅支持 1（新装）、2（已有）、3（稍后配置）、4（跳过）。'
       return 1
       ;;
   esac
@@ -3232,7 +3287,7 @@ stage_database_sql() {
 
   staging_kib=$(( (SQL_UNCOMPRESSED_BYTES * copy_count + 1023) / 1024 + 1024 * 1024 ))
   if [ "$same_disk_as_database" = 1 ]; then
-    staging_kib=$((staging_kib + (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024))
+    staging_kib=$((staging_kib + (SQL_UNCOMPRESSED_BYTES * (2 + 2 * ${INSTALL_DUAL_ENVIRONMENT:-0}) + 1023) / 1024))
   fi
   if ! microi_check_disk_space "$staging_dir" "$staging_kib"; then
     exec {source_fd}<&-
@@ -3377,6 +3432,103 @@ restore_mysql_dump() (
     return 1
   fi
 )
+
+copy_mysql_development_data() (
+  set -o pipefail
+  local source="$1"
+  local -a options=(--single-transaction --quick --no-tablespaces --hex-blob --set-gtid-purged=OFF
+    --routines --triggers --events --skip-add-drop-table --skip-add-locks --default-character-set=utf8mb4 --max-allowed-packet=512M)
+  local -a dump
+  if [ "$DATABASE_SERVICE_MODE" = external ]; then
+    dump=(docker run --rm -i --network "${2:-microi}" --user 0:0)
+    if [ "${MYSQL_EXTERNAL_USE_HOST_GATEWAY:-0}" = 1 ]; then dump+=(--add-host host.docker.internal:host-gateway); fi
+    dump+=(-v "$MYSQL_CLIENT_CONFIG_FILE:/tmp/source.cnf:ro,Z" --entrypoint /bin/sh "$MYSQL_CLIENT_IMAGE" -c '
+      set -e
+      config=$(mktemp)
+      chmod 600 "$config"
+      cat /tmp/source.cnf > "$config"
+      if mysqldump --help | grep -q column-statistics; then set -- --column-statistics=0 "$@"; fi
+      exec mysqldump --defaults-extra-file="$config" "$@"
+    ' source-dump)
+  else
+    dump=(docker exec -i "$DATABASE_CONTAINER_NAME" /bin/sh -c '
+      set -e
+      [ -n "${MYSQL_ROOT_PASSWORD:-}" ] || exit 1
+      export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+      exec mysqldump --protocol=TCP --host=127.0.0.1 "$@"
+    ' source-dump --port="$DATABASE_INTERNAL_PORT" --user="$DATABASE_USER")
+  fi
+  {
+    emit_mysql_import_preamble &&
+      "${dump[@]}" "${options[@]}" "$source" &&
+      printf '\nCOMMIT;\n'
+  } | run_mysql_client 1 --binary-mode=1 --quick --max-allowed-packet=512M || return 1
+  local counts
+  counts=$(run_mysql_client 0 -N -B -e "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$source'),(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DATABASE_NAME');") || return 1
+  local original copied
+  read -r original copied <<< "${counts//$'\r'/}"
+  [[ "$original" =~ ^[1-9][0-9]*$ && "$original" = "$copied" ]] || return 1
+)
+
+copy_sqlserver_development_data() (
+  local source="$1" folder file
+  folder=$(docker exec "$DATABASE_CONTAINER_NAME" mktemp -d /var/opt/mssql/data/dev-copy.XXXXXXXX) || return 1
+  [[ "$folder" =~ ^/var/opt/mssql/data/dev-copy\.[A-Za-z0-9]{8}$ ]] || return 1
+  file="$folder/source.bak"
+  trap 'docker exec "$DATABASE_CONTAINER_NAME" rm -f -- "$file" >/dev/null; docker exec "$DATABASE_CONTAINER_NAME" rmdir -- "$folder" >/dev/null' EXIT
+  DATABASE_NAME=master database_exec_sql_stdin <<SQL
+SET NOCOUNT ON;
+IF DB_ID(N'$DEV_DATABASE_NAME') IS NOT NULL THROW 50001, 'Development database already exists', 1;
+BACKUP DATABASE [$source] TO DISK=N'$file' WITH COPY_ONLY, CHECKSUM;
+DECLARE @move nvarchar(max) = N'';
+SELECT @move += N', MOVE ' + QUOTENAME(name, '''') + N' TO ' +
+  QUOTENAME(N'/var/opt/mssql/data/$DEV_DATABASE_NAME' + N'_' + CONVERT(nvarchar(10),file_id)
+    + CASE WHEN type=1 THEN N'.ldf' ELSE N'.mdf' END, '''')
+FROM sys.master_files WHERE database_id=DB_ID(N'$source');
+DECLARE @restore nvarchar(max) = N'RESTORE DATABASE [$DEV_DATABASE_NAME] FROM DISK=N''$file'' WITH CHECKSUM, RECOVERY' + @move;
+EXEC sys.sp_executesql @restore;
+SQL
+)
+
+bind_development_tenant() {
+  local source="$1" name='sys_osclients' client='OsClient' title='ClientName' secret='AuthSecret'
+  local kind='OsClientType' network='OsClientNetwork' enabled='IsEnable' deleted='IsDeleted'
+  local check
+  if [ "$DATABASE_CHOICE" = 6 ]; then
+    client='"OsClient"'; title='"ClientName"'; secret='"AuthSecret"'
+    kind='"OsClientType"'; network='"OsClientNetwork"'; enabled='"IsEnable"'; deleted='"IsDeleted"'
+  elif [ "$DATABASE_CHOICE" = 3 ]; then
+    name='dbo.sys_osclients'
+  fi
+  local scope="$kind='$RUNTIME_OS_CLIENT_TYPE' AND $network='$RUNTIME_OS_CLIENT_NETWORK' AND COALESCE($deleted,0)=0"
+  check=$(database_exec_sql "SELECT 'MICROI_COPY_TENANT_OK' AS Marker WHERE (SELECT COUNT(*) FROM $name WHERE $scope AND $client='$source' AND $enabled=1)=1 AND NOT EXISTS(SELECT 1 FROM $name WHERE $scope AND $client='$OS_CLIENT');") || return 1
+  printf '%s\n' "$check" | grep -Eq '^[[:space:]]*MICROI_COPY_TENANT_OK[[:space:]]*$' || {
+    echo 'Microi：开发副本中存在同名租户或未找到唯一正式主租户，已停止以避免串库。' >&2
+    return 1
+  }
+  printf '%s\n' "UPDATE $name SET $client='$OS_CLIENT', $title='$OS_CLIENT', $secret='$AUTH_SECRET' WHERE $scope AND $client='$source' AND $enabled=1;" | database_exec_sql_stdin || return 1
+  check=$(database_exec_sql "SELECT 'MICROI_COPY_TENANT_BOUND' AS Marker FROM $name WHERE $scope AND $enabled=1 AND $client='$OS_CLIENT' AND NOT EXISTS(SELECT 1 FROM $name WHERE $scope AND $enabled=1 AND $client='$source');") || return 1
+  printf '%s\n' "$check" | grep -Eq '^[[:space:]]*MICROI_COPY_TENANT_BOUND[[:space:]]*$'
+}
+
+clone_custom_database() {
+  local source="$1" source_client="$2"
+  microi_database_name_is_safe "$source" && microi_database_name_is_safe "$DATABASE_NAME" &&
+    [ "$DATABASE_NAME" = "${source}_dev" ] && [ "$OS_CLIENT" = "${source_client}_dev" ] || return 1
+  case "$DATABASE_CHOICE" in
+    1|2)
+      run_mysql_client 0 -e "CREATE DATABASE \`$DATABASE_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1
+      copy_mysql_development_data "$source" "${3:-microi}" || return 1
+      ;;
+    3) copy_sqlserver_development_data "$source" || return 1 ;;
+    6)
+      docker exec -e PGPASSWORD="$DATABASE_PASSWORD" -i "$DATABASE_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 -U "$DATABASE_USER" -d postgres \
+        -c "CREATE DATABASE \"$DATABASE_NAME\" WITH TEMPLATE \"$source\";" || return 1
+      ;;
+    *) return 1 ;;
+  esac
+  bind_development_tenant "$source_client"
+}
 # MICROI_DATABASE_RESTORE_GENERATED_END
 detect_physical_cpu_cores() {
   local cores="${MICROI_HOST_PHYSICAL_CORES_OVERRIDE:-}"
@@ -3485,7 +3637,7 @@ calculate_microi_resource_plan() {
   MICROI_MONGO_CACHE_GB=$(awk -v mb="${MICROI_MONGO_CACHE_MB}" 'BEGIN {printf "%.3f", mb/1024}')
   MICROI_MINIO_MEMORY_LIMIT_MB=$((calculated_budget_mb * 5 / 100))
   [ "${MICROI_MINIO_MEMORY_LIMIT_MB}" -lt 256 ] && MICROI_MINIO_MEMORY_LIMIT_MB=256
-  [ "${MINIO_SERVICE_MODE:-managed}" = 'external' ] && MICROI_MINIO_MEMORY_LIMIT_MB=0
+  [ "${MINIO_SERVICE_MODE:-managed}" != 'managed' ] && MICROI_MINIO_MEMORY_LIMIT_MB=0
   MICROI_WEB_MEMORY_LIMIT_MB=$((calculated_budget_mb / 100))
   [ "${MICROI_WEB_MEMORY_LIMIT_MB}" -lt 64 ] && MICROI_WEB_MEMORY_LIMIT_MB=64
   [ "${MICROI_WEB_MEMORY_LIMIT_MB}" -gt 256 ] && MICROI_WEB_MEMORY_LIMIT_MB=256
@@ -4257,6 +4409,12 @@ if [ "${MICROI_INSTALL_EXTERNAL_MINIO_PLAN_ONLY:-0}" = "1" ]; then
   APP_API_EXTRA_HOSTS=""
   MICROI_MINIO_SERVICE_MODE="${MICROI_MINIO_SERVICE_MODE:-external}"
   configure_minio_service_mode
+  if [[ "${MINIO_SERVICE_MODE}" = deferred || "${MINIO_SERVICE_MODE}" = skip ]]; then
+    echo "MINIO_SERVICE_MODE=${MINIO_SERVICE_MODE}"
+    echo 'MINIO_CREDENTIALS_CONFIGURED=0'
+    echo 'MINIO_CONTAINER_CREATED=0'
+    exit 0
+  fi
   if [ "${MINIO_SERVICE_MODE}" != 'external' ]; then
     echo 'Microi：错误：已有 MinIO 规划入口必须使用 external 模式。'
     exit 1
@@ -4414,7 +4572,9 @@ fi
 # === 选择访问方式 ===
 echo ''
 echo 'Microi：您是想在公网访问系统还是内网访问？公网请做好端口开放。'
-echo 'Microi：输入 g 以公网IP安装，输入 n 以内网IP安装：'
+echo '  【g】推荐云服务器（如阿里云、腾讯云等），使用公网 IP'
+echo '  【n】推荐本地局域网服务器，使用内网 IP'
+echo 'Microi：请输入 g 或 n：'
 if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
   install_type=n
   echo 'Microi：离线安装固定使用内网地址，不探测公网。'
@@ -4725,6 +4885,8 @@ else
 fi
 if [ "${MINIO_SERVICE_MODE}" = 'external' ]; then
   echo "Microi：将使用已有 MinIO ${MINIO_EXTERNAL_INTERNAL_URL}，不安装 MinIO 容器；公有文件地址：${MINIO_PUBLIC_BASE_URL}/${MINIO_PUBLIC_BUCKET} ✓"
+elif [ "${MINIO_SERVICE_MODE}" != managed ]; then
+  echo 'Microi：不分配 MinIO 资源，不修改数据库中的文件服务设置。'
 else
   echo 'Microi：将安装新的 MinIO 容器，并初始化 mci-private / mci-public 桶 ✓'
 fi
@@ -5066,7 +5228,7 @@ if [ "${SQL_SOURCE_MODE}" = 'custom' ]; then
     DATABASE_NAME="${SQL_DETECTED_DATABASE_NAME}"
     DATABASE_NAME_SOURCE='SQL 显式建库/切库信息'
   fi
-  SQL_DATABASE_REQUIRED_KIB=$(( (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024 + 1024 * 1024 ))
+  SQL_DATABASE_REQUIRED_KIB=$(( (SQL_UNCOMPRESSED_BYTES * (2 + 2 * ${INSTALL_DUAL_ENVIRONMENT:-0}) + 1023) / 1024 + 1024 * 1024 ))
   if [ "$SQL_DATABASE_REQUIRED_KIB" -lt 2097152 ]; then SQL_DATABASE_REQUIRED_KIB=2097152; fi
   echo "Microi：数据库包已通过校验：${SQL_ARCHIVE_ENTRY}，SQL ${SQL_UNCOMPRESSED_BYTES} 字节 ✓"
 fi
@@ -5075,8 +5237,17 @@ if ! microi_database_name_is_safe "${DATABASE_NAME}"; then
   exit 1
 fi
 echo "Microi：本次还原目标数据库：${DATABASE_NAME}（来源：${DATABASE_NAME_SOURCE}）✓"
+if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
+  microi_database_name_is_safe "${DATABASE_NAME}_dev" || {
+    echo 'Microi：数据库名太长，请为开发库的 _dev 后缀预留 4 个字符。' >&2
+    exit 1
+  }
+  echo "Microi：将使用两个独立数据库 ${DATABASE_NAME} 与 ${DATABASE_NAME}_dev，已有开发库不会被覆盖。"
+fi
 
 echo ''
+INSTALL_CURRENT_STAGE="步骤2/11 校验核心服务镜像"
+prepare_install_images || exit 1
 echo '[步骤2/11] Docker 环境就绪 ✓'
 
 # ============================================================
@@ -5309,6 +5480,8 @@ printf '  %-18s %s\n' "MongoDB:"       "${MONGO_PORT}"
 if [ "${MINIO_SERVICE_MODE}" = 'external' ]; then
   printf '  %-18s %s\n' "MinIO(已有服务):" "${MINIO_EXTERNAL_INTERNAL_URL}（不占用本机分配端口）"
   printf '  %-18s %s\n' "MinIO公有地址:" "${MINIO_PUBLIC_BASE_URL}/${MINIO_PUBLIC_BUCKET}"
+elif [ "${MINIO_SERVICE_MODE}" != managed ]; then
+  echo '  MinIO：未安装，不分配端口'
 else
   printf '  %-18s %s\n' "MinIO API:"     "${MINIO_PORT}"
   printf '  %-18s %s\n' "MinIO Console:" "${MINIO_CONSOLE_PORT}"
@@ -5377,6 +5550,9 @@ if [ "${MINIO_SERVICE_MODE}" = 'external' ]; then
   MINIO_SECRET_KEY="${MINIO_EXTERNAL_SECRET_KEY}"
   MINIO_EXTERNAL_ACCESS_KEY=""
   MINIO_EXTERNAL_SECRET_KEY=""
+elif [ "${MINIO_SERVICE_MODE}" != managed ]; then
+  MINIO_ACCESS_KEY=''
+  MINIO_SECRET_KEY=''
 else
   MINIO_ACCESS_KEY=$(generate_random_password)
   MINIO_SECRET_KEY=$(generate_random_password)
@@ -5394,7 +5570,10 @@ else
 fi
 
 # 验证密码是否生成成功（bash <4.4 下 set -e 不会传播到 $() 中）
-_REQUIRED_PW_VARS="DATABASE_PASSWORD REDIS_PASSWORD MONGO_ROOT_PASSWORD MINIO_ACCESS_KEY MINIO_SECRET_KEY AUTH_SECRET"
+_REQUIRED_PW_VARS="DATABASE_PASSWORD REDIS_PASSWORD MONGO_ROOT_PASSWORD AUTH_SECRET"
+if [[ "${MINIO_SERVICE_MODE}" = managed || "${MINIO_SERVICE_MODE}" = external ]]; then
+  _REQUIRED_PW_VARS="${_REQUIRED_PW_VARS} MINIO_ACCESS_KEY MINIO_SECRET_KEY"
+fi
 if [ "${INSTALL_ONLINE_AI}" == "1" ]; then
   _REQUIRED_PW_VARS="${_REQUIRED_PW_VARS} QDRANT_API_KEY"
 fi
@@ -6583,22 +6762,30 @@ initialize_development_database() (
     echo 'Microi：开发数据库已存在或无法核实，保留原库并停止，禁止重复导入覆盖。' >&2
     return 1
   fi
-  # 严格创建仍是最后一道并发保护：检查后目标被另一安装占用时，不能进入还原。
-  case "${DATABASE_CHOICE}" in
-    1|2) run_mysql_client 0 -e "CREATE DATABASE \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1 ;;
-    3) DATABASE_NAME="${production_database}" database_exec_sql "CREATE DATABASE [${DEV_DATABASE_NAME}] COLLATE Chinese_PRC_CI_AS;" || return 1 ;;
-    6) docker exec -e PGPASSWORD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" psql -v ON_ERROR_STOP=1 -U "${DATABASE_USER}" -d postgres -c "CREATE DATABASE \"${DATABASE_NAME}\";" || return 1 ;;
-  esac
-  # 两次还原使用同一份已验签标准 SQL；不复制生产运行数据，不创建第二个数据库服务。
-  restore_database_sql || return 1
-  normalize_postgresql_bit_storage || return 1
+  if [ "${SQL_SOURCE_MODE}" = custom ]; then
+    echo "Microi：从已恢复的正式库 ${production_database} 建立开发副本 ${DATABASE_NAME}，请等待复制完成。"
+    clone_custom_database "$production_database" "$production_os_client" || {
+      echo 'Microi：开发库复制或主租户校验失败，保留现场，未启动双环境应用。' >&2
+      return 1
+    }
+  else
+    # 严格创建仍是最后一道并发保护：检查后目标被另一安装占用时，不能进入还原。
+    case "${DATABASE_CHOICE}" in
+      1|2) run_mysql_client 0 -e "CREATE DATABASE \`${DATABASE_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1 ;;
+      3) DATABASE_NAME="${production_database}" database_exec_sql "CREATE DATABASE [${DEV_DATABASE_NAME}] COLLATE Chinese_PRC_CI_AS;" || return 1 ;;
+      6) docker exec -e PGPASSWORD="${DATABASE_PASSWORD}" -i "${DATABASE_CONTAINER_NAME}" psql -v ON_ERROR_STOP=1 -U "${DATABASE_USER}" -d postgres -c "CREATE DATABASE \"${DATABASE_NAME}\";" || return 1 ;;
+    esac
+    # 两次还原使用同一份已验签标准 SQL；不复制生产运行数据，不创建第二个数据库服务。
+    restore_database_sql || return 1
+    normalize_postgresql_bit_storage || return 1
+  fi
   database_exec_sql "${PAUSE_SCHEDULE_SQL}" || return 1
   local paused
   paused=$(database_exec_sql "${PAUSE_SCHEDULE_VERIFY_SQL}") || return 1
   printf '%s\n' "${paused}" | grep -Eq '^[[:space:]]*MICROI_SCHEDULES_PAUSED[[:space:]]*$' || return 1
   ensure_runtime_main_tenant || return 1
   enable_mqtt_for_official_install || return 1
-  echo "Microi：开发空库 ${DATABASE_NAME}、租户 ${OS_CLIENT} 已独立初始化，共用数据库实例 ✓"
+  echo "Microi：开发数据库 ${DATABASE_NAME}、租户 ${OS_CLIENT} 已独立初始化，共用数据库实例 ✓"
 )
 if [ "${INSTALL_DUAL_ENVIRONMENT}" = 1 ]; then
   DEV_DATABASE_NAME="${DATABASE_NAME}_dev"
@@ -6755,6 +6942,32 @@ echo ''
 echo '[步骤9/11] 部署或连接 MinIO'
 echo '------------------------------------------------------------------'
 INSTALL_CURRENT_STAGE="步骤9/11 部署或连接 MinIO"
+
+sql_escape_runtime_literal() {
+  local value="$1"
+  if [ "${DATABASE_TYPE}" = 'MySql' ]; then
+    printf '%s' "${value}" | sed -e 's/\\/\\\\/g' -e "s/'/''/g"
+  else
+    printf '%s' "${value}" | sed -e "s/'/''/g"
+  fi
+}
+
+storage_api_base_sql() {
+  local url="$1"
+  case "${DATABASE_CHOICE}" in
+    1|2) echo "UPDATE sys_config SET ApiBase='$url' WHERE IFNULL(IsDeleted,0)=0;" ;;
+    3) echo "UPDATE [dbo].[sys_config] SET [ApiBase]=N'$url' WHERE COALESCE([IsDeleted],0)=0;" ;;
+    5|6) echo "UPDATE \"sys_config\" SET \"ApiBase\"='$url' WHERE COALESCE(\"IsDeleted\",0)=0;" ;;
+    *) return 1 ;;
+  esac
+}
+
+SYS_CONFIG_API_BASE="http://${ACCESS_IP}:${API_PORT}"
+if [[ "${MINIO_SERVICE_MODE}" = deferred || "${MINIO_SERVICE_MODE}" = skip ]]; then
+  SYS_CONFIG_SQL=$(storage_api_base_sql "$SYS_CONFIG_API_BASE") || exit 1
+  database_exec_sql "$SYS_CONFIG_SQL" || exit 1
+  echo 'Microi：只更新系统 ApiBase，保留原有 HDFS、存储凭据、桶及 FileServer。'
+else
 
 # MinIO 配置写入发生在 API/Upgrade 启动前，只能依赖空库与存量库共同具备的
 # 必需字段。NetworkIsInternet 是旧版可选字段，当前运行时由允许的启动项
@@ -6935,14 +7148,6 @@ else
   MINIO_INTERNAL_ENDPOINT="${MINIO_EXTERNAL_CONNECTION_HOST}:${MINIO_EXTERNAL_PORT}"
 fi
 
-sql_escape_runtime_literal() {
-  local value="$1"
-  if [ "${DATABASE_TYPE}" = 'MySql' ]; then
-    printf '%s' "${value}" | sed -e 's/\\/\\\\/g' -e "s/'/''/g"
-  else
-    printf '%s' "${value}" | sed -e "s/'/''/g"
-  fi
-}
 MINIO_ACCESS_KEY_SQL=$(sql_escape_runtime_literal "${MINIO_ACCESS_KEY}")
 MINIO_SECRET_KEY_SQL=$(sql_escape_runtime_literal "${MINIO_SECRET_KEY}")
 MINIO_INTERNAL_ENDPOINT_SQL=$(sql_escape_runtime_literal "${MINIO_INTERNAL_ENDPOINT}")
@@ -6977,7 +7182,6 @@ else
   exit 1
 fi
 
-SYS_CONFIG_API_BASE="http://${ACCESS_IP}:${API_PORT}"
 SYS_CONFIG_FILE_SERVER="${MINIO_PUBLIC_BASE_URL}/${MINIO_PUBLIC_BUCKET}"
 case "${DATABASE_CHOICE}" in
   1|2) SYS_CONFIG_SQL="UPDATE sys_config SET ApiBase='${SYS_CONFIG_API_BASE}', FileServer='${SYS_CONFIG_FILE_SERVER}' WHERE IFNULL(IsDeleted, 0) = 0;" ;;
@@ -6992,8 +7196,9 @@ else
   exit 1
 fi
 
+fi
 echo ''
-echo '[步骤9/11] MinIO 配置/部署完成 ✓'
+echo '[步骤9/11] 文件存储选项处理完成 ✓'
 
 
 # ============================================================
@@ -7948,10 +8153,13 @@ development_runtime_config_sql() {
     1|2) quote_open='`'; quote_close='`' ;;
     3) quote_open='['; quote_close=']' ;;
   esac
-  local settings=(HDFS MinIOAccessKey MinIOSecretKey MinIOEndPoint MinIOEndPointInternet
-    MinIOEndPointSSL MinIOPrivateEndPointSSL MinIOPrivateBucketName MinIOPublicBucketName MinIORegion)
-  local values=(MinIO "${MINIO_ACCESS_KEY_SQL}" "${MINIO_SECRET_KEY_SQL}" "${MINIO_INTERNAL_ENDPOINT_SQL}" "${MINIO_INTERNET_ENDPOINT_SQL}"
-    "${MINIO_PUBLIC_SSL_FLAG}" "${MINIO_PRIVATE_SSL_FLAG}" "${MINIO_PRIVATE_BUCKET_SQL}" "${MINIO_PUBLIC_BUCKET_SQL}" "${MINIO_REGION_SQL}")
+  local settings=() values=()
+  if [[ "${MINIO_SERVICE_MODE:-managed}" = managed || "${MINIO_SERVICE_MODE}" = external ]]; then
+    settings=(HDFS MinIOAccessKey MinIOSecretKey MinIOEndPoint MinIOEndPointInternet
+      MinIOEndPointSSL MinIOPrivateEndPointSSL MinIOPrivateBucketName MinIOPublicBucketName MinIORegion)
+    values=(MinIO "${MINIO_ACCESS_KEY_SQL}" "${MINIO_SECRET_KEY_SQL}" "${MINIO_INTERNAL_ENDPOINT_SQL}" "${MINIO_INTERNET_ENDPOINT_SQL}"
+      "${MINIO_PUBLIC_SSL_FLAG}" "${MINIO_PRIVATE_SSL_FLAG}" "${MINIO_PRIVATE_BUCKET_SQL}" "${MINIO_PUBLIC_BUCKET_SQL}" "${MINIO_REGION_SQL}")
+  fi
   if [ "${OCR_SAAS_CONFIG_READY:-0}" = 1 ]; then
     settings+=(OcrEnabled OcrProvider OcrEndpoint OcrApiKey OcrHeadersJson OcrTimeoutSeconds OcrMaxFileMB OcrMaxPages OcrMinConfidence)
     values+=(1 PaddleX "${OCR_SERVICE_ENDPOINT}" '' '{}' 120 20 10 0)
@@ -7960,14 +8168,20 @@ development_runtime_config_sql() {
     settings+=(TranslateProvider TranslateUrl TranslateApiKey TranslateTimeout)
     values+=(LibreTranslate "${TRANSLATE_SERVICE_URL}" "$(sql_escape_runtime_literal "${LIBRETRANSLATE_API_KEY}")" 120)
   fi
-  local field_index
-  printf 'UPDATE %ssys_osclients%s SET ' "${quote_open}" "${quote_close}"
-  for ((field_index=0; field_index<${#settings[@]}; field_index++)); do
-    [ "${field_index}" = 0 ] || printf ','
-    printf "%s%s%s='%s'" "${quote_open}" "${settings[field_index]}" "${quote_close}" "${values[field_index]}"
-  done
-  printf " WHERE %sOsClient%s='%s' AND %sOsClientType%s='%s' AND %sOsClientNetwork%s='%s';\n" \
-    "${quote_open}" "${quote_close}" "${DEV_OS_CLIENT}" "${quote_open}" "${quote_close}" "${RUNTIME_OS_CLIENT_TYPE}" "${quote_open}" "${quote_close}" "${RUNTIME_OS_CLIENT_NETWORK}"
+  if [ "${#settings[@]}" -gt 0 ]; then
+    local field_index
+    printf 'UPDATE %ssys_osclients%s SET ' "${quote_open}" "${quote_close}"
+    for ((field_index=0; field_index<${#settings[@]}; field_index++)); do
+      [ "${field_index}" = 0 ] || printf ','
+      printf "%s%s%s='%s'" "${quote_open}" "${settings[field_index]}" "${quote_close}" "${values[field_index]}"
+    done
+    printf " WHERE %sOsClient%s='%s' AND %sOsClientType%s='%s' AND %sOsClientNetwork%s='%s';\n" \
+      "${quote_open}" "${quote_close}" "${DEV_OS_CLIENT}" "${quote_open}" "${quote_close}" "${RUNTIME_OS_CLIENT_TYPE}" "${quote_open}" "${quote_close}" "${RUNTIME_OS_CLIENT_NETWORK}"
+  fi
+  if [[ "${MINIO_SERVICE_MODE:-managed}" = deferred || "${MINIO_SERVICE_MODE:-managed}" = skip ]]; then
+    storage_api_base_sql "http://${ACCESS_IP}:${DEV_API_PORT}"
+    return $?
+  fi
   printf "UPDATE %ssys_config%s SET %sApiBase%s='http://%s:%s',%sFileServer%s='%s' WHERE COALESCE(%sIsDeleted%s,0)=0;\n" \
     "${quote_open}" "${quote_close}" "${quote_open}" "${quote_close}" "${ACCESS_IP}" "${DEV_API_PORT}" \
     "${quote_open}" "${quote_close}" "${SYS_CONFIG_FILE_SERVER}" "${quote_open}" "${quote_close}"
@@ -8292,6 +8506,10 @@ else
   fi
   if [ "${MINIO_SERVICE_MODE}" = 'external' ]; then
     echo "             MinIO 使用已有服务 ${MINIO_EXTERNAL_INTERNAL_URL}"
+  elif [ "${MINIO_SERVICE_MODE}" = deferred ]; then
+    echo '             稍后在 SaaS 引擎和系统设置中配置 MinIO 与 FileServer。'
+  elif [ "${MINIO_SERVICE_MODE}" = skip ]; then
+    echo '             已跳过 MinIO，请手动配置 OSS 云存储 + CDN 云加速。'
   else
     echo '             MinIO 使用容器 DNS microi-install-minio:9000'
   fi

@@ -57,7 +57,7 @@ stage_database_sql() {
 
   staging_kib=$(( (SQL_UNCOMPRESSED_BYTES * copy_count + 1023) / 1024 + 1024 * 1024 ))
   if [ "$same_disk_as_database" = 1 ]; then
-    staging_kib=$((staging_kib + (SQL_UNCOMPRESSED_BYTES * 2 + 1023) / 1024))
+    staging_kib=$((staging_kib + (SQL_UNCOMPRESSED_BYTES * (2 + 2 * ${INSTALL_DUAL_ENVIRONMENT:-0}) + 1023) / 1024))
   fi
   if ! microi_check_disk_space "$staging_dir" "$staging_kib"; then
     exec {source_fd}<&-
@@ -202,3 +202,100 @@ restore_mysql_dump() (
     return 1
   fi
 )
+
+copy_mysql_development_data() (
+  set -o pipefail
+  local source="$1"
+  local -a options=(--single-transaction --quick --no-tablespaces --hex-blob --set-gtid-purged=OFF
+    --routines --triggers --events --skip-add-drop-table --skip-add-locks --default-character-set=utf8mb4 --max-allowed-packet=512M)
+  local -a dump
+  if [ "$DATABASE_SERVICE_MODE" = external ]; then
+    dump=(docker run --rm -i --network "${2:-microi}" --user 0:0)
+    if [ "${MYSQL_EXTERNAL_USE_HOST_GATEWAY:-0}" = 1 ]; then dump+=(--add-host host.docker.internal:host-gateway); fi
+    dump+=(-v "$MYSQL_CLIENT_CONFIG_FILE:/tmp/source.cnf:ro,Z" --entrypoint /bin/sh "$MYSQL_CLIENT_IMAGE" -c '
+      set -e
+      config=$(mktemp)
+      chmod 600 "$config"
+      cat /tmp/source.cnf > "$config"
+      if mysqldump --help | grep -q column-statistics; then set -- --column-statistics=0 "$@"; fi
+      exec mysqldump --defaults-extra-file="$config" "$@"
+    ' source-dump)
+  else
+    dump=(docker exec -i "$DATABASE_CONTAINER_NAME" /bin/sh -c '
+      set -e
+      [ -n "${MYSQL_ROOT_PASSWORD:-}" ] || exit 1
+      export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+      exec mysqldump --protocol=TCP --host=127.0.0.1 "$@"
+    ' source-dump --port="$DATABASE_INTERNAL_PORT" --user="$DATABASE_USER")
+  fi
+  {
+    emit_mysql_import_preamble &&
+      "${dump[@]}" "${options[@]}" "$source" &&
+      printf '\nCOMMIT;\n'
+  } | run_mysql_client 1 --binary-mode=1 --quick --max-allowed-packet=512M || return 1
+  local counts
+  counts=$(run_mysql_client 0 -N -B -e "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$source'),(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$DATABASE_NAME');") || return 1
+  local original copied
+  read -r original copied <<< "${counts//$'\r'/}"
+  [[ "$original" =~ ^[1-9][0-9]*$ && "$original" = "$copied" ]] || return 1
+)
+
+copy_sqlserver_development_data() (
+  local source="$1" folder file
+  folder=$(docker exec "$DATABASE_CONTAINER_NAME" mktemp -d /var/opt/mssql/data/dev-copy.XXXXXXXX) || return 1
+  [[ "$folder" =~ ^/var/opt/mssql/data/dev-copy\.[A-Za-z0-9]{8}$ ]] || return 1
+  file="$folder/source.bak"
+  trap 'docker exec "$DATABASE_CONTAINER_NAME" rm -f -- "$file" >/dev/null; docker exec "$DATABASE_CONTAINER_NAME" rmdir -- "$folder" >/dev/null' EXIT
+  DATABASE_NAME=master database_exec_sql_stdin <<SQL
+SET NOCOUNT ON;
+IF DB_ID(N'$DEV_DATABASE_NAME') IS NOT NULL THROW 50001, 'Development database already exists', 1;
+BACKUP DATABASE [$source] TO DISK=N'$file' WITH COPY_ONLY, CHECKSUM;
+DECLARE @move nvarchar(max) = N'';
+SELECT @move += N', MOVE ' + QUOTENAME(name, '''') + N' TO ' +
+  QUOTENAME(N'/var/opt/mssql/data/$DEV_DATABASE_NAME' + N'_' + CONVERT(nvarchar(10),file_id)
+    + CASE WHEN type=1 THEN N'.ldf' ELSE N'.mdf' END, '''')
+FROM sys.master_files WHERE database_id=DB_ID(N'$source');
+DECLARE @restore nvarchar(max) = N'RESTORE DATABASE [$DEV_DATABASE_NAME] FROM DISK=N''$file'' WITH CHECKSUM, RECOVERY' + @move;
+EXEC sys.sp_executesql @restore;
+SQL
+)
+
+bind_development_tenant() {
+  local source="$1" name='sys_osclients' client='OsClient' title='ClientName' secret='AuthSecret'
+  local kind='OsClientType' network='OsClientNetwork' enabled='IsEnable' deleted='IsDeleted'
+  local check
+  if [ "$DATABASE_CHOICE" = 6 ]; then
+    client='"OsClient"'; title='"ClientName"'; secret='"AuthSecret"'
+    kind='"OsClientType"'; network='"OsClientNetwork"'; enabled='"IsEnable"'; deleted='"IsDeleted"'
+  elif [ "$DATABASE_CHOICE" = 3 ]; then
+    name='dbo.sys_osclients'
+  fi
+  local scope="$kind='$RUNTIME_OS_CLIENT_TYPE' AND $network='$RUNTIME_OS_CLIENT_NETWORK' AND COALESCE($deleted,0)=0"
+  check=$(database_exec_sql "SELECT 'MICROI_COPY_TENANT_OK' AS Marker WHERE (SELECT COUNT(*) FROM $name WHERE $scope AND $client='$source' AND $enabled=1)=1 AND NOT EXISTS(SELECT 1 FROM $name WHERE $scope AND $client='$OS_CLIENT');") || return 1
+  printf '%s\n' "$check" | grep -Eq '^[[:space:]]*MICROI_COPY_TENANT_OK[[:space:]]*$' || {
+    echo 'Microi：开发副本中存在同名租户或未找到唯一正式主租户，已停止以避免串库。' >&2
+    return 1
+  }
+  printf '%s\n' "UPDATE $name SET $client='$OS_CLIENT', $title='$OS_CLIENT', $secret='$AUTH_SECRET' WHERE $scope AND $client='$source' AND $enabled=1;" | database_exec_sql_stdin || return 1
+  check=$(database_exec_sql "SELECT 'MICROI_COPY_TENANT_BOUND' AS Marker FROM $name WHERE $scope AND $enabled=1 AND $client='$OS_CLIENT' AND NOT EXISTS(SELECT 1 FROM $name WHERE $scope AND $enabled=1 AND $client='$source');") || return 1
+  printf '%s\n' "$check" | grep -Eq '^[[:space:]]*MICROI_COPY_TENANT_BOUND[[:space:]]*$'
+}
+
+clone_custom_database() {
+  local source="$1" source_client="$2"
+  microi_database_name_is_safe "$source" && microi_database_name_is_safe "$DATABASE_NAME" &&
+    [ "$DATABASE_NAME" = "${source}_dev" ] && [ "$OS_CLIENT" = "${source_client}_dev" ] || return 1
+  case "$DATABASE_CHOICE" in
+    1|2)
+      run_mysql_client 0 -e "CREATE DATABASE \`$DATABASE_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" || return 1
+      copy_mysql_development_data "$source" "${3:-microi}" || return 1
+      ;;
+    3) copy_sqlserver_development_data "$source" || return 1 ;;
+    6)
+      docker exec -e PGPASSWORD="$DATABASE_PASSWORD" -i "$DATABASE_CONTAINER_NAME" psql -X -v ON_ERROR_STOP=1 -U "$DATABASE_USER" -d postgres \
+        -c "CREATE DATABASE \"$DATABASE_NAME\" WITH TEMPLATE \"$source\";" || return 1
+      ;;
+    *) return 1 ;;
+  esac
+  bind_development_tenant "$source_client"
+}
