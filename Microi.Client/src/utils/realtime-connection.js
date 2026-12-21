@@ -1,6 +1,29 @@
 export const REALTIME_STATE_EVENT = "microi-realtime-state-changed";
 export const REALTIME_CONNECTED_EVENT = "microi-websocket-connected";
 
+// 跳过协商后，升级和 Hub 握手在同一条连接内完成。禁用传输日志，避免输出带令牌的地址。
+export function directWebSocketOptions(signalR) {
+    return { transport: signalR.HttpTransportType.WebSockets, skipNegotiation: true, logger: null };
+}
+
+// 仅在 start 阶段回退一次，保留受限网络的 SSE / 长轮询能力。业务订阅和命令由调用方在成功后发起。
+export async function startRealtimeHub(signalR, createConnection, canNegotiate) {
+    for (const options of [directWebSocketOptions(signalR), { logger: null }]) {
+        const connection = createConnection(options);
+        try {
+            await connection.start();
+            return connection;
+        } catch (error) {
+            await connection.stop();
+            const aborted = error?.name === "AbortError" || (signalR.AbortError && error instanceof signalR.AbortError);
+            if (!options.skipNegotiation || aborted ||
+                error?.statusCode === 401 || error?.statusCode === 403 || !canNegotiate()) {
+                throw error;
+            }
+        }
+    }
+}
+
 export const REALTIME_RETRY_DELAYS_MS = Object.freeze([
     0,
     2000,

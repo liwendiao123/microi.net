@@ -93,13 +93,19 @@ async function verifyRealtimeAndBackgroundTasks(page, testInfo, runPaidAi) {
 
     const taskRequests = [];
     const webSockets = [];
+    let chatNegotiations = 0;
     const consoleErrors = [];
     page.on("request", request => {
+        if (/\/diy-websocket\/negotiate(?:\?|$)/i.test(request.url())) chatNegotiations++;
         if (/\/api\/BackgroundTask\/List(?:\?|$)/i.test(request.url())) {
             taskRequests.push({ url: request.url(), at: Date.now() });
         }
     });
-    page.on("websocket", socket => webSockets.push(socket.url()));
+    // 只保留路径和协商标志，避免将浏览器的 access_token 写入验收附件。
+    page.on("websocket", socket => {
+        const url = new URL(socket.url());
+        webSockets.push({ path: url.pathname, negotiated: url.searchParams.has("id") });
+    });
     page.on("console", message => {
         if (message.type() === "error") consoleErrors.push(message.text());
     });
@@ -108,7 +114,8 @@ async function verifyRealtimeAndBackgroundTasks(page, testInfo, runPaidAi) {
 
     const realtime = page.locator(".chat-realtime-indicator");
     await expect(realtime).toHaveClass(/is-connected/, { timeout: 45_000 });
-    expect(webSockets.some(url => /\/diy-websocket\?/i.test(url))).toBe(true);
+    expect(webSockets.some(ws => /\/diy-websocket$/i.test(ws.path) && !ws.negotiated)).toBe(true);
+    expect(chatNegotiations).toBe(0);
 
     await realtime.click();
     await expect(page.locator(".vChat-wrapper")).toBeVisible({ timeout: 15_000 });
@@ -199,7 +206,8 @@ async function verifyRealtimeAndBackgroundTasks(page, testInfo, runPaidAi) {
         .toEqual([]);
     await testInfo.attach("realtime-evidence.json", {
         body: JSON.stringify({
-            websocketUrls: webSockets,
+            webSockets,
+            chatNegotiations,
             backgroundTaskListRequests: taskRequests,
             aiReplyText,
             consoleErrors

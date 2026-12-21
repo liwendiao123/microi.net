@@ -1,3 +1,5 @@
+import { startRealtimeHub } from "./realtime-connection.js";
+
 function normalizeBase(url) {
     return String(url || "").replace(/\/+$/, "");
 }
@@ -106,20 +108,36 @@ export function createV8AI(options = {}) {
 
     async function signalRChat(param, onChunk, callOptions = {}) {
         if (typeof onChunk !== "function") throw new Error("必须传入 AI 分片回调。");
-        var context = options.getPlatformContext?.() || {};
         var signal = callOptions.Signal || callOptions.signal;
         signal?.throwIfAborted();
+        const apiBase = options.getApiBase?.();
+        const identity = options.getRealtimeIdentity?.();
+        const initialToken = options.getPlatformContext?.()?.requestToken;
+        // 宿主能区分租户和账号时允许同一登录身份续签，独立调用方只能复用原令牌。
+        function isCurrent() {
+            if (signal?.aborted || options.getApiBase?.() !== apiBase) return false;
+            const current = options.getRealtimeIdentity?.();
+            const token = options.getPlatformContext?.()?.requestToken;
+            if (!identity?.userId || !identity?.osClient) return token === initialToken;
+            return !!token && current?.userId === identity.userId && current?.osClient === identity.osClient;
+        }
         var signalR = options.signalR || await import("@microsoft/signalr");
-        var connection = new signalR.HubConnectionBuilder().withUrl(
-            resolveUrl("/api-engine-realtime", options.getApiBase?.()), {
-                headers: context.headers || {},
-                accessTokenFactory: () => String(context.requestToken || "").replace(/^Bearer\s+/i, "")
-            }).build();
+        signal?.throwIfAborted();
+        if (!isCurrent()) throw new Error("AI 连接的登录身份已变更。");
+        const connection = await startRealtimeHub(signalR, transport => {
+            const context = options.getPlatformContext?.() || {};
+            return new signalR.HubConnectionBuilder()
+                .withUrl(resolveUrl("/api-engine-realtime", apiBase), {
+                    ...transport,
+                    headers: context.headers || {},
+                    accessTokenFactory: () => String(context.requestToken || "").replace(/^Bearer\s+/i, "")
+                }).build();
+        }, isCurrent);
         var text = "", result = null, receipt = null, done = false, failed = false, queue = Promise.resolve(), subscription;
         var abort;
         try {
-            await connection.start();
             signal?.throwIfAborted();
+            if (!isCurrent()) throw new Error("AI 连接的登录身份已变更。");
             await new Promise((resolve, reject) => {
                 abort = () => { subscription?.dispose(); reject(signal.reason || new Error("AI 请求已取消。")); };
                 signal?.addEventListener("abort", abort, {once:true});

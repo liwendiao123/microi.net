@@ -1,5 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findCrossPackageRequires, findIncompatibleWechatScripts } from '../scripts/lib/wechat-package-boundaries.cjs'
 import { localizeRelatedList } from '../scripts/lib/wechat-local-components.cjs'
@@ -54,6 +58,31 @@ test('keeps the Microi home page reminder dependency available in its main packa
 })
 
 const relatedList = 'components/mci-business-related-list/mci-business-related-list'
+
+test('微信通用包仅清理无引用的扫码空模块，保留客户实现和被引用的文件', t => {
+  const output = mkdtempSync(join(tmpdir(), 'microi-scan-module-'))
+  t.after(() => rmSync(output, { recursive: true }))
+  const script = fileURLToPath(new URL('../scripts/finalize-wechat-build.js', import.meta.url))
+  const finalize = profile => spawnSync(process.execPath, [script, profile], {
+    env: { ...process.env, UNI_OUTPUT_DIR: output }, windowsHide: true, encoding: 'utf8'
+  })
+  const taskDir = join(output, 'tenants', 'xjy')
+  mkdirSync(taskDir, { recursive: true })
+  const target = join(taskDir, 'task-device-scan.js')
+  writeFileSync(join(output, 'project.config.json'), '{}')
+  writeFileSync(target, '"use strict";')
+  assert.equal(finalize('microi').status, 0)
+  assert.equal(existsSync(target), false)
+  writeFileSync(target, 'exports.scan = () => true')
+  assert.equal(finalize('xjy').status, 0)
+  assert.equal(existsSync(target), true)
+  assert.match(finalize('standard').stderr, /not empty/)
+  assert.equal(existsSync(target), true)
+  writeFileSync(target, '"use strict";')
+  writeFileSync(join(output, 'app.js'), 'require("./tenants/xjy/task-device-scan.js")')
+  assert.match(finalize('microi').stderr, /is referenced/)
+  assert.equal(existsSync(target), true)
+})
 
 function relatedListFiles() {
   return new Map([

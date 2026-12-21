@@ -16,7 +16,7 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `form-engine/form-engine-info.md` | microi-form-engine, microi-client-frontend, v8-crud-api | 表单模型、工具栏、可读记录标题、字段定位、列表预热与详情刷新、紧凑密度、草稿查看、差异对比及恢复 |
 | `form-engine/form-field-info.md` | microi-form-engine, microi-form-layout, v8-table-event | 表单/字段属性与事件、TableAlign、普通字段与折叠分组及页签各自的图标说明 |
 | `form-engine/model-engine.md` | v8-template-engine | 表格/表单模板 |
-| `getting-started/docker-run.md` | microi-deployment, vision-engine | Docker 部署、历史独立编排、群晖CPU视觉双服务及可选行为模型与验收 |
+| `getting-started/docker-run.md` | microi-deployment, vision-engine, v8-mq-mqtt, v8-tcp-integration | Docker 部署、负载均衡与 SignalR 直连及协商回退、MQTT/TCP 接入、历史独立编排、群晖CPU视觉双服务及可选行为模型与验收 |
 | `getting-started/docker-run.md#吾码服务器运维面板` | microi-deployment, microi-ui | 独立服务器面板、Docker 插件版本、Nginx/SSL、冷备份恢复、共存与 Ops 迁移 |
 | `getting-started/local-run.md` | microi-deployment, microi-client-frontend, playwright-e2e | 源码本地运行、URL 切换 ApiBase/OsClient 与并行浏览器隔离 |
 | `getting-started/source-code-architecture.md` | workspace-conventions, microi-system-delivery | 多仓源码边界、模块地图和修改路由 |

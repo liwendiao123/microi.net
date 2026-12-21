@@ -18,6 +18,7 @@ WebSocket 与 API 共用 HTTP(S) 地址下的 `/diy-websocket`，不是另一个
 | 吾码面板与后端微服务 | [独立安装](#独立安装吾码服务器运维面板) · [配置与使用](#吾码服务器运维面板) |
 | 视觉引擎第三方服务 | [轻量编排与群晖五步部署](#vision-third-party) |
 | 单独部署数据库、缓存、存储或程序 | [MySQL / Redis / MongoDB / MinIO / API + Web 等独立编排](#docker-手动编排部署) |
+| 多台服务器、设备接入 | [负载均衡与实时连接](#load-balancing) |
 
 各环境标题显示在本页大纲中；编排代码默认收起，点击对应“展开”即可复制完整内容。
 
@@ -397,6 +398,42 @@ bash install-microi.sh --repair-network
 > OCR 的宿主机端口不会写入防火墙规则。API 与 OCR 均接入 external bridge 网络 `microi-ocr`，实际调用地址为 `http://microi-install-ocr:8080/ocr`，不经过公网或宿主机 LAN 地址。
 
 </details>
+
+### 负载均衡与实时连接 {#load-balancing}
+
+Web 和 API 可以共用 HTTPS 443，按域名分到两个服务器组。例如 `web.example.com` 转发到
+Web 组，`api.example.com` 转发到 API 组，并支持 WSS。
+
+| 业务 | 监听 → 宿主机端口示例 |
+| --- | --- |
+| Web | HTTPS 443 → 61600 |
+| API、实时通知、AI | HTTPS 443 → 61601 |
+| 内网 MQTT | TCP 1883 → 61609 |
+| 设备 TCP 入站 | TCP 1885 → 61610 |
+
+实际回源端口以安装结果和 Compose 映射为准。设备连入前先启用对应协议并限制设备来源。
+加密 MQTT 需将独立 TCP 监听转到已映射的 Broker TLS 端口。
+
+在阿里云，只有 Web 和 API 时可选 ALB。需要一台实例同时接入原生 MQTT、TCP 时，
+可选支持七层监听的 CLB。若需要更长的 HTTP 后端等待时间或设备连接独立扩容，
+可用 ALB 接 Web/API、NLB 接设备。仅由吾码主动连接设备时，按出站网络配置即可。
+
+内嵌 MQTT Broker 只在本节点保存会话、订阅和保留消息。将设备指向同一个 Broker，
+下行发布也要到达该节点。需要高可用时按[集群接入方案](../system-engine/mqtt-engine.md#部署与集群边界)配置。
+
+#### 多节点 SignalR
+
+1. 各 API 节点共享业务库和 Redis。代理将 `/diy-websocket`、`/api-engine-realtime`、
+   `/api-engine-socket` 及其子路径转到 API 组，透传 WebSocket 升级和查询参数。
+   访问日志应屏蔽 `access_token`。API 进程存活探测使用 `GET /api/Diagnostics/health`。
+2. 更新 Web 前端和所用的 UniApp 客户端。新客户端直接通过 WebSocket 完成 SignalR 握手，
+   成功直连时无需会话保持。浏览器聊天和 AI 在直连建立失败时可回退到原协商流程，
+   状态组件可回退到 HTTP 快照。AI 订阅开始后的中断不会自动重放推理。
+3. 仍有旧客户端或需要协商回退时，为相关 Hub 和它的 `/negotiate` 路由配置同一组会话保持，
+   确认客户端能回传 Cookie。普通 API 继续按请求分流。Redis 用于跨节点传递消息，
+   协商产生的连接票据只在处理协商的节点有效。
+4. 验收时在浏览器网络面板检查直连请求，无前置 `/negotiate`，HTTP/1.1 升级返回 101。
+   排空原节点后验证重连和消息补读。若协商成功但随后升级返回 404，核对两次请求的后端节点。
 
 ### 🛡️ 宿主机 CPU / 内存保护
 

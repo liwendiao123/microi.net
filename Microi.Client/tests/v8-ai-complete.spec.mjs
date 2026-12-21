@@ -44,9 +44,85 @@ test('SignalR uses the authenticated current host, consumes ordered events and c
     });return {dispose(){disposed++;}};}};
   }};
   const ai=createV8AI({getApiBase:()=> 'https://tenant.invalid/base',getPlatformContext:()=>({requestToken:'trusted',headers:{did:'test'}}),
-    signalR:{HubConnectionBuilder:class {withUrl(url,opts){endpoint=url;headers=opts;return this;}build(){return connection;}}}});
+    signalR:{HttpTransportType:{WebSockets:1},HubConnectionBuilder:class {withUrl(url,opts){endpoint=url;headers=opts;return this;}build(){return connection;}}}});
   const chunks=[];const result=await ai.ChatSignalR({OsClient:'forged',ApiKey:'secret',UserChatMsg:'Hi'},x=>chunks.push(x));
   assert.equal(endpoint,'https://tenant.invalid/base/api-engine-realtime');assert.equal(headers.accessTokenFactory(),'trusted');
+  assert.equal(headers.transport,1);
+  assert.equal(headers.skipNegotiation,true);
   assert.equal(method,'ChatAIStream');assert.deepEqual(payload,{UserChatMsg:'Hi'});assert.deepEqual(chunks,['你好']);
   assert.equal(result.Code,1);assert.equal(result.DataAppend.CompletionStatus,'Completed');assert.equal(stopped,1);assert.equal(disposed,1);
+});
+
+test('AI 只允许在发起推理之前回退，订阅中断后不重放', async () => {
+  const attempts = [];
+  let streams = 0;
+  class Builder {
+    withUrl(url, options) {
+      this.options = options;
+      attempts.push(this);
+      return this;
+    }
+    build() { return this; }
+    async start() {
+      if (this.options.skipNegotiation) throw new Error('Upgrade blocked');
+    }
+    stream() {
+      streams++;
+      return { subscribe(observer) { observer.error(new Error('Stream interrupted')); } };
+    }
+    async stop() { this.stopped = true; }
+  }
+  const ai = createV8AI({
+    getApiBase: () => 'https://example.test',
+    getPlatformContext: () => ({ requestToken: 'test' }),
+    signalR: { HubConnectionBuilder: Builder, HttpTransportType: { WebSockets: 1 } }
+  });
+  await assert.rejects(ai.ChatSignalR({}, () => {}), /Stream interrupted/);
+  assert.deepEqual(attempts.map(ws => ws.options.skipNegotiation), [true, undefined]);
+  assert.equal(streams, 1);
+  assert.ok(attempts.every(ws => ws.stopped));
+});
+
+test('AI 建连时取消请求，不协商、不订阅', async () => {
+  const controller = new AbortController();
+  let attempts = 0;
+  class Builder {
+    withUrl() { return this; }
+    build() { return this; }
+    async start() {
+      attempts++;
+      controller.abort();
+      throw new Error('Cancelled');
+    }
+    async stop() {}
+  }
+  const ai = createV8AI({ signalR: { HubConnectionBuilder: Builder, HttpTransportType: { WebSockets: 1 } } });
+  await assert.rejects(ai.ChatSignalR({}, () => {}, { signal: controller.signal }), /Cancel|abort/i);
+  assert.equal(attempts, 1);
+});
+
+test('AI 兼容握手续签同一账号的凭据，换租户后终止连接', async () => {
+  const attempts = [];
+  let tenant = 'original';
+  let token = 'before';
+  class Builder {
+    withUrl(url, options) { this.options = options; return this; }
+    build() { return this; }
+    async start() {
+      attempts.push(this.options.accessTokenFactory());
+      if (this.options.skipNegotiation) {
+        token = 'renewed';
+        throw new Error('Upgrade blocked');
+      }
+      tenant = 'another';
+    }
+    async stop() { this.stopped = true; }
+  }
+  const ai = createV8AI({
+    signalR: { HubConnectionBuilder: Builder, HttpTransportType: { WebSockets: 1 } },
+    getRealtimeIdentity: () => ({ osClient: tenant, userId: 'user' }),
+    getPlatformContext: () => ({ requestToken: token })
+  });
+  await assert.rejects(ai.ChatSignalR({}, () => {}), /身份已变更/);
+  assert.deepEqual(attempts, ['before', 'renewed']);
 });

@@ -415,6 +415,13 @@ Microi API 安装时，`AppSettings` 与同名容器环境变量只允许以下�
 - 数据库迁移、建索引、种子和缓存预热必须幂等，多节点同时启动不能重复副作用。
 - AuthSecret 在全部节点保持一致；轮换必须有明确的全节点策略，否则现有 JWT 会失效。
 
+### 负载均衡与实时连接
+
+- Web 和 API 可按域名共用 HTTPS 监听。覆盖 `/diy-websocket`、`/api-engine-realtime`、`/api-engine-socket` 及子路径，保留升级头和查询参数，日志隐藏 `access_token`。API 存活探测用 `GET /api/Diagnostics/health`。
+- 新版 Web 和 UniApp 的 SignalR 优先单连接 WebSocket 握手。直连时跳过协商，客户端连接 ID 可能为空。浏览器聊天和 AI 仅在启动失败时允许一次兼容协商，状态组件使用 HTTP 快照回退。断线后重读权威状态，禁止自动重放推理或业务命令。
+- 多节点共享 Redis 用于消息分发。旧端或协商回退需要同一 Hub 的协商和连接请求命中同一节点，检查会话保持范围和 Cookie 回传。验收覆盖直连无协商、断线切换节点、受限代理回退、切换租户与令牌续签。记录客户端版本，区分协议夹具、双节点业务联调和真实入口。
+- 原生 MQTT 和设备 TCP 入站使用独立四层监听。内嵌 Broker 的会话、订阅和保留消息在本节点，设备与下行发布须指向同一 Broker，或使用具备集群能力的外部 Broker 和适配器。确认实际端口、TLS、设备来源和心跳。主动出站调用无需入站监听。
+
 ## 构建资源保护
 
 正式发布在回归前和后端编译前执行 `node Microi.Server/tools/release-budget.mjs space <会话文件>`。按工作树、测试回执和各实际输出目录解析后的卷分别计算余量。`Microi.Tests`、`MemoryDiagnosticsNode` 夹具和 API 编译输出曾分别占用约 1.6、0.6 和 0.9 GiB，另计发布目录、其他项目、PC 和官网。测试输出随回归结束回收，同卷按顺序阶段取峰值。续发只预算未完成阶段。Docker Desktop 的数据盘和临时下载盘仍须单独核对。

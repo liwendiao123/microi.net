@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import * as signalR from "@microsoft/signalr";
+import { directWebSocketOptions } from "../src/utils/realtime-connection.js";
 
 const mainBackend = String(process.env.BACKEND || "https://localhost:61501").replace(/\/$/, "");
 const childBackend = String(process.env.LXWB_BACKEND || mainBackend).replace(/\/$/, "");
@@ -33,6 +34,7 @@ function createConnection(backend, osClient, identity) {
     const query = new URLSearchParams({ OsClient: osClient, DeviceClientId: identity.did });
     return new signalR.HubConnectionBuilder()
         .withUrl(`${backend}/diy-websocket?${query}`, {
+            ...directWebSocketOptions(signalR),
             accessTokenFactory: () => identity.token
         })
         .build();

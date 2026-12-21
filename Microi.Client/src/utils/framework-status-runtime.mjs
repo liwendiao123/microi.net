@@ -1,10 +1,44 @@
 import{createFrameworkStatusClient}from'./framework-status-client.mjs';
 import{isFrameworkStatusHidden}from'./framework-functions.mjs';
+import { directWebSocketOptions } from './realtime-connection.js';
 const sessions=new WeakMap();
-/** Existing generic ApiEngineSocketHub only. No background pump or automatic reconnect loop. */
-export function createStatusSocket(context,{loadSignalR=()=>import('@microsoft/signalr')}={}){
- let connection=null,stopped=false;
- return{async start(){const api=new URL(context.apiBase);if(!['http:','https:'].includes(api.protocol)||api.username||api.password||api.search||api.hash)throw Error('InvalidStatusApiBase');const lib=await loadSignalR();if(stopped)throw Error('StatusConnectionCancelled');const url=context.apiBase.replace(/\/+$/,'')+'/api-engine-socket?'+new URLSearchParams({OsClient:context.tenant,ApiEngineKey:'platform-framework-status-live'});connection=new lib.HubConnectionBuilder().withUrl(url,{accessTokenFactory:()=>String(context.token).replace(/^Bearer\s+/i,'')}).configureLogging(lib.LogLevel.None).build();if(stopped){await connection.stop();throw Error('StatusConnectionCancelled');}await connection.start();if(stopped){await connection.stop();throw Error('StatusConnectionCancelled');}},invoke(...args){if(stopped||!connection)throw Error('StatusConnectionUnavailable');return connection.invoke(...args);},async stop(){stopped=true;if(connection)await connection.stop();}};
+/** 状态组件已有同租户 HTTP 快照回退，直连失败交给上层处理，避免叠加多轮重试。 */
+export function createStatusSocket(context, { loadSignalR = () => import('@microsoft/signalr') } = {}) {
+    let connection = null;
+    let stopped = false;
+    return {
+        async start() {
+            const api = new URL(context.apiBase);
+            if (!['http:', 'https:'].includes(api.protocol) || api.username || api.password || api.search || api.hash) {
+                throw Error('InvalidStatusApiBase');
+            }
+            const lib = await loadSignalR();
+            if (stopped) throw Error('StatusConnectionCancelled');
+            const query = new URLSearchParams({ OsClient: context.tenant, ApiEngineKey: 'platform-framework-status-live' });
+            const url = context.apiBase.replace(/\/+$/, '') + '/api-engine-socket?' + query;
+            connection = new lib.HubConnectionBuilder().withUrl(url, {
+                ...directWebSocketOptions(lib),
+                accessTokenFactory: () => String(context.token).replace(/^Bearer\s+/i, '')
+            }).configureLogging(lib.LogLevel.None).build();
+            if (stopped) {
+                await connection.stop();
+                throw Error('StatusConnectionCancelled');
+            }
+            await connection.start();
+            if (stopped) {
+                await connection.stop();
+                throw Error('StatusConnectionCancelled');
+            }
+        },
+        invoke(...args) {
+            if (stopped || !connection) throw Error('StatusConnectionUnavailable');
+            return connection.invoke(...args);
+        },
+        async stop() {
+            stopped = true;
+            if (connection) await connection.stop();
+        }
+    };
 }
 /** A single entry per Pinia store survives Navbar/Sidebar remounts. No persisted token, values, or preferences. */
 export function getFrameworkStatusRuntime(store,{DiyCommon,watch,document:doc=globalThis.document,loadSignalR}={}){

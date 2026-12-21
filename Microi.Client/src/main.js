@@ -65,7 +65,8 @@ import {
     REALTIME_CONNECTED_EVENT,
     buildRealtimeHubUrl,
     dispatchRealtimeState,
-    getRealtimeRetryDelay
+    getRealtimeRetryDelay,
+    startRealtimeHub
 } from "./utils/realtime-connection.js";
 import microApp from "@micro-zoe/micro-app";
 const isWebosEmbeddedRuntime = isEmbeddedWebosWindowRuntime();
@@ -387,16 +388,22 @@ function scheduleInitialRealtimeRetry(identity, error) {
     }, retryDelay);
 }
 
-function createRealtimeConnection(identity) {
+function isCurrentRealtimeIdentity(identity) {
+    return !websocketStoppedByClient && currentRealtimeIdentity().key === identity.key && !!DiyCommon.getToken();
+}
+
+function createRealtimeConnection(identity, transport) {
     const url = buildRealtimeHubUrl(identity.apiBase, identity.osClient, DiyCommon.GetDid());
     let ws = null;
     ws = new websocket.HubConnectionBuilder()
         .withUrl(url, {
-            // Token 可能在长页面会话中续签；每次握手都读取最新值，不能捕获旧 Token。
-            accessTokenFactory: () => DiyCommon.getToken() || ""
+            ...transport,
+            // 同一身份每次握手都读续签后的令牌，切换租户或账号后拒绝交给旧连接。
+            accessTokenFactory: () => isCurrentRealtimeIdentity(identity) ? DiyCommon.getToken() : ""
         })
         .withAutomaticReconnect({
             nextRetryDelayInMilliseconds(retryContext) {
+                if (!isCurrentRealtimeIdentity(identity)) return null;
                 const retryDelay = getRealtimeRetryDelay(retryContext);
                 ws.__microiAutomaticRetryCount = Number(retryContext.previousRetryCount || 0) + 1;
                 ws.__microiAutomaticRetryDelay = retryDelay;
@@ -413,6 +420,7 @@ function createRealtimeConnection(identity) {
     ws.serverTimeoutInMilliseconds = 45000;
 
     ws.onreconnecting((error) => {
+        if (app.config.globalProperties.$websocket !== ws || !isCurrentRealtimeIdentity(identity)) return;
         emitRealtimeState("Reconnecting", {
             retryCount: ws.__microiAutomaticRetryCount || 1,
             retryDelay: ws.__microiAutomaticRetryDelay,
@@ -420,6 +428,10 @@ function createRealtimeConnection(identity) {
         });
     });
     ws.onreconnected((connectionId) => {
+        if (app.config.globalProperties.$websocket !== ws || !isCurrentRealtimeIdentity(identity)) {
+            void ws.stop();
+            return;
+        }
         websocketInitialRetryCount = 0;
         ws.__microiEverConnected = true;
         ws.__microiAutomaticRetryCount = 0;
@@ -427,7 +439,7 @@ function createRealtimeConnection(identity) {
         emitRealtimeConnected("Reconnected", connectionId);
     });
     ws.onclose((error) => {
-        if (websocketStoppedByClient || app.config.globalProperties.$websocket !== ws) return;
+        if (app.config.globalProperties.$websocket !== ws || !isCurrentRealtimeIdentity(identity)) return;
         emitRealtimeState(ws.__microiEverConnected ? "Exhausted" : "Disconnected", {
             retryCount: ws.__microiAutomaticRetryCount,
             reason: error?.message || String(error || "连接已断开")
@@ -439,9 +451,11 @@ function createRealtimeConnection(identity) {
 async function startRealtimeConnection(identity) {
     if (websocketStartPromise) return websocketStartPromise;
     websocketStartPromise = (async () => {
+        if (!isCurrentRealtimeIdentity(identity)) return;
         let ws = app.config.globalProperties.$websocket;
         if (ws && ws.__microiIdentityKey !== identity.key) {
             websocketStoppedByClient = true;
+            websocketInitialRetryCount = 0;
             clearInitialRealtimeRetry();
             try { await ws.stop(); } catch (_) {}
             websocketStoppedByClient = false;
@@ -450,24 +464,30 @@ async function startRealtimeConnection(identity) {
             }
             ws = null;
         }
-        if (!ws) {
-            ws = createRealtimeConnection(identity);
-            app.config.globalProperties.$websocket = ws;
-        }
-        if (ws.state === "Connected") {
+        if (!isCurrentRealtimeIdentity(identity)) return;
+        if (ws?.state === "Connected") {
             emitRealtimeConnected("Connected", ws.connectionId);
             return;
         }
-        if (ws.state === "Connecting" || ws.state === "Reconnecting") return;
+        if (ws?.state === "Connecting" || ws?.state === "Reconnecting") return;
 
-        emitRealtimeState("Connecting", { retryCount: websocketInitialRetryCount });
         try {
-            await ws.start();
+            await startRealtimeHub(websocket, transport => {
+                ws = createRealtimeConnection(identity, transport);
+                app.config.globalProperties.$websocket = ws;
+                emitRealtimeState("Connecting", { retryCount: websocketInitialRetryCount });
+                return ws;
+            }, () => isCurrentRealtimeIdentity(identity) && app.config.globalProperties.$websocket === ws);
+            if (!isCurrentRealtimeIdentity(identity) || app.config.globalProperties.$websocket !== ws) {
+                await ws.stop();
+                return;
+            }
             websocketInitialRetryCount = 0;
             clearInitialRealtimeRetry();
             ws.__microiEverConnected = true;
             emitRealtimeConnected("Connected", ws.connectionId);
         } catch (error) {
+            if (!isCurrentRealtimeIdentity(identity) || app.config.globalProperties.$websocket !== ws) return;
             console.error("[Realtime] 连接消息服务器失败:", error);
             scheduleInitialRealtimeRetry(identity, error);
         }
@@ -507,11 +527,17 @@ window.tryConnectWebSocket = function(forceRetry = false) {
         lastForcedRetryAt = now;
         websocketInitialRetryCount = 0;
         clearInitialRealtimeRetry();
-    } else if (websocketInitialRetryTimer || current?.state === "Connecting" || current?.state === "Reconnecting") {
+    } else if (current?.__microiIdentityKey === identity.key &&
+        (websocketInitialRetryTimer || current.state === "Connecting" || current.state === "Reconnecting")) {
         return { success: true, reason: "连接或有限重试进行中" };
     }
 
-    startRealtimeConnection(identity);
+    // 切换租户时，等待仍在握手的旧连接退出，再用最新身份连接。
+    if (websocketStartPromise && current?.__microiIdentityKey !== identity.key) {
+        websocketStartPromise.then(() => startRealtimeConnection(identity));
+    } else {
+        startRealtimeConnection(identity);
+    }
     return { success: true, reason: forceRetry ? "已开始手动重试" : "连接中" };
 };
 

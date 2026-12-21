@@ -159,6 +159,7 @@ import {
     resolveChatDisplayName
 } from '@/utils/chat.common';
 import { DiyCommon } from '@/utils/diy.common';
+import { REALTIME_CONNECTED_EVENT } from '@/utils/realtime-connection.js';
 
 defineOptions({ name: 'mobile_message' });
 
@@ -185,7 +186,7 @@ const userAvatarViewUrls = ref({});
 const userAvatarViewPending = new Set();
 
 let websocket = null;
-let wsEventsRegistered = false;
+let boundWebsocket = null;
 
 const filteredMessageList = computed(() => {
     if (!searchKeyword.value) return messageList.value;
@@ -347,7 +348,7 @@ const clearSearch = () => {
 const registerWebSocketEvents = () => {
     if (!diyStore.IsPhoneView) return;
     websocket = window.__VUE_APP__?.config?.globalProperties?.$websocket;
-    if (!websocket) return;
+    if (!websocket || websocket === boundWebsocket) return;
 
     const success = initWebSocketEvents(websocket, {
         onReceiveMessage: (message) => {
@@ -394,18 +395,26 @@ const registerWebSocketEvents = () => {
         }
     }, { enableDuplicateCheck: true, logPrefix: '[mobile-message]', scope: 'mobile-message' });
 
-    if (success) wsEventsRegistered = true;
+    if (success) boundWebsocket = websocket;
 };
 
 const unregisterWebSocketEvents = () => {
-    if (wsEventsRegistered) {
-        cleanupWebSocketEvents(websocket, '[mobile-message]', 'mobile-message');
-        wsEventsRegistered = false;
+    if (boundWebsocket) {
+        cleanupWebSocketEvents(boundWebsocket, '[mobile-message]', 'mobile-message');
+        boundWebsocket = null;
     }
 };
 
-onMounted(() => { registerWebSocketEvents(); loadLastContacts(); });
-onBeforeUnmount(() => { unregisterWebSocketEvents(); });
+// 代理拒绝直连时，协商会使用新 Hub。按真实实例重绑，保证收件列表继续收到新消息。
+onMounted(() => {
+    window.addEventListener(REALTIME_CONNECTED_EVENT, registerWebSocketEvents);
+    registerWebSocketEvents();
+    loadLastContacts();
+});
+onBeforeUnmount(() => {
+    window.removeEventListener(REALTIME_CONNECTED_EVENT, registerWebSocketEvents);
+    unregisterWebSocketEvents();
+});
 </script>
 
 <style lang="scss" scoped>

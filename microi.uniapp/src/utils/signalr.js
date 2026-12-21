@@ -13,7 +13,7 @@
  *   type 7 = Close          关闭连接
  */
 
-import { getToken, getUser } from './request.js'
+import { getToken, V8 } from './request.js'
 import appConfig from '../config.js'
 
 const RS = '\x1e' // Record Separator
@@ -36,7 +36,6 @@ class SignalRClient {
     // 握手 Promise
     this._handshakeResolve = null
     this._handshakeReject = null
-    this._handshakeDone = false
   }
 
   // ==================== 公开 API ====================
@@ -125,13 +124,9 @@ class SignalRClient {
     if (this.connected) return true
     // 已有一次 connect 正在进行中，则等待它完成，而不是直接返回 true
     // 否则调用方以为连接成功但 isConnected 还是 false，会进入死循环重试
-    if (this.connecting && this._connectingPromise) {
-      try {
-        await this._connectingPromise
-      } catch (e) {}
-      return this.connected
-    }
+    if (this.connecting && this._connectingPromise) return this._connectingPromise
     this._destroyed = false
+    this._clearReconnect()
 
     const token = getToken()
     if (!token) {
@@ -140,58 +135,26 @@ class SignalRClient {
     }
 
     this.connecting = true
-    this._connectingPromise = this._doConnect(token)
+    const pending = this._doConnect(token)
+    this._connectingPromise = pending
     try {
-      await this._connectingPromise
+      return await pending
     } finally {
-      this._connectingPromise = null
+      if (this._connectingPromise === pending) this._connectingPromise = null
     }
-    return this.connected
   }
 
   async _doConnect(token) {
+    let socket
     try {
-      // Step 1: Negotiate
-      const negotiateUrl = `${appConfig.apiBase}/diy-websocket/negotiate?negotiateVersion=1`
-      const negotiateRes = await this._httpPost(negotiateUrl, {}, {
-        'Authorization': `Bearer ${token}`
-      })
-
-      const connectionToken = negotiateRes.connectionToken || negotiateRes.connectionId
-      if (!connectionToken) {
-        throw new Error('No connectionToken from negotiate')
-      }
-
-      // Step 2: 建立 WebSocket 连接
-      const wsBase = appConfig.apiBase
-        .replace('https://', 'wss://')
-        .replace('http://', 'ws://')
-      const wsUrl = `${wsBase}/diy-websocket?id=${encodeURIComponent(connectionToken)}&access_token=${encodeURIComponent(token)}`
-
-      await this._connectSocket(wsUrl)
-
-      // Step 3: SignalR 握手
-      this._handshakeDone = false
-      const handshakePromise = new Promise((resolve, reject) => {
-        this._handshakeResolve = resolve
-        this._handshakeReject = reject
-        setTimeout(() => {
-          if (!this._handshakeDone) {
-            // 握手超时主动关闭 socket，避免泄漏未握手的连接
-            try {
-              if (this.socketTask) {
-                this.socketTask.close({ code: 1011, reason: 'Handshake timeout' })
-              }
-            } catch (e) {}
-            reject(new Error('Handshake timeout'))
-          }
-        }, 10000)
-      })
-
-      this._sendRaw(JSON.stringify({ protocol: 'json', version: 1 }) + RS)
-      await handshakePromise
-
-      // Step 4: 连接成功
+      // 小程序只使用 WebSocket。直接升级后在同一节点完成 SignalR 握手，避免依赖协商节点的连接票据。
+      const wsBase = appConfig.apiBase.replace(/\/+$/, '').replace(/^http/i, 'ws')
+      const url = `${wsBase}/diy-websocket?OsClient=${encodeURIComponent(appConfig.osClient || '')}`
+        + `&DeviceClientId=${encodeURIComponent(V8.getDid())}&access_token=${encodeURIComponent(token)}`
+      socket = uni.connectSocket({ url, complete: () => {} })
+      this.socketTask = socket
+      await this._handshake(socket)
+      if (socket !== this.socketTask || this._destroyed) return false
       this.connected = true
       this.connecting = false
       this._reconnectAttempts = 0
@@ -201,8 +164,10 @@ class SignalRClient {
       this._emit('_connected')
       return true
 
-    } catch (e) {
-      console.error('[SignalR] connect error:', e)
+    } catch {
+      // 关闭后的回调可能晚于下一次登录。旧连接不能清空新连接、重排计时器或记录含令牌的 URL。
+      if (this._destroyed || (socket && socket !== this.socketTask)) return false
+      this._closeSocket()
       this.connecting = false
       this._scheduleReconnect()
       return false
@@ -214,34 +179,34 @@ class SignalRClient {
    */
   disconnect() {
     this._destroyed = true
-    this._stopHeartbeat()
     this._clearReconnect()
+    this._closeSocket()
+  }
 
-    if (this.socketTask) {
-      try {
-        this.socketTask.close({ code: 1000 })
-      } catch (e) {}
-      this.socketTask = null
-    }
-
+  _closeSocket() {
+    this._stopHeartbeat()
     this.connected = false
     this.connecting = false
-    this._handshakeDone = false
+    const socket = this.socketTask
+    this.socketTask = null
     this._messageBuffer = ''
-    // 复位握手 Promise resolver，避免 _doConnect 卡死
-    if (this._handshakeReject) {
-      try { this._handshakeReject(new Error('Disconnected')) } catch (e) {}
-    }
-    this._handshakeResolve = null
-    this._handshakeReject = null
+    this._handshakeReject?.(new Error('Disconnected'))
+    try { socket?.close({ code: 1000 }) } catch {}
 
-    // 清理 pending calls
+    // 失联后不能在新连接上等待或重新发送旧调用。
     for (const id of Object.keys(this._pendingCalls)) {
       const p = this._pendingCalls[id]
       clearTimeout(p.timer)
       try { p.reject(new Error('Disconnected')) } catch (e) {}
       delete this._pendingCalls[id]
     }
+  }
+
+  _connectionLost() {
+    const wasConnected = this.connected
+    this._closeSocket()
+    this._scheduleReconnect()
+    if (wasConnected) this._emit('_disconnected')
   }
 
   /**
@@ -261,56 +226,36 @@ class SignalRClient {
 
   // ==================== 内部方法 ====================
 
-  _connectSocket(url) {
+  _handshake(socket) {
     return new Promise((resolve, reject) => {
-      let resolved = false
-
-      this.socketTask = uni.connectSocket({
-        url: url,
-        complete: () => {} // 防止警告
+      let timer
+      const finish = (error) => {
+        clearTimeout(timer)
+        this._handshakeResolve = null
+        this._handshakeReject = null
+        if (error) reject(error)
+        else resolve()
+      }
+      this._handshakeResolve = () => finish()
+      this._handshakeReject = finish
+      timer = setTimeout(() => finish(new Error('WebSocket connect timeout')), 15000)
+      socket.onOpen(() => {
+        if (this.socketTask !== socket) return
+        clearTimeout(timer)
+        timer = setTimeout(() => finish(new Error('Handshake timeout')), 10000)
+        this._sendRaw(JSON.stringify({ protocol: 'json', version: 1 }) + RS)
       })
 
-      this.socketTask.onOpen(() => {
-        if (!resolved) {
-          resolved = true
-          resolve()
-        }
+      socket.onMessage((res) => {
+        if (this.socketTask === socket) this._onMessage(res.data)
       })
 
-      this.socketTask.onError((err) => {
-        console.error('[SignalR] WebSocket error:', err)
-        if (!resolved) {
-          resolved = true
-          reject(err)
-        }
-      })
-
-      this.socketTask.onMessage((res) => {
-        this._onMessage(res.data)
-      })
-
-      this.socketTask.onClose((res) => {
-        console.log('[SignalR] WebSocket closed:', res.code, res.reason)
-        const wasConnected = this.connected
-        this.connected = false
-        this.connecting = false
-        this._handshakeDone = false
-        this._messageBuffer = ''
-        // 释放 socketTask 引用，避免后续 _sendRaw 向已关闭 socket 发送
-        this.socketTask = null
-        if (wasConnected && !this._destroyed) {
-          this._emit('_disconnected')
-          this._scheduleReconnect()
-        }
-      })
-
-      // 超时
-      setTimeout(() => {
-        if (!resolved) {
-          resolved = true
-          reject(new Error('WebSocket connect timeout'))
-        }
-      }, 15000)
+      const lost = () => {
+        if (this.socketTask !== socket) return
+        this._connectionLost()
+      }
+      socket.onError(lost)
+      socket.onClose(lost)
     })
   }
 
@@ -334,6 +279,7 @@ class SignalRClient {
     this._messageBuffer = parts.pop() || ''
 
     for (const part of parts) {
+      if (!this.socketTask) return
       if (!part.trim()) continue
       try {
         const msg = JSON.parse(part)
@@ -347,14 +293,11 @@ class SignalRClient {
   _processMessage(msg) {
     // 握手响应（没有 type 字段）
     if (msg.type === undefined || msg.type === null) {
-      this._handshakeDone = true
       if (msg.error) {
         this._handshakeReject && this._handshakeReject(new Error(msg.error))
       } else {
         this._handshakeResolve && this._handshakeResolve()
       }
-      this._handshakeResolve = null
-      this._handshakeReject = null
       return
     }
 
@@ -371,9 +314,9 @@ class SignalRClient {
         this._sendRaw(JSON.stringify({ type: 6 }) + RS)
         break
 
-      case 7: // Close
-        console.log('[SignalR] Server closed connection:', msg.error)
-        this.disconnect()
+      case 7: // 服务端在滚动升级时可明确允许客户端换节点重连。
+        if (msg.allowReconnect === true) this._connectionLost()
+        else this.disconnect()
         break
 
       default:
@@ -470,27 +413,6 @@ class SignalRClient {
     }
   }
 
-  _httpPost(url, body, headers) {
-    return new Promise((resolve, reject) => {
-      uni.request({
-        url: url,
-        method: 'POST',
-        data: body || {},
-        header: {
-          'Content-Type': 'application/json',
-          ...(headers || {})
-        },
-        success: (res) => {
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            resolve(res.data)
-          } else {
-            reject(new Error(`HTTP ${res.statusCode}`))
-          }
-        },
-        fail: (err) => reject(err)
-      })
-    })
-  }
 }
 
 // ==================== 单例管理 ====================

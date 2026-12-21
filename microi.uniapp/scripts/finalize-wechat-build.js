@@ -55,7 +55,7 @@ for (const relative of appOnlyPaths) {
 
 // 标准 Profile 会将跨租户 helper 摇树为空模块；只删除无逻辑且无运行时引用的输出。
 if (profileId !== 'xjy') {
-  const emptyTenantModules = ['task-assignee-query', 'task-device-reference', 'task-responsibility']
+  const emptyTenantModules = ['task-assignee-query', 'task-device-reference', 'task-device-scan', 'task-responsibility']
   for (const name of emptyTenantModules) {
     const target = path.resolve(output, 'tenants/xjy', `${name}.js`)
     if (!target.startsWith(`${output}${path.sep}`)) throw new Error(`Unsafe output module path: ${name}`)

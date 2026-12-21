@@ -6136,6 +6136,10 @@ DiyCommon.Http = createV8Http({
 });
 DiyCommon.AI = createV8AI({
     http: DiyCommon.Http,
+    getRealtimeIdentity: () => ({
+        osClient: DiyCommon.GetOsClient(),
+        userId: getDiyStore().GetCurrentUser?.Id
+    }),
     getApiBase: function () {
         return DiyCommon.GetApiBase();
     },
