@@ -169,8 +169,7 @@ Linux 核心安装和更新使用宿主自带工具检查 Docker 数据盘的可
 开发 Web、API、MQTT、TCP 的四个端口另行分配，以安装完成汇总为准。
 
 开发编排保存在 `microi-install-app-dev/docker-compose.yml`。开发数据库已存在时停止，
-不会覆盖；资源预算计入两套 API/Web。此选项当前仅支持在线标准空库安装，
-自定义业务库、达梦和冻结离线包继续使用单环境入口。
+不会覆盖。在线安装可以选择标准空库或自定义业务 ZIP。选择自定义包时，先还原正式库，再从该库复制出 `<正式库名>_dev`。开发库使用独立的主租户标识和登录密钥。两库的定时任务在启动前均会暂停。请预留两份数据库、还原临时文件及两套 API/Web 所需的空间和内存。达梦和冻结离线包继续使用单环境入口。
 无人值守安装可设置安装器变量 `MICROI_INSTALL_DUAL_ENVIRONMENT=2`。
 
 #### 新安装的免费 AI 额度
@@ -264,7 +263,7 @@ python3 '数据库、案例、文档、资料/offline/prepare-image-update.py' \
 
 | 序号 | 说明 |
 | :--: | ---- |
-| 1 | 执行脚本时会提示选择【公网 IP `g` / 内网 IP `n`】、主租户 `OsClient`（直接 Enter 默认为 `iTdos`）、主数据库类型/版本，以及是否复用已有 MySQL / MinIO |
+| 1 | 执行脚本时会提示选择【`g` 公网 IP（推荐阿里云、腾讯云等云服务器） / `n` 内网 IP（推荐本地局域网服务器）】、主租户 `OsClient`（直接 Enter 默认为 `iTdos`）、主数据库类型/版本，以及是否复用已有 MySQL / MinIO |
 | 2 | Docker 环境不存在时脚本会**自动安装** Docker 及 Docker Compose V2 插件 |
 | 3 | 新装 MySQL 根据宿主机与共享资源池内存预算生成配置，推荐 `max_connections=500`、最高 800；低内存机器主动降低并提示。Docker 层只让 API 与新建主数据库共享 `microi.slice` 合计硬上限，复用已有 MySQL 时不修改其全局配置 |
 | 4 | 数据库还原后会自动同步 `sys_osclients.OsClient/ClientName` 和 API、Web 编排中的 `OsClient` |
@@ -348,6 +347,9 @@ bash install-microi.sh --repair-network
 - 主租户数据库连接由 API 的十项启动配置提供，不把 root 密码复制到 `sys_osclients.DbConn/DbReadConn`。子租户继续使用平台为其分配的独立数据库帐号。已安装环境不会因下载新脚本而自动更换凭据：若现场 API 仍使用普通帐号，应先备份编排，把 `OsClientDbConn` 更新为可从 Docker 网络登录、授权完整的 root 连接，再按下方 `--repair-app` 流程更新应用；不要重新导入或删除已有业务数据库。
 - MySQL 连接信息确认后，仍可选择吾码官方标准空业务数据库，或指定服务器上的自定义 SQL ZIP。目标数据库不存在时会创建，已存在但为空时会导入；若已经含有表、视图、存储过程或事件，安装器为保护客户数据会停止，不覆盖、不合并、不删除。
 - 数据库初始化包选定后，可选择“使用已有 MinIO 服务”，填写 API IP/DNS、端口、HTTP/HTTPS、Access Key、Secret Key、私有桶、公有桶、浏览器可访问地址和可选 Region。安装器使用临时 `mc` 客户端验证凭据，创建或复用两个桶，并确保私有桶禁止匿名访问、公有桶允许匿名下载，然后把端点和桶配置写回当前 SaaS 主租户。
+- MinIO 选择 `3` 可稍后录入。已选 `2` 时，也可在地址处输入 `later`。安装后在 SaaS 引擎的主租户配置里填写 MinIO 参数，并设置系统的 `FileServer`。
+- 选择 `4` 可跳过 MinIO，后续自行配置 OSS 云存储和 CDN 云加速。选项 `3` 和 `4` 都不安装 MinIO、不分配端口、不修改恢复库的存储配置。文件上传和预览需要可用的存储配置。
+- 无人值守安装可设置 `MICROI_MINIO_SERVICE_MODE=deferred` 或 `MICROI_MINIO_SERVICE_MODE=skip`。
 - 本机已有 MySQL/MinIO 不能只监听 `127.0.0.1`，必须允许 Docker host-gateway 到达；远程服务还需提前放通来自安装服务器的网络和帐号权限。客户已有服务的密码/密钥不会在安装结果或失败恢复摘要中回显。
 
 自动化运行可预置以下选择，其余既有提示仍按脚本要求提供输入：

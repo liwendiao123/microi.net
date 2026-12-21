@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-21 15:45:02
+# 版本：v2026-12-21 16:07:09
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -580,7 +580,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-21 15:45:02"
+SCRIPT_VERSION="v2026-12-21 16:07:09"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -629,7 +629,13 @@ prepare_install_images() {
   [ -z "${MICROI_OFFLINE_ROOT:-}" ] || return 0
   local -a images=() verified=()
   local image prior
-  if [ "$DATABASE_SERVICE_MODE" = managed ]; then images+=("$DATABASE_IMAGE"); fi
+  if [ "$DATABASE_SERVICE_MODE" = managed ]; then
+    case "$DATABASE_CHOICE" in
+      1|2) images+=("$DATABASE_IMAGE") ;;
+      3) [ -n "${MICROI_SQLSERVER_IMAGE_REF:-}" ] || images+=("$DATABASE_IMAGE") ;;
+      6) [ -n "${MICROI_POSTGRES_IMAGE_REF:-}" ] || images+=("$DATABASE_IMAGE") ;;
+    esac
+  fi
   if [ "$DATABASE_TYPE" = MySql ] && [ -z "${MICROI_INSTALL_MYSQL_CLIENT_IMAGE_OVERRIDE:-}" ]; then
     images+=("$MYSQL_CLIENT_IMAGE")
   fi
@@ -1454,8 +1460,8 @@ repair_migrate_app_to_internal_network() {
   fi
   repair_connect_container_to_microi_network microi-install-redis || return 1
   repair_connect_container_to_microi_network microi-install-mongodb || return 1
-  if [ "${minio_mode_label}" = 'external' ]; then
-    echo 'Microi：检测到已有 MinIO 模式；修复器不会查找或重建 MinIO 容器，存储配置继续由 SaaS 引擎提供 ✓'
+  if [[ "${minio_mode_label}" = external || "${minio_mode_label}" = deferred || "${minio_mode_label}" = skip ]]; then
+    echo 'Microi：当前安装不托管 MinIO，保留原有存储设置，不查找或重建 MinIO 容器 ✓'
   else
     repair_connect_container_to_microi_network microi-install-minio || return 1
   fi
@@ -2361,7 +2367,9 @@ print_generated_install_configuration() {
   fi
   [ -n "${REDIS_PORT:-}" ] && printf '  %-18s %s\n' "Redis:" "${REDIS_PORT}"
   [ -n "${MONGO_PORT:-}" ] && printf '  %-18s %s\n' "MongoDB:" "${MONGO_PORT}"
-  if [ "${MINIO_SERVICE_MODE:-managed}" = 'external' ]; then
+  if [[ "${MINIO_SERVICE_MODE:-managed}" = deferred || "${MINIO_SERVICE_MODE:-managed}" = skip ]]; then
+    echo '  MinIO：不安装，不分配端口'
+  elif [ "${MINIO_SERVICE_MODE:-managed}" = 'external' ]; then
     printf '  %-18s %s\n' "MinIO(已有服务):" "${MINIO_EXTERNAL_INTERNAL_URL:-未生成}（不占用本机分配端口）"
     [ -n "${MINIO_PUBLIC_BASE_URL:-}" ] \
       && printf '  %-18s %s\n' "MinIO公有地址:" "${MINIO_PUBLIC_BASE_URL}/${MINIO_PUBLIC_BUCKET:-mci-public}"
@@ -3000,6 +3008,7 @@ configure_minio_service_mode() {
       ;;
   esac
 
+  echo 'Microi：如需稍后录入 MinIO 信息，可在地址栏输入 later 跳过连接校验。'
   echo 'Microi：请输入已有 MinIO API 服务 IP 或 DNS 名；直接按 Enter 表示本机 MinIO：'
   if [ "${MICROI_EXTERNAL_MINIO_HOST+x}" = x ]; then
     host_input="${MICROI_EXTERNAL_MINIO_HOST}"
@@ -3010,6 +3019,10 @@ configure_minio_service_mode() {
     fi
   else
     read -r host_input
+    if [ "${host_input,,}" = later ]; then
+      MINIO_SERVICE_MODE='deferred'
+      return 0
+    fi
   fi
   case "${host_input,,}" in
     ''|localhost|127.0.0.1|::1|host.docker.internal)
