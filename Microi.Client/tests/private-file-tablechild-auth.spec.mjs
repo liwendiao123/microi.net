@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import formSchema from "../src/views/form-engine/mixins/diy-form-schema.mixin.js";
 // zhy：回归锁定 TableChild 模块关联查询与物理表兼容分支。
 import {
     resolveTableQueryTarget,
@@ -61,6 +62,43 @@ test("private file and image URL requests preserve the delegated context", () =>
         ),
         2
     );
+});
+
+test("automatic image preloading scopes the file and reports business failures in the field", () => {
+    const auth = { ParentRowId: "device", Parent: { ParentRowId: "task" } };
+    let resultCalls = 0;
+    let reply;
+    const form = {
+        FormDiyTableModel: { Id: "device" },
+        DiyTableModel: { Name: "device_table" },
+        TableChildAuth: auth,
+        SysMenuId: "device-menu",
+        SysConfig: {},
+        DiyCommon: {
+            IsNull: value => value === undefined,
+            Post: (_url, params, callback) => {
+                assert.strictEqual(params._TableChildAuth, auth);
+                reply = callback;
+            },
+            Result: result => { resultCalls++; return result.Code === 1; }
+        }
+    };
+    const field = { Id: "photos", Name: "Photos", Config: { ImgUpload: { Limit: true } } };
+    for (const [id, result, expected] of [
+        ["missing", { Code: 0 }, "./static/img/img-load-fail.jpg"],
+        ["available", { Code: 1, Data: "/signed-photo" }, "/signed-photo"],
+        ["expired", { Code: 1001 }, "./static/img/img-load-fail.jpg"]
+    ]) {
+        formSchema.methods._loadPrivateFilesForField.call(form, field, [{ Id: id, Path: "/service/photo.jpg" }], "ImgUpload");
+        reply(result);
+        assert.equal(form.FormDiyTableModel[`Photos_${id}_RealPath`], expected);
+    }
+    assert.equal(resultCalls, 2);
+    formSchema.methods._loadPrivateFilesForField.call(form, field, [{ Id: 'late', Path: '/service/photo.jpg' }], 'ImgUpload');
+    form.FormDiyTableModel = { Id: 'next-device' };
+    reply({ Code: 1, Data: '/previous-device-private-preview' });
+    assert.equal(form.FormDiyTableModel.Photos_late_RealPath, undefined);
+    assert.doesNotMatch(imgUploadSource, /console\.log\([^\n]*privateResult\.Data/);
 });
 
 // zhy：TableChild 必须同时保留模块关联查询、授权链和父子外键范围。

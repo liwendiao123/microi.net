@@ -181,8 +181,10 @@ namespace Microi.net
 
         public bool ContainsDenied(JToken value, JObject config) => Files(value).Any(f => !CanAccess(f, config));
 
-        public bool CanReadPath(JToken value, string path, JObject config) => Files(value)
-            .Any(f => CanAccess(f, config) && PrivateFileAccessAuthorization.FieldValueReferencesPath(f, path));
+        public bool CanReadPath(JToken value, string path, JObject config) => CanReadPath(value, path, config, null);
+
+        internal bool CanReadPath(JToken value, string path, JObject config, string osClient) => Files(value)
+            .Any(f => CanAccess(f, config) && PrivateFileAccessAuthorization.FieldValueReferencesPath(f, path, osClient));
 
         /// <summary>只允许已核实的当前上传路径及该附件原有版本，覆盖所有签名器认可的路径别名和嵌套版本。</summary>
         public static void ValidateReferencedPaths(JToken value, JObject original, string verifiedPath)

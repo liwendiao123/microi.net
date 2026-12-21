@@ -45,6 +45,25 @@ test('普通模块查询继续携带真实菜单上下文', () => {
   assert.equal(payload._TableChildAuth, undefined)
 })
 
+test('设备子表使用已下发的 SelectApi，并继续传父记录与外键', async () => {
+  const menu = { Id: 'consumables-menu', SelectApi: '/apiengine/device-consumables' }
+  const auth = { ParentTableId: 'devices', ParentFieldId: 'device-consumables', ParentSysMenuId: 'device-list', ParentRowId: 'device-1', ParentValue: 'item-1', ParentFormMode: 'View' }
+  const condition = { Name: 'DingdanSPID', Type: '=', Value: 'item-1' }
+  const payload = { ...buildListApiEnginePayload({ menu, menuId: menu.Id }, {
+    pageIndex: 1, pageSize: 2, extraWhere: [condition], tableChildAuth: auth, tableChildModuleQuery: true
+  }), FormEngineKey: 'diy_dingdansphc' }
+  const requests = []
+  const answer = await requestReadApi({ post: async (url, data) => {
+    requests.push({ url, data })
+    return { Code: 1, Data: [{ Id: 'filter-1' }, { Id: 'filter-2' }], DataCount: 5 }
+  } }, resolveListReadApi({ menu }), payload)
+  assert.equal(requests[0].url, '/apiengine/device-consumables')
+  assert.strictEqual(requests[0].data._TableChildAuth, auth)
+  assert.deepEqual(requests[0].data._Where, [condition])
+  assert.equal(requests[0].data._PageSize, 2)
+  assert.equal(answer.DataCount, 5)
+})
+
 test('模块关联请求保留授权链及展示 Key，最终范围由服务端核验', async () => {
   const source = readFileSync(new URL('../src/platform/business-runtime.js', import.meta.url), 'utf8')
     .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')

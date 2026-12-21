@@ -3,17 +3,33 @@ import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { isReusedInstallationPosition } from '../src/tenants/xjy/order-renewal.mjs'
+import { SUPPLIER_CONTACT_TABLE, followupParty, followupPartyValues, followupContactQuery, linkedFollowupPartyType } from '../src/tenants/xjy/followup-party.mjs'
 
 const source = fs.readFileSync(new URL('../src/tenants/xjy/form.js', import.meta.url), 'utf8')
   .replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*/g, '')
   .replace(/export default/g, 'const exported =')
   .replace(/export (?=(?:async )?function|const)/g, '')
 
+const contactQueries = []
 const hooks = vm.runInNewContext(`${source}; exported`, {
   console,
   setTimeout,
   clearTimeout,
   isReusedInstallationPosition,
+  SUPPLIER_CONTACT_TABLE,
+  followupParty,
+  followupPartyValues,
+  followupContactQuery,
+  linkedFollowupPartyType,
+  findMenu: async (_menus, table) => table === 'Diy_Tenant' ? { Id: 'merchant-menu' } : null,
+  loadNativeFormDefinition: async (_table, _refresh, options) => ({
+    table: { Id: 'merchant-table' },
+    childFields: options.menuId === 'merchant-menu' ? [{ Name: 'ShangjiaLXR', Id: 'merchant-contacts' }] : []
+  }),
+  V8: { FormEngine: { async GetTableData(table, query) {
+    contactQueries.push({ table, query })
+    return { Code: 1, Data: [{ Id: 'contact-1', Xingming: '联系人甲' }] }
+  } } },
   getUser: () => ({ Id: 'user-1', Name: '测试人员' }),
   followupApprovalDefaultValues: () => ({}),
   parseJson: (value, fallback) => {
@@ -50,6 +66,22 @@ test('新增未选联系人时有效拜访关闭', async () => {
   const ctx = context()
   await hooks.initialize(ctx)
   assert.equal(ctx.form.GuanjianJCR, false)
+})
+
+test('从商家跟进页签新增时自动设置拜访对象类型和名称', async () => {
+  const defaults = { ShangjiaID: 'merchant-1', KehuMC: '当前商家' }
+  const ctx = context('Add', defaults, defaults)
+  await hooks.initialize(ctx)
+  assert.equal(ctx.form.BaifangDXLX, '商家')
+  assert.equal(ctx.form.ShangjiaID, 'merchant-1')
+  assert.equal(ctx.form.KehuMC, '当前商家')
+  assert.equal(contactQueries.length, 1)
+  const { table, query } = contactQueries[0]
+  assert.equal(table, 'Diy_ShangjiaLXR')
+  assert.equal(query._TableChildAuth.ParentRowId, defaults.ShangjiaID)
+  assert.equal(query._TableChildAuth.ParentFieldId, 'merchant-contacts')
+  assert.equal(query._TableChildAuth.ParentSysMenuId, 'merchant-menu')
+  assert.equal(ctx.definition.fields[0].options[0].value, 'contact-1')
 })
 
 test('新增页忽略旧入口给开关的默认开启值', async () => {

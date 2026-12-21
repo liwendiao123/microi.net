@@ -256,7 +256,8 @@ namespace Microi.net
                     var permission = FileRolePermission.Load(param.OsClient, param._CurrentUser);
                     var config = FileRolePermission.Config(fieldModel);
                     var paths = derivedCadPreview ? new List<string> { param.OriginalFilePathName } : RequestedPaths(param);
-                    if (paths.Any(path => !permission.CanReadPath(fieldValue, path, config)))
+                    if (paths.Any(path => !permission.CanReadPath(fieldValue, path, config,
+                        derivedCadPreview ? null : param.OsClient)))
                         return new DosResult(0, null, "当前角色无权读取该附件！");
                 }
                 if (derivedCadPreview)
@@ -271,14 +272,12 @@ namespace Microi.net
                         derivedPath,
                         "CAD派生预览文件尚未转换完成或不存在！").ConfigureAwait(false);
                 }
-                var requestedPaths = new List<string>();
-                if (!param.FilePathName.DosIsNullOrWhiteSpace()) requestedPaths.Add(param.FilePathName);
-                if (param.FilePathNames != null) requestedPaths.AddRange(param.FilePathNames);
+                var requestedPaths = RequestedPaths(param);
                 var isRichText = string.Equals(component, "RichText", StringComparison.OrdinalIgnoreCase);
                 if (requestedPaths.Count == 0
                     || requestedPaths.Any(path => isRichText
                         ? !RichTextPrivateAssetReference.ReferencesPath(TokenString(fieldValue), path)
-                        : !FieldValueReferencesPath(fieldValue, path)))
+                        : !FieldValueReferencesPath(fieldValue, path, param.OsClient)))
                 {
                     return new DosResult(0, null, "业务记录的文件字段未引用所请求的私有文件！");
                 }
@@ -778,20 +777,23 @@ namespace Microi.net
         /// </summary>
         public static bool AuthoritativeValueReferencesPath(JToken fieldValue, string requestedPath)
         {
-            var target = NormalizeComparePath(requestedPath);
-            if (fieldValue == null || target.DosIsNullOrWhiteSpace()) return false;
-            return FieldValueReferencesPath(fieldValue, target, true);
+            return FieldValueReferencesPath(fieldValue, requestedPath);
         }
 
-        internal static bool FieldValueReferencesPath(JToken fieldValue, string requestedPath)
+        internal static bool FieldValueReferencesPath(JToken fieldValue, string requestedPath, string osClient = null)
         {
-            return AuthoritativeValueReferencesPath(fieldValue, requestedPath);
+            var target = osClient.DosIsNullOrWhiteSpace()
+                ? NormalizeComparePath(requestedPath)
+                : NormalizeFormFieldStoragePath(requestedPath, osClient);
+            return !target.DosIsNullOrWhiteSpace()
+                && FieldValueReferencesPath(fieldValue, target, true, osClient);
         }
 
         private static bool FieldValueReferencesPath(
             JToken fieldValue,
             string normalizedTarget,
-            bool allowRootString)
+            bool allowRootString,
+            string osClient)
         {
             if (fieldValue == null) return false;
             if (fieldValue.Type == JTokenType.String)
@@ -806,17 +808,18 @@ namespace Microi.net
                         return FieldValueReferencesPath(
                             JToken.Parse(text),
                             normalizedTarget,
-                            false);
+                            false,
+                            osClient);
                     }
                     catch { return false; }
                 }
-                return allowRootString && AuthoritativePathMatches(text, normalizedTarget);
+                return allowRootString && AuthoritativePathMatches(text, normalizedTarget, osClient);
             }
 
             if (fieldValue is JValue) return false;
             if (fieldValue is JArray array)
                 return array.Children().Any(child =>
-                    FieldValueReferencesPath(child, normalizedTarget, false));
+                    FieldValueReferencesPath(child, normalizedTarget, false, osClient));
 
             if (fieldValue is JObject obj)
             {
@@ -824,12 +827,12 @@ namespace Microi.net
                 {
                     if (AuthoritativeUploadPathProperties.Contains(property.Name)
                         && property.Value.Type == JTokenType.String
-                        && AuthoritativePathMatches(TokenString(property.Value), normalizedTarget))
+                        && AuthoritativePathMatches(TokenString(property.Value), normalizedTarget, osClient))
                         return true;
                     if (AuthoritativePathContainerProperties.Contains(property.Name)
                         && (property.Value.Type == JTokenType.Array
                             || property.Value.Type == JTokenType.Object)
-                        && FieldValueReferencesPath(property.Value, normalizedTarget, false))
+                        && FieldValueReferencesPath(property.Value, normalizedTarget, false, osClient))
                         return true;
                 }
             }
@@ -837,16 +840,34 @@ namespace Microi.net
             return false;
         }
 
-        private static bool AuthoritativePathMatches(string authoritativePath, string normalizedTarget)
+        private static bool AuthoritativePathMatches(string authoritativePath, string normalizedTarget, string osClient)
         {
             if (authoritativePath.DosIsNullOrWhiteSpace()) return false;
             if (Uri.TryCreate(authoritativePath.Trim(), UriKind.Absolute, out var uri)
                 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
                 return false;
-            return string.Equals(
-                NormalizeComparePath(authoritativePath),
-                normalizedTarget,
-                StringComparison.Ordinal);
+            var path = osClient.DosIsNullOrWhiteSpace()
+                ? NormalizeComparePath(authoritativePath)
+                : NormalizeFormFieldStoragePath(authoritativePath, osClient);
+            return string.Equals(path, normalizedTarget, StringComparison.Ordinal);
+        }
+
+        private static string NormalizeFormFieldStoragePath(string path, string osClient)
+        {
+            if (path.DosIsNullOrWhiteSpace()) return string.Empty;
+            var value = path.Trim();
+            if (value.EndsWith("/", StringComparison.Ordinal) || value.Contains(':')
+                || value.Contains('?') || value.Contains('#')) return string.Empty;
+            // 历史附件可能只保存业务目录。使用签名入口相同的租户路径规则比对权威字段，
+            // 实际签名仍限定在当前租户的规范路径内，不签发旧的无租户前缀对象键。
+            try
+            {
+                return TenantConfigurationSecurity.NormalizeStoragePath(osClient, value);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+            {
+                return string.Empty;
+            }
         }
 
         /// <summary>

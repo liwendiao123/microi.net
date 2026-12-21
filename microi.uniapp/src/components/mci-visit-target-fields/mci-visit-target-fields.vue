@@ -22,11 +22,12 @@
       <view class="visit-target-fields__heading visit-target-fields__heading--actions"><text>拜访对象</text><slot name="target-label-actions" /></view>
       <view class="visit-target-fields__target" :class="{ 'visit-target-fields__control--active': targetOpen }" @tap.stop>
         <mci-visit-target-combobox ref="targetCombobox" :model-value="targetName" :selected-id="targetId" :readonly="readonly"
+          :existing-only="existingOnly"
           :module-key="moduleKey" :target-type="targetType" :query-scope="queryScope"
           :permission-menu-id="permissionMenuId" @update:model-value="updateTargetName"
           @select="selectTarget" @clear="clearTarget" @open-change="handleTargetOpen" />
       </view>
-      <text class="visit-target-fields__help">{{ helpText }}</text>
+      <text v-if="!readonly || !existingOnly" class="visit-target-fields__help">{{ helpText }}</text>
     </view>
   </view>
 </template>
@@ -46,6 +47,7 @@ export default {
     targetId: { type: [String, Number], default: '' },
     queryScope: { type: String, default: 'module' },
     permissionMenuId: { type: [String, Number], default: '' },
+    existingOnly: { type: Boolean, default: false },
     readonly: { type: Boolean, default: false }
   },
   emits: ['update:targetType', 'update:targetName', 'update:targetId', 'select', 'open-change'],
@@ -59,6 +61,7 @@ export default {
     moduleKey() { return VISIT_TARGET_MODULE_KEYS[this.targetType] || '' },
     helpText() {
       const target = this.targetType || '拜访对象'
+      if (this.existingOnly) return `请从有权查看的${target}列表中选择`
       return this.queryScope === 'checkin'
         ? `可检索当前系统内全部有效${target}；未检索到时保留输入并按新对象提交`
         : `可检索当前账号有权查看的${target}；未检索到时保留输入并按新对象提交`

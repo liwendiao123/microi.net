@@ -10,6 +10,7 @@ import {
   stripRegionFromAddress
 } from '@/platform/location.js'
 import {
+  loadNativeFormDefinition,
   normalizeOptions,
   parseJson
 } from '@/platform/native-form.js'
@@ -67,7 +68,7 @@ import {
   customerFollowScopeValues
 } from './customer-follow-scope.mjs'
 import { followupApprovalDefaultValues } from './followup-approval-defaults.mjs'
-import { SUPPLIER_CONTACT_TABLE, followupParty, followupPartyValues, followupContactQuery } from './followup-party.mjs'
+import { SUPPLIER_CONTACT_TABLE, followupParty, followupPartyValues, followupContactQuery, followupPartnerContact, linkedFollowupPartyType } from './followup-party.mjs'
 import { leadFollowupDefaultValues } from './lead-followup-defaults.mjs'
 import {
   normalizedOrderProductPrices,
@@ -1402,6 +1403,19 @@ function isEffectiveFollowupVisit(contacts) {
   )
 }
 
+async function followupContactScope(party, parentField) {
+  const menu = await findMenu(party.menus, party.table)
+  if (!menu?.Id) throw new Error('当前账号无法读取商家资料')
+  const definition = await loadNativeFormDefinition(party.table, false, { menuId: menu.Id })
+  const field = definition.childFields?.find((item) => item.Name === parentField)
+  if (!field?.Id || !definition.table?.Id) throw new Error('商家联系人子表尚未配置')
+  // 选择联系人与在商家详情查看联系人共用同一条父表授权链。
+  return { _TableChildAuth: {
+    ParentFieldId: field.Id, ParentTableId: definition.table.Id, ParentSysMenuId: menu.Id,
+    ParentRowId: party.id, ParentValue: party.id, ParentFormMode: 'View'
+  } }
+}
+
 function selectedCustomer(context, payload = {}) {
   if (payload.cleared) return { id: '', name: '' }
   const row = payload.raw && typeof payload.raw === 'object'
@@ -1505,13 +1519,13 @@ async function loadFollowupContacts(context, party, clearSelection = false) {
   context.state.followupContactsRequestId = requestId
   const isCurrent = () => requestId === context.state.followupContactsRequestId
   const source = followupContactQuery(party)
-  if (clearSelection) context.patchForm({ [contactField.Name]: [] })
-  if (!source) {
-    contactFields.forEach((field) => {
-      setLocalFieldOptions(field, [])
-      field.optionsLoading = false
-      field.optionError = ''
-    })
+  if (clearSelection) {
+    context.patchForm({ [contactField.Name]: [] })
+    contactFields.forEach((field) => setLocalFieldOptions(field, []))
+  }
+  const selfContact = party?.selfContact && party.id
+  if (!source && !selfContact) {
+    contactFields.forEach((field) => setLocalFieldOptions(field, []))
     return
   }
 
@@ -1520,11 +1534,36 @@ async function loadFollowupContacts(context, party, clearSelection = false) {
     field.optionError = ''
   })
   try {
+    if (selfContact) {
+      if (context.mode === 'View') {
+        const saved = normalizeFollowupContactSelection(context, [])
+        if (saved.length) {
+          contactFields.forEach((field) => setLocalFieldOptions(field, saved))
+          return
+        }
+      }
+      // 合伙人本人就是联系人。详情入口只带入对象 ID，因此通过授权菜单读取姓名和电话。
+      const menu = await findMenu(party.menus, party.table)
+      if (!isCurrent()) return
+      if (!menu?.Id) throw new Error('当前账号无法读取项目合伙人')
+      const result = await V8.FormEngine.GetFormData(party.table, {
+        Id: party.id, _SysMenuId: menu.Id, _SelectFields: ['Id', 'Xingming', 'Dianhua']
+      })
+      if (!isCurrent()) return
+      const contact = Number(result?.Code) === 1 && followupPartnerContact(result.Data)
+      if (!contact || String(contact.Id) !== party.id) throw new Error(result?.Msg || '项目合伙人资料加载失败')
+      contactFields.forEach((field) => setLocalFieldOptions(field, [contact]))
+      context.patchForm({ [contactField.Name]: [contact] })
+      return
+    }
+    const scope = source.parentField ? await followupContactScope(party, source.parentField) : {}
+    if (!isCurrent()) return
     const rows = []
     const pageSize = 200
     for (let pageIndex = 1; pageIndex <= 50; pageIndex += 1) {
       const result = await V8.FormEngine.GetTableData(source.table, {
         ...source.query,
+        ...scope,
         _OrderBy: 'CreateTime',
         _OrderByType: 'ASC',
         _PageIndex: pageIndex,
@@ -1574,8 +1613,8 @@ function initializeFollowup(context) {
   const targetTypeName = fieldName(context, FOLLOWUP_FIELDS.targetType, '拜访对象类型')
 
   if (user) updates[userName] = [user]
-  if (context.form.GongyingSID) updates[targetTypeName] = '供应商'
-  else if (context.form.XiangmuHHRID) updates[targetTypeName] = '项目合伙人'
+  const linkedType = linkedFollowupPartyType(context.form)
+  if (linkedType) updates[targetTypeName] = linkedType
   else if (!String((context.defaultValues || {})[targetTypeName] || '').trim()) updates[targetTypeName] = '客户'
   if (!String((context.defaultValues || {})[timeName] || '').trim()) {
     updates[timeName] = currentMinuteTimestamp()
@@ -1615,8 +1654,8 @@ function initializeFollowupTarget(context) {
   const customerIdName = fieldName(context, FOLLOWUP_FIELDS.customerId, '客户Id')
   const legacyCustomerName = fieldName(context, FOLLOWUP_FIELDS.customerName, '客户名称')
   const updates = {}
-  if (context.form.GongyingSID) updates[targetTypeName] = '供应商'
-  else if (context.form.XiangmuHHRID) updates[targetTypeName] = '项目合伙人'
+  const linkedType = linkedFollowupPartyType(context.form)
+  if (linkedType) updates[targetTypeName] = linkedType
   else if (!String(context.form[targetTypeName] || '').trim()) updates[targetTypeName] = '客户'
   if (!String(context.form[targetName] || '').trim() &&
     (context.form[customerIdName] || context.form[legacyCustomerName])) {
@@ -2502,6 +2541,11 @@ function attemptedFaultUserNames(form) {
 }
 
 export function getFieldPresentation(context, field) {
+  if (isPrimaryFollowupForm(context) && field?.Name === FOLLOWUP_FIELDS.contacts) {
+    const party = followupParty(context.form)
+    if (party?.selfContact) return { readonly: true, visible: Boolean(party.id) }
+    if (party?.type === '商家' && !party.id) return { readonly: true }
+  }
   if (isDeviceFaultForm(context) && String(field?.Name || '').toLowerCase() === 'attempteduserids') {
     return context.mode === 'View' ? { displayValue: attemptedFaultUserNames(context.form) } : {}
   }
@@ -2551,6 +2595,7 @@ export function getFieldPresentation(context, field) {
       return {
         type: 'visit-target-fields',
         targetId: party?.id,
+        existingOnly: Boolean(party?.selfContact || party?.type === '商家'),
         readonly: Boolean(party && party.type !== '客户' &&
           (context.rowId || context.defaultValues?.[party.idField]) && party.id)
       }
@@ -3623,7 +3668,7 @@ export async function beforeSubmit(context) {
     const contactRows = contactField && Array.isArray(contactField.options)
       ? contactField.options.map((option) => option.raw).filter(Boolean)
       : []
-    normalizeFollowupContactSelection(context, contactRows, true)
+    const contacts = normalizeFollowupContactSelection(context, contactRows, true)
     const customer = await resolveFollowupCustomer(context)
     const customerIdName = fieldName(context, FOLLOWUP_FIELDS.customerId, '客户Id')
     const customerNameField = fieldName(context, FOLLOWUP_FIELDS.customerName, '客户名称')
@@ -3631,13 +3676,24 @@ export async function beforeSubmit(context) {
     const targetTypeName = fieldName(context, FOLLOWUP_FIELDS.targetType, '拜访对象类型')
     const targetNameField = fieldName(context, FOLLOWUP_FIELDS.targetName, '拜访对象')
     const targetType = String(context.form[targetTypeName] || '客户').trim()
+    const party = isPrimaryFollowupForm(context) ? followupParty(context.form, targetType) : null
+    if ((party?.selfContact || party?.type === '商家') && !party.id) {
+      throw new Error(`请从列表中选择${party.label}`)
+    }
+    if (party?.type === '商家' && !contactRows.length) {
+      throw new Error(contactField?.optionError || '请先在商家详情的联系人页签添加联系人')
+    }
+    if (party?.type === '商家' && (!contacts.length ||
+      contacts.some((contact) => !contactRows.some((row) => String(row.Id) === contact.Id)))) {
+      throw new Error('请选择当前商家的联系人')
+    }
     const linkedCustomer = targetType === '客户' && customer.id ? customer : { id: '', name: '' }
     const targetName = String(context.form[targetNameField] || '').trim()
     context.state.followupCustomerId = customer.id
     context.state.followupCustomerName = customer.name
     return {
       ...approvalDefaults,
-      ...(isPrimaryFollowupForm(context) ? followupPartyValues(targetType, followupParty(context.form, targetType)?.id) : {}),
+      ...(isPrimaryFollowupForm(context) ? followupPartyValues(targetType, party?.id) : {}),
       [targetTypeName]: targetType,
       [targetNameField]: targetName,
       [customerIdName]: linkedCustomer.id,

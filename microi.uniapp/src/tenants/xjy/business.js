@@ -354,6 +354,18 @@ export const businessModules = {
     ],
     fixedWhere: [{ Name: 'Zhuangtai', Type: 'In', Value: ['已结束', '已完成'] }]
   }),
+  orderPayments: native({
+    title: '收款记录', table: 'Diy_ShouhouDD', menuAliases: ['收款记录'],
+    relatedField: 'ShoukuanJLTable', relatedParentTable: 'Diy_Dingdan',
+    relatedWhere: [{ Name: 'Leixing', Type: '=', Value: '收款' }],
+    relatedDefaults: { Leixing: '收款', LeixingZ: 10 },
+    titleField: 'ShouhouFY', statusField: 'Zhuangtai',
+    lines: [
+      { label: '预计收款时间', field: 'YujiSKSJ' },
+      { label: '开票时间', field: 'KaipiaoSJ' },
+      { label: '收款到账时间', field: 'ShoukuanDZSJ' }
+    ]
+  }),
   taskDevices: native({
     title: '设备服务记录', table: 'diy_shouhousp', menuAliases: ['售后设备', '售后商品'],
     titleField: 'ShebeiMC', statusField: 'FuwuZT', tagFields: ['FuwuLX', 'ShebeiXH'],

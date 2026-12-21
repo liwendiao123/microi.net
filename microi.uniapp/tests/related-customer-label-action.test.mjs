@@ -46,12 +46,15 @@ test('缺少关联 ID 时入口禁用，未定义的对象类型没有跳转入�
   const empty = ctx('Diy_GenjinJL', 'KehuMC', { KehuMC: '同名客户', BaifangDXLX: '客户' })
   assert.equal(hooks.getFieldActions(empty, empty.field)[0].disabled, true)
   empty.form.BaifangDXLX = '商家'
+  assert.equal(hooks.getFieldActions(empty, empty.field)[0].disabled, true)
+  empty.form.BaifangDXLX = '其他对象'
   assert.equal(hooks.getFieldActions(empty, empty.field).length, 0)
 })
 for (const [table, field, form, label, targetTable, id] of [
   [SUPPLIER_CONTACT_TABLE, 'SuoshuGYS', { GongyingSID: 'supplier-1' }, '供应商', 'Diy_ShangpinGYS', 'supplier-1'],
   ['Diy_GenjinJL', 'KehuMC', { BaifangDXLX: '供应商', GongyingSID: 'supplier-2' }, '供应商', 'Diy_ShangpinGYS', 'supplier-2'],
-  ['Diy_GenjinJL', 'KehuMC', { BaifangDXLX: '项目合伙人', XiangmuHHRID: 'partner-1' }, '合伙人', 'diy_waibuxzr', 'partner-1']
+  ['Diy_GenjinJL', 'KehuMC', { BaifangDXLX: '项目合伙人', XiangmuHHRID: 'partner-1' }, '合伙人', 'diy_waibuxzr', 'partner-1'],
+  ['Diy_GenjinJL', 'KehuMC', { BaifangDXLX: '商家', ShangjiaID: 'merchant-1' }, '商家', 'Diy_Tenant', 'merchant-1']
 ]) {
   test(`${table} 的${label}入口使用对应类型和真实记录`, async () => {
     const context = ctx(table, field, form)

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { beginFormContentLoad, cancelFormContentLoad } from '../src/views/form-engine/form-content-load.js';
 import { formSessionKey, standardFormMetadataContext } from '../src/views/form-engine/form-metadata-cache.js';
 import { listFormOpenMatches, makeListFormOpen } from '../src/views/form-engine/form-list-preview.js';
+import { getTableChildListApi } from '../src/utils/table-child-relations.js';
 
 const source = fs.readFileSync(new URL('../src/views/form-engine/diy-form.vue', import.meta.url), 'utf8');
 const method = source.slice(source.indexOf('GetAllData(param, callback) {'), source.indexOf('async GetAllDataAfter(')).trim();
@@ -12,6 +13,11 @@ const formLayoutMethods = new Function(`return ({${layoutMethods}});`)();
 const createGetAllData = (openMciLoading, cache) => new Function('beginFormContentLoad', 'openMciLoading', 'formTrace', '_',
     'standardFormMetadataContext', 'formMetadataCache', `return ({ ${method} }).GetAllData;`)(
     beginFormContentLoad, openMciLoading, () => {}, { sortBy: x => x }, standardFormMetadataContext, cache);
+
+test('forms opened by table name pass the resolved metadata Id to fields in both render paths', () => {
+    const fieldScopes = [...source.matchAll(/:TableId="TableId \|\| DiyTableModel\.Id"/g)];
+    assert.equal(fieldScopes.length, 2);
+});
 
 function fixture() {
     const calls = [], loaders = [], callbacks = [];
@@ -246,6 +252,36 @@ test('banner child metadata is bounded to the active form and uses its cancellat
     assert.equal(load.signal.aborted, true);
     assert.equal(retained.size, 0);
     assert.equal(vm._formBannerChildMetadata, null);
+});
+
+test('banner child counts use the field query override and preserve the full authorization chain', async () => {
+    const start = source.indexOf('async LoadSingleFormBannerRelatedMetric(');
+    const end = source.indexOf('async LoadFormBannerRelatedMetrics(', start);
+    const { LoadSingleFormBannerRelatedMetric } = new Function('formSessionKey', 'getTableChildListApi', 'buildFormBannerRelatedMetrics',
+        `return ({${source.slice(start, end)}});`)(() => 'same-form', getTableChildListApi, (_field, _fields, result) => result.DataCount);
+    const requests = [];
+    const ancestor = { ParentRowId: 'task' };
+    const config = {
+        TableChildTableId: 'consumables-table', TableChildSysMenuId: 'consumables-menu', TableChildFkFieldName: 'OrderProductId',
+        TableChild: { PrimaryTableFieldName: 'OrderProductId', ListApiEngineKey: 'task-device-consumables' }
+    };
+    const vm = {
+        FormMode: 'View', TableChildAuth: ancestor,
+        GetFormBannerTableChildConfig: () => config,
+        GetFormBannerChildMetadata: async () => ({ Table: { Name: 'Order_Product_Consumables' }, Fields: [] }),
+        DiyCommon: { PostAsync: async request => { requests.push(request); return { Code: 1, DataCount: 6 }; } }
+    };
+    const field = { Id: 'device-consumables' };
+    const context = { RecordId: 'device', Table: { Id: 'task-devices' }, SysMenuId: 'device-menu', Form: { OrderProductId: 'product' } };
+    assert.equal(await LoadSingleFormBannerRelatedMetric.call(vm, field, context), 6);
+    assert.equal(requests[0].url, '/apiengine/task-device-consumables');
+    assert.deepEqual(requests[0].data._Where, [['OrderProductId', '=', 'product']]);
+    assert.equal(requests[0].data._TableChildAuth.ParentRowId, 'device');
+    assert.strictEqual(requests[0].data._TableChildAuth.Parent, ancestor);
+
+    delete config.TableChild.ListApiEngineKey;
+    await LoadSingleFormBannerRelatedMetric.call(vm, field, context);
+    assert.equal(requests[1].url, '/api/FormEngine/GetTableData-order-product-consumables');
 });
 
 test('warm initialization rejects a detail response carrying another row id', async () => {

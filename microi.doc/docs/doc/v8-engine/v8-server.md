@@ -864,6 +864,8 @@ var sendResult = V8.Method.SendWeChatTemplateMessage({
 
 `platform-private-file-url` 不接受“已登录即可签任意路径”。`FormField` 必须提交菜单、表、记录和字段四元组并命中字段原值；`FormFieldDerivedPreview` 还必须提交字段保存的原文件，宿主只重算 DWG→`_preview.dxf`、STEP/STP→`_preview.stl` 的唯一同目录派生对象；`FileManagerObject` 要求单个大小写精确对象 Key、能力探针返回的当前租户文件柜菜单、对象实际存在，并且只接受平台超级管理员 DiyToken，访问密钥即使带 `file:read` 也不能打开文件柜对象。
 
+历史 `ImgUpload` 和 `FileUpload` 字段若只保存了业务目录，例如 `/attachments/photo.jpg`，表单签名会按当前租户的存储路径校验该引用。照片必须存在于对应的租户私有目录，才能打开签名链接。
+
 其中涉及宿主秘密、不可伪造状态或受限匿名投影的能力分别使用 `V8.Method.ResolveOsClientByDomain`、`GetPublicSysConfig`、`GetLangBundle`、`GetLoginWallpapers`、`GetLegacyInitMenuTree` 和 `GetAuthorizedPrivateFileUrl`。这些不是通用 V8 API：宿主会同时校验当前 `OsClient` 与固定 `ApiEngineKey`，其它接口引擎、表单事件或直接调用一律失败关闭。`GetLegacyInitMenuTree(rawToken, osClient?)` 只允许 `microi-init` 调用，内部再次验证原始 DiyToken、拒绝访问密钥与跨租户请求，并用 `SysMenuLogic.GetSysMenuStep` 按权威角色权限构树；它不是通用菜单查询器。`GetLoginWallpapers` 在 Core 内固定查询启用且未删除的壁纸，只投影 `Id/Name/Category/ImgUrl` 并限制 200 条；它不会、也不要求把 `diy_wallpaper.IsAnonymousRead` 打开。公共用户目录继续由已鉴权的 Managed 接口使用 FormEngine 做固定投影与有界分页。
 
 `platform-sys-config` 从 v1.1.0 开始在 V8 内调用 `V8.FormEngine.GetSysConfig` 读取配置、分类失败、组装响应；新宿主的 `ProjectPublicSysConfig(configuration)` 只隔离密钥和服务端脚本，`GetLoginEncryptionPublicKey()` 只读公钥，`GetPlatformEdition()` 只读发行类型。不能直接返回 `V8.SysConfig` 或未经投影的读取结果。旧 `GetPublicSysConfig` 仅保留给旧后端滚动升级和缺引擎兼容入口；新原子链失败不会转调旧门面。该接口唯一归属“SaaS引擎”应用，`Microi.Upgrade` 只从它投影必要启动接口，不默认安装整套 SaaS 管理界面或其它可选应用。

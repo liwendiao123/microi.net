@@ -136,6 +136,7 @@
 						<mci-visit-target-fields v-else-if="tenantFieldPresentation(field).type === 'visit-target-fields'"
 							ref="visitTargetFields" :target-type="checkinTargetType" :target-name="checkinTargetName"
 							:target-id="tenantFieldPresentation(field).targetId || checkinTargetId" :readonly="mode === 'View' || tenantFieldPresentation(field).readonly"
+							:existing-only="tenantFieldPresentation(field).existingOnly"
 							:query-scope="visitTargetQueryScope"
 							:permission-menu-id="visitTargetQueryScope === 'checkin' ? menuId : ''" @update:target-type="updateCheckinTargetType"
 							@update:target-name="updateCheckinTargetName" @update:target-id="updateCheckinTargetId"

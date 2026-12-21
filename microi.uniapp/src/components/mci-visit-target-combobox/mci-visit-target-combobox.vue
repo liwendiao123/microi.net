@@ -22,11 +22,11 @@
         <mci-skeleton v-if="loading && !rows.length" type="list" :rows="3" compact />
         <view v-else-if="error && !rows.length" class="visit-target-combobox__state">
           <text>{{ error }}</text>
-          <text class="visit-target-combobox__state-note">仍可保留当前输入并直接提交</text>
+          <text v-if="!existingOnly" class="visit-target-combobox__state-note">仍可保留当前输入并直接提交</text>
         </view>
         <view v-else-if="!rows.length" class="visit-target-combobox__state">
           <text>{{ normalizedValue ? '未找到匹配数据' : `暂无可选${targetLabel}` }}</text>
-          <text v-if="normalizedValue" class="visit-target-combobox__state-note">“{{ normalizedValue }}”将作为新拜访对象</text>
+          <text v-if="normalizedValue && !existingOnly" class="visit-target-combobox__state-note">“{{ normalizedValue }}”将作为新拜访对象</text>
         </view>
         <view v-else>
           <view
@@ -68,6 +68,7 @@ export default {
     selectedId: { type: [String, Number], default: '' },
     moduleKey: { type: String, required: true },
     targetType: { type: String, default: '' },
+    existingOnly: { type: Boolean, default: false },
     queryScope: { type: String, default: 'module' },
     permissionMenuId: { type: [String, Number], default: '' },
     readonly: { type: Boolean, default: false }

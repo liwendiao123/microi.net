@@ -2,9 +2,9 @@
  * V8 Event
  * TableKey: Diy_ShouhouDD
  * EventType: SubmitBeforeServerV8
- * Version: v1.1.1
+ * Version: v1.1.7
  * Function:
- * - 新增售后任务按手动、订单、客户顺序解析负责人，校验客服资格并保存账号快照。普通编辑保护客服快照。兼容旧版提交的换芯服务类型。
+ * - 新增售后任务按手动、订单、客户顺序解析负责人并保存权威快照；普通任务将报修/返工唯一关联空值规范为 NULL，编辑将 PC 控件空值哨兵归一并从旧行恢复报修与验收流程字段，校验服务人员快照，兼容 Insert/Add 与 Update/Upt 及换芯服务类型。
  */
 
 /*
@@ -19,11 +19,40 @@ if (V8.Form && V8.FormSubmitAction !== 'Del' && V8.FormSubmitAction !== 'Delete'
   }
 }
 
+var isInsertAction = V8.FormSubmitAction === 'Insert' || V8.FormSubmitAction === 'Add';
+var isUpdateAction = V8.FormSubmitAction === 'Upt' || V8.FormSubmitAction === 'Update';
+
+// 唯一索引允许多个 NULL，但空字符串只允许一条；接口生成的有效标识保留原值，空值统一落为 NULL。
+function nullableUniqueValue(value) {
+  if (value === null || value === undefined) return null;
+  var text = String(value).trim();
+  return text ? text : null;
+}
+
+function hasOwnField(target, fieldName) {
+  return Object.prototype.hasOwnProperty.call(target || {}, fieldName);
+}
+
+// PC 的 Radio/Rate/Checkbox/上传控件会把数据库 NULL 投影为 0、空串或 []；这些哨兵值不能被当成流程动作。
+function comparableFlowValue(value) {
+  if (value === null || value === undefined) return '';
+  var text = String(value).trim();
+  return text === '' || text === '0' || text === '[]' ? '' : text;
+}
+
 // 平台新增事件使用 Insert；兼容 Add 调用，确保故障接单创建任务时立即初始化责任人快照。
-if (V8.FormSubmitAction === 'Insert' || V8.FormSubmitAction === 'Add') {
+if (isInsertAction) {
   var task = V8.Form || {};
   // 普通任务的返工来源必须为 NULL；空字符串会占用唯一索引，真实返工任务由受控接口创建。
   task.ReworkSourceTaskId = null;
+  // 报修接口生成的请求标识要保留；其它任务不能以空字符串占用报修请求唯一索引。
+  if (String(task.TaskSource || '').trim() === 'CustomerRepair') {
+    task.RepairRequestKey = nullableUniqueValue(task.RepairRequestKey);
+    task.RepairRequestHash = task.RepairRequestKey ? nullableUniqueValue(task.RepairRequestHash) : null;
+  } else {
+    task.RepairRequestKey = null;
+    task.RepairRequestHash = null;
+  }
   var tenantId = String(task.TenantId || '').trim();
   var order = null;
   var customer = null;
@@ -135,7 +164,7 @@ if (V8.FormSubmitAction === 'Insert' || V8.FormSubmitAction === 'Add') {
   }
 }
 
-if (V8.FormSubmitAction === 'Upt') {
+if (isUpdateAction) {
   var protectedFlowFields = [
     'ShangjiaYSZT', 'ShangjiaYSYJ', 'ShangjiaYSSJ',
     'KehuYSZT', 'KehuYSYJ', 'KehuYSSJ',
@@ -144,8 +173,95 @@ if (V8.FormSubmitAction === 'Upt') {
   ];
   var incoming = V8.Form || {};
   var existing = V8.OldForm || {};
-  // 客服转交接口以可信服务端调用写入并记录原因；普通表单不能绕过该入口修改责任归属。
+  var hasSubmittedProtectedFlowFields = protectedFlowFields.some(function (fieldName) {
+    return hasOwnField(incoming, fieldName);
+  });
+  // 表单编辑通常只提交变更字段；唯一关联字段若被旧客户端带成空串，必须从同一事务的旧行恢复，不能接受客户端值。
+  var hasRepairRequestFields = hasOwnField(incoming, 'RepairRequestKey') || hasOwnField(incoming, 'RepairRequestHash');
+  var hasReworkSourceField = hasOwnField(incoming, 'ReworkSourceTaskId');
+  var hasServiceSnapshotFields = hasOwnField(incoming, 'ShouhouRYID') ||
+    hasOwnField(incoming, 'ShouhouRY') || hasOwnField(incoming, 'ShouhouRYDH');
   var supportSnapshotFields = ['HouxuFZRID', 'HouxuFZR', 'HouxuFZRDH', 'HouxuFPLY', 'HouxuFPSJ'];
+  var immutableFields = ['TaskSource', 'TenantId'];
+  var needsSnapshot = immutableFields.concat(supportSnapshotFields).some(function (name) {
+    return hasOwnField(incoming, name) && !hasOwnField(existing, name);
+  }) || (hasServiceSnapshotFields && (!hasOwnField(existing, 'TenantId') ||
+    (!hasOwnField(incoming, 'ShouhouRYID') && !hasOwnField(existing, 'ShouhouRYID'))));
+  var needsRepairRelationReload = hasRepairRequestFields &&
+    ['TaskSource', 'RepairRequestKey', 'RepairRequestHash'].some(function (fieldName) {
+      return !hasOwnField(existing, fieldName);
+    });
+  var needsReworkRelationReload = hasReworkSourceField && !hasOwnField(existing, 'ReworkSourceTaskId');
+  var needsProtectedFlowReload = hasSubmittedProtectedFlowFields && protectedFlowFields.some(function (fieldName) {
+    return hasOwnField(incoming, fieldName) && !hasOwnField(existing, fieldName);
+  });
+  var needsTaskReload = needsRepairRelationReload || needsReworkRelationReload || needsProtectedFlowReload || needsSnapshot;
+  if (existing.Id && incoming.Id && String(existing.Id) !== String(incoming.Id)) {
+    return { Code: 0, Msg: '售后任务标识不一致，请刷新后重试！' };
+  }
+  if (needsTaskReload) {
+    var taskId = existing.Id || incoming.Id;
+    var taskResult = taskId && V8.FormEngine && V8.FormEngine.GetFormData
+      ? V8.FormEngine.GetFormData('Diy_ShouhouDD', {
+        Id: taskId,
+        _SelectFields: ['Id', 'TaskSource', 'RepairRequestKey', 'RepairRequestHash', 'ReworkSourceTaskId',
+          'TenantId', 'ShouhouRYID'].concat(protectedFlowFields, supportSnapshotFields)
+      }, V8.DbTrans)
+      : null;
+    if (!taskResult || Number(taskResult.Code) !== 1 || !taskResult.Data || String(taskResult.Data.Id) !== String(taskId)) {
+      return { Code: 0, Msg: '售后任务原始关联信息缺失，请刷新后重试！' };
+    }
+    existing = taskResult.Data;
+  }
+  for (var ownerIndex = 0; ownerIndex < immutableFields.length; ownerIndex++) {
+    var ownerField = immutableFields[ownerIndex];
+    if (!hasOwnField(incoming, ownerField)) continue;
+    if (String(incoming[ownerField] || '').trim() !== String(existing[ownerField] || '').trim()) {
+      return { Code: 0, Msg: '任务来源和所属商家不可更改，请刷新后重试！' };
+    }
+    incoming[ownerField] = existing[ownerField] == null ? null : existing[ownerField];
+  }
+  if (hasRepairRequestFields) {
+    if (String(existing.TaskSource || '').trim() === 'CustomerRepair') {
+      incoming.RepairRequestKey = nullableUniqueValue(existing.RepairRequestKey);
+      incoming.RepairRequestHash = incoming.RepairRequestKey ? nullableUniqueValue(existing.RepairRequestHash) : null;
+    } else {
+      incoming.RepairRequestKey = null;
+      incoming.RepairRequestHash = null;
+    }
+  }
+  if (hasReworkSourceField) {
+    incoming.ReworkSourceTaskId = nullableUniqueValue(existing.ReworkSourceTaskId);
+  }
+
+  // 编辑时只接受同商家、启用账号的权威姓名和电话，避免 PC 表单携带伪造快照或跨商家账号。
+  if (hasServiceSnapshotFields) {
+    var editTenantId = String(existing.TenantId || '').trim();
+    var requestedServiceId = hasOwnField(incoming, 'ShouhouRYID')
+      ? String(incoming.ShouhouRYID || '').trim()
+      : String(existing.ShouhouRYID || '').trim();
+    if (!requestedServiceId) {
+      incoming.ShouhouRY = '';
+      incoming.ShouhouRYDH = '';
+    } else if (!editTenantId) {
+      return { Code: 0, Msg: '售后任务商家信息缺失，请刷新后重试！' };
+    } else {
+      var serviceResult = V8.FormEngine.GetFormData('Sys_User', {
+        Id: requestedServiceId,
+        _SelectFields: ['Id', 'Name', 'Account', 'Phone', 'TenantId', 'State', 'IsDeleted']
+      }, V8.DbTrans);
+      var serviceUser = serviceResult && Number(serviceResult.Code) === 1 ? serviceResult.Data : null;
+      if (!serviceUser || String(serviceUser.Id) !== requestedServiceId ||
+          Number(serviceUser.State) !== 1 || Number(serviceUser.IsDeleted || 0) === 1 ||
+          String(serviceUser.TenantId || '') !== editTenantId) {
+        return { Code: 0, Msg: '售后人员账号未启用或不属于任务商家！' };
+      }
+      incoming.ShouhouRY = serviceUser.Name || serviceUser.Account || '';
+      incoming.ShouhouRYDH = serviceUser.Phone || '';
+    }
+  }
+
+  // 客服转交接口以可信服务端调用写入并记录原因；普通表单不能绕过该入口修改责任归属。
   for (var supportIndex = 0; supportIndex < supportSnapshotFields.length; supportIndex++) {
     var supportField = supportSnapshotFields[supportIndex];
     if (Object.prototype.hasOwnProperty.call(incoming, supportField) &&
@@ -154,17 +270,16 @@ if (V8.FormSubmitAction === 'Upt') {
       return { Code: 0, Msg: '客服负责人及电话请通过“转交客服”修改！' };
     }
   }
-  // 普通编辑不允许改写返工关联；兼容历史空字符串并避免再次触发唯一索引冲突。
-  if (Object.prototype.hasOwnProperty.call(incoming, 'ReworkSourceTaskId')) {
-    incoming.ReworkSourceTaskId = existing.ReworkSourceTaskId || null;
-  }
   for (var fieldIndex = 0; fieldIndex < protectedFlowFields.length; fieldIndex++) {
     var fieldName = protectedFlowFields[fieldIndex];
-    if (Object.prototype.hasOwnProperty.call(incoming, fieldName) &&
-        String(incoming[fieldName] === null || incoming[fieldName] === undefined ? '' : incoming[fieldName]) !==
-        String(existing[fieldName] === null || existing[fieldName] === undefined ? '' : existing[fieldName])) {
-      // 普通表单编辑不能绕过六项流程权限；专用接口在服务端授权并以可信调用写入。
-      return { Code: 0, Msg: '验收与评价字段请通过售后任务流程操作提交！' };
+    if (Object.prototype.hasOwnProperty.call(incoming, fieldName)) {
+      var incomingFlowValue = comparableFlowValue(incoming[fieldName]);
+      var protectedFlowValue = comparableFlowValue(existing[fieldName]);
+      if (incomingFlowValue !== protectedFlowValue) {
+        // 普通表单编辑不能绕过六项流程权限；专用接口在服务端授权并以可信调用写入。
+        return { Code: 0, Msg: '验收与评价字段请通过售后任务流程操作提交！' };
+      }
+      incoming[fieldName] = existing[fieldName] === undefined ? null : existing[fieldName];
     }
   }
 }

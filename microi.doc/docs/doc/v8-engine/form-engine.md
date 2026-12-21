@@ -159,6 +159,7 @@ Token 只证明“当前请求是谁、属于哪个 `OsClient`”，不能据此
 - 主表新增、修改、删除分别校验菜单或高级表权限中的 `Add`、`Edit`、`Del`，不把菜单查询条件追加到写入 SQL，也不因查询包含跨表 Join 而拒绝。需要“仅可修改本人数据”等业务规则时，在 `SubmitBeforeServerV8` 或专用接口引擎中以服务端可信代码校验。
 - 导入校验菜单 `Import` 权限；导出校验 `Export` 并继续应用查询范围。
 - `TableChild` 隐藏子菜单不要求存量角色逐个补权限。后端会验证父菜单、父表的 TableChild 字段配置、子菜单绑定、父记录数据范围、父键唯一性及子表外键，再把外键条件强制写入查询/写入。伪造 `_TableChildAuth`、跨父记录或脱离父表直接访问都会失败。
+- PC 表单可用字段的 `Config.TableChild.ListApiEngineKey` 为当前关系指定只读接口引擎。子表列表与横幅关联计数使用同一入口，传入 `_TableChildAuth` 和分页参数。接口应复用当前会话的父记录读取权限，依据已授权记录重算关联键，并返回 `Code`、`Data`、`DataCount`。
 
 <div id="原生-sql-身份占位符"></div>
 

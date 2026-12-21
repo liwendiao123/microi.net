@@ -3,8 +3,16 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
     getTableChildFieldRelations,
+    getTableChildListApi,
     normalizeTableChildFieldRelations
 } from "../src/utils/table-child-relations.js";
+
+test("TableChild list overrides use only configured same-origin engine keys", () => {
+    assert.equal(getTableChildListApi({ ListApiEngineKey: "task-device-consumables" }), "/apiengine/task-device-consumables");
+    assert.equal(getTableChildListApi(), "");
+    assert.equal(getTableChildListApi({ ListApiEngineKey: "https://example.org/list" }), "");
+    assert.equal(getTableChildListApi({ ListApiEngineKey: "other?name=value" }), "");
+});
 
 test("legacy TableChild callback, import match and backfill settings merge once", function () {
     const config = {

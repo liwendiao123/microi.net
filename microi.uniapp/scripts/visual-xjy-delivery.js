@@ -6,6 +6,7 @@ const WebSocketClient = globalThis.WebSocket || require('ws');
 const { randomUUID } = require('node:crypto');
 const { findWorkspaceRoot } = require('./lib/workspace-paths');
 const proposalPdfVisual = require('./fixtures/proposal-pdf-visual.cjs');
+const partyFollowupLayout = require('../resources/xjy/party-followup-detail/manifest.json');
 
 const root = path.resolve(__dirname, '..');
 const workspaceRoot = findWorkspaceRoot(root);
@@ -476,7 +477,9 @@ const moduleRows = {
   diy_dingdanxq_relation: { rows: [], count: 0, statistics: {} },
   Diy_KehuSB: { rows: [], count: 143, statistics: {} },
   diy_iot_device: { rows: [{ Id: 'iot-001', Provider: 'xinjiyuan', DeviceCode: 'IOT-0068', DeviceName: '校园直饮机', Enabled: 1, TenantId: 'tenant-xjy', IoTControlMode: 'override', IoTControlActions: '["power-on","power-off","standby","cooling-on","cooling-off","heating-on","heating-off","filter-reset","week-schedule"]' }], count: 1, statistics: {} },
-  Diy_Tenant: { rows: [merchantDetail], count: 1, statistics: {} }
+  Diy_Tenant: { rows: [merchantDetail], count: 1, statistics: {} },
+  Diy_ShangjiaLXR: { rows: [{ Id: 'merchant-contact-001', ShangjiaID: 'merchant-001', Xingming: '周经理', ShoujiH: '13900000000', Zhiwu: '运营经理' }], count: 1, statistics: {} },
+  diy_waibuxzr: { rows: [{ Id: 'partner-001', Xingming: '陈经理', Dianhua: '13800000000' }], count: 1, statistics: {} }
 };
 
 const customerDetailTable = {
@@ -495,11 +498,12 @@ const customerDetailTable = {
 const visualMenus = Object.entries(moduleRows).map(([tableName]) => ({
   Id: `visual-menu-${tableName.toLowerCase()}`,
   Name: ({ Diy_Kehu: '我的客户', Diy_LianxiR: '联系人', Diy_GenjinJL: '跟进记录', Diy_kehufaxx: '需求方案', Diy_ShouhouDD: '售后任务', Diy_Dingdan: '合同订单', Diy_KehuSB: '设备列表', Diy_Tenant: '商家', diy_iot_device: 'IoT物联网设备',
-    Diy_DingdanSP: '订单商品', diy_shebeiwz: '订单商品安装位置', diy_dingdansphc: '订单耗材', diy_dingdanxq_relation: '合同订单相关续签订单' })[tableName],
+    Diy_DingdanSP: '订单商品', diy_shebeiwz: '订单商品安装位置', diy_dingdansphc: '订单耗材', diy_dingdanxq_relation: '合同订单相关续签订单',
+    Diy_ShangjiaLXR: '商家联系人', diy_waibuxzr: '项目合伙人' })[tableName],
   DiyTableId: `visual-table-${tableName.toLowerCase()}`, DiyTableName: tableName,
   ModuleEngineKey: tableName, Display: 1, AppDisplay: 1,
   MoreBtns: tableName === 'Diy_ShouhouDD' ? [{ Id: '3e66f489-6817-4a70-bf40-26a922fd3d51', Name: '完成', ShowRow: true }] : [],
-  MobileListFields: ({ Diy_Kehu: ['KehuMC', 'Zhuangtai', 'KehuLX', 'FuzeR'], Diy_Tenant: ['TenantName', 'LianxiR', 'LianxiRDH', 'Chengshi'] })[tableName] || [],
+  MobileListFields: ({ Diy_Kehu: ['KehuMC', 'Zhuangtai', 'KehuLX', 'FuzeR'], Diy_Tenant: ['TenantName', 'LianxiR', 'LianxiRDH', 'Chengshi'], Diy_ShangjiaLXR: ['Xingming', 'ShoujiH', 'Zhiwu'] })[tableName] || [],
   CardTitleTagFields: [], CardBottomTagFields: [], DefaultOrderBy: 'CreateTime'
 }));
 const statusListFixtures = {
@@ -537,16 +541,32 @@ function visualTable(tableKey) {
   if (normalized === 'diy_kehusb' || normalized === deviceIotTable.Id) return deviceIotTable;
   if (normalized === 'sys_user' || normalized === sysUserTable.Id) return sysUserTable;
   const menu = visualMenus.find(item => item.DiyTableName.toLowerCase() === normalized);
-  return { Id: `visual-table-${normalized}`, Name: menu?.DiyTableName || tableKey, Description: menu?.Name || tableKey };
+  const parent = partyFollowupLayout.tables.find(item => item.tabs && item.name.toLowerCase() === normalized);
+  return { Id: `visual-table-${normalized}`, Name: menu?.DiyTableName || tableKey, Description: menu?.Name || tableKey,
+    ...(parent ? { Tabs: JSON.stringify(parent.tabs) } : {}) };
 }
 function visualFields(tableKey) {
   const table = visualTable(tableKey);
   const normalized = String(table.Name || '').toLowerCase();
+  if (normalized === 'diy_shangjialxr') {
+    const definition = partyFollowupLayout.tables.find(item => item.name.toLowerCase() === normalized);
+    return definition.fields.map(field => ({
+      Id: `visual-contact-field-${field.name}`, Name: field.name, Label: field.label, Component: field.component,
+      Visible: field.visible ?? 1, AppVisible: field.appVisible ?? 1, Sort: field.sort, Config: JSON.stringify(field.config || {})
+    }));
+  }
   if (normalized === 'diy_genjinjl' || normalized === 'diy_lianxir') {
     const definitions = normalized === 'diy_genjinjl'
       ? [['BaifangDXLX', '拜访对象类型'], ['KehuMC', '拜访对象'], ['GenjinJL', '跟进记录'], ['GenjinFS', '跟进方式']]
       : [['Xingming', '姓名'], ['SuoshuKH', '所属客户']];
     return [...definitions.map(([Name, Label], index) => ({ Id: `visual-${Name}`, Name, Label, Component: 'Text', Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}' })),
+      ...(normalized === 'diy_genjinjl' ? [
+        { Id: 'visual-followup-contact', Name: 'BeibaiFR', Label: '联系人', Component: 'MultipleSelect', Visible: 1, AppVisible: 1, Sort: 10,
+          Config: '{"DataSource":"Data","SelectLabel":"Xingming"}' },
+        ...['XiangmuHHRID', 'ShangjiaID'].map(Name => ({
+          Id: `visual-${Name}`, Name, Label: Name, Component: 'Guid', Visible: 0, AppVisible: 0, Config: '{}'
+        }))
+      ] : []),
       { Id: 'visual-customer-id', Name: 'KehuID', Label: '客户Id', Component: 'Text', Visible: 0, AppVisible: 0, Config: '{}' }];
   }
   if (normalized === 'diy_shouhousp') return ['JieguoTP', 'ZhengmianZP', 'farZP', 'LvxinZP', 'GuanluZP', 'MingpaiCSZP', 'TiaoxingMZP', 'JixieBHZP', 'XianchangZP', 'ShipinSC'].map(Name => ({
@@ -583,6 +603,13 @@ function visualFields(tableKey) {
     Visible: 1, AppVisible: 1, Sort: index + 1, Config: '{}',
     ...(normalized === 'diy_kehu' ? { Tab: 'customer-basic' } : {})
   }));
+  const parent = partyFollowupLayout.tables.find(item => item.tabs && item.name.toLowerCase() === normalized);
+  for (const child of parent?.fields || []) {
+    const field = visualChildField(child.name, child.label, child.relation.targetTable, child.relation.childForeignKey, child.sort);
+    const config = JSON.parse(field.Config);
+    fields.push({ ...field, Tab: child.tab, Config: JSON.stringify({ ...config,
+      TableChild: { ...config.TableChild, ...child.config.TableChild } }) });
+  }
   if (normalized === 'diy_shouhoudd') fields.push(
     visualChildField('TaskDevices', '售后订单设备列表', 'diy_shouhousp', 'ShouhouDDID', 100),
     { Id: 'visual-task-source-order', Name: 'ViewSourceOrder', Label: '查看订单', Component: 'Button',
@@ -857,8 +884,41 @@ const targets = [
   },
   {
     name: 'merchant-detail', route: '/#/pages/business/detail?key=stores&id=merchant-001', selector: '.detail-page',
-    required: ['.hero-band', '.info-band'],
+    required: ['.hero-band', '.info-band'], forbiddenSelectors: ['.related-tabs__icon'],
     forbiddenText: ['补充说明', '["浙江省"', '"HangyeMC"', '<p>']
+  },
+  {
+    name: 'merchant-contacts', route: '/#/pages/business/detail?key=stores&id=merchant-001&menuId=visual-menu-diy_tenant',
+    selector: '.related-tabs__item', clickSelector: '.related-tabs__item:nth-child(3)', afterSelector: '.related-tab-panel',
+    selectorAfterClick: '.detail-page', required: ['.related-tab-panel .data-card', '.related-floating-add'],
+    expectedText: ['周经理', '手机号', '职务'], forbiddenText: ['ShoujiH', 'Zhiwu', '确认合伙人回访安排']
+  },
+  {
+    name: 'merchant-followup-add',
+    route: '/#/pages/native-form/index?table=Diy_GenjinJL&mode=Add&menuId=visual-menu-diy_genjinjl&defaults=' +
+      encodeURIComponent(JSON.stringify({ ShangjiaID: 'merchant-001', KehuMC: merchantDetail.TenantName, BaifangDXLX: '商家' })),
+    selector: '.native-form-page .native-select__trigger', clickSelector: '.native-form-page .native-select__trigger',
+    afterSelector: '.native-select__option', selectorAfterClick: '.native-form-page',
+    required: ['.native-select__option', '.form-actions'], expectedText: ['周经理']
+  },
+  {
+    name: 'partner-followup-add',
+    route: '/#/pages/native-form/index?table=Diy_GenjinJL&mode=Add&menuId=visual-menu-diy_genjinjl&defaults=' +
+      encodeURIComponent(JSON.stringify({ XiangmuHHRID: 'partner-001', KehuMC: '陈经理', BaifangDXLX: '项目合伙人' })),
+    selector: '.native-form-page', required: ['.form-actions'], expectedText: ['陈经理'],
+    forbiddenText: ['请选择联系人']
+  },
+  {
+    name: 'merchant-followups', route: '/#/pages/business/detail?key=stores&id=merchant-001&menuId=visual-menu-diy_tenant',
+    selector: '.related-tabs__item', clickSelector: '.related-tabs__item:nth-child(2)', afterSelector: '.related-tab-panel',
+    selectorAfterClick: '.detail-page', required: ['.related-tab-panel .data-card'],
+    expectedText: ['跟进记录', '确认商家合作时间'], forbiddenText: ['确认合伙人回访安排']
+  },
+  {
+    name: 'partner-followups', route: '/#/pages/native-form/index?table=diy_waibuxzr&id=partner-001&mode=View&menuId=visual-menu-diy_waibuxzr',
+    selector: '.related-tabs__item', clickSelector: '.related-tabs__item:last-child', afterSelector: '.related-tab-panel',
+    selectorAfterClick: '.native-form-page', required: ['.related-tab-panel .data-card'],
+    expectedText: ['跟进记录', '确认合伙人回访安排'], forbiddenText: ['确认商家合作时间']
   },
   {
     name: 'lead-detail', route: '/#/pages/business/detail?key=leads&id=lead-001', selector: '.detail-page',
@@ -1542,7 +1602,9 @@ function buildMockResponse(request) {
     _RoleLimits: [{ Type: 'Menu', FkId: 'visual-menu-diy_shouhoudd', Permission: [{ Name: 'Edit' }, { Name: '3e66f489-6817-4a70-bf40-26a922fd3d51' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_kehufaxx', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_kehusb', Permission: [{ Name: 'Edit' }] },
-      { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] }]
+      { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] },
+      { Type: 'Menu', FkId: 'visual-menu-diy_genjinjl', Permission: ['Read', 'Add', 'Edit', 'Del'] },
+      { Type: 'Menu', FkId: 'visual-menu-diy_shangjialxr', Permission: ['Read', 'Add', 'Edit', 'Del'] }]
   } };
   if (lowerUrl.includes('gettabledatatree') && String(table).toLowerCase() === 'sys_dept') return {
     Code: 1, Data: [{ Id: 'dept-sales', Name: '业务部' }, { Id: 'dept-service', Name: '服务部' }], DataCount: 2
@@ -1569,6 +1631,29 @@ function buildMockResponse(request) {
   if (lowerUrl.includes('formengine/getdiyfieldlist')) {
     const fields = visualFields(table || body.TableId);
     return { Code: 1, Data: fields, DataCount: fields.length };
+  }
+  if (String(table).toLowerCase() === 'diy_waibuxzr' && lowerUrl.includes('getformdata')) {
+    return { Code: 1, Data: moduleRows.diy_waibuxzr.rows[0] };
+  }
+  const followupAuth = body._TableChildAuth;
+  if (String(table).toLowerCase() === 'diy_shangjialxr' &&
+      (lowerUrl.includes('gettabledata') || apiEngineKey === 'platform-module-data')) {
+    const scoped = followupAuth?.ParentFieldId === 'visual-child-ShangjiaLXR' && followupAuth?.ParentRowId === 'merchant-001';
+    const matches = visualEqualityConditions(body._Where).some(condition => condition.Name === 'ShangjiaID' && condition.Value === 'merchant-001');
+    if (!scoped || !matches) return { Code: 0, Msg: '商家联系人请求缺少父商家授权' };
+    return { Code: 1, Data: moduleRows.Diy_ShangjiaLXR.rows, DataCount: 1 };
+  }
+  const followupParent = partyFollowupLayout.tables.find(item => item.tabs &&
+    followupAuth?.ParentFieldId === `visual-child-${item.fields[0].name}`);
+  if (followupParent && (lowerUrl.includes('gettabledata') || apiEngineKey === 'platform-module-data')) {
+    const foreignKey = followupParent.fields[0].relation.childForeignKey;
+    const isMerchant = foreignKey === 'ShangjiaID';
+    const parentId = isMerchant ? 'merchant-001' : 'partner-001';
+    const matches = visualEqualityConditions(body._Where).some(condition => condition.Name === foreignKey && condition.Value === parentId);
+    if (!matches || followupAuth.ParentRowId !== parentId) return { Code: 0, Msg: '跟进记录请求缺少当前对象外键' };
+    const row = { Id: `followup-${parentId}`, [foreignKey]: parentId, KehuMC: isMerchant ? merchantDetail.TenantName : '陈经理',
+      GenjinJL: isMerchant ? '确认商家合作时间' : '确认合伙人回访安排', GenjinFS: '电话', GenjinSJ: '2026-12-16 10:00' };
+    return { Code: 1, Data: [row], DataCount: 1 };
   }
   if (table === 'Diy_Dingdan' && body._TableChildAuth && (lowerUrl.includes('gettabledata') || apiEngineKey === 'platform-module-data')) {
       const result = moduleRows.Diy_Dingdan;
@@ -2198,7 +2283,8 @@ async function setLoggedInState(cdp, options = {}) {
     _RoleLimits: [{ Type: 'Menu', FkId: 'visual-menu-diy_shouhoudd', Permission: [{ Name: 'Edit' }, { Name: '3e66f489-6817-4a70-bf40-26a922fd3d51' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_kehufaxx', Permission: [{ Name: 'Edit' }] },
       { Type: 'Menu', FkId: 'visual-menu-diy_kehusb', Permission: [{ Name: 'Edit' }] },
-      { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] }]
+      { Type: 'Menu', FkId: 'visual-menu-diy_iot_device', Permission: [{ Name: 'Add' }] },
+      { Type: 'Menu', FkId: 'visual-menu-diy_shangjialxr', Permission: ['Read', 'Add', 'Edit', 'Del'] }]
   };
   if (options.renewal || options.orderAdd) {
     ['diy_dingdan', 'diy_dingdansp', 'diy_shebeiwz', 'diy_dingdansphc'].forEach(table => user._RoleLimits.push({

@@ -9,7 +9,9 @@ import { PROPOSAL_INSTALLATION_ORDER_FIELD } from '../src/tenants/xjy/proposal-i
 
 const read = (name) => fs.readFileSync(new URL(`../src/${name}`, import.meta.url), 'utf8')
 const source = read('components/mci-business-related-list/mci-business-related-list.vue')
+const business = read('tenants/xjy/business.js')
 const plain = (value) => JSON.parse(JSON.stringify(value))
+const orderPayments = vm.runInNewContext(`(${business.match(/orderPayments: native\((\{[\s\S]*?\n  \})\),/)[1]})`)
 function component(source, dependencies) {
   const code = source.match(/<script>([\s\S]*?)<\/script>/)[1]
     .replace(/^import\s[\s\S]*?from\s+['"][^'"]+['"]\s*;?\r?$/gm, '')
@@ -28,6 +30,7 @@ function related() {
   const definition = component(source, {
     loadTenantRelatedRows: async () => null, resolveRelatedFormNavigation: async () => null,
     resolveListReadApi, queryMonthValue, PROPOSAL_INSTALLATION_ORDER_FIELD,
+    businessModules: { tasks: { table: orderPayments.table, title: '售后任务' }, orderPayments },
     ...filters, appendSystemAuditFields, moduleProjectionFields, parseJson, getUser: () => ({}), clearTimeout,
     MciBusinessCard: {}, MciTaskCard: {}, MciNativeField: {}, MciListFilterField: {},
     uni: { showToast: (value) => toasts.push(value.title) },
@@ -70,6 +73,40 @@ test('安装点位预览和全部列表在服务端分页前使用菜单的降�
     assert.deepEqual(plain(params._OrderBys), { Paixu: 'DESC', Id: 'DESC' })
     assert.deepEqual(plain(params._TableChildAuth), state.tableChildAuth)
   }
+})
+
+test('合同收款记录使用自身卡片，预览、分页和总数都按订单与收款类型查询', async () => {
+  const { state, requests } = related()
+  state.fieldConfig = { TableChildSysMenuName: '收款记录' }
+  state.field = { Name: 'ShoukuanJLTable' }
+  state.parentTableName = 'Diy_Kehu'
+  assert.equal(state.resolveBusinessModule(orderPayments.table).key, 'tasks')
+  state.parentTableName = orderPayments.relatedParentTable
+  const payment = state.resolveBusinessModule(orderPayments.table)
+  assert.equal(payment.key, 'orderPayments')
+  assert.notEqual(payment.key, 'tasks', '关联列表只有 tasks 才渲染专用售后卡片')
+  state.config = payment.config
+  state.childFkField = 'DingdanID'
+  state.isPreview = true
+  state.previewLimit = 2
+  await state.loadData(true)
+  assert.equal(state.error, '')
+  state.isPreview = false
+  await state.loadData(true)
+  assert.equal(state.error, '')
+  state.pageIndex = 2
+  state.finished = false
+  await state.loadData(false)
+  await state.loadRelatedMetrics()
+  assert.deepEqual(requests.map(({ params }) => [params._PageSize, params._PageIndex]), [[2, 1], [15, 1], [15, 2], [1, 1]])
+  for (const { params } of requests) {
+    assert.deepEqual(plain(params._Where), [
+      { Name: 'DingdanID', Type: '=', Value: 'parent-1' },
+      { Name: 'Leixing', Type: '=', Value: '收款' }
+    ])
+    assert.deepEqual(plain(params._TableChildAuth), state.tableChildAuth)
+  }
+  assert.ok(requests[0].params._SelectFields.includes('ShoukuanDZSJ'))
 })
 const nativeFields = [
   { Id: 'status', Name: 'Status', component: 'Radio', Type: 'varchar(50)', config: { SelectSaveField: 'Value' } },

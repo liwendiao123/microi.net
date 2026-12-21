@@ -84,6 +84,12 @@ export function hasTableChildParentContext(context) {
         .every(key => String(context?.[key] ?? "").trim() !== "");
 }
 
+// 同一关系的子表列表和横幅关联统计共用字段级入口，避免恢复到不同的授权路径。
+export function getTableChildListApi(tableChildConfig) {
+    const key = tableChildConfig?.ListApiEngineKey;
+    return typeof key === "string" && /^[a-z0-9_-]+$/i.test(key) ? "/apiengine/" + key : "";
+}
+
 // 查看已保存的父记录也能删除明细。这里只判断关系能否写入，菜单 Del 权限和行按钮条件由各入口校验。
 export function canDeleteInTableContext({ TableChildField, TableChildFormMode, TableChildAuth }) {
     const mode = TableChildFormMode || TableChildAuth?.ParentFormMode;

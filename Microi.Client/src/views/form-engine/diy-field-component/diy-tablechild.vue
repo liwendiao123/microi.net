@@ -13,6 +13,7 @@
         :TableChildTableId="field.Config.TableChildTableId"
         :TableChildSysMenuId="field.Config.TableChildSysMenuId"
         :TableChildFkFieldName="field.Config.TableChildFkFieldName"
+        :PropsSelectApi="listSelectApi"
         :PrimaryTableFieldName="field.Config.TableChild.PrimaryTableFieldName"
         :TableChildFormMode="FormMode"
         :FatherFormModel="fatherFormModelSnapshot"
@@ -115,6 +116,7 @@
 import { ref, computed, defineAsyncComponent, getCurrentInstance } from "vue";
 import {
     getTableChildFieldRelations,
+    getTableChildListApi,
     normalizeTableChildFieldRelations,
     toCompactTableChildRelations
 } from "@/utils/table-child-relations.js";
@@ -180,6 +182,9 @@ const emit = defineEmits([
 
 const { proxy } = getCurrentInstance();
 const DiyCommon = proxy.DiyCommon;
+
+// 查询替换只绑定当前子表控件。同一个子菜单在其它表单中仍可使用原查询入口。
+const listSelectApi = computed(() => getTableChildListApi(props.field.Config?.TableChild));
 
 // 模拟老版本 FormDiyTableModelListen：返回浅拷贝以触发子组件 FatherFormModel watcher
 const fatherFormModelSnapshot = computed(() => {

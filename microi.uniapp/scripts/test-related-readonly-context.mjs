@@ -44,6 +44,8 @@ test('子表菜单展示配置由服务端授权读取，并拒绝其它表的�
   const menu = await component.methods.loadChildPresentationMenu.call(context)
   assert.equal(menu.Id, 'goods-menu')
   assert.deepEqual(plain(calls[0][1]._TableChildAuth), rootAuth)
+  response = { Code: 1, Data: { Id: 'other-menu', DiyTableId: 'goods' } }
+  assert.equal(await component.methods.loadChildPresentationMenu.call(context), null)
   response = { Code: 1, Data: { Id: 'other-menu', DiyTableId: 'other-table' } }
   assert.equal(await component.methods.loadChildPresentationMenu.call(context), null)
   response = { Code: 0, Msg: '没有权限' }
@@ -75,9 +77,10 @@ test('项目合伙人与销售编译相同商品正文和底部字段，权限�
     MobileListFields: ['Name', 'Model', 'Quantity'], CardTitleTagFields: [], CardBottomTagFields: ['Cooperation'] }
   const layouts = []
   for (const role of ['项目合伙人', '销售']) {
+    const sameTableMenu = { ...menu, Id: 'different-menu', DefaultOrderBy: 'CreateTime', MobileListFields: ['Cooperation'] }
     const component = related({
       loadNativeTableModel: async () => table, loadNativeFormDefinition: async () => ({ fields }),
-      findMenu: async () => role === '销售' ? menu : null,
+      findMenu: async () => role === '销售' ? menu : sameTableMenu,
       post: async () => ({ Code: 1, Data: menu }), createMenuModuleDefinition: registry.createMenuModuleDefinition
     })
     const context = { ...component.data(), ...component.methods, childTableId: 'goods', childMenuId: 'goods-menu',

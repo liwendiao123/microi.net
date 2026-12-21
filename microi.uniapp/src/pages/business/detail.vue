@@ -1109,6 +1109,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 		stores: {
 			title: '商家详情',
 			icon: icon('business/sj.png'),
+			textOnlyTabs: true,
 			titleField: 'TenantName',
 			statusField: 'Zhuangtai',
 			metaField: 'Chengshi',
@@ -1623,6 +1624,7 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 			formTabs() {
 				return (this.definition?.formTabs || []).map((tab) => ({
 					...tab,
+					icon: this.preset.textOnlyTabs ? '' : tab.icon,
 					label: tab.name
 				}))
 			},
@@ -2570,7 +2572,8 @@ import { buildFriendShare, buildTimelineShare } from '@/utils/share.js'
 				this.emptyFormTabMessage = ''
 				try {
 					const definition = await loadNativeFormDefinition(this.moduleConfig.table, true, {
-						menuId: this.menuId
+						menuId: this.menuId,
+						tableChildAuth: this.deviceTableChildAuth
 					})
 					if (requestId !== this.emptyFormTabRequestId || tabKey !== this.activeFormTabKey) return
 					this.definition = definition

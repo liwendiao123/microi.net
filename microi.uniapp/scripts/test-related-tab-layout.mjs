@@ -39,8 +39,8 @@ for (const route of pages) {
 
 test('business detail reloads a blank tab with its menu authorization context', () => {
   const source = readFileSync(new URL('../src/pages/business/detail.vue', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-  assert.match(source, /loadNativeFormDefinition\(this\.moduleConfig\.table, false, \{\s*menuId: this\.menuId\s*\}\)/)
-  assert.match(source, /loadNativeFormDefinition\(this\.moduleConfig\.table, true, \{\s*menuId: this\.menuId\s*\}\)/)
+  const queries = [...source.matchAll(/loadNativeFormDefinition\(this\.moduleConfig\.table, (false|true), \{\s*menuId: this\.menuId,\s*tableChildAuth: this\.deviceTableChildAuth\s*\}\)/g)]
+  assert.deepEqual(queries.map(match => match[1]), ['false', 'true'])
   const body = source.match(/selectFormTab\(tab\)\s*\{([\s\S]*?)\n\s*\},\n\s*async refreshEmptyFormTab/)[1]
   const select = vm.runInNewContext(`(function (tab) { ${body} })`)
   let refreshes = 0

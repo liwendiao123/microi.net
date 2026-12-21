@@ -306,7 +306,7 @@
                                                 :FormMode="FormMode"
                                                 :SysConfig="SysConfig"
                                                 :LoadMode="LoadMode"
-                                                :TableId="TableId"
+                                                :TableId="TableId || DiyTableModel.Id"
                                                 :TableName="TableName"
                                                 :TableRowId="TableRowId"
                                                 :SysMenuId="SysMenuId"
@@ -444,7 +444,7 @@
                                                 :FormMode="FormMode"
                                                 :SysConfig="SysConfig"
                                                 :LoadMode="LoadMode"
-                                                :TableId="TableId"
+                                                :TableId="TableId || DiyTableModel.Id"
                                                 :TableName="TableName"
                                                 :TableRowId="TableRowId"
                                                 :SysMenuId="SysMenuId"
@@ -555,6 +555,7 @@ import { beginFormContentLoad, cancelFormContentLoad } from "./form-content-load
 import { formMetadataCache, formSessionKey, standardFormMetadataContext } from "./form-metadata-cache.js";
 import { listFormOpenMatches } from "./form-list-preview.js";
 import { openMciLoading } from "@/utils/mci-loading.js";
+import { getTableChildListApi } from "@/utils/table-child-relations.js";
 
 // Mixins
 import {
@@ -999,7 +1000,8 @@ export default {
             if (signal?.aborted || scope !== formSessionKey(this)) return [];
             const tableName = metadata.Table && metadata.Table.Name;
             if (!tableName) return [];
-            const endpoint = "/api/FormEngine/GetTableData-" + String(tableName).replace(/_/g, "-").toLowerCase();
+            const endpoint = getTableChildListApi(tableChild)
+                || "/api/FormEngine/GetTableData-" + String(tableName).replace(/_/g, "-").toLowerCase();
             const result = await this.DiyCommon.PostAsync({
                 url: endpoint,
                 data: {

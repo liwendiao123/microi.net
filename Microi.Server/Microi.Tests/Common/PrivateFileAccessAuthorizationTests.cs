@@ -26,6 +26,27 @@ public sealed class PrivateFileAccessAuthorizationTests
     }
 
     [Theory]
+    [InlineData("/legacy-images/20260114/Photo.jpg", "/tenant-a/legacy-images/20260114/Photo.jpg", true)]
+    [InlineData("/TENANT-A/legacy-images/20260114/Photo.jpg", "/tenant-a/legacy-images/20260114/Photo.jpg", true)]
+    [InlineData("/legacy-images/20260114/Photo.jpg", "/tenant-a/legacy-images/20260114/photo.jpg", false)]
+    [InlineData("/legacy-images/20260114/Photo.jpg", "/tenant-a/legacy-images/20260114/Photo.jpg?other", false)]
+    [InlineData("/legacy-images/20260114/Photo.jpg", "/tenant-b/legacy-images/20260114/Photo.jpg", false)]
+    [InlineData("https://example.org/legacy-images/20260114/Photo.jpg", "/tenant-a/legacy-images/20260114/Photo.jpg", false)]
+    [InlineData("/images/Photo.jpg", "https://example.org/tenant-a/images/Photo.jpg", false)]
+    [InlineData("/images/Photo.jpg", "//tenant-a/images/Photo.jpg", false)]
+    [InlineData("/images/Photo.jpg", "/tenant-a/images/Photo.jpg/", false)]
+    [InlineData("/images/Photo.jpg", "/tenant-a/images/Photo.jpg", true)]
+    [InlineData("/legacy-images/../Photo.jpg", "/tenant-a/Photo.jpg", false)]
+    [InlineData("", "/tenant-a/legacy-images/20260114/Photo.jpg", false)]
+    public void FormFileReference_UsesTheSameTenantScopeAsPrivateStorage(
+        string savedPath, string requestedPath, bool allowed)
+    {
+        var field = new JArray(new JObject { ["Path"] = savedPath });
+        Assert.Equal(allowed, PrivateFileAccessAuthorization.FieldValueReferencesPath(
+            new JValue(field.ToString()), requestedPath, "tenant-a"));
+    }
+
+    [Theory]
     [InlineData("UserAvatar")]
     [InlineData("MenuImportTemplate")]
     [InlineData("DeptImportTemplate")]

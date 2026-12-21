@@ -305,6 +305,10 @@ export default {
                         self.FormDiyTableModel[realKey] = self.DiyCommon.GetServerPath(filePath);
                     } else {
                         self.FormDiyTableModel[realKey] = "./static/img/loading.gif";
+                        const requestModel = self.FormDiyTableModel;
+                        const requestRow = self.TableRowId || requestModel.Id || "";
+                        const isCurrent = () => self.FormDiyTableModel === requestModel &&
+                            (self.TableRowId || requestModel.Id || "") === requestRow;
                         // 异步获取私有文件临时 URL
                         self.DiyCommon.Post(
                             "/apiengine/platform-private-file-url",
@@ -312,17 +316,23 @@ export default {
                                 FilePathName: filePath,
                                 HDFS: self.SysConfig.HDFS || "Aliyun",
                                 FormEngineKey: self.DiyTableModel.Name || self.TableId,
-                                FormDataId: self.TableRowId || self.FormDiyTableModel.Id || "",
+                                FormDataId: requestRow,
                                 FieldId: field.Id,
-                                SysMenuId: self.SysMenuId
+                                SysMenuId: self.SysMenuId,
+                                _TableChildAuth: self.TableChildAuth || undefined
                             },
                             function(privateResult) {
+                                if (!isCurrent()) return;
                                 try {
-                                    var finalPath = self.DiyCommon.Result(privateResult) ? privateResult.Data : "./static/img/img-load-fail.jpg";
+                                    // 详情预加载失败时在图片位置显示状态，登录失效仍走通用处理。
+                                    var unavailableImage = configKey === "ImgUpload" && privateResult?.Code === 0;
+                                    var finalPath = !unavailableImage && self.DiyCommon.Result(privateResult)
+                                        ? privateResult.Data : "./static/img/img-load-fail.jpg";
                                     self.FormDiyTableModel[realKey] = finalPath;
                                 } catch (e) {}
                             },
                             function(err) {
+                                if (!isCurrent()) return;
                                 try {
                                     self.FormDiyTableModel[realKey] = "./static/img/img-load-fail.jpg";
                                 } catch (e) {}

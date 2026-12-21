@@ -1769,8 +1769,10 @@ export default {
           this.childMenuId,
           this.table.Id
         )
-        if (this.tableChildAuth && (!menu || menu.DefaultOrderBy === undefined)) {
-          menu = await this.loadChildPresentationMenu() || menu
+        if (this.tableChildAuth && this.childMenuId) {
+          // 导航树缺少隐藏模块时可能返回同表的可见菜单，卡片仍必须使用实际绑定的子模块。
+          const boundMenu = normalizedId(menu?.Id) === normalizedId(this.childMenuId) ? menu : null
+          menu = boundMenu?.DefaultOrderBy !== undefined ? boundMenu : await this.loadChildPresentationMenu() || boundMenu
         }
         if (!isCurrent()) return
         this.menu = menu || null
@@ -1837,9 +1839,13 @@ export default {
           this.loading = false
           return
         }
-        // 展示配置与关联数据并行加载。完整菜单或 ViewSchema 暂时不可用时，
-        // 先用当前授权菜单的本地编译结果展示数据，不能让配置请求把页面卡在骨架屏。
-        void this.loadPresentationConfig(refresh)
+        if (this.config.relatedField) {
+          await this.loadViewConfig(refresh, this.presentationRequestId)
+          if (!isCurrent()) return
+        } else {
+          // 用当前授权菜单开始查询，展示配置可独立刷新。
+          void this.loadPresentationConfig(refresh)
+        }
         await Promise.all([this.loadData(true, refresh, false, true), this.loadRelatedMetrics(refresh)])
         if (!isCurrent()) return
         if (String(this.batchEntryMode || '').toLowerCase() === 'installation-batch' && this.proposalInstallationBatchAvailable) {
@@ -1884,7 +1890,8 @@ export default {
           _TableChildAuth: this.tableChildAuth
         }, true)
         const menu = Number(result?.Code) === 1 ? result.Data : null
-        if (!menu?.Id || String(menu.DiyTableId || '').toLowerCase() !== String(this.table?.Id || '').toLowerCase()) return null
+        if (normalizedId(menu?.Id) !== normalizedId(this.childMenuId) ||
+            normalizedId(menu.DiyTableId) !== normalizedId(this.table?.Id)) return null
         return menu
       } catch (error) {
         return null
@@ -1903,6 +1910,7 @@ export default {
             ? (childMenu ? createMenuModuleDefinition(childMenu, this.definition, this.table, this.moduleMetadataFields) : null)
             : await loadModuleDefinition(this.menuId, true, { includeHidden: true })
           if (requestId !== this.presentationRequestId) return
+          if (childMenu) this.menu = childMenu
           this.applyCardPresentationConfig(menuConfig)
           manifestRefresh = true
         }
@@ -1919,13 +1927,18 @@ export default {
       }
     },
     resolveBusinessModule(tableName) {
-      const targetTable = String(tableName || '').toLowerCase()
+      const targetTable = normalizedId(tableName)
+      const parentTable = normalizedId(this.parentTableName)
+      const fieldName = normalizedId(this.field?.Name)
       const menuName = String(this.fieldConfig.TableChildSysMenuName || this.field.Label || '').trim()
       const candidates = Object.entries(businessModules)
-        .filter(([, item]) => item && String(item.table || '').toLowerCase() === targetTable)
+        .filter(([, item]) => item && normalizedId(item.table) === targetTable &&
+          (!item.relatedField || (
+            normalizedId(item.relatedField) === fieldName && normalizedId(item.relatedParentTable) === parentTable
+          )))
         .map(([key, item]) => {
           const names = [item.title, ...(item.menuAliases || [])].map((name) => String(name || '').trim())
-          return { key, config: item, score: names.includes(menuName) ? 10 : 0 }
+          return { key, config: item, score: item.relatedField ? 20 : (names.includes(menuName) ? 10 : 0) }
         })
         .sort((left, right) => right.score - left.score)
       if (candidates.length) return candidates[0]
@@ -1952,7 +1965,7 @@ export default {
     async loadViewConfig(refresh = false, expectedRequestId = 0) {
       const isCurrent = () => !this.componentDisposed &&
         (!expectedRequestId || expectedRequestId === this.presentationRequestId)
-      if (!isCurrent()) return
+      if (!isCurrent() || (this.tableChildAuth && this.childMenuId && !this.config.menu)) return
       try {
         let manifest = await loadModuleViewManifest(this.config, {
           scene: 'Card',
@@ -2080,7 +2093,7 @@ export default {
       try {
         const result = await V8.FormEngine.GetTableData(this.config.table, {
           ...authorization,
-          _Where: [{ Name: this.childFkField, Type: '=', Value: relationValue }],
+          _Where: [{ Name: this.childFkField, Type: '=', Value: relationValue }, ...(this.config.relatedWhere || [])],
           _PageIndex: 1,
           _PageSize: 1,
           _OrderBy: 'CreateTime',
@@ -2141,6 +2154,7 @@ export default {
         const statusField = this.config.relatedSummary?.statusField || this.config.statusField
         const extraWhere = [
           { Name: this.childFkField, Type: '=', Value: this.relationValue },
+          ...(this.config.relatedWhere || []),
           ...this.buildFilterWhere(),
           ...keywordWhere,
           ...(this.relatedStatus && this.config.relatedSummary?.apiEngineKey && statusField
@@ -2264,6 +2278,7 @@ export default {
       const keywordWhere = this.buildKeywordFilterWhere()
       const activeWhere = [
         { Name: this.childFkField, Type: '=', Value: this.relationValue },
+        ...(this.config.relatedWhere || []),
         ...this.buildFilterWhere(),
         ...keywordWhere
       ]
@@ -3149,7 +3164,7 @@ export default {
         title: `新增${this.config.title || this.sectionTitle}`,
         menuId: this.menuId,
         menuAliases: this.config.menuAliases || [],
-        defaultValues: this.callbackDefaults(),
+        defaultValues: { ...(this.config.relatedDefaults || {}), ...this.callbackDefaults() },
         tableChildAuth: this.tableChildAuth,
         includeRelated: true
       })
@@ -3216,7 +3231,7 @@ export default {
         menuId: this.menuId,
         menuAliases: this.config.menuAliases || [],
         tableChildAuth: this.tableChildAuth,
-        readWhere: [{ Name: this.childFkField, Type: '=', Value: this.relationValue }],
+        readWhere: [{ Name: this.childFkField, Type: '=', Value: this.relationValue }, ...(this.config.relatedWhere || [])],
         includeRelated: true
       })
     },

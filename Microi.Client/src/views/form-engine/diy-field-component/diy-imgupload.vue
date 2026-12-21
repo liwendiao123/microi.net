@@ -1123,11 +1123,6 @@ const onPublicImageError = imgId => {
 const setRealPath = async (imgId, imgPath, isLimit, uploadedPreviewUrl = '', explicitPublic = isLimit === false) => {
     const pathKey = props.field.Name + '_' + imgId + '_RealPath';
     publicImageAssignments.invalidate(pathKey);
-    console.log('=== setRealPath START ===');
-    console.log('参数 imgId:', imgId);
-    console.log('参数 imgPath:', imgPath);
-    console.log('参数 isLimit:', isLimit);
-    console.log('计算出的 pathKey:', pathKey);
 
     if (isLimit === true) {
         // zhy：短期地址只写入运行时 RealPath，绝不写入图片业务字段。
@@ -1137,7 +1132,10 @@ const setRealPath = async (imgId, imgPath, isLimit, uploadedPreviewUrl = '', exp
         }
         // 私有图片，需要获取临时URL
         props.FormDiyTableModel[pathKey] = './static/img/loading.gif';
-        console.log('【私有图片】设置loading状态');
+        const requestModel = props.FormDiyTableModel;
+        const requestRow = props.TableRowId || requestModel.Id || '';
+        const isCurrent = () => props.FormDiyTableModel === requestModel &&
+            (props.TableRowId || requestModel.Id || '') === requestRow;
 
         DiyCommon.Post(
             '/apiengine/platform-private-file-url',
@@ -1151,15 +1149,17 @@ const setRealPath = async (imgId, imgPath, isLimit, uploadedPreviewUrl = '', exp
                 _TableChildAuth: props.TableChildAuth || undefined
             },
             (privateResult) => {
-                if (DiyCommon.Result(privateResult)) {
+                if (!isCurrent()) return;
+                // 自动预览的业务失败显示在图片位置，登录失效仍交给通用处理。
+                if (privateResult?.Code !== 0 && DiyCommon.Result(privateResult)) {
                     props.FormDiyTableModel[pathKey] = privateResult.Data;
-                    console.log('【私有图片】URL获取成功:', privateResult.Data);
                 } else {
                     props.FormDiyTableModel[pathKey] = './static/img/img-load-fail.jpg';
                     console.error('【私有图片】URL获取失败');
                 }
             },
             () => {
+                if (!isCurrent()) return;
                 props.FormDiyTableModel[pathKey] = './static/img/img-load-fail.jpg';
                 console.error('【私有图片】URL请求异常');
             }
@@ -1179,7 +1179,6 @@ const setRealPath = async (imgId, imgPath, isLimit, uploadedPreviewUrl = '', exp
         console.log('【公开图片】serverPath:', serverPath);
     }
 
-    console.log('=== setRealPath END ===');
 };
 
 // 确认删除图片
@@ -1360,6 +1359,10 @@ const GetUploadPath = (img) => {
         if (DiyCommon.IsNull(nowPath) || nowPath == './static/img/loading.gif') {
             props.FormDiyTableModel[props.field.Name + '_' + imgId + '_RealPath'] = './static/img/loading.gif';
             if (imgPathName != './static/img/loading.gif' && imgPathName != '正在上传中...') {
+                const requestModel = props.FormDiyTableModel;
+                const requestRow = props.TableRowId || requestModel.Id || '';
+                const isCurrent = () => props.FormDiyTableModel === requestModel &&
+                    (props.TableRowId || requestModel.Id || '') === requestRow;
                 DiyCommon.Post(
                     '/apiengine/platform-private-file-url',
                     {
@@ -1372,13 +1375,15 @@ const GetUploadPath = (img) => {
                         _TableChildAuth: props.TableChildAuth || undefined
                     },
                     (result) => {
-                        if (DiyCommon.Result(result)) {
+                        if (!isCurrent()) return;
+                        if (result?.Code !== 0 && DiyCommon.Result(result)) {
                             props.FormDiyTableModel[props.field.Name + '_' + imgId + '_RealPath'] = result.Data;
                         } else {
                             props.FormDiyTableModel[props.field.Name + '_' + imgId + '_RealPath'] = './static/img/img-load-fail.jpg';
                         }
                     },
                     () => {
+                        if (!isCurrent()) return;
                         props.FormDiyTableModel[props.field.Name + '_' + imgId + '_RealPath'] = './static/img/img-load-fail.jpg';
                     }
                 );
