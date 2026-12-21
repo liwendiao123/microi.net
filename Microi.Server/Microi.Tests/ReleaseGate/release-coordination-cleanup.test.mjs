@@ -49,6 +49,29 @@ function fixture(t) {
 const files = [{ repository: '.', path: 'source.js' }];
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
+test('已收尾的中文独立仓库可核验，路径穿越和无效提交继续拒绝', t => {
+    const f = fixture(t);
+    const repository = 'private/技术文档/应用源码';
+    const nested = path.join(f.root, repository);
+    initialize(nested);
+    const proofDir = path.join(path.dirname(f.record), 'proofs');
+    fs.mkdirSync(proofDir);
+    const check = (repo, head) => {
+        const commits = { '.': git(f.root, 'rev-parse', 'HEAD'), [repo]: head };
+        fs.writeFileSync(path.join(proofDir, 'included.json'), JSON.stringify({
+            [name]: { recordSha256: sha256(fs.readFileSync(f.record)), commits }
+        }));
+        return verifyReleaseCoordination(f.root, ['pc']);
+    };
+    const head = git(nested, 'rev-parse', 'HEAD');
+    assert.throws(() => check('private/../应用源码', head), /路径或提交号无效/);
+    assert.throws(() => check(repository, 'HEAD'), /路径或提交号无效/);
+    assert.deepEqual(check(repository, head), [name]);
+    captureTaskDelivery(f.root, name, { files: [{ repository, path: 'source.js' }] });
+    closeCoordinationTask(f.root, name);
+    assert.deepEqual(verifyReleaseCoordination(f.root, ['pc']), []);
+});
+
 test('completion rejects a unique uncommitted source and succeeds only after original-branch integration', t => {
     const f = fixture(t);
     fs.writeFileSync(path.join(f.root, 'source.js'), 'fixed\n');

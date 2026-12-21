@@ -99,7 +99,8 @@ function readJson(file) {
 }
 
 function verifySource(workspace, repo, commit) {
-    const relativeName = repo === '.' || /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(repo);
+    // 独立仓库路径可能包含中文。逐段允许汉字，继续拒绝绝对路径、穿越、空段与缩写提交号。
+    const relativeName = repo === '.' || repo.split('/').every(part => /^[a-zA-Z0-9_.\p{Script=Han}-]+$/u.test(part));
     if (!relativeName || (repo !== '.' && repo.split('/').some(part => part === '.' || part === '..')) || !/^[0-9a-f]{40}$/.test(commit)) {
         throw new Error('发布合入证明的仓库路径或提交号无效。');
     }
