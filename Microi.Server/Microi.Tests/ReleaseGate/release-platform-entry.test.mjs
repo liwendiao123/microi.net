@@ -60,6 +60,26 @@ printf 'CONTINUED\\n'
   /docker manifest inspect "\$_doc_target"[\s\S]+?print_fail "官方网站文档仓库读取失败/);
 });
 
+test('别名仓库拒绝时仍逐项检查其余别名和独立官网，最终保持失败状态', () => {
+ const sync = section('    _registry_alias_sync=', '\nfi\n\n# ─── 阶段（条件）: 发布官方网站文档');
+ const check = section('if [ "${#_alias_failed[@]}" -gt 0 ]; then', '# 延后的官方资源');
+ const run = spawnSync(bash, ['--noprofile', '--norc', '-s'], {
+   cwd: root, encoding: 'utf8', timeout: 15000, input: [
+     'set -e', '_alias_failed=()', 'MICROI_RELEASE_WORKSPACE=.',
+     'SELECTED_API_PLANS=("API|api|api|microi-api:{latest},microi-api-dev:{latest}")',
+     'SELECTED_CLIENT_PLANS=("PC|pc|pc|microi-client:{latest}")',
+     'verify_release_coordination() { return 0; }',
+     'print_warning() { :; }', 'print_fail() { echo "FAIL $1"; exit 23; }',
+     'run_release_command() { echo "ALIAS ${!#}"; [[ "${!#}" != microi-api ]]; }',
+     sync.replace('if [ -f "$_registry_alias_sync" ]; then', 'if true; then'),
+     'echo WEBSITE', check
+   ].join('\n')
+ });
+ assert.ifError(run.error);
+ assert.equal(run.status, 23, run.stderr + run.stdout);
+ assert.match(run.stdout, /ALIAS microi-api\s+ALIAS microi-api-dev\s+ALIAS microi-client\s+WEBSITE\s+FAIL .*microi-api/);
+});
+
 test('a denied website region preserves the other digest and fails until that region can resume', () => {
  const plan = section('    _doc_unreadable=()', '    print_success "官方网站文档发布成功"');
  for (const resume of [false, true]) {

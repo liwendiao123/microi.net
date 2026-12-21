@@ -2619,6 +2619,7 @@ docker_push_plan() {
     print_success "$plan_name 推送及远端摘要回读完成"
 }
 
+_alias_failed=()
 if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]; then
     print_phase "推送 Docker 镜像"
 
@@ -2695,8 +2696,14 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
         done
         if [ "${#_alias_images[@]}" -gt 0 ]; then
             verify_release_coordination --upstreams || print_fail "镜像别名同步前复核发行状态失败。"
-            run_release_command bash "$_registry_alias_sync" "$DOCKER_REGISTRY/$DOCKER_NAMESPACE" "${_alias_images[@]}" \
-                || print_fail "已发布镜像的仓库别名同步失败，请恢复对应的镜像仓库推送权限后续发。"
+            # 别名有独立的仓库授权。逐项核对，失败只推迟到官网独立渠道结束时汇总。
+            # 续发仍由同步器逐项比较远端摘要，已经一致的目标不重传。
+            for _alias_image in "${_alias_images[@]}"; do
+                if ! run_release_command "$BASH" "$_registry_alias_sync" "$DOCKER_REGISTRY/$DOCKER_NAMESPACE" "$_alias_image"; then
+                    _alias_failed+=("$_alias_image")
+                    print_warning "仓库别名同步失败：$_alias_image。继续核实独立渠道，保留失败状态。"
+                fi
+            done
         fi
     fi
 fi
@@ -2820,6 +2827,10 @@ if [ "$PUBLISH_DOC" = true ]; then
         print_fail "官方网站文档仓库读取失败：${_doc_unreadable[*]}，请恢复该地域凭据与权限后沿原会话续发。"
     fi
     print_success "官方网站文档发布成功"
+fi
+
+if [ "${#_alias_failed[@]}" -gt 0 ]; then
+    print_fail "镜像别名同步未完成：${_alias_failed[*]}。请恢复相应仓库读写权限后沿原会话续发。"
 fi
 
 # 延后的官方资源必须在所有选定渠道完成后写回；失败保留候选与已接受渠道，不报告全部完成。
