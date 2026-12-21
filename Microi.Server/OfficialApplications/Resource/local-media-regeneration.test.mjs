@@ -6,7 +6,7 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {configurePackageModel,packageDefinitions,aiLocalMediaTableNames} from './configure-v8-first-platform-packages.mjs';
 import {configureOfficialPackageChangeLogs,officialPackageChangeLogDefinitions} from './configure-official-package-changelogs.mjs';
-import {withoutReviewedTrial} from './fixtures/ai-trial-models.mjs';
+import {historicalAiModel} from './fixtures/ai-trial-models.mjs';
 const load=name=>JSON.parse(fs.readFileSync(new URL(name,import.meta.url),'utf8'));
 const definition=packageDefinitions.find(row=>row.file==='app.microi.ai-engine.json');
 const sha=value=>createHash('sha256').update(value).digest('hex');
@@ -17,7 +17,8 @@ test('official raw export provenance restores both native tables, immutable fiel
   const raw=fs.readFileSync(new URL('./ai-local-media-native-schema.source.json',import.meta.url));
   assert.equal(sha(raw),'1ef2ed3ce9b246996a046b99ebe61113f8a01ec24893eebf4689c8c826926d41');
   // 真正的旧 bootstrap 不含后来的试用发放扩展；不能只降版本号而保留新匿名能力。
-  const mother=JSON.parse(raw),model=withoutReviewedTrial(load('./app.microi.ai-engine.json'));
+  // 从锁定历史正文的六接口夹具重建，避免用当前技能和 MCP 运行时伪造旧版。
+  const mother=JSON.parse(raw),model=historicalAiModel();
   const ids=new Set(model.DiyTables.filter(row=>nativeNames.has(row.Name)).map(row=>row.Id));
   model.DiyTables=model.DiyTables.filter(row=>!nativeNames.has(row.Name));
   model.DiyFields=model.DiyFields.filter(row=>!ids.has(row.TableId));
@@ -49,13 +50,16 @@ test('repeated complete regeneration preserves current official package bytes, e
     assert.equal(JSON.stringify(model,null,2)+'\n',raw,'all resource array orders, capabilities and original mother metadata must be stable');
   }
   const runtime=model.SysApiEngines.find(row=>row.ApiEngineKey==='platform-ai-runtime');
-  assert.equal(runtime.Version,'v1.1.8');
+  assert.equal(runtime.Version,'v1.1.9');
+  assert.ok(model.PackageInfo.RequiredPlatformCapabilities.includes('V8.AI.AssistantExtensions'));
   assert.equal(runtime.ApiV8Code,fs.readFileSync(new URL('./platform-ai-runtime.js',import.meta.url),'utf8'));
   assert.deepEqual(runtime.ApiRoutes,before.SysApiEngines.find(row=>row.ApiEngineKey===runtime.ApiEngineKey).ApiRoutes);
   assert.equal(model.SysApiEngines.find(row=>row.ApiEngineKey==='platform-ai-account').Version,'v1.1.1');
   const supported=runtime.ApiV8Code.match(/var supportedActions = \{([\s\S]*?)\};/)?.[1];
   assert.ok(supported);
-  assert.deepEqual([...supported.matchAll(/^\s*([A-Za-z0-9_]+): true/gm)].map(m=>m[1]).sort(),[...legacyRuntimeActions,...timelineRuntimeActions].sort());
+  const extensions = ['ListAssistantExtensions', 'ReadAssistantSkill', 'ListAssistantTools', 'CallAssistantTool'];
+  assert.deepEqual([...supported.matchAll(/^\s*([A-Za-z0-9_]+): true/gm)].map(m=>m[1]).sort(),
+    [...legacyRuntimeActions, ...timelineRuntimeActions, ...extensions].sort());
   for(const action of timelineRuntimeActions)assert.ok(model.PackageInfo.RequiredPlatformCapabilities.includes('V8.AI.'+action),action);
 });
 test('regenerated Managed runtime still executes its existing history, model, chat and provider media actions',async()=>{

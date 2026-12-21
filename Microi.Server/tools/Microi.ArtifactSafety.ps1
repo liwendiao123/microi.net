@@ -40,7 +40,13 @@ function Assert-MicroiArtifactTree {
                     break
                 } catch {
                     $cause = $_.Exception.GetBaseException()
-                    if ($cause -isnot [IO.IOException] -or ($cause.HResult -band 0xffff) -notin 32,33 -or $attempt -ge 5) { throw }
+                    if ($cause -isnot [IO.IOException] -or ($cause.HResult -band 0xffff) -notin 32,33) { throw }
+                    if ($attempt -ge 5) {
+                        # Windows PowerShell 裸抛异常会丢失函数名。明确标记预检失败，外层仅能重试真实共享冲突。
+                        $conflict = [System.Management.Automation.ErrorRecord]::new(
+                            $cause, 'IOException', [System.Management.Automation.ErrorCategory]::ResourceBusy, $entry.FullName)
+                        $PSCmdlet.ThrowTerminatingError($conflict)
+                    }
                     Start-Sleep -Milliseconds (100 -shl $attempt)
                     Assert-MicroiArtifactPath -LiteralPath $entry.FullName
                     $entry.Refresh()
