@@ -255,7 +255,9 @@ test('log operators show a scoped profile and a quiet diff action in the narrow 
 });
 
 test('PDA home fits a 320px viewport and keeps composer tools aligned when resized', async t => {
-    const page = await fixture(t, 'src/views/ai-engine/index.vue', 320);
+    const page = await fixture(t, 'src/views/ai-engine/index.vue', 320, {
+        messages: { Msg: { ...zh.Msg, ...platformUiMessages['zh-CN'].Msg } }, checkConsole: true
+    });
     const tools = AI_IMAGE_PRIMARY_TOOLS.map(id => AI_IMAGE_TOOL_DIRECTORY.find(item => item.id === id)).filter(Boolean);
     await page.evaluate(primaryImageTools => {
         window.mountFixture({template: '<div class="aiengine-widget"><Fixture /></div>'}, {
@@ -267,11 +269,12 @@ test('PDA home fits a 320px viewport and keeps composer tools aligned when resiz
                 activeWorkspace: 'chat', messages: [], compact: true, embedded: true,
                 isLanding: true, workspaceTitle: 'AI 创作中心', selectedFiles: [], quickPrompts: [],
                 primaryImageTools,
-                sendDisabled: true, inputText: '', composerSettingSummary: '默认设置'
+                sendDisabled: true, inputText: '', composerSettingSummary: '默认设置', canSearchWeb: true
             })
         });
     }, tools);
     await page.locator('.full-assistant-btn').waitFor({timeout: 3000});
+    await page.getByRole('button', { name: '技能与 MCP' }).waitFor({timeout: 3000});
     for (const width of [320, 360, 390, 480, 768]) {
         await page.setViewportSize({width, height: 640});
         const size = await page.evaluate(() => {

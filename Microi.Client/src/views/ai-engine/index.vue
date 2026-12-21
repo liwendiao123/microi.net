@@ -514,6 +514,7 @@
                                     <el-button
                                         class="composer-settings-trigger"
                                         data-testid="unified-ai-settings"
+                                        aria-label="对话设置"
                                         text
                                         :icon="Operation"
                                     >
@@ -611,7 +612,8 @@
                                 </div>
                             </el-popover>
                             <el-button text :disabled="sending || confirmingTool" @click="extensionsOpen = true"
-                                data-testid="assistant-extensions">技能与 MCP</el-button>
+                                class="assistant-extension-trigger" aria-label="技能与 MCP"
+                                data-testid="assistant-extensions"><el-icon><Connection /></el-icon><span>技能与 MCP</span></el-button>
                             <AssistantWebSearch v-if="canSearchWeb" v-model="webSearch" :disabled="sending" />
                         </div>
                         <div class="composer-right">
@@ -619,6 +621,7 @@
                                 {{ $t('Msg.Mobile.ai.autoStop') }}
                             </el-checkbox>
                             <el-button v-if="!sending && visible('VoiceInput')" :icon="Microphone" :aria-pressed="voiceState.listening"
+                                class="assistant-dictate" :aria-label="voiceState.listening ? '停止录音' : '语音输入'"
                                 :type="voiceState.listening ? 'danger' : 'default'" @click="dictate">
                                 {{ voiceState.listening ? '停止录音' : '语音输入' }}
                             </el-button>
@@ -854,6 +857,7 @@ import {
     ShoppingBag,
     Top,
     User,
+    Connection,
     VideoPlay
 } from "@element-plus/icons-vue";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -6034,6 +6038,8 @@ body.dark .ai-engine-page,
     .composer-left .composer-settings-trigger { margin: 0; padding-inline: 6px; }
     .composer-left .assistant-web-search { margin-inline-start: 6px; }
 }
+
+.assistant-extension-trigger :deep(.el-icon) { margin-inline-end: 4px; }
 
 .icon-action {
     width: 34px;

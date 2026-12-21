@@ -1,3 +1,29 @@
+/* 窄屏将输入动作和选项各排一行，避免新工具把发送按钮挤出视口。 */
+@media screen and (max-width: 550px) {
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-box .composer-footer {
+        align-items: flex-start;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-box .composer-left,
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-box .composer-right {
+        display: grid;
+        grid-template-columns: repeat(3, max-content);
+        align-items: center;
+    }
+    .aiengine-widget .ai-engine-page.is-embedded.is-compact .ai-engine-main .composer-box .composer-right {
+        grid-template-columns: repeat(2, max-content);
+    }
+    .aiengine-widget .composer-footer .assistant-web-search,
+    .aiengine-widget .composer-footer .voice-auto-stop {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        margin: 0;
+    }
+    .aiengine-widget .composer-footer .voice-auto-stop { justify-self: end; }
+    .aiengine-widget .composer-footer .composer-settings-trigger > span,
+    .aiengine-widget .composer-footer .assistant-extension-trigger > span > span,
+    .aiengine-widget .composer-footer .assistant-dictate > span { display: none; }
+}
+
 /* PDA 的旧 WebView 可能不支持容器查询。仅约束嵌入式工作首页，独立 AI 工作区保留完整布局。 */
 @media screen and (max-width: 768px) {
     .box-card.is-ai-engine-panel .el-card__body {
