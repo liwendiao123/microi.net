@@ -100,6 +100,10 @@ MySQL 就绪和后续 SQL 使用最终 TCP 服务，不能把镜像初始化时�
 
 ### 普通吾码发布固定流程（30 分钟）
 
+官网校验要求更新日志已提交。冻结前用同一 `MICROI_RELEASE_REQUEST_STARTED_AT` 执行 `release-metadata.mjs prepare`，核对首行北京时间并提交，再检查 `check-account-portal.mjs --require-committed`。续发沿用原 session.started。控件有合并时先运行 `node microi.mcp/scripts/generate-form-component-catalog.mjs --check`，有差异则重新生成，构建并核对源码和 dist 两份目录。
+
+若 `prepare-platform-service-dist.mjs` 提示已有 dist 与内嵌产物不同，先核对五个共享包、源码清单、旧目录归属和跟踪状态。源码与五包一致且仅旧构建目录滞后时，独立保留旧目录，再用原生入口恢复并复验 `VerifiedExisting`。有本地独有改动时先核对差异，禁止覆盖。
+
 双 CLI 预检逐包检查发布者和授权状态。CSWork 指定的独立发布凭据优先，缺省时由同一发布进程复用当前 npm 凭据。任一包返回 E401 都要核对该包实际使用的账号，不能只采信预检末行。
 
 同批任务准备时先核对已收尾记录中的额外独立仓库，再创建或复用对应的只读工作树。其他批次在核验期间新增工作树会触发清单变化，先看原会话成功阶段与锁归属，清单稳定后由原会话续发。逐包核对耗时较高时统计 Git 子进程次数。同一轮用真实提交图批量证明祖先关系，缺边时回退逐项核验，原分支、工作树和候选哈希在每次上传前重新核对。
