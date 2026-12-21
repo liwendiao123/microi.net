@@ -271,11 +271,12 @@ test('generated AI and system-account package JSON files are idempotent with exa
       definition: aiDefinition,
       file: 'app.microi.ai-engine.json',
       counts: {
-        // 当前包在六接口/23表媒体基线之上保留已独立发布的完整试用扩展。
-        TableCount: 24,
-        FieldCount: 347,
-        DDLCount: 37,
-        PhysicalColumnCount: 640,
+        // 原 24 张表、试用扩展和本次技能、MCP 两张配置表。
+        TableCount: 26,
+        MenuCount: 5,
+        FieldCount: 375,
+        DDLCount: 41,
+        PhysicalColumnCount: 668,
         ApiEngineCount: 7,
         DataSetCount: 1,
         DataRowCount: 6,

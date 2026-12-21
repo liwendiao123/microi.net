@@ -1458,7 +1458,8 @@ fi
 if [ "$PUBLISH_DOC" = true ]; then
     _doc_targets=(registry.cn-beijing.aliyuncs.com/itdos/microi.doc:latest registry.cn-hangzhou.aliyuncs.com/microios/microi-doc:latest)
     print_step "预检官方网站候选..."
-    # 另一地域沿用现有凭据，提前发现仓库访问问题。官网阶段继续执行完整的权限及摘要校验。
+    # 另一地域使用独立的本机登录。先查仓库实际读取权限，给用户时间恢复授权；
+    # 已测试的 API/PC 可继续发行，官网阶段仍保留两地的正式权限、摘要与并发检查。
     if command -v docker >/dev/null 2>&1; then
         for _doc_target in "${_doc_targets[@]}"; do
             if [ "${_doc_target%%/*}" = "registry.cn-${DOCKER_REGION:-}.aliyuncs.com" ]; then continue; fi
@@ -2676,6 +2677,28 @@ if [ ${#SELECTED_API_PLANS[@]} -gt 0 ] || [ ${#SELECTED_CLIENT_PLANS[@]} -gt 0 ]
     for _plan in "${SELECTED_CLIENT_PLANS[@]}"; do
         docker_push_plan "$_plan" "$CLIENT_VERSION"
     done
+
+    _registry_alias_sync="$MICROI_RELEASE_WORKSPACE/microi.cswork/deploy/sync-platform-images.sh"
+    if [ -f "$_registry_alias_sync" ]; then
+        _alias_images=()
+        for _plan in "${SELECTED_API_PLANS[@]}" "${SELECTED_CLIENT_PLANS[@]}"; do
+            IFS='|' read -r _alias_name _alias_type _alias_local _alias_tags <<< "$_plan"
+            for _alias_image in microi-api microi-api-dev microi-client microi-client-dev; do
+                case ",${_alias_tags}," in
+                    *,"${_alias_image}:{latest}",*)
+                        if [[ " ${_alias_images[*]} " != *" ${_alias_image} "* ]]; then
+                            _alias_images+=("$_alias_image")
+                        fi
+                        ;;
+                esac
+            done
+        done
+        if [ "${#_alias_images[@]}" -gt 0 ]; then
+            verify_release_coordination --upstreams || print_fail "镜像别名同步前复核发行状态失败。"
+            run_release_command bash "$_registry_alias_sync" "$DOCKER_REGISTRY/$DOCKER_NAMESPACE" "${_alias_images[@]}" \
+                || print_fail "已发布镜像的仓库别名同步失败，请恢复对应的镜像仓库推送权限后续发。"
+        fi
+    fi
 fi
 
 # ─── 阶段（条件）: 发布官方网站文档 ──────────────────────

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { createDocTestDirectory } from './temporary-directory.mjs'
 import {
   getDocAssetCachePath, parseDocAssetOptions, prepareDocAssets, validateDocAssets,
   verifiedDocAssetPath, verifyDocAssetBytes,
@@ -17,10 +18,8 @@ const first = { legacyPath: '/images/a/example.png', url: `https://file.microi.n
 const sameBytes = { ...first, legacyPath: '/api_plugins/example.png' }
 const assets = [first, sameBytes]
 
-function isolatedDirectory() {
-  const root = path.join(workspaceRoot, '.tmp', 'microi-doc-image-tests', randomUUID())
-  fs.mkdirSync(root, { recursive: true })
-  return root
+function isolatedDirectory(context) {
+  return createDocTestDirectory(context, 'microi-doc-image-tests')
 }
 
 function cachedFile(cacheRoot, asset = first) {
@@ -32,6 +31,23 @@ function cachedFile(cacheRoot, asset = first) {
 function response(body = bytes, headers = {}) {
   return new Response(body, { headers: { 'content-type': 'image/png', ...headers } })
 }
+
+test('官网测试用例结束后回收独占目录和内部链接，保留并行用例', async context => {
+  const sibling = isolatedDirectory(context)
+  const keep = path.join(sibling, 'keep.txt')
+  fs.writeFileSync(keep, 'sibling')
+  const owned = []
+  await context.test('图片与课件共用清理机制', child => {
+    for (const group of ['microi-doc-image-tests', 'microi-docs-training-download-tests']) {
+      const root = createDocTestDirectory(child, group)
+      owned.push(root)
+      fs.writeFileSync(path.join(root, 'fixture.part'), bytes)
+      fs.symlinkSync(sibling, path.join(root, 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    }
+  })
+  for (const root of owned) assert.equal(fs.existsSync(root), false)
+  assert.equal(fs.readFileSync(keep, 'utf8'), 'sibling')
+})
 
 test('清单支持精确旧地址与同字节别名，拒绝未知地址、凭据、越界及不同字节同URL', () => {
   assert.equal(validateDocAssets(assets).length, 2)
@@ -50,8 +66,8 @@ test('清单支持精确旧地址与同字节别名，拒绝未知地址、凭�
   assert.throws(() => getDocAssetCachePath(first, path.join(workspaceRoot, 'microi.doc/docs/public/images')), /工作区 .tmp/u)
 })
 
-test('同名图片按旧路径分隔缓存，既有缓存逐次校验，不能凭哈希目录信任错误字节', async () => {
-  const cacheRoot = isolatedDirectory()
+test('同名图片按旧路径分隔缓存，既有缓存逐次校验，不能凭哈希目录信任错误字节', async context => {
+  const cacheRoot = isolatedDirectory(context)
   let requests = 0
   const records = await prepareDocAssets({ assets, cacheRoot, fetchAsset: async (url, options) => {
     requests += 1
@@ -73,8 +89,8 @@ test('同名图片按旧路径分隔缓存，既有缓存逐次校验，不能�
   assert.deepEqual(fs.readFileSync(getDocAssetCachePath(first, cacheRoot)), corrupted, '失败关闭，保留未知缓存供诊断')
 })
 
-test('subset只准备精确已声明资源，缺失缓存和错误子集均失败', async () => {
-  const cacheRoot = isolatedDirectory()
+test('subset只准备精确已声明资源，缺失缓存和错误子集均失败', async context => {
+  const cacheRoot = isolatedDirectory(context)
   await assert.rejects(prepareDocAssets({ assets, cacheRoot, verifyOnly: true }), /夹具缺失/u)
   for (const only of [[], [first.legacyPath, first.legacyPath], ['/images/unknown.png']]) {
     await assert.rejects(prepareDocAssets({ assets, cacheRoot, only, fetchAsset: async () => { throw new Error('不得发请求') } }), /子集|未在已验证清单/u)
@@ -86,15 +102,15 @@ test('subset只准备精确已声明资源，缺失缓存和错误子集均失�
 })
 
 test('seed按完整路径验签，超大种子和缓存在读取前拒绝', async context => {
-  const cacheRoot = isolatedDirectory()
-  const seedDirectory = isolatedDirectory()
+  const cacheRoot = isolatedDirectory(context)
+  const seedDirectory = isolatedDirectory(context)
   const seed = path.join(seedDirectory, first.legacyPath.slice(1))
   fs.mkdirSync(path.dirname(seed), { recursive: true })
   fs.writeFileSync(seed, bytes)
   const result = await prepareDocAssets({ assets: [first], cacheRoot, seedDirectory })
   assert.equal(result[0].source, 'verified-seed')
   assert.deepEqual(fs.readFileSync(verifiedDocAssetPath(first.legacyPath, assets, cacheRoot)), bytes)
-  const contaminatedCache = isolatedDirectory()
+  const contaminatedCache = isolatedDirectory(context)
   const target = cachedFile(contaminatedCache)
   fs.writeFileSync(target, '')
   fs.truncateSync(target, first.bytes + 1)
@@ -106,17 +122,17 @@ test('seed按完整路径验签，超大种子和缓存在读取前拒绝', asyn
     return originalRead(file, ...args)
   })
   assert.throws(() => verifiedDocAssetPath(first.legacyPath, assets, contaminatedCache), /字节数不符/u)
-  await assert.rejects(prepareDocAssets({ assets: [first], cacheRoot: isolatedDirectory(), seedDirectory }), /种子字节数不符/u)
+  await assert.rejects(prepareDocAssets({ assets: [first], cacheRoot: isolatedDirectory(context), seedDirectory }), /种子字节数不符/u)
 })
 
-test('HTTP错误、MIME错误、错误指纹和无长度超限响应不提交缓存', async () => {
+test('HTTP错误、MIME错误、错误指纹和无长度超限响应不提交缓存', async context => {
   for (const fetchAsset of [
     async () => new Response('redirect', { status: 302 }),
     async () => response(bytes, { 'content-type': 'text/html' }),
     async () => response(Buffer.alloc(first.bytes)),
     async () => response(Buffer.alloc(first.bytes + 1)),
   ]) {
-    const cacheRoot = isolatedDirectory()
+    const cacheRoot = isolatedDirectory(context)
     await assert.rejects(prepareDocAssets({ assets: [first], cacheRoot, fetchAsset }), /HTTP 302|MIME|SHA-256|超过清单字节数/u)
     const target = getDocAssetCachePath(first, cacheRoot)
     assert.ok(!fs.existsSync(target))
@@ -126,9 +142,9 @@ test('HTTP错误、MIME错误、错误指纹和无长度超限响应不提交缓
   assert.throws(() => verifyDocAssetBytes(first, bytes.subarray(1)), /字节数不符/u)
 })
 
-test('网络等待时目录被替换为junction则拒绝写入，不删除外部资产', async () => {
-  const cacheRoot = isolatedDirectory()
-  const outside = isolatedDirectory()
+test('网络等待时目录被替换为junction则拒绝写入，不删除外部资产', async context => {
+  const cacheRoot = isolatedDirectory(context)
+  const outside = isolatedDirectory(context)
   const parent = path.dirname(cachedFile(cacheRoot))
   const displaced = `${parent}-original`
   await assert.rejects(prepareDocAssets({ assets: [first], cacheRoot, fetchAsset: async () => {
@@ -150,7 +166,7 @@ test('网络等待时目录被替换为junction则拒绝写入，不删除外部
 })
 
 test('排他创建失败保留未知同名部分文件，CLI拒绝无值与未知选项', async context => {
-  const cacheRoot = isolatedDirectory()
+  const cacheRoot = isolatedDirectory(context)
   const originalOpen = fs.openSync
   let collision
   context.mock.method(fs, 'openSync', (file, flags, ...args) => {

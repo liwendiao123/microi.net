@@ -1934,6 +1934,8 @@ var uploadText = V8.Http.Post({
 
 ### 从后端 V8 调用 Microi.AI
 
+AI助手 v9.2.0 在 `platform-ai-runtime` 提供 `ListAssistantExtensions`、`ReadAssistantSkill`、`ListAssistantTools` 和 `CallAssistantTool`。内部原子 `V8.AI.AssistantExtensions(action, id, tool, argumentsJson, revision)` 仅允许该受管入口使用。调用工具前展示服务、工具和参数，取得用户确认后传入本次发现返回的 Revision 和布尔值 Confirmed。服务端重新检查启用状态和角色，并按当前租户获取绑定地址的密钥。
+
 后端接口引擎和表单后端事件已注入第一等 `V8.AI`，无需再通过 HTTP 自请求当前服务器。对象创建时固定绑定当前 V8 执行的 `OsClient` 与 `V8.CurrentUser`；脚本传入的用户、租户、Endpoint、ApiKey、NL2SQL 表白名单和服务端授权标记都会被清除：
 
 ```javascript

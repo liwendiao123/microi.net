@@ -10,7 +10,7 @@
 /*
  * V8 ApiEngine
  * ApiEngineKey: platform-ai-runtime
- * Version: v1.1.8
+ * Version: v1.1.9
  * Function:
  * - AI助手非流式受管入口：绑定当前用户和租户，提供对话、媒体目录、精确图像处理与持久任务；本机媒体仅传已提交业务/任务编号，禁止客户端工作流、地址或身份覆盖。
  */
@@ -35,6 +35,10 @@ var param = V8.Param || {};
 var action = text(param.Action);
 var currentUser = V8.CurrentUser || {};
 var supportedActions = {
+  ListAssistantExtensions: true,
+  ReadAssistantSkill: true,
+  ListAssistantTools: true,
+  CallAssistantTool: true,
   ListConversationSummaries: true,
   GetConversationRecords: true,
   UpdateConversationTitle: true,
@@ -73,6 +77,15 @@ var hookResult = V8.ApiEngine.Run('platform-ai-custom-hook', {
 });
 if (!hookResult || Number(hookResult.Code) !== 1) {
   return hookResult || { Code: 0, Msg: 'AI助手个性化 Hook 未返回结果。' };
+}
+
+if (action === 'ListAssistantExtensions' || action === 'ReadAssistantSkill'
+    || action === 'ListAssistantTools' || action === 'CallAssistantTool') {
+  // 新旧节点滚动升级期间仅扩展入口提示升级。身份、连接和凭据全部在受信任的宿主中重新解析。
+  if (!V8.AI || typeof V8.AI.AssistantExtensions !== 'function') return { Code: 0, Msg: '请升级 AI 助手配套后端至 9.7.0 或以上。' };
+  if (action === 'CallAssistantTool' && param.Confirmed !== true) return { Code: 0, Msg: '请确认本次工具和参数。' };
+  return await V8.AI.AssistantExtensions(action, text(param.Id), text(param.Tool),
+    text(param.ArgumentsJson), text(param.Revision));
 }
 
 if (action === 'ListConversationSummaries' || action === 'GetConversationRecords') {

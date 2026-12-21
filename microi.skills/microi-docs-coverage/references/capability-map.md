@@ -13,7 +13,7 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `form-engine/all-form-component.md` | microi-form-engine, microi-form-layout | 当前控件配置、日期精度、物理类型、业务编号/历史编码、自动编号/只读预估和布局 |
 | `form-engine/form-custom-control.md` | microi-form-engine, microi-client-frontend | 定制控件、前端扩展边界 |
 | `form-engine/form-datasource.md` | microi-form-engine, microi-datasource-mapping | 选项数据源、逐字段关联回填/清空/异步代次、快照和回显 |
-| `form-engine/form-engine-info.md` | microi-form-engine, microi-client-frontend, v8-crud-api | 表单模型、工具栏、可读记录标题、字段定位、列表预热与详情刷新、紧凑密度及草稿归属与恢复 |
+| `form-engine/form-engine-info.md` | microi-form-engine, microi-client-frontend, v8-crud-api | 表单模型、工具栏、可读记录标题、字段定位、列表预热与详情刷新、紧凑密度、草稿查看、差异对比及恢复 |
 | `form-engine/form-field-info.md` | microi-form-engine, microi-form-layout, v8-table-event | 表单/字段属性与事件、TableAlign、普通字段与折叠分组及页签各自的图标说明 |
 | `form-engine/model-engine.md` | v8-template-engine | 表格/表单模板 |
 | `getting-started/docker-run.md` | microi-deployment, vision-engine | Docker 部署、历史独立编排、群晖CPU视觉双服务及可选行为模型与验收 |
@@ -38,7 +38,7 @@ Markdown。第一列是相对 `microi.doc/docs/doc/` 的路径；第二列 Skill
 | `more/security.md` | v8-security, v8-sql-query | 平台安全和兼容基线、业务接口禁止客户端 SQL 与受权控制面边界 |
 | `more/sso.md` | microi-sso, v8-security, app-store | 双向 OIDC/SAML2/CAS、账号映射、协议端点、安全基线、商城发布与验收 |
 | `more/sys-config.md` | v8-utilities, microi-deployment, microi-client-frontend, ui-design, v8-security, v8-api-config, dos-orm, microi-frontend-sdk | 系统/租户配置、外观、密度与框架显隐；9.0.2支付原始协议、元数据MCP/秘密分离、固定StopHttp业务适配、永久幂等和独立验收 |
-| `system-engine/ai-engine.md` | ai-engine, v8-http-integration, microi-ai-application | 模型代理、License、V8.AI、MCP 对话、跨端调用和安全 |
+| `system-engine/ai-engine.md` | ai-engine, v8-http-integration, microi-ai-application | 在线技能表单、MCP 服务发现与确认、模型代理、License、V8.AI、对话与跨端权限 |
 | `system-engine/ai-short-drama.md` | ai-engine, microi-ai-application, page-engine | AI 短剧制作阶段、导演画布、媒体执行、作品与算力运营概览 |
 | `system-engine/ai-cpu-timeline.md` | ai-engine, v8-file-upload, job-engine, v8-security | 本人私有素材探针、原生CPU有声剪辑、受保护上传音频检查收据、独立队列与分层验收 |
 | `system-engine/ai-local-speech-s2v.md` | ai-engine, job-engine, v8-security | 本地预置音色配音、声音驱动视频、共享GPU准入、本人强引用、口型与真实媒体验收边界 |

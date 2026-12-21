@@ -20,7 +20,7 @@ function exported(){
 }
 test('official local media package candidates have exact structure, owners and no runtime rows',()=>{
   // 媒体能力有自己的最低版本。共享 SaaS 包还须满足同版其它功能的更高要求。
-  assert.equal(ai.PackageInfo.ServerMinVersion,'9.2.2');
+  assert.equal(ai.PackageInfo.ServerMinVersion,'9.7.0');
   assert.ok(comparePackageVersions(saas.PackageInfo.ServerMinVersion,'9.3.4')>=0);
   for(const name of [...names,'mci_ai_gpu_claim']){
 
@@ -37,7 +37,7 @@ test('official local media package candidates have exact structure, owners and n
   assert.equal(ai.ResourcePolicies.ApiEngines['platform-ai-runtime'].UpgradePolicy,'Managed');
   assert.equal(ai.ResourcePolicies.ApiEngines['platform-ai-custom-hook'].UpgradePolicy,'CreateIfMissing');
   assert.equal(ai.SysApiEngines.find(x=>x.ApiEngineKey==='platform-ai-runtime').ApiV8Code,readFileSync(new URL('./platform-ai-runtime.js',import.meta.url),'utf8'));
-  assert.equal(ai.SysApiEngines.find(x=>x.ApiEngineKey==='platform-ai-runtime').Version,'v1.1.8');
+  assert.equal(ai.SysApiEngines.find(x=>x.ApiEngineKey==='platform-ai-runtime').Version,'v1.1.9');
   assert.ok(ai.PackageInfo.RequiredPlatformCapabilities.includes('Table:mci_ai_gpu_claim'));
   assert.ok(ai.PackageInfo.RequiredPlatformCapabilities.includes('ServerFeature:AiLocalMediaDurablePoolV2'));
   assert.equal(saas.DiyFields.filter(x=>x.Name==='AiLocalMediaRuntime').length,1);

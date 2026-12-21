@@ -93,9 +93,14 @@ function dotnet {
   if ($args[0] -eq 'test') {
     $resultIndex=[Array]::IndexOf($args,'--results-directory');$loggerIndex=[Array]::IndexOf($args,'--logger')
     $file=Join-Path $args[$resultIndex+1] ($args[$loggerIndex+1] -replace '^trx;LogFileName=','')
+    $recorded=Join-Path $args[$resultIndex+1] 'sample-run/In/node1'
+    $collector=Join-Path $args[$resultIndex+1] '4f668a72-2802-4720-bfe7-0b8401a19022'
+    New-Item -ItemType Directory -Path $recorded,$collector -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $recorded 'coverage.cobertura.xml') -Value 'sample coverage'
+    Copy-Item -LiteralPath (Join-Path $recorded 'coverage.cobertura.xml') -Destination $collector
     $outcome=if($env:PLATFORM_FIXTURE_KIND -eq 'trx-skip'){'NotExecuted'}else{'Passed'}
     $pass=if($outcome -eq 'Passed'){1}else{0};$skip=1-$pass
-    '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testId="fixture-case" testName="Platform.Component" outcome="'+$outcome+'" /></Results><TestDefinitions><UnitTest id="fixture-case"><TestMethod className="Platform" name="Component" /></UnitTest></TestDefinitions><ResultSummary outcome="Completed"><Counters total="1" executed="'+$pass+'" passed="'+$pass+'" failed="0" notExecuted="'+$skip+'" /></ResultSummary></TestRun>' | Set-Content -LiteralPath $file
+    '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><TestSettings><Deployment runDeploymentRoot="sample-run"/></TestSettings><Results><UnitTestResult testId="fixture-case" testName="Platform.Component" outcome="'+$outcome+'" /></Results><TestDefinitions><UnitTest id="fixture-case"><TestMethod className="Platform" name="Component" /></UnitTest></TestDefinitions><ResultSummary outcome="Completed"><Counters total="1" executed="'+$pass+'" passed="'+$pass+'" failed="0" notExecuted="'+$skip+'" /><CollectorDataEntries><Collector><A href="node1/coverage.cobertura.xml"/></Collector></CollectorDataEntries></ResultSummary></TestRun>' | Set-Content -LiteralPath $file
     if($env:PLATFORM_FIXTURE_KIND -eq 'test-fail'){$global:LASTEXITCODE=42}
   }
 }
@@ -110,7 +115,11 @@ function dotnet {
     assert.ifError(result.error);
     const calls = fs.existsSync(commands) ? fs.readFileSync(commands,'utf8').trim().split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line.replace(/^\uFEFF/,''))) : [];
     const read = name => fs.existsSync(path.join(results,name)) ? JSON.parse(fs.readFileSync(path.join(results,name),'utf8').replace(/^\uFEFF/,'')) : null;
-    return {result,calls,receipt:read('platform-release-tests.json'),matrix:read('platform-release-result.json'),cleanup:read('artifact-cleanup.json'),artifactExists:fs.existsSync(path.join(results,'.net-artifacts'))};
+    const coverage = {
+      report: fs.existsSync(path.join(results, 'sample-run/In/node1/coverage.cobertura.xml')),
+      duplicate: fs.existsSync(path.join(results, '4f668a72-2802-4720-bfe7-0b8401a19022')),
+    };
+    return {result,calls,receipt:read('platform-release-tests.json'),matrix:read('platform-release-result.json'),cleanup:read('artifact-cleanup.json'),artifactExists:fs.existsSync(path.join(results,'.net-artifacts')),coverage};
   } finally {
     // 本夹具唯一根目录来自 mkdtemp，保留实际 runner 失败结果后只移除本测试临时数据。
     fs.rmSync(root,{recursive:true});
@@ -118,7 +127,7 @@ function dotnet {
 }
 
 test('PlatformRelease executes platform regressions and returns scoped evidence after real cleanup without Code/Agent or admission', () => {
-  const {result,calls,receipt,matrix,cleanup,artifactExists} = runFixture('success');
+  const {result,calls,receipt,matrix,cleanup,artifactExists,coverage} = runFixture('success');
   assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
   assert.deepEqual(calls.filter(row=>row.name==='dotnet').map(row=>row.args[0]),['restore','build','msbuild','vstest','test']);
   const discovery = calls.find(row=>row.name==='dotnet' && row.args[0]==='vstest');
@@ -136,6 +145,8 @@ test('PlatformRelease executes platform regressions and returns scoped evidence 
   assert.equal(receipt.dotnet.discovery.methods,1);assert.ok(receipt.excludedScopes.includes('SqlServerSpecialAcceptance'));
   assert.match(receipt.dotnet.trxSha256,/^[a-f0-9]{64}$/);assert.match(receipt.node.reportSha256,/^[a-f0-9]{64}$/);
   assert.equal(matrix.scope,'PlatformRelease');assert.equal(cleanup.cleaned,true);assert.equal(artifactExists,false);
+  assert.deepEqual(coverage, {report:true, duplicate:false});
+  assert.ok(cleanup.duplicateCoverageBytesRemoved > 0);
   assert.deepEqual(calls.filter(row=>row.args[1]==='freeze-platform'||row.args[1]==='verify-platform').map(row=>row.args[1]),['freeze-platform','verify-platform']);
   assert.ok(calls.findIndex(row=>row.name==='dotnet'&&row.args[0]==='test') < calls.findIndex(row=>String(row.args[0]).endsWith('run-node-regressions.mjs')));
   const nodeGroup = calls.find(row=>String(row.args[0]).endsWith('run-node-regressions.mjs'));
@@ -145,8 +156,9 @@ test('PlatformRelease executes platform regressions and returns scoped evidence 
 });
 
 for(const kind of ['compile-fail','test-fail'])test(`C# ${kind} stops before lengthy Node groups and preserves a failed gate`,()=>{
-  const {result,calls,receipt,matrix,cleanup}=runFixture(kind);
+  const {result,calls,receipt,matrix,cleanup,coverage}=runFixture(kind);
   assert.notEqual(result.status,0);assert.equal(receipt,null);assert.equal(matrix,null);
+  if (kind === 'test-fail') assert.deepEqual(coverage, {report:true, duplicate:false});
   assert.equal(calls.some(row=>String(row.args[0]).endsWith('run-node-regressions.mjs')),false);
   assert.equal(cleanup.cleaned,true);
 });

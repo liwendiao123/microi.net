@@ -414,8 +414,30 @@
     line-height: 1.5;
 }
 
+.draft-box-link {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    &:hover { color: var(--el-color-primary); }
+}
+
+.draft-compare-select { width: min(320px, 48%); flex-shrink: 0; }
+.draft-value {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+    &.is-selected { color: var(--el-color-primary); }
+}
+
 .draft-box-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
@@ -429,6 +451,7 @@
 
     .draft-box-actions {
         width: 100%;
+        :deep(.el-button + .el-button) { margin-left: 0; }
         justify-content: flex-end;
     }
 }

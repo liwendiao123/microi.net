@@ -31,6 +31,38 @@ function setup(t){
 const draft=(extra={})=>({Id:'draft-a',DraftName:'draft',UserId:'user-a',SourceTableId:'table-a',Status:'Draft',TableRowId:'row-a',FormMode:'Edit',Data:'{"Id":"row-a","Name":"draft-name","Amount":0,"Enabled":false,"Notes":"","Tags":[]}',...extra});
 const plain=value=>JSON.parse(JSON.stringify(value));
 
+test('查看、对比两个草稿均只读，保留未保存输入，识别空值、零和布尔值', t => {
+    const { c, field, io } = setup(t);
+    const before = plain(field.FormDiyTableModel);
+    const first = draft();
+    const second = draft({ Id: 'draft-b', Data: { Name: 'draft-name', Amount: 1, Enabled: true, Notes: '', Tags: [] } });
+    c.DraftList = [first, second];
+    c.CurrentDraftId = 'draft-b';
+    field.DiyFieldList.push({ Name: 'Password', Component: 'Password' });
+    const preview = c.GetDraftReviewRows(first);
+    assert.equal(preview.find(row => row.Name === 'Amount').VersionDisplay, '0');
+    assert.equal(preview.find(row => row.Name === 'Enabled').VersionDisplay, 'false');
+    assert.equal(preview.some(row => row.Name === 'Id'), false);
+    assert.deepEqual(plain(c.GetDraftReviewRows(first, 'current').map(row => row.Name)), ['Name']);
+    assert.deepEqual(plain(c.GetDraftReviewRows(first, 'draft-b').map(row => row.Name)), ['Amount', 'Enabled']);
+    assert.deepEqual(plain(field.FormDiyTableModel), before);
+    assert.equal(c.CurrentDraftId, 'draft-b');
+    assert.equal(c.TableRowId, 'row-a');
+    assert.equal(io.saved.length, 0);
+});
+
+test('预览拒绝错属、损坏快照和失效的比较版本，隐藏无权展示的字段', t => {
+    const { c, field } = setup(t);
+    field.DiyFieldList.push({ Name: 'Password', Component: 'Password' }, { Name: 'Hidden', Visible: 0 });
+    const own = draft({ Data: { Name: 'draft-name', Password: 'private', Hidden: 'private', Unknown: 4 } });
+    c.DraftList = [own, draft({ Id: 'foreign', UserId: 'someone-else' })];
+    assert.deepEqual(plain(c.GetDraftReviewRows(own).map(row => row.Name)), ['Name']);
+    assert.equal(c.GetDraftReviewRows(own, 'foreign'), null);
+    assert.equal(c.GetDraftReviewRows(own, 'removed'), null);
+    assert.equal(c.GetDraftReviewRows(draft({ Data: 'bad json' })), null);
+    assert.equal(c.GetDraftReviewRows(draft({ UserId: 'other' })), null);
+});
+
 test('actual Vue form instance lists persisted owner-audited drafts and always settles loading',t=>{
  const {c,io}=setup(t);c.LoadDraftList(true);const query=io.calls[0];
  const persisted=draft(),invalid=query._Where.find(([name])=>!Object.hasOwn(persisted,name));

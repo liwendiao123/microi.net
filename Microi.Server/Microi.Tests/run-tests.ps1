@@ -408,6 +408,7 @@ $retainedArtifactTarget = $null
 $previousArtifactsPath = $env:ArtifactsPath
 $previousUseArtifactsOutput = $env:UseArtifactsOutput
 $artifactGateFailed = $false
+$coverageBefore = $null
 . (Join-Path $serverRoot 'tools/Microi.TestArtifactCleanup.ps1')
 try {
 if ($Mode -eq 'Full' -or $Mode -eq 'PlatformRelease') {
@@ -480,6 +481,7 @@ if ($Mode -eq 'PlatformRelease') {
         throw 'PlatformRelease C# method discovery failed.'
     }
 }
+$coverageBefore = @(Get-ChildItem -LiteralPath $ResultsDirectory -Force -Name)
 dotnet test $project `
     -c $Configuration `
     --no-build `
@@ -716,6 +718,10 @@ if ($Mode -eq 'Full') {
     try {
         $cleanup = Remove-MicroiOwnedTestArtifacts -ArtifactTarget $ownedArtifactTarget -ArtifactLink $ownedArtifactLink -ResultsDirectory $ResultsDirectory
         $cleanup | Add-Member -NotePropertyName retainedExistingArtifactTarget -NotePropertyValue $retainedArtifactTarget
+        if ($null -ne $coverageBefore) {
+            $removedBytes = Remove-MicroiDuplicateCoverage -ResultsDirectory $ResultsDirectory -TrxName $testTrxName -ExistingNames $coverageBefore
+            $cleanup | Add-Member -NotePropertyName duplicateCoverageBytesRemoved -NotePropertyValue $removedBytes
+        }
         $cleanup | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $ResultsDirectory 'artifact-cleanup.json') -Encoding UTF8
     } catch {
         $cleanupError = $_

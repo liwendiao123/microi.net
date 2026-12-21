@@ -104,6 +104,61 @@ if($env:OS -eq 'Windows_NT') {
 }
 `));
 
+test('Windows 预检等待短时共享锁释放后清理，锁定期间文件和输出链接都还在', {skip:process.platform!=='win32'}, context=>execute(context,`
+$results=Join-Path $root 'short-lock'
+$target=Join-Path $results '.net-artifacts'
+New-Item -ItemType Directory -Path $target -Force | Out-Null
+$file=Join-Path $target 'Ulid.dll'
+Set-Content -LiteralPath $file -Value 'fixture'
+$link=Join-Path $root 'short-lock-output'
+New-Item -ItemType Junction -Path $link -Target $target | Out-Null
+$script:held=[IO.File]::Open($file,'Open','Read','None')
+function Start-Sleep {
+    param([int]$Milliseconds)
+    if ($Milliseconds -le 0 -or !(Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath $file)) {throw 'Unsafe sharing-lock wait'}
+    $script:held.Dispose()
+    $script:held=$null
+}
+try {
+    Remove-MicroiOwnedTestArtifacts -ArtifactTarget $target -ArtifactLink $link -ResultsDirectory $results | Out-Null
+    if ($script:held -or (Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $link)) {throw 'Brief Windows lock left a stale build'}
+} finally {
+    if ($script:held) {$script:held.Dispose()}
+    if (Test-Path -LiteralPath $link) {[IO.Directory]::Delete($link)}
+}
+`));
+
+test('覆盖率去重只回收本次生成且与 TRX 附件相同的副本', context=>execute(context,`
+$results=Join-Path $root 'coverage'
+$owner=Join-Path $results 'run-1'
+$machine=Join-Path $owner 'In/node1'
+New-Item -ItemType Directory -Path $machine -Force | Out-Null
+$trx=Join-Path $results 'result.trx'
+Set-Content -LiteralPath $trx -Value '<TestRun><TestSettings><Deployment runDeploymentRoot="run-1"/></TestSettings><A href="node1/coverage.cobertura.xml"/></TestRun>'
+$report=Join-Path $machine 'coverage.cobertura.xml'
+Set-Content -LiteralPath $report -Value 'report'
+$oldName=[guid]::NewGuid().ToString()
+$newName=[guid]::NewGuid().ToString()
+$oldRoot=Join-Path $results $oldName
+$newRoot=Join-Path $results $newName
+New-Item -ItemType Directory -Path $oldRoot,$newRoot | Out-Null
+$old=Join-Path $oldRoot 'coverage.cobertura.xml'
+$copy=Join-Path $newRoot 'coverage.cobertura.xml'
+Copy-Item -LiteralPath $report -Destination $old
+Set-Content -LiteralPath $copy -Value 'unique'
+$parameters=@{ResultsDirectory=$results;TrxName='result.trx';ExistingNames=@($oldName)}
+Remove-MicroiDuplicateCoverage @parameters | Out-Null
+if (!(Test-Path -LiteralPath $copy)) {throw 'Unique coverage lost'}
+Copy-Item -LiteralPath $report -Destination $copy
+$parameters.ExistingNames=@($oldName,'run-1')
+Remove-MicroiDuplicateCoverage @parameters | Out-Null
+if (!(Test-Path -LiteralPath $copy)) {throw 'An old run authorized cleanup'}
+$parameters.ExistingNames=@($oldName)
+$amount=Remove-MicroiDuplicateCoverage @parameters
+if ($amount -ne (Get-Item -LiteralPath $report).Length -or (Test-Path -LiteralPath $newRoot)) {throw 'Duplicate remained'}
+if (!(Test-Path -LiteralPath $old) -or !(Test-Path -LiteralPath $trx) -or (Get-Content -LiteralPath $report) -ne 'report') {throw 'Prior or primary report changed'}
+`));
+
 test('受保护属性保留且不执行部分删除；夹具恢复只在测试 finally 中进行',t=>execute(t,`
 $results=Join-Path $root 'protected';$target=Join-Path $results '.net-artifacts'
 New-Item -ItemType Directory -Path $target -Force | Out-Null

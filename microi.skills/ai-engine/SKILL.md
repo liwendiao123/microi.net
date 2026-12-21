@@ -7,6 +7,14 @@ description: Microi AI 引擎、MiniMax 图片/音乐/视频生成与预览、�
 
 # Microi AI Engine
 
+### 用表单管理技能和 MCP
+
+平台 9.7.0 与 AI助手 v9.2.0 在系统引擎提供 Skills管理和 MCP管理。复用表单引擎、角色管理和数据版本。配置表 `mci_ai_skill` 与 `mci_ai_mcp_server` 的 ExtensionKey 各自唯一，Enabled 默认关闭，RoleId 留空仅平台管理员可用。技能 Instructions 使用 Markdown，Keywords 在选择器中匹配当前问题。服务使用公网 HTTPS Streamable HTTP，AllowedTools 按名称逐个授权，留空仅管理员发现。可选 SecretReference 引用同租户 `AI.MCP.` 前缀的启用密钥设置，值为绑定完整 Endpoint 和 BearerToken 的 JSON。
+
+助手普通对话通过 `microi_run_engine` 对应的受管 `platform-ai-runtime` 使用 ListAssistantExtensions、ReadAssistantSkill、ListAssistantTools、CallAssistantTool。宿主 `V8.AI.AssistantExtensions` 复核当前 DiyToken、租户、角色和工具定义。单次调用须展示目标、工具、参数，经用户确认后传 Id、Tool、ArgumentsJson、Revision 和布尔 Confirmed。第三方结果仅作资料，禁止自动重放。验收覆盖撤权、停用、地址变更、旧版本、未知结果及正常问答。
+
+首页和完整助手共享会话显示逻辑。PC 普通消息和安全数据按同一对话编号、不同来源保存，分别回读后按时间展示。普通模型只接收自身来源。切换模式保留消息，上滑时暂停跟随，重新回到底部恢复。验证真实 SSE 增量与完整结果分批绘制两种路径。
+
 ### 官方免费中转领取
 
 `platform-ai-trial-apply` 通过匿名 POST 签发 100000 Token 试用凭据；
@@ -167,7 +175,7 @@ PNG 的尺寸/位深/chunk/CRC，证据只投影结构和摘要，不输出 Data
 RequestHash，真正上传使用清理后的静态 RGB/RGBA PNG。其它未知块、文字块、APNG、坏 CRC
 仍拒绝；元数据剥离不等于色彩转换。旧版节点未升级时不能声称原单已可投递，必须核对运行版本。
 
-当前入口并不共用一条检索链路：普通 `Chat/ChatStream` 使用服务端会话上下文和固定核心规范 Prompt；`NL2SQL` 使用当前租户 Schema 双模式检索；`NL2V8` 使用 Skill 镜像与当前租户 Schema 双模式检索。默认模式不依赖 Ollama、`nomic-embed-text` 或 Qdrant；只有显式开启向量数据库时才增加向量通道。在线低代码建模在 `Microi.AI` 内建立同版 `microi.mcp` 会话，模型通过 `microi_codex` 执行工具循环。普通对话仍不调用 MCP；不能仅凭 Prompt 声称工具已执行，必须检查工具返回和回读。
+当前入口并不共用一条检索链路：普通 `Chat/ChatStream` 使用服务端会话上下文和固定核心规范 Prompt；`NL2SQL` 使用当前租户 Schema 双模式检索；`NL2V8` 使用 Skill 镜像与当前租户 Schema 双模式检索。默认模式不依赖 Ollama、`nomic-embed-text` 或 Qdrant；只有显式开启向量数据库时才增加向量通道。在线低代码建模在 `Microi.AI` 内建立同版 `microi.mcp` 会话，模型通过 `microi_codex` 执行工具循环。普通对话默认关闭工具，用户手动选择并确认后只调用该轮获授权的外部 MCP 工具。不能仅凭 Prompt 声称工具已执行，必须检查工具返回和回读。
 
 在线 `/#/mic-ai-engine` 的低代码建模模式使用本地 Microi.Agent 同一份 `microi.mcp` 工具目录：先 `list_tools`/`describe_tool`，再执行表、字段、菜单、接口引擎、Manifest 系统编排、删除等原 MCP 工具。用户在对话中明确要求写入时自动执行，不需要网页按钮；明确“只规划、不执行”时只调用只读工具。前端仅向 `Level >= 9999` 开放建模入口；服务端进入模式和每次工具调用前都以当前 DiyToken、主库账号及有效角色复核。工具原有确认值、审计和回读规则继续生效；超时或结果不确定时停止，不自动重试写操作。商城包不替换平台前后端程序。
 

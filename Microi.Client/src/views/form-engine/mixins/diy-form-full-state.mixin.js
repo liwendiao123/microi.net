@@ -23,6 +23,7 @@ export default {
             this.ShowDataVersionDiffDialog = false;
             this.DataVersionDiffItem = null;
             this.DataVersionDiffRows = [];
+            this.DraftReview = null;
         },
         ParseRouteDefaultValues(route) {
             var query = route && route.query ? route.query : {};
@@ -282,6 +283,7 @@ export default {
             DraftListLoading: false,
             DraftList: [],
             ShowDraftDialog: false,
+            DraftReview: null,
             CurrentDraftId: "",
             // 防止重复请求 + 标记是否已加载（用于切换 Tab 时懒加载）
             _DataLogLoadToken: 0,

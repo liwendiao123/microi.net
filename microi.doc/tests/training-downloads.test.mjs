@@ -4,7 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
+import { createDocTestDirectory } from './temporary-directory.mjs'
 import { trainingPdfPaths, trainingPptxPath } from '../docs/.vitepress/theme/training-deck-versions.js'
 import { trainingDownloads } from '../docs/.vitepress/theme/training-downloads.js'
 import { parseOptions } from '../scripts/generate-training-deck-pptx.mjs'
@@ -14,10 +15,8 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const workspaceRoot = path.dirname(projectRoot)
 const first = trainingDownloads[0]
 
-function isolatedCache() {
-  const root = path.join(workspaceRoot, '.tmp', 'microi-docs-training-download-tests', randomUUID())
-  fs.mkdirSync(root, { recursive: true })
-  return root
+function isolatedCache(context) {
+  return createDocTestDirectory(context, 'microi-docs-training-download-tests')
 }
 
 function cachedFile(root) {
@@ -93,7 +92,7 @@ test('清单拒绝非官方、错误指纹、缺项、重复项与未声明下�
   assert.throws(() => verifiedTrainingAssetPath(first.url, path.join(projectRoot, 'docs/public/downloads')), /工作区 .tmp/u)
 })
 
-test('同长度错误字节和缺失缓存都失败，不能退回旧 public 文件', async () => {
+test('同长度错误字节和缺失缓存都失败，不能退回旧 public 文件', async context => {
   const bytes = Buffer.from('原始课件')
   const asset = { legacyPath: '/example.pdf', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
   assert.deepEqual(verifyTrainingBytes(asset, bytes), bytes)
@@ -101,13 +100,13 @@ test('同长度错误字节和缺失缓存都失败，不能退回旧 public 文
   corrupted[0] ^= 1
   assert.throws(() => verifyTrainingBytes(asset, corrupted), /SHA-256 不符/u)
   assert.throws(() => verifyTrainingBytes(asset, bytes.subarray(1)), /字节数不符/u)
-  const cacheRoot = isolatedCache()
+  const cacheRoot = isolatedCache(context)
   assert.throws(() => verifiedTrainingAssetPath(first.url, cacheRoot), /夹具缺失/u)
   await assert.rejects(prepareTrainingDownloads({ cacheRoot, verifyOnly: true }), /夹具缺失/u)
 })
 
 test('超大污染缓存和种子在读取前拒绝，保留原文件', async context => {
-  const cacheRoot = isolatedCache()
+  const cacheRoot = isolatedCache(context)
   const target = cachedFile(cacheRoot)
   fs.writeFileSync(target, '')
   fs.truncateSync(target, first.bytes + 1)
@@ -118,8 +117,8 @@ test('超大污染缓存和种子在读取前拒绝，保留原文件', async co
   })
   await assert.rejects(prepareTrainingDownloads({ cacheRoot }), /字节数不符/u)
   assert.equal(fs.statSync(target).size, first.bytes + 1)
-  const emptyCache = isolatedCache()
-  const seedDirectory = isolatedCache()
+  const emptyCache = isolatedCache(context)
+  const seedDirectory = isolatedCache(context)
   const seed = path.join(seedDirectory, path.basename(first.legacyPath))
   fs.writeFileSync(seed, '')
   fs.truncateSync(seed, first.bytes + 1)
@@ -131,8 +130,8 @@ test('超大污染缓存和种子在读取前拒绝，保留原文件', async co
   assert.equal(fs.statSync(seed).size, first.bytes + 1)
 })
 
-test('下载失败和超限响应不提交缓存，也不遗留本次部分文件', async () => {
-  const cacheRoot = isolatedCache()
+test('下载失败和超限响应不提交缓存，也不遗留本次部分文件', async context => {
+  const cacheRoot = isolatedCache(context)
   await assert.rejects(prepareTrainingDownloads({ cacheRoot, fetchAsset: async () => new Response('redirect', { status: 302 }) }), /HTTP 302/u)
   assert.deepEqual(fs.readdirSync(path.join(cacheRoot, first.sha256)), [])
   let remaining = first.bytes + 1
@@ -146,9 +145,9 @@ test('下载失败和超限响应不提交缓存，也不遗留本次部分文�
   assert.deepEqual(fs.readdirSync(path.join(cacheRoot, first.sha256)), [])
 })
 
-test('等待网络期间被替换为 junction 的目录拒绝写入与清理外部文件', async () => {
-  const cacheRoot = isolatedCache()
-  const outside = isolatedCache()
+test('等待网络期间被替换为 junction 的目录拒绝写入与清理外部文件', async context => {
+  const cacheRoot = isolatedCache(context)
+  const outside = isolatedCache(context)
   const parent = path.dirname(cachedFile(cacheRoot))
   const displaced = `${parent}-original`
   await assert.rejects(prepareTrainingDownloads({ cacheRoot, fetchAsset: async () => {
@@ -169,7 +168,7 @@ test('等待网络期间被替换为 junction 的目录拒绝写入与清理外�
 })
 
 test('排他创建冲突不会删除未知同名部分文件', async context => {
-  const cacheRoot = isolatedCache()
+  const cacheRoot = isolatedCache(context)
   const originalOpen = fs.openSync
   let collision
   context.mock.method(fs, 'openSync', (file, flags, ...args) => {

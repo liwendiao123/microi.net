@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-17T06:07:46.425Z",
+  "generatedAt": "2026-12-21T07:28:10.459Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -169,11 +169,11 @@
       ]
     },
     "microi-client-frontend": {
-      "originalSha256": "2ecbf6001c2054f7853310ba730647b9b8c5972a96055d2888e47d9405fb9f5c",
-      "originalLines": 803,
+      "originalSha256": "f47cebba299de180b728b34ebb46464b773ab8fee673aede967ca8b10c1c1e93",
+      "originalLines": 805,
       "prefixSha256": "79c16a9bcc1a24b3ba13115d5654c9fabcd34382b9466bf31ecaa539be6a27d5",
       "prefixBytes": 2446,
-      "entryLines": 277,
+      "entryLines": 279,
       "chunks": [
         {
           "id": "microi-client-frontend-000",
@@ -195,8 +195,8 @@
           "id": "microi-client-frontend-002",
           "ordinal": 2,
           "destination": "microi-client-frontend/SKILL.md",
-          "sha256": "7486e60eecb82f6e80a76bdc2e6e2e54fa8d7cecccdfd47f0201d47926d91adf",
-          "lines": 160,
+          "sha256": "ced68ae819935be0a8b6a0c2c9d004e105205be1e78d6e50c51843f60c40a99c",
+          "lines": 162,
           "heading": "2. 表单引擎三层结构"
         },
         {
@@ -766,11 +766,11 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "e4ac92fab358bada79aaddf19ea1f4ebdef8008dd4b4b9c333a97c69c188bfe1",
-      "originalLines": 757,
-      "prefixSha256": "d3ce6670723ab2f8385fbc72019a06d1bc97a7ea27a38b4090254c007be2eea9",
-      "prefixBytes": 10655,
-      "entryLines": 140,
+      "originalSha256": "05087cc7d08a7cbe4c04a64bf20584fc6fb75d8d8b7b4be879efc35276ed5be3",
+      "originalLines": 761,
+      "prefixSha256": "1a3ec23ccf486d6b53e01665ff63887e98dcd557f137f549bf8571ac12c44d98",
+      "prefixBytes": 10947,
+      "entryLines": 142,
       "chunks": [
         {
           "id": "microi-system-delivery-000",
@@ -816,8 +816,8 @@
           "id": "microi-system-delivery-005",
           "ordinal": 2,
           "destination": "microi-system-delivery/references/progressive-01-标准工作流.md",
-          "sha256": "861ac41d95e359c0d9aeb3e9d3dc80ccadd549316376bf64081214d9ca7a737a",
-          "lines": 271,
+          "sha256": "83b68013d98ddb5a1afe841a25543f04f505f26100e9a1a3126941bfa6443801",
+          "lines": 273,
           "heading": "标准工作流"
         },
         {
@@ -3267,11 +3267,11 @@
       ]
     },
     "workspace-conventions": {
-      "originalSha256": "c6e835edb08b0daa4dbca2fadeec5c54af63f74b70d334a56472c53923943f20",
-      "originalLines": 812,
-      "prefixSha256": "9e8bbfb7d072c9db2ee6aa7ad5ec7a058f4d86ddffa88c769e776c1ee71eb331",
-      "prefixBytes": 32580,
-      "entryLines": 249,
+      "originalSha256": "f8dbb90d307f150a1d0b28265a9619b39a6c0ea753d2abdcdaf1f7b1e2ec5d4a",
+      "originalLines": 816,
+      "prefixSha256": "54d6661c82e54c0547f51748faeef5c607f44205a869be2cc35b6d8765c2ef48",
+      "prefixBytes": 33124,
+      "entryLines": 253,
       "chunks": [
         {
           "id": "workspace-conventions-000",

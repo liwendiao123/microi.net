@@ -81,7 +81,7 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 | 通用 V8/低代码工具 | `src/utils/diy.common.js`、`src/utils/v8-*.js` |
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=7486e60eecb82f6e80a76bdc2e6e2e54fa8d7cecccdfd47f0201d47926d91adf -->
+<!-- microi-progressive:chunk id=microi-client-frontend-002 sha256=ced68ae819935be0a8b6a0c2c9d004e105205be1e78d6e50c51843f60c40a99c -->
 ## 2. 表单引擎三层结构
 
 ### 模块级跨端视图
@@ -165,6 +165,8 @@ description: Microi.Client 源码架构指南。用于修改 Microi.Client Vue �
 - 对外 emit `CallbackSetFormData` 和 `CallbackSetDiyTableModel` 给 `diy-form-full.vue`。
 
 ### 草稿箱的归属与异步上下文
+
+草稿名和“查看”打开只读快照。“查看差异”可选未保存的当前表单或本人同表另一份草稿。比较双方都检查归属和会话上下文，只显示有权限的业务字段，保留零值与布尔值。预览不挂载可执行事件的业务表单，只有“加载”调用 ApplyVersionData。回归执行 Microi.Client/tests/draft-box.spec.mjs。
 
 `diy-form-full-data.mixin.js` 负责保存、列表和加载草稿，字段快照与恢复复用 `diy-form.vue` 的 `GetDraftData/ApplyVersionData`。列表保留 `SourceTableId`、`Status=Draft`、当前用户固定审计字段 `UserId` 三项过滤；后端填写创建人，前端不传任意用户归属。应用前再次核对归属，不能仅信任列表来源。
 

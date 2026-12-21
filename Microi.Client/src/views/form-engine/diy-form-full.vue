@@ -1396,6 +1396,7 @@
         <el-dialog
             v-model="ShowDraftDialog"
             class="draft-box-dialog"
+            @closed="DraftReview = null"
             :title="$t('Msg.DraftBox')"
             :width="diyStore.IsPhoneView ? '92%' : '760px'"
             append-to-body
@@ -1419,7 +1420,9 @@
                 >
                     <div class="draft-box-main">
                         <div class="draft-box-name">
-                            {{ draft.DraftName || $t('Msg.UnnamedDraft') }}
+                            <button type="button" class="draft-box-link" @click="OpenDraftReview(draft)">
+                                {{ draft.DraftName || $t('Msg.UnnamedDraft') }}
+                            </button>
                             <el-tag v-if="CurrentDraftId == draft.Id" size="small" type="success" effect="plain">{{ $t('Msg.Current') }}</el-tag>
                         </div>
                         <div class="draft-box-meta">
@@ -1429,11 +1432,47 @@
                         </div>
                     </div>
                     <div class="draft-box-actions">
+                        <el-button size="small" text @click="OpenDraftReview(draft)">{{ $t('Msg.View') }}</el-button>
+                        <el-button size="small" text @click="OpenDraftReview(draft, 'current')">{{ $t('Msg.ViewDiff') }}</el-button>
                         <el-button size="small" type="primary" @click="LoadDraftToForm(draft)">{{ $t('Msg.Load') }}</el-button>
                         <el-button size="small" type="danger" text @click="DeleteDraft(draft)">{{ $t('Msg.Delete') }}</el-button>
                     </div>
                 </div>
             </div>
+            <el-dialog
+                v-if="DraftReview && ShowDraftDialog && DraftReview.identity === GetDraftContextIdentity() && IsCurrentUserDraft(DraftReview.draft)"
+                :model-value="true"
+                :title="DraftReview.compareId ? $t('Msg.ViewDiff') : $t('Msg.DraftPreview')"
+                :width="diyStore.IsPhoneView ? '96%' : 'min(920px, 90vw)'"
+                append-to-body
+                @close="DraftReview = null"
+            >
+                <div class="draft-box-toolbar">
+                    <strong>{{ DraftReview.draft.DraftName }} · {{ DraftReview.draft.CreateTime }}</strong>
+                    <el-select
+                        v-if="DraftReview.compareId"
+                        class="draft-compare-select"
+                        :aria-label="$t('Msg.DraftCompareWith')"
+                        :model-value="DraftReview.compareId"
+                        @change="OpenDraftReview(DraftReview.draft, $event)"
+                    >
+                        <el-option value="current" :label="$t('Msg.DraftLiveForm')" />
+                        <el-option v-for="item in DraftList.filter(row => row.Id !== DraftReview.draft.Id && IsCurrentUserDraft(row))"
+                            :key="item.Id" :value="item.Id" :label="item.DraftName + ' · ' + item.CreateTime" />
+                    </el-select>
+                    <el-button v-else @click="OpenDraftReview(DraftReview.draft, 'current')">{{ $t('Msg.ViewDiff') }}</el-button>
+                </div>
+                <el-table :data="DraftReview.rows" max-height="56vh" border
+                    :empty-text="$t(DraftReview.compareId ? 'Msg.DraftNoChanges' : 'Msg.NoData')">
+                    <el-table-column prop="Label" :label="$t('Msg.DraftField')" :width="diyStore.IsPhoneView ? 88 : 160" />
+                    <el-table-column v-if="DraftReview.compareId" :label="$t('Msg.DraftCompareWith')">
+                        <template #default="{ row }"><pre class="draft-value">{{ row.CurrentDisplay || $t('Msg.EmptyValue') }}</pre></template>
+                    </el-table-column>
+                    <el-table-column :label="$t('Msg.DraftValue')">
+                        <template #default="{ row }"><pre class="draft-value is-selected">{{ row.VersionDisplay || $t('Msg.EmptyValue') }}</pre></template>
+                    </el-table-column>
+                </el-table>
+            </el-dialog>
         </el-dialog>
     </div>
 </template>

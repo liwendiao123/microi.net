@@ -35,3 +35,61 @@
     }
     [pscustomobject]@{ cleaned = $true; artifactTarget = $ArtifactTarget; artifactLink = $ArtifactLink }
 }
+
+function Remove-MicroiDuplicateCoverage {
+    param(
+        [Parameter(Mandatory=$true)][string]$ResultsDirectory,
+        [Parameter(Mandatory=$true)][string]$TrxName,
+        [Parameter(Mandatory=$true)][AllowEmptyCollection()][string[]]$ExistingNames
+    )
+    . (Join-Path $PSScriptRoot 'Microi.ArtifactSafety.ps1')
+    if ($TrxName -notmatch '^[\w.-]+\.trx$' -or $TrxName -in $ExistingNames) { return 0 }
+    $trx = Join-Path $ResultsDirectory $TrxName
+    if (-not (Test-Path -LiteralPath $trx -PathType Leaf)) { return 0 }
+    Assert-MicroiArtifactPath -LiteralPath $trx
+    $newCopies = @(Get-ChildItem -LiteralPath $ResultsDirectory -Directory -Force | Where-Object {
+        $_.Name -notin $ExistingNames -and $_.Name -match '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+    })
+    if ($newCopies.Count -ne 1) { return 0 }
+    $collector = $newCopies[0].FullName
+    Assert-MicroiArtifactPath -LiteralPath $collector
+    $contents = @(Get-ChildItem -LiteralPath $collector -Force)
+    if ($contents.Count -ne 1 -or $contents[0].Name -ne 'coverage.cobertura.xml' -or $contents[0].PSIsContainer) { return 0 }
+    $copy = $contents[0]
+    $deployment = $null
+    $machine = $null
+    $reader = [Xml.XmlReader]::Create($trx)
+    try {
+        while ($reader.Read()) {
+            if ($reader.NodeType -ne [Xml.XmlNodeType]::Element) { continue }
+            if ($reader.LocalName -eq 'Deployment') { $deployment = $reader.GetAttribute('runDeploymentRoot') }
+            if ($reader.LocalName -eq 'A' -and $reader.GetAttribute('href') -match '^([\w.-]+)[\\/]coverage\.cobertura\.xml$') {
+                $machine = $Matches[1]
+            }
+        }
+    } finally { $reader.Dispose() }
+    if (-not $deployment -or $deployment -in $ExistingNames -or $deployment -notmatch '^[\w-][\w. -]*$' -or
+        -not $machine -or $machine -in '.','..') { return 0 }
+    $report = Join-Path $ResultsDirectory "$deployment/In/$machine/coverage.cobertura.xml"
+    Assert-MicroiArtifactPath -LiteralPath $report
+    if (-not (Test-Path -LiteralPath $report -PathType Leaf) -or (Get-Item -LiteralPath $report).Length -ne $copy.Length) { return 0 }
+    Assert-MicroiArtifactTree -LiteralPath $collector
+    $source = [IO.File]::OpenRead($report)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $original = [BitConverter]::ToString($sha.ComputeHash($source))
+        $duplicate = [IO.File]::OpenRead($copy.FullName)
+        try {
+            if ($original -ne [BitConverter]::ToString($sha.ComputeHash($duplicate))) { return 0 }
+        } finally { $duplicate.Dispose() }
+        Remove-Item -LiteralPath $copy.FullName -ErrorAction Stop
+        if (@(Get-ChildItem -LiteralPath $collector -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $collector -ErrorAction Stop
+        }
+        if (Test-Path -LiteralPath $copy.FullName) { throw 'Duplicate coverage report cleanup failed.' }
+        return $copy.Length
+    } finally {
+        $sha.Dispose()
+        $source.Dispose()
+    }
+}

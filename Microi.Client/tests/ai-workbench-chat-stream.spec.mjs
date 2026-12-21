@@ -9,7 +9,8 @@ assert.deepEqual(errors, []);
 const script = compileScript(descriptor, { id: "ai-workbench-chat-stream-regression" });
 const testedFunctions = [
     "sendChatQuestion", "sendChatStream", "readChatSse", "applyStreamText",
-    "splitThinkingText", "normalizeAiText", "cancelRequest"
+    "splitThinkingText", "normalizeAiText", "cancelRequest", "revealAnswer",
+    "orderConversationRecords", "toTimestamp", "mergeConversationSummaries"
 ];
 // 按 SFC 的真实 AST 提取原始函数正文；仅替换网络和宿主状态，避免测试另一份聊天实现。
 const closure = testedFunctions.map(name => {
@@ -21,6 +22,46 @@ const closure = testedFunctions.map(name => {
 function message() {
     return { content: "", rawContent: "", thinking: "正在组织回答...", streaming: true };
 }
+
+test("首页混合会话重开时合并摘要并修复秒级问答倒序", () => {
+    const f = fixture();
+    const group = f.mergeConversationSummaries([
+        { id: "one", source: "normal", lastTimestamp: 5 },
+        { id: "one", source: "secure", lastTimestamp: 7 },
+        { id: "two", source: "normal", lastTimestamp: 8 }
+    ]);
+    assert.equal(group.length, 2);
+    assert.equal(group[0].mixed, true);
+    const timestamp = "2026-12-21 15:26:16";
+    const rows = f.orderConversationRecords([
+        { Role: "assistant", CreatedAt: timestamp }, { Role: "user", CreatedAt: timestamp },
+        { Role: "assistant", CreatedAt: "2026-12-21 15:23:00" }
+    ]);
+    assert.deepEqual(rows.map(row => row.Role), ["assistant", "user", "assistant"]);
+});
+
+test("末帧无空行，仍显示 UTF-8 末尾数据和未命名的标准 message 事件", async () => {
+    const f = fixture(responseFromChunks(["data: 这\n\n", "event: message\ndata: 是末帧"]));
+    const assistant = message();
+    await f.sendChatQuestion("你好", assistant);
+    assert.equal(assistant.content, "这是末帧");
+});
+
+test("普通消息与安全查询切换时保持同一个对话和完整时间线", () => {
+    const node = script.scriptSetupAst.find(n => n.id?.name === "switchConversationSourceForMode");
+    const source = descriptor.scriptSetup.content.slice(node.start, node.end);
+    const state = {
+        currentConversationSource: { value: "normal" }, currentConversationId: { value: "chat_1" },
+        messages: { value: ["问题1", "回答1", "问题2", "回答2"] },
+        SECURE_DATA_SOURCE: "secure", SOURCE: "normal", makeId: () => "new"
+    };
+    const change = new Function(...Object.keys(state), source + "\nreturn switchConversationSourceForMode;")(...Object.values(state));
+    for (const mode of ["secure-data", "chat", "mail", "chat"]) {
+        change(mode);
+        assert.equal(state.currentConversationId.value, "chat_1");
+        assert.equal(state.messages.value.length, 4);
+    }
+});
 
 function responseFromChunks(chunks) {
     const encoder = new TextEncoder();

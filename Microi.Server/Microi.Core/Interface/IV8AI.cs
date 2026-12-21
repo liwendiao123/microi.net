@@ -12,6 +12,9 @@ namespace Microi.net
     /// </summary>
     public interface IV8AI
     {
+        /// <summary>按当前会话回读获授权的技能、发现工具或执行用户确认的单次工具调用。</summary>
+        Task<DosResult> AssistantExtensions(string action, string id, string tool, string argumentsJson, string revision);
+
         /// <summary>固定受管工作台接口的有界JSON/流式传输，不接受调用方身份、服务地址或凭据。</summary>
         Task<DosResult> VideoFlow(AiVideoFlowDispatchParam request);
         Task<DosResult> VideoFlowStream(AiVideoFlowDispatchParam request);

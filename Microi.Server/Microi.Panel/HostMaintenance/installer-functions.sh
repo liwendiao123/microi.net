@@ -70,8 +70,27 @@ microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
 }
 
+cswork_host_bind_alias() {
+  local name="$1" target="$2" alias_path="/cswork/host/$1" directory
+  case "$name:$target" in
+    auth-guard:/run/microi-auth-guard|disk-guard:/run/microi-disk-guard|disk-logs:/var/lib/microi-disk-guard/logs) ;;
+    *) return 1 ;;
+  esac
+  microi_root_controlled_path "$target" || return 1
+  for directory in /cswork /cswork/host; do
+    if [ ! -e "$directory" ] && [ ! -L "$directory" ]; then
+      install -d -m 755 -- "$directory" || return 1
+    fi
+    [ -d "$directory" ] && microi_root_controlled_path "$directory" || return 1
+  done
+  if [ ! -e "$alias_path" ] && [ ! -L "$alias_path" ]; then
+    ln -sT -- "$target" "$alias_path" || return 1
+  fi
+  [ -L "$alias_path" ] && [ "$(readlink -- "$alias_path")" = "$target" ]
+}
+
 microi_disk_audit_mount() {
-  local state=/var/lib/microi-disk-guard directory
+  local state=/var/lib/microi-disk-guard directory mount_source
   microi_root_controlled_path /var/lib || return 1
   for directory in "$state" "$state/logs"; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
@@ -84,9 +103,14 @@ microi_disk_audit_mount() {
       install -d -m 700 -- "$directory" || return 1
     fi
   done
-  cat <<'MICROI_DISK_AUDIT_MOUNT'
+  mount_source="$state/logs"
+  if [ "${CSWORK_HOST_ALIASES:-0}" = 1 ]; then
+    cswork_host_bind_alias disk-logs "$mount_source" || return 1
+    mount_source=/cswork/host/disk-logs
+  fi
+  cat <<MICROI_DISK_AUDIT_MOUNT
       - type: bind
-        source: /var/lib/microi-disk-guard/logs
+        source: $mount_source
         target: /app/host-disk-guard-logs
         bind:
           create_host_path: false
@@ -176,16 +200,34 @@ microi_disk_run() {
 }
 
 microi_disk_enroll_existing() {
-  local name role expected count=0
+  local name role expected count=0 prefix=microi-install default_panel=microi-panel repository
   if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then return 0; fi
   microi_disk_guard_migrate_active && microi_disk_guard_connect || return 1
-  for name in microi-install-api microi-install-client microi-install-database microi-install-mysql57 microi-install-mysql80 \
-    microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17 microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
+  if [ "${CSWORK_HOST_ALIASES:-0}" = 1 ]; then
+    prefix=cswork-install
+    default_panel=cswork-panel
+  fi
+  local -a names=("$prefix"-{api,client,database,mysql57,mysql80,sqlserver2022,dm8,postgresql17,redis,mongodb,minio} "$default_panel")
+  if [ "$prefix" = cswork-install ]; then
+    names+=("$prefix"-{api-dev,client-dev})
+  else
+    names+=(microi-ops)
+  fi
+  for name in "${names[@]}"; do
     if ! docker container inspect "$name" >/dev/null 2>&1; then continue; fi
     role=data; expected=''
     case "$name" in
       microi-install-api) role=api; expected="${API_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}";;
       microi-install-client) role=web; expected="${CLIENT_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}";;
+      cswork-install-api|cswork-install-api-dev|cswork-install-client|cswork-install-client-dev)
+        repository=$(docker container inspect --format '{{.Config.Image}}' "$name") || return 1
+        case "$name:$repository" in
+          cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api[:@]*|cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api-dev[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api-dev[:@]*)
+            role=api; expected="$repository";;
+          cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client[:@]*|cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client-dev[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev[:@]*)
+            role=web; expected="$repository";;
+          *) continue ;;
+        esac;;
     esac
     "$MICROI_DISK_GUARD_BINARY" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
     count=$((count+1))

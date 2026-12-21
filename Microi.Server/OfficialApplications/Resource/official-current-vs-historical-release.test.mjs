@@ -11,10 +11,18 @@ const definition=packageDefinitions.find(x=>x.file==='app.microi.ai-engine.json'
 
 test('current media pool retains previous AI resources and the historical two-table migration floor',()=>{
  const complete=ai();assert.deepEqual(validateGeneratorAiTrialPackage(complete),['platform-ai-trial-apply']);
- assert.equal(complete.SysApiEngines.length,7);assert.equal(complete.DiyTables.length,24);
- const x=withoutReviewedTrial(complete);assert.equal(releases['app.microi.ai-engine.json'].version,'v9.1.9');assert.equal(releases['app.microi.ai-engine.json'].serverMinVersion,'9.2.2');
+ assert.equal(complete.SysApiEngines.length,7);assert.equal(complete.DiyTables.length,26);
+ const x=withoutReviewedTrial(complete);assert.equal(releases['app.microi.ai-engine.json'].version,'v9.2.0');assert.equal(releases['app.microi.ai-engine.json'].serverMinVersion,'9.7.0');
  assert.equal(aiLocalMediaMigrationFloor.version,'v9.0.3');assert.equal(aiLocalMediaMigrationFloor.serverMinVersion,'9.0.2');
- assert.equal(x.PackageInfo.Version,'v9.1.9');assert.equal(x.PackageInfo.TableCount,23);assert.equal(x.PackageInfo.FieldCount,330);assert.equal(x.PackageInfo.DDLCount,33);assert.equal(x.PackageInfo.PhysicalColumnCount,623);
+ assert.equal(x.PackageInfo.Version,'v9.2.0');assert.equal(x.PackageInfo.TableCount,25);assert.equal(x.PackageInfo.FieldCount,358);assert.equal(x.PackageInfo.DDLCount,37);assert.equal(x.PackageInfo.PhysicalColumnCount,651);
+ for (const name of ['mci_ai_skill','mci_ai_mcp_server']) {
+   const table = x.DiyTables.find(row => row.Name === name);
+   assert.ok(table && table.EnableDataVersion === 1);
+   assert.equal(x.SysMenus.filter(row => row.DiyTableId === table.Id && row.OpenType === 'Diy').length, 1);
+   assert.equal(x.DiyFields.filter(row => row.TableId === table.Id).length, 14);
+   assert.equal(x.DDLStatements.filter(row => row.TableName === name && /^CREATE UNIQUE INDEX/.test(row.DDL)).length, 1);
+   assert.ok(!x.DataSets.some(row => row.TableName === name));
+ }
  const assistant = x.SysApiEngines.find(engine=>engine.ApiEngineKey==='mci_ai_data_assistant');
  assert.equal(assistant.Version,'v1.3.2');
  assert.equal(assistant.ApiV8Code,fs.readFileSync(new URL('./mci-ai-data-assistant.js',import.meta.url),'utf8'));
@@ -23,8 +31,8 @@ test('current media pool retains previous AI resources and the historical two-ta
  assert.equal(x.DiyFields.filter(f=>f.TableId===claim.Id).length,24);
  assert.equal(x.PhysicalColumns.filter(c=>c.TABLE_NAME===claim.Name).length,24);
  assert.equal(x.DDLStatements.filter(d=>d.TableName===claim.Name).length,4);
- assert.equal(x.DiyTables.length-1,22);assert.equal(x.DiyFields.length-24,306);
- assert.equal(x.DDLStatements.length-4,29);assert.equal(x.PhysicalColumns.length-24,599);
+ assert.equal(x.DiyTables.length-1-2,22);assert.equal(x.DiyFields.length-24-28,306);
+ assert.equal(x.DDLStatements.length-4-4,29);assert.equal(x.PhysicalColumns.length-24-28,599);
  assert.ok(x.PackageInfo.RequiredPlatformCapabilities.includes('Table:mci_ai_gpu_claim'));
  assert.ok(x.PackageInfo.RequiredPlatformCapabilities.includes('ApiEngine:platform-local-media-limits@v1.2.0'));
  for(const capability of ['ServerFeature:AiLocalMediaMeasurementV1','AiLocalMediaMeasurement/1','LocalMediaMeasurementControl/1'])

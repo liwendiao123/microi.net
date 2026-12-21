@@ -336,16 +336,34 @@ for (const fixture of AUTHENTICATED_NATIVE_PAGES) {
       return [name, { name }]
     }))
     const storageReads = []
+    const requests = []
+    let finish
     const page = vm.runInNewContext(`(${script.trim()})`, {
       ...childViews, themeMixin: {}, initializeAuthenticatedPage, requireLogin: () => loggedIn,
       getUser: () => currentUser, decodeURIComponent,
+      parseRegion: value => JSON.parse(value),
+      async callApiEngine(key, params) {
+        requests.push(['device', key, params.Action, params.RepairDeviceId])
+        await new Promise(resolve => { finish = resolve })
+        return { Code: 1, Data: { Id: params.RepairDeviceId, Contact: '上门联系人', Region: '["浙江省","宁波市"]' } }
+      },
+      async post(url) {
+        requests.push(['types', url])
+        return { Code: 1, Data: [{ Key: 'fix', Value: '维修' }] }
+      },
       uni: { getStorageSync(key) { storageReads.push(key); return 'test-receipt' } }
     })
-    const state = { authInitialized: false, authInitializing: false, loading: true, canEdit: true }
+    const state = { authInitialized: false, authInitializing: false, loading: true, canEdit: true, form: {} }
     for (const [name, method] of Object.entries(page.methods)) state[name] = method.bind(state)
     let loadCount = 0
-    let finish
-    state[fixture.load] = async () => { loadCount += 1; await new Promise(resolve => { finish = resolve }); state.loading = false }
+    const nativeLoad = state[fixture.load]
+    state[fixture.load] = async () => {
+      loadCount += 1
+      // 报修页执行真实载入方法和联系信息回填，只在网络调用处提供可重复的夹具。
+      if (fixture.file === 'repair') return nativeLoad()
+      await new Promise(resolve => { finish = resolve })
+      state.loading = false
+    }
     state.loadBook = async () => {}
     state.loadChildren = async () => {}
     state.loadDevices = async () => {}
@@ -356,12 +374,13 @@ for (const fixture of AUTHENTICATED_NATIVE_PAGES) {
     assert.equal(loadCount, 0)
     assert.equal(state.loading, true)
     assert.deepEqual(storageReads, [])
+    assert.deepEqual(requests, [])
 
     loggedIn = true
     const returnToPage = page.onShow.call(state)
     await page.onShow.call(state)
     assert.equal(loadCount, 1)
-    assert.deepEqual(storageReads, [])
+    assert.deepEqual(storageReads, fixture.file === 'repair' ? ['xjy:last-scan-repair:session-user'] : [])
     finish()
     await returnToPage
     assert.equal(state.loading, false)
@@ -369,7 +388,16 @@ for (const fixture of AUTHENTICATED_NATIVE_PAGES) {
     await page.onShow.call(state)
     assert.equal(loadCount, 1)
     if (fixture.file === 'repair') {
-      assert.deepEqual(storageReads, ['xjy:last-scan-repair:session-user'])
+      assert.deepEqual(requests, [
+        ['device', 'shenqing_shouhou', 'ManualPreview', 'device/1'],
+        ['types', '/apiengine/platform-sys-base-data?Action=GetSysBaseData']
+      ])
+      assert.equal(state.device.Id, 'device/1')
+      assert.equal(state.form.contact, '上门联系人')
+      assert.deepEqual(state.form.region, ['浙江省', '宁波市'])
+      assert.equal(state.repairTypes[0].name, '维修')
+      // 登录后应恢复本人上一次报修进度，同时保留本次设备、客户和类型的真实回填断言。
+      assert.deepEqual(storageReads, ['xjy:last-scan-repair:session-user', 'xjy:last-scan-repair:session-user'])
       assert.equal(state.lastReceiptRequestId, 'test-receipt')
     }
     if (fixture.file === 'casebook' || fixture.file === 'member-edit') assert.equal(state.currentUser, currentUser)

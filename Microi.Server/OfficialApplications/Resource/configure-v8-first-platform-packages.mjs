@@ -254,6 +254,7 @@ export const packageDefinitions = Object.freeze([
       'V8.AI.GetTimelineExportTask',
       'ApiEngine:platform-mcp-conversation@v1.0.8',
       'ApiEngine:platform-ai-runtime@v1.1.8',
+      'ApiEngine:platform-ai-runtime@v1.1.9',
       'ApiEngine:platform-local-media-limits@v1.2.0',
       'AiLocalMediaTimeouts/1',
       'V8.Method.RunPlatformApiRuntime:LocalMediaLimits',
@@ -291,7 +292,7 @@ export const packageDefinitions = Object.freeze([
         name: 'AI 非流式兼容运行时',
         source: 'platform-ai-runtime.js',
         id: '019d2a01-9d63-7f91-8c02-00000000000a',
-        version: 'v1.1.8',
+        version: 'v1.1.9',
         enableLog: 1,
         history: '2026-09-04 v1.1.1 意图识别改传受限附件摘要并隔离 JS 集合，同时将其它动作的空附件和空历史数组归一化为 null，避免 Jint 绑定 .NET List 时触发 IConvertible 异常。',
       },
@@ -986,6 +987,14 @@ function configureAiMediaModelFields(model) {
 export function configurePackageModel(packageModel, definition) {
   if (packageModel?.PackageInfo?.Name !== definition.name) {
     throw new Error(`${definition.file} 包名不正确。`);
+  }
+  // 只有带两张管理表的正式新版才升级工具入口。历史包继续绑定其已发布运行时和能力集合。
+  if (definition.file === 'app.microi.ai-engine.json' && compareSemanticVersions(packageModel.PackageInfo.Version, 'v9.2.0') < 0) {
+    definition = { ...definition,
+      capabilities: definition.capabilities.filter(value => value !== 'ApiEngine:platform-ai-runtime@v1.1.9'),
+      engines: definition.engines.map(engine => engine.key === 'platform-ai-runtime'
+        ? { ...engine, version: 'v1.1.8', source: 'fixtures/ai-runtime-v1.1.8.js' } : engine),
+    };
   }
   if (definition.file === 'app.microi.ai-engine.json' && compareSemanticVersions(packageModel.PackageInfo.Version, 'v9.1.3') < 0) {
     // 旧包保持既有媒体验证能力和源字节。只允许在新包版本生成超时入口。

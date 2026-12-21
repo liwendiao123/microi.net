@@ -101,7 +101,8 @@ namespace Microi.net.Api
             param.ApiKey = null;
             param.Endpoint = null;
             param.ServerInternalCall = false;
-            param.Source = "http-ai";
+            // PC 工作台把消息写在独立来源下。只放行这个固定值，业务问数、邮箱与团队来源不能混入通用模型。
+            param.Source = param.Source == "ai-engine-workbench" ? "ai-engine-workbench" : "http-ai";
         }
 
         /// <summary>

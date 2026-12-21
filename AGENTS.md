@@ -542,7 +542,7 @@ console.log('调试信息')                                  // 控制台输出�
 
 ## 接口引擎注意事项
 
-- 数组参数：`Array.isArray(V8.Param.arr)` 返回 false，但 `arr.length` 和 `arr[0]` 正常
+- 包含参数兼容修复的后端会将 `V8.Param` 中的 JSON 数组转换为 JavaScript 数组。`Array.isArray(V8.Param.arr)` 返回 `true`，支持 `arr.length`、`arr[0]` 和数组方法。
 - 事务管理：接口引擎中禁止手动 Commit/Rollback，return Code=1 自动提交，Code≠1 自动回滚
 - `_InvokeType: 'Client'`：FormEngine调用时触发表单V8事件（默认Server模式不触发）
 

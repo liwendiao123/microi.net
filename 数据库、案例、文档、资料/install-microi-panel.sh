@@ -4,6 +4,14 @@ set -Eeuo pipefail
 umask 077
 MICROI_DISK_GUARD_REQUIRED=1
 PANEL_ROOT=/microi/panel
+PANEL_ROOT_EXPLICIT=0
+PANEL_BRAND=''
+PANEL_SERVICE=microi-panel
+PANEL_DISPLAY=Microi.Panel
+PANEL_DATA_DIR=/microi/ops/data
+PANEL_AUTH_BIND=/run/microi-auth-guard:/run/microi-auth-guard:ro
+PANEL_DISK_BIND=/run/microi-disk-guard:/run/microi-disk-guard:ro
+PANEL_OPERATION_LABEL=io.microi.panel.installer-operation
 PANEL_PORT=61890
 PANEL_BIND=0.0.0.0
 PANEL_HOST=''
@@ -37,7 +45,7 @@ PANEL_GUARD_PREVIOUS_UNIT=''
 PANEL_GUARD_PREVIOUS_SERVICE=''
 PANEL_GUARD_CANDIDATE_SERVICE=''
 PANEL_ORIGINAL_ARGS=("$@")
-fail(){ printf 'Microi.Panel：%s\n' "$*" >&2; exit 1; }
+fail(){ printf '%s：%s\n' "$PANEL_DISPLAY" "$*" >&2; exit 1; }
 # MICROI_DISK_GUARD_GENERATED_BEGIN
 # 此模板由 tools/sync-disk-guard-installer.mjs 展开为自包含安装器；不要手工编辑生成段。
 microi_root_controlled_path() {
@@ -363,8 +371,27 @@ microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
 }
 
+cswork_host_bind_alias() {
+  local name="$1" target="$2" alias_path="/cswork/host/$1" directory
+  case "$name:$target" in
+    auth-guard:/run/microi-auth-guard|disk-guard:/run/microi-disk-guard|disk-logs:/var/lib/microi-disk-guard/logs) ;;
+    *) return 1 ;;
+  esac
+  microi_root_controlled_path "$target" || return 1
+  for directory in /cswork /cswork/host; do
+    if [ ! -e "$directory" ] && [ ! -L "$directory" ]; then
+      install -d -m 755 -- "$directory" || return 1
+    fi
+    [ -d "$directory" ] && microi_root_controlled_path "$directory" || return 1
+  done
+  if [ ! -e "$alias_path" ] && [ ! -L "$alias_path" ]; then
+    ln -sT -- "$target" "$alias_path" || return 1
+  fi
+  [ -L "$alias_path" ] && [ "$(readlink -- "$alias_path")" = "$target" ]
+}
+
 microi_disk_audit_mount() {
-  local state=/var/lib/microi-disk-guard directory
+  local state=/var/lib/microi-disk-guard directory mount_source
   microi_root_controlled_path /var/lib || return 1
   for directory in "$state" "$state/logs"; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
@@ -377,9 +404,14 @@ microi_disk_audit_mount() {
       install -d -m 700 -- "$directory" || return 1
     fi
   done
-  cat <<'MICROI_DISK_AUDIT_MOUNT'
+  mount_source="$state/logs"
+  if [ "${CSWORK_HOST_ALIASES:-0}" = 1 ]; then
+    cswork_host_bind_alias disk-logs "$mount_source" || return 1
+    mount_source=/cswork/host/disk-logs
+  fi
+  cat <<MICROI_DISK_AUDIT_MOUNT
       - type: bind
-        source: /var/lib/microi-disk-guard/logs
+        source: $mount_source
         target: /app/host-disk-guard-logs
         bind:
           create_host_path: false
@@ -469,16 +501,34 @@ microi_disk_run() {
 }
 
 microi_disk_enroll_existing() {
-  local name role expected count=0
+  local name role expected count=0 prefix=microi-install default_panel=microi-panel repository
   if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then return 0; fi
   microi_disk_guard_migrate_active && microi_disk_guard_connect || return 1
-  for name in microi-install-api microi-install-client microi-install-database microi-install-mysql57 microi-install-mysql80 \
-    microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17 microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
+  if [ "${CSWORK_HOST_ALIASES:-0}" = 1 ]; then
+    prefix=cswork-install
+    default_panel=cswork-panel
+  fi
+  local -a names=("$prefix"-{api,client,database,mysql57,mysql80,sqlserver2022,dm8,postgresql17,redis,mongodb,minio} "$default_panel")
+  if [ "$prefix" = cswork-install ]; then
+    names+=("$prefix"-{api-dev,client-dev})
+  else
+    names+=(microi-ops)
+  fi
+  for name in "${names[@]}"; do
     if ! docker container inspect "$name" >/dev/null 2>&1; then continue; fi
     role=data; expected=''
     case "$name" in
       microi-install-api) role=api; expected="${API_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}";;
       microi-install-client) role=web; expected="${CLIENT_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}";;
+      cswork-install-api|cswork-install-api-dev|cswork-install-client|cswork-install-client-dev)
+        repository=$(docker container inspect --format '{{.Config.Image}}' "$name") || return 1
+        case "$name:$repository" in
+          cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api[:@]*|cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api-dev[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api-dev[:@]*)
+            role=api; expected="$repository";;
+          cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client[:@]*|cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client-dev[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev[:@]*)
+            role=web; expected="$repository";;
+          *) continue ;;
+        esac;;
     esac
     "$MICROI_DISK_GUARD_BINARY" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
     count=$((count+1))
@@ -488,10 +538,22 @@ microi_disk_enroll_existing() {
 # MICROI_DISK_GUARD_GENERATED_END
 
 panel_select_install_scope(){
-  # 发行候选与最终验收绑定同一默认版本；没有隐式旧版豁免，也不在拉取失败后退回无防护镜像。
+  local default_image="$PANEL_IMAGE" default_version=v2.0.2
+  if [[ "$PANEL_BRAND" == cswork ]]; then
+    CSWORK_HOST_ALIASES=1
+    PANEL_SERVICE=cswork-panel
+    PANEL_DISPLAY='CSWork Panel'
+    PANEL_DATA_DIR=/cswork/panel/data
+    PANEL_AUTH_BIND=/cswork/host/auth-guard:/run/cswork-auth-guard:ro
+    PANEL_DISK_BIND=/cswork/host/disk-guard:/run/cswork-disk-guard:ro
+    PANEL_OPERATION_LABEL=io.cswork.panel.installer-operation
+    if ((PANEL_ROOT_EXPLICIT==0)); then PANEL_ROOT=/cswork/panel; fi
+    default_image=registry.cn-beijing.aliyuncs.com/itdos/cswork-panel:v2.0.4
+    default_version=v2.0.4
+  fi
   if ((PANEL_IMAGE_EXPLICIT==0)); then
-    [[ "$PANEL_IMAGE" == registry.cn-hangzhou.aliyuncs.com/microios/microi-panel:v2.0.2 ]] || fail '默认发行镜像身份不符，请使用--image明确选择并校验其它镜像'
-    printf 'Microi.Panel：默认v2.0.2要求主机认证防护与磁盘维护协议1；首次安装默认累计3次失败封禁24小时。离线或自定义镜像请使用--image和--offline明确选择已校验的制品。\n' >&2
+    PANEL_IMAGE=$default_image
+    printf '%s：默认%s要求主机认证防护与磁盘维护协议1；首次安装默认累计3次失败封禁24小时。离线或自定义镜像请使用--image和--offline明确选择已校验的制品。\n' "$PANEL_DISPLAY" "$default_version" >&2
   fi
 }
 # 主机只允许一个安装/升级进程，锁覆盖盘点、下载、切换和恢复；退出后由内核释放，不删除共享锁文件。
@@ -505,7 +567,7 @@ panel_acquire_install_lock(){
 # 一次 inspect 取得同一容器的身份与挂载；只读失败不是“容器不存在”，禁止据此覆盖未知现场。
 panel_inspect_target(){
   local identity
-  identity=$(docker inspect --format '{{.Id}}|{{.Image}}|{{index .Config.Labels "io.microi.panel.controller"}}|{{index .Config.Labels "io.microi.panel.installer-operation"}}|{{range .Mounts}}{{printf "%s=%s:%t;" .Destination .Source .RW}}{{end}}' microi-panel) || return 1
+  identity=$(docker inspect --format '{{.Id}}|{{.Image}}|{{index .Config.Labels "io.microi.panel.controller"}}|{{index .Config.Labels "'"$PANEL_OPERATION_LABEL"'"}}|{{range .Mounts}}{{printf "%s=%s:%t;" .Destination .Source .RW}}{{end}}' "$PANEL_SERVICE") || return 1
   IFS='|' read -r PANEL_CURRENT_ID PANEL_CURRENT_IMAGE PANEL_CURRENT_LABEL PANEL_CURRENT_OPERATION PANEL_CURRENT_MOUNTS <<< "$identity"
   # Docker返回挂载数组的顺序不构成身份，按完整挂载记录排序后比较，避免无变化重建被误拒绝。
   local -a mount_entries
@@ -513,7 +575,13 @@ panel_inspect_target(){
   PANEL_CURRENT_MOUNTS=$(printf '%s\n' "${mount_entries[@]}" | LC_ALL=C sort | paste -sd ';' -) || return 1
   PANEL_CURRENT_MOUNTS+=';'
   [[ "$PANEL_CURRENT_ID" =~ ^[a-f0-9]{64}$ && "$PANEL_CURRENT_IMAGE" =~ ^sha256:[a-f0-9]{64}$ && "$PANEL_CURRENT_LABEL" == true ]] || return 1
-  [[ "$PANEL_CURRENT_MOUNTS" == *"/microi/ops/data=$PANEL_ROOT/data:true;"* ]] || return 1
+  [[ "$PANEL_CURRENT_MOUNTS" == *"$PANEL_DATA_DIR=$PANEL_ROOT/data:true;"* ]] || return 1
+}
+panel_mount_receipt(){
+  local bind="$1" source destination mode
+  IFS=: read -r source destination mode <<< "$bind"
+  [[ "$mode" == ro ]] || return 1
+  printf '%s=%s:false;' "$destination" "$source"
 }
 panel_assert_target(){
   panel_inspect_target || fail '无法确认面板容器身份或原数据挂载，保留现场并停止操作'
@@ -540,15 +608,15 @@ panel_capture_image_override(){
     mapfile -t lines < "$path"
     # 只识别安装器写出的有限格式；其它字段、重复键、YAML引用或自定义挂载都不能静默丢弃。
     [[ ${#lines[@]} == 3 || ${#lines[@]} == 5 || ${#lines[@]} == 7 || ${#lines[@]} == 8 ]] || fail '镜像override含自定义内容，请先将自定义设置合并到docker-compose.yml；原文件未覆盖'
-    [[ "${lines[0]}" == services: && "${lines[1]}" == '  microi-panel:' && "${lines[2]}" =~ ^'    image: '[a-z0-9][a-z0-9./:_@-]{1,220}$ ]] || fail '镜像override不属于安装器已知格式，保留并停止覆盖'
+    [[ "${lines[0]}" == services: && "${lines[1]}" == "  $PANEL_SERVICE:" && "${lines[2]}" =~ ^'    image: '[a-z0-9][a-z0-9./:_@-]{1,220}$ ]] || fail '镜像override不属于安装器已知格式，保留并停止覆盖'
     if ((${#lines[@]}>=5)); then
-      [[ "${lines[3]}" == '    labels:' && "${lines[4]}" =~ ^'      io.microi.panel.installer-operation: "'[a-zA-Z0-9_-]{1,128}'"'$ ]] || fail '镜像override包含自定义标签，保留并停止覆盖'
+      [[ "${lines[3]}" == '    labels:' && "${lines[4]}" =~ ^"      $PANEL_OPERATION_LABEL: \""[a-zA-Z0-9_-]{1,128}'"'$ ]] || fail '镜像override包含自定义标签，保留并停止覆盖'
     fi
     if ((${#lines[@]}>=7)); then
-      [[ "${lines[5]}" == '    volumes:' && "${lines[6]}" == '      - /run/microi-auth-guard:/run/microi-auth-guard:ro' ]] || fail '镜像override包含自定义挂载，保留并停止覆盖'
+      [[ "${lines[5]}" == '    volumes:' && "${lines[6]}" == "      - $PANEL_AUTH_BIND" ]] || fail '镜像override包含自定义挂载，保留并停止覆盖'
     fi
     if ((${#lines[@]}==8)); then
-      [[ "${lines[7]}" == '      - /run/microi-disk-guard:/run/microi-disk-guard:ro' ]] || fail '磁盘维护挂载不属于安装器格式，停止覆盖'
+      [[ "${lines[7]}" == "      - $PANEL_DISK_BIND" ]] || fail '磁盘维护挂载不属于安装器格式，停止覆盖'
     fi
   fi
   after=$(panel_file_receipt "$path") || fail '镜像override读取期间变化，停止覆盖'
@@ -562,11 +630,11 @@ panel_assert_image_override(){
 }
 panel_render_image_override(){
   # 镜像固定到不可变ID；操作标签使同镜像的外部重建也不会被误认成本轮候选。
-  printf 'services:\n  microi-panel:\n    image: %s\n    labels:\n      io.microi.panel.installer-operation: "%s"\n' "$1" "$PANEL_OPERATION_ID"
+  printf 'services:\n  %s:\n    image: %s\n    labels:\n      %s: "%s"\n' "$PANEL_SERVICE" "$1" "$PANEL_OPERATION_LABEL" "$PANEL_OPERATION_ID"
   if ((PANEL_HAS_AUTH_GUARD)); then
     # socket目录只读绑定仍支持Unix协议连接，防止容器删除宿主socket；旧Compose按目标路径合并这个明确新增项。
-    printf '    volumes:\n      - /run/microi-auth-guard:/run/microi-auth-guard:ro\n'
-    if ((PANEL_HAS_DISK_GUARD)); then printf '      - /run/microi-disk-guard:/run/microi-disk-guard:ro\n'; fi
+    printf '    volumes:\n      - %s\n' "$PANEL_AUTH_BIND"
+    if ((PANEL_HAS_DISK_GUARD)); then printf '      - %s\n' "$PANEL_DISK_BIND"; fi
   fi
 }
 panel_write_image_override(){
@@ -602,10 +670,10 @@ panel_guard_upgrade_compatibility(){
 }
 panel_report_completion(){
   if ((PANEL_HAS_AUTH_GUARD)); then
-    printf 'Microi.Panel：安装完成，宿主防护控制面已回读；各服务实际覆盖仍以安全防护状态为准。\n'
+    printf '%s：安装完成，宿主防护控制面已回读；各服务实际覆盖仍以安全防护状态为准。\n' "$PANEL_DISPLAY"
   else
     ((PANEL_LEGACY_PANEL_ONLY)) || fail '缺少默认主机防护回执，不能报告安装完成'
-    printf 'Microi.Panel：安装完成：仅旧版面板，不含SSH/数据库认证防护。\n'
+    printf '%s：安装完成：仅旧版面板，不含SSH/数据库认证防护。\n' "$PANEL_DISPLAY"
   fi
   printf '入口 %s\n账号 paneladmin；密码文件 %s/config/admin-password\n' "$PANEL_URL" "$PANEL_ROOT"
   printf '请在云安全组按需放行TCP %s。首次自签证书请核对安装输出的SHA-256指纹。\n' "$PANEL_PORT"
@@ -825,7 +893,7 @@ panel_install_auth_guard(){
   fi
   mkdir -p "$PANEL_ROOT"
   PANEL_GUARD_STAGE=$(mktemp -d "$PANEL_ROOT/.authguard-stage.XXXXXX") || fail '无法创建本轮防护暂存目录'
-  PANEL_GUARD_EXPORT_ID=$(docker create --name "microi-panel-guard-export-$PANEL_OPERATION_ID" --label "io.microi.panel.installer-export=$PANEL_OPERATION_ID" --network none "$PANEL_IMAGE_ID") || fail '无法只读导出候选防护文件'
+  PANEL_GUARD_EXPORT_ID=$(docker create --name "$PANEL_SERVICE-guard-export-$PANEL_OPERATION_ID" --label "io.microi.panel.installer-export=$PANEL_OPERATION_ID" --network none "$PANEL_IMAGE_ID") || fail '无法只读导出候选防护文件'
   docker cp "$PANEL_GUARD_EXPORT_ID:/app/AuthGuard/." "$PANEL_GUARD_STAGE" || fail '新候选声明防护能力但缺少完整产物，停止安装'
   # 镜像协议与实际文件同时成立，旧镜像和缺文件不能靠生成空白配置冒充已交付。
   "$PANEL_GUARD_PYTHON" -I - "$PANEL_GUARD_STAGE" <<'PANEL_GUARD_MANIFEST'
@@ -877,8 +945,8 @@ PANEL_GUARD_MANIFEST
   fi
   PANEL_GUARD_CANDIDATE_SERVICE=$(panel_guard_service_receipt) || panel_guard_abort '候选防护服务身份无法回读'
   panel_guard_wait_ready || panel_guard_abort '候选宿主防护未取得防火墙真实生效回执'
-  printf 'Microi.Panel：宿主防护控制面已回读。上方状态中的待接入、待验证或迁移项仍未完全保护；原数据库不会自动重建。\n'
-  [[ ! -d "$backup" ]] || printf 'Microi.Panel：先前防护源码已保留供恢复：%s\n' "$backup"
+  printf '%s：宿主防护控制面已回读。上方状态中的待接入、待验证或迁移项仍未完全保护；原数据库不会自动重建。\n' "$PANEL_DISPLAY"
+  [[ ! -d "$backup" ]] || printf '%s：先前防护源码已保留供恢复：%s\n' "$PANEL_DISPLAY" "$backup"
 }
 usage(){
   cat <<'HELP'
@@ -906,9 +974,9 @@ HELP
 }
 while (($#)); do
   case "$1" in
-    --host|--port|--bind|--root|--image|--guard-python|--workload-https)
+    --host|--port|--bind|--root|--image|--guard-python|--workload-https|--brand)
       (($#>=2)) || fail "$1 缺少值"
-      case "$1" in --guard-python) PANEL_GUARD_PYTHON=$2;; --host) PANEL_HOST=$2;; --port) PANEL_PORT=$2;; --bind) PANEL_BIND=$2;; --root) PANEL_ROOT=$2;; --image) PANEL_IMAGE=$2; PANEL_IMAGE_EXPLICIT=1;; --workload-https) PANEL_WORKLOAD_HTTPS=$2;; esac
+      case "$1" in --guard-python) PANEL_GUARD_PYTHON=$2;; --host) PANEL_HOST=$2;; --port) PANEL_PORT=$2;; --bind) PANEL_BIND=$2;; --root) PANEL_ROOT=$2; PANEL_ROOT_EXPLICIT=1;; --image) PANEL_IMAGE=$2; PANEL_IMAGE_EXPLICIT=1;; --workload-https) PANEL_WORKLOAD_HTTPS=$2;; --brand) [[ "$2" == cswork ]] || fail '无效的面板品牌'; PANEL_BRAND=$2;; esac
       shift 2;;
     --offline) PANEL_OFFLINE=1; shift;; --upgrade) PANEL_UPGRADE=1; shift;;
     --legacy-panel-only) PANEL_LEGACY_PANEL_ONLY=1; shift;;
@@ -917,6 +985,7 @@ while (($#)); do
   esac
 done
 panel_select_install_scope
+if [[ "$PANEL_BRAND" == cswork ]] && ((PANEL_LEGACY_PANEL_ONLY)); then fail 'CSWork 面板要求完整的宿主防护与磁盘维护协议'; fi
 if ((EUID!=0 && PANEL_CHECK==0)); then
   command -v sudo >/dev/null 2>&1 || fail '需要root权限，当前系统没有sudo；请su -后重新运行本命令'
   exec sudo -- bash "$0" "${PANEL_ORIGINAL_ARGS[@]}"
@@ -957,7 +1026,7 @@ else
   [[ "$PANEL_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || fail '访问地址只填写域名或IPv4，不包含协议、路径和端口'
   PANEL_URL="https://${PANEL_HOST}:${PANEL_PORT}"
 fi
-printf 'Microi.Panel：目录 %s；HTTPS入口 %s；镜像 %s\n' "$PANEL_ROOT" "$PANEL_URL" "$PANEL_IMAGE"
+printf '%s：目录 %s；HTTPS入口 %s；镜像 %s\n' "$PANEL_DISPLAY" "$PANEL_ROOT" "$PANEL_URL" "$PANEL_IMAGE"
 
 download(){
   if command -v curl >/dev/null 2>&1; then curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 "$1" -o "$2"
@@ -1063,18 +1132,16 @@ PANEL_EXISTING_NEW=$(docker ps -aq --filter label=io.microi.panel.controller=tru
 PANEL_EXISTING_OPS=$(docker ps -aq --filter label=io.microi.ops.controller=true) || fail '无法读取既有Ops控制器清单，停止安装'
 PANEL_CONTROLLERS=$(printf '%s\n%s\n' "$PANEL_EXISTING_NEW" "$PANEL_EXISTING_OPS" | sed '/^$/d' | sort -u)
 if ((PANEL_UPGRADE==0)); then
-  [[ -z "$PANEL_CONTROLLERS" ]] || fail '本机已有吾码Ops/Panel（包含停止状态）；请使用原编排升级，避免两个控制器管理同一主机'
+  [[ -z "$PANEL_CONTROLLERS" ]] || fail '本机已有 Ops/Panel 控制器（包含停止状态）；请使用原编排升级'
   [[ ! -e "$PANEL_COMPOSE" && ! -e "$PANEL_ROOT/config/panel.env" ]] || fail '已有配置，请使用--upgrade保留账号和数据升级'
-  [[ -z $(docker ps -aq --filter 'name=^/microi-panel$') ]] || fail 'microi-panel容器名已存在，停止覆盖'
+  [[ -z $(docker ps -aq --filter "name=^/$PANEL_SERVICE$") ]] || fail '同名面板容器已存在，停止覆盖'
   if command -v ss >/dev/null 2>&1 && [[ -n $(ss -Hln "sport = :$PANEL_PORT" 2>/dev/null) ]]; then fail '选定端口已占用，请改用--port；已有服务保持不变'; fi
   if [[ -n "$PANEL_WORKLOAD_PORT" ]] && command -v ss >/dev/null 2>&1 && [[ -n $(ss -Hln "sport = :$PANEL_WORKLOAD_PORT" 2>/dev/null) ]]; then fail '工作负载 HTTPS 端口已占用，请改用其它端口'; fi
 else
   [[ -f "$PANEL_COMPOSE" && -f "$PANEL_ROOT/config/panel.env" ]] || fail '升级需要既有独立Panel编排；旧Ops请按兼容迁移文档使用原Compose'
   [[ -f "$PANEL_ROOT/config/admin-password" && -f "$PANEL_ROOT/config/panel.pfx" ]] || fail '原凭据或证书文件缺失，停止升级'
-  [[ $(docker inspect --format '{{index .Config.Labels "io.microi.panel.controller"}}' microi-panel) == true ]] || fail '同名容器不是吾码面板，停止升级'
-  [[ $(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/microi/ops/data"}}{{.Source}}{{end}}{{end}}' microi-panel) == "$PANEL_ROOT/data" ]] || fail '原面板数据目录与--root不一致，停止升级'
   while read -r panel_controller; do
-    [[ -z "$panel_controller" || $(docker inspect --format '{{.Name}}' "$panel_controller") == /microi-panel ]] || fail '存在另一个Ops/Panel控制器（包含停止状态），停止竞争更新'
+    [[ -z "$panel_controller" || $(docker inspect --format '{{.Name}}' "$panel_controller") == "/$PANEL_SERVICE" ]] || fail '存在另一个运维控制器（包含停止状态），停止竞争更新'
   done <<< "$PANEL_CONTROLLERS"
   PANEL_URL=$(sed -n 's/^OPS_PUBLIC_URL=//p' "$PANEL_ROOT/config/panel.env")
   panel_inspect_target || fail '无法完整回读原面板身份与数据挂载，停止升级'
@@ -1085,7 +1152,7 @@ else
 fi
 if ((PANEL_CHECK)); then
   ((PANEL_LEGACY_PANEL_ONLY)) || panel_guard_runtime_preflight
-  printf 'Microi.Panel：只读检查通过，未写入或启动服务。\n'; exit 0
+  printf '%s：只读检查通过，未写入或启动服务。\n' "$PANEL_DISPLAY"; exit 0
 fi
 ((EUID==0)) || fail '写入面板配置需要root，请以root运行'
 if ((PANEL_LEGACY_PANEL_ONLY==0)); then
@@ -1098,7 +1165,10 @@ elif ((PANEL_LEGACY_PANEL_ONLY)); then docker pull "$PANEL_IMAGE"
 else microi_disk_run docker pull "$PANEL_IMAGE"; fi
 # 拉取完成再生成配置或停止旧控制器；下载失败不改变既有入口。
 PANEL_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$PANEL_IMAGE")
-[[ $(docker image inspect --format '{{index .Config.Labels "io.microi.panel.controller"}}' "$PANEL_IMAGE_ID") == true ]] || fail '所选镜像未声明吾码面板身份'
+[[ $(docker image inspect --format '{{index .Config.Labels "io.microi.panel.controller"}}' "$PANEL_IMAGE_ID") == true ]] || fail '所选镜像未声明面板控制器身份'
+if [[ "$PANEL_BRAND" == cswork ]]; then
+  [[ $(docker image inspect --format '{{index .Config.Labels "io.cswork.panel.bootstrap.protocol"}}' "$PANEL_IMAGE_ID") == 1 ]] || fail '所选镜像不支持 CSWork 面板编排'
+fi
 [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$PANEL_IMAGE_ID") == 2.* ]] || fail '此安装器只接受2.x面板；跨主版本需要对应迁移方案'
 if [[ -n "$PANEL_WORKLOAD_HTTPS" ]]; then
   [[ $(docker image inspect --format '{{index .Config.Labels "io.microi.panel.workload-https.protocol"}}' "$PANEL_IMAGE_ID") == 1 ]] || fail '所选面板镜像未提供工作负载 HTTPS 协议1'
@@ -1111,12 +1181,16 @@ panel_guard_upgrade_compatibility
 if ((PANEL_UPGRADE)); then panel_assert_target "$PANEL_PREVIOUS_IMAGE" "$PANEL_PREVIOUS_CONTAINER_ID" '' "$PANEL_ORIGINAL_MOUNTS"; fi
 panel_assert_image_override
 panel_install_auth_guard
+if [[ "$PANEL_BRAND" == cswork ]]; then
+  cswork_host_bind_alias auth-guard /run/microi-auth-guard || fail '宿主认证防护挂载验证失败'
+  cswork_host_bind_alias disk-guard /run/microi-disk-guard || fail '宿主磁盘维护挂载验证失败'
+fi
 if ((PANEL_UPGRADE==0)); then
   mkdir -p "$PANEL_ROOT"
-  docker run --rm --name microi-panel-bootstrap --network none --memory 256m --cpus 1 \
+  docker run --rm --name "$PANEL_SERVICE-bootstrap" --network none --memory 256m --cpus 1 \
     --security-opt no-new-privileges:true -v "$PANEL_ROOT:$PANEL_ROOT" \
     -e "PANEL_INSTALL_ROOT=$PANEL_ROOT" -e "PANEL_INSTALL_PORT=$PANEL_PORT" -e "PANEL_INSTALL_URL=$PANEL_URL" \
-    -e "PANEL_INSTALL_WORKLOAD_HTTPS_URL=$PANEL_WORKLOAD_HTTPS" \
+    -e "PANEL_INSTALL_WORKLOAD_HTTPS_URL=$PANEL_WORKLOAD_HTTPS" -e "PowerBy=$PANEL_BRAND" \
     -e "PANEL_INSTALL_BIND=$PANEL_BIND" -e "PANEL_INSTALL_IMAGE=$PANEL_IMAGE" "$PANEL_IMAGE_ID" --init-panel
 else
   # 下载期间其它工具可能重建面板；重新核对原容器而不是仅比较可复用的镜像名称。
@@ -1126,20 +1200,22 @@ else
   cp -p -n "$PANEL_COMPOSE" "$PANEL_ROOT/docker-compose.before-panel-upgrade.$PANEL_OPERATION_ID.yml"
   if [[ -f "$PANEL_ROOT/docker-compose.image.yml" ]]; then cp -p -n "$PANEL_ROOT/docker-compose.image.yml" "$PANEL_ROOT/docker-compose.image.before-upgrade.$PANEL_OPERATION_ID.yml"; fi
 fi
+PANEL_AUTH_MOUNT_RECEIPT=$(panel_mount_receipt "$PANEL_AUTH_BIND")
+PANEL_DISK_MOUNT_RECEIPT=$(panel_mount_receipt "$PANEL_DISK_BIND")
 if ((PANEL_HAS_AUTH_GUARD && PANEL_UPGRADE)); then
-  if [[ "$PANEL_EXPECTED_MOUNTS" == *'/run/microi-auth-guard='* ]]; then
-    [[ "$PANEL_EXPECTED_MOUNTS" == *'/run/microi-auth-guard=/run/microi-auth-guard:false;'* ]] || fail '既有防护socket挂载不符合只读约定，停止改写'
+  if [[ "$PANEL_EXPECTED_MOUNTS" == *"${PANEL_AUTH_MOUNT_RECEIPT%%=*}="* ]]; then
+    [[ "$PANEL_EXPECTED_MOUNTS" == *"$PANEL_AUTH_MOUNT_RECEIPT"* ]] || fail '既有防护socket挂载不符合只读约定，停止改写'
   else
-    PANEL_EXPECTED_MOUNTS+='/run/microi-auth-guard=/run/microi-auth-guard:false;'
+    PANEL_EXPECTED_MOUNTS+="$PANEL_AUTH_MOUNT_RECEIPT"
     IFS=';' read -r -a panel_mount_entries <<< "$PANEL_EXPECTED_MOUNTS"
     PANEL_EXPECTED_MOUNTS=$(printf '%s\n' "${panel_mount_entries[@]}" | LC_ALL=C sort | paste -sd ';' -)';'
   fi
 fi
 if ((PANEL_HAS_DISK_GUARD && PANEL_UPGRADE)); then
-  if [[ "$PANEL_EXPECTED_MOUNTS" == *'/run/microi-disk-guard='* ]]; then
-    [[ "$PANEL_EXPECTED_MOUNTS" == *'/run/microi-disk-guard=/run/microi-disk-guard:false;'* ]] || fail '已有磁盘维护挂载不符合只读约定'
+  if [[ "$PANEL_EXPECTED_MOUNTS" == *"${PANEL_DISK_MOUNT_RECEIPT%%=*}="* ]]; then
+    [[ "$PANEL_EXPECTED_MOUNTS" == *"$PANEL_DISK_MOUNT_RECEIPT"* ]] || fail '已有磁盘维护挂载不符合只读约定'
   else
-    PANEL_EXPECTED_MOUNTS+='/run/microi-disk-guard=/run/microi-disk-guard:false;'
+    PANEL_EXPECTED_MOUNTS+="$PANEL_DISK_MOUNT_RECEIPT"
     IFS=';' read -r -a panel_mount_entries <<< "$PANEL_EXPECTED_MOUNTS"
     PANEL_EXPECTED_MOUNTS=$(printf '%s\n' "${panel_mount_entries[@]}" | LC_ALL=C sort | paste -sd ';' -)';'
   fi
@@ -1149,15 +1225,15 @@ docker compose -f "$PANEL_COMPOSE" -f "$PANEL_ROOT/docker-compose.image.yml" con
 if ((PANEL_UPGRADE)); then
   panel_assert_target "$PANEL_PREVIOUS_IMAGE" "$PANEL_PREVIOUS_CONTAINER_ID" '' "$PANEL_ORIGINAL_MOUNTS"
 else
-  PANEL_NAMED_CONTAINER=$(docker ps -aq --no-trunc --filter 'name=^/microi-panel$') || fail '无法回读安装前容器状态，停止创建'
+  PANEL_NAMED_CONTAINER=$(docker ps -aq --no-trunc --filter "name=^/$PANEL_SERVICE$") || fail '无法回读安装前容器状态，停止创建'
   [[ -z "$PANEL_NAMED_CONTAINER" ]] || fail '安装期间同名容器已出现，保留现场并停止创建'
 fi
 PANEL_STARTED=0
-if docker compose -f "$PANEL_COMPOSE" -f "$PANEL_ROOT/docker-compose.image.yml" up -d --no-deps microi-panel; then PANEL_STARTED=1; fi
+if docker compose -f "$PANEL_COMPOSE" -f "$PANEL_ROOT/docker-compose.image.yml" up -d --no-deps "$PANEL_SERVICE"; then PANEL_STARTED=1; fi
 if ((PANEL_STARTED)); then
   panel_assert_target "$PANEL_IMAGE_ID" '' "$PANEL_OPERATION_ID" "$PANEL_EXPECTED_MOUNTS"
   PANEL_CANDIDATE_CONTAINER_ID=$PANEL_CURRENT_ID
-  if ((PANEL_HAS_AUTH_GUARD)); then [[ "$PANEL_CURRENT_MOUNTS" == *'/run/microi-auth-guard=/run/microi-auth-guard:false;'* ]] || fail '新候选缺少宿主防护socket只读挂载'; fi
+  if ((PANEL_HAS_AUTH_GUARD)); then [[ "$PANEL_CURRENT_MOUNTS" == *"$PANEL_AUTH_MOUNT_RECEIPT"* ]] || fail '新候选缺少宿主防护socket只读挂载'; fi
 fi
 for ((panel_attempt=0;PANEL_STARTED && panel_attempt<60;panel_attempt++)); do
   panel_assert_target "$PANEL_IMAGE_ID" "$PANEL_CANDIDATE_CONTAINER_ID" "$PANEL_OPERATION_ID" "$PANEL_EXPECTED_MOUNTS"
@@ -1165,7 +1241,7 @@ for ((panel_attempt=0;PANEL_STARTED && panel_attempt<60;panel_attempt++)); do
     if ((PANEL_HAS_AUTH_GUARD)) && ! docker exec "$PANEL_CANDIDATE_CONTAINER_ID" dotnet Microi.Panel.dll --ready-check >/dev/null 2>&1; then sleep 2; continue; fi
     panel_assert_target "$PANEL_IMAGE_ID" "$PANEL_CANDIDATE_CONTAINER_ID" "$PANEL_OPERATION_ID" "$PANEL_EXPECTED_MOUNTS"
     if ((PANEL_HAS_DISK_GUARD)); then
-      [[ "$PANEL_CURRENT_MOUNTS" == *'/run/microi-disk-guard=/run/microi-disk-guard:false;'* ]] || fail '候选缺少磁盘维护只读挂载'
+      [[ "$PANEL_CURRENT_MOUNTS" == *"$PANEL_DISK_MOUNT_RECEIPT"* ]] || fail '候选缺少磁盘维护只读挂载'
       microi_disk_enroll_existing || fail '面板已运行，但宿主磁盘监测登记未通过，不能报告交付完成'
     fi
     panel_report_completion
@@ -1175,7 +1251,7 @@ for ((panel_attempt=0;PANEL_STARTED && panel_attempt<60;panel_attempt++)); do
 done
 if ((PANEL_UPGRADE)) && [[ -n "$PANEL_PREVIOUS_IMAGE" ]]; then
   # 只有明确查无同名容器、仍为原容器或仍为本轮候选时恢复；Docker不可达及同镜像外部替换都失败关闭。
-  PANEL_NAMED_CONTAINER=$(docker ps -aq --no-trunc --filter 'name=^/microi-panel$') || fail '无法确认失败后的容器状态，停止自动回退'
+  PANEL_NAMED_CONTAINER=$(docker ps -aq --no-trunc --filter "name=^/$PANEL_SERVICE$") || fail '无法确认失败后的容器状态，停止自动回退'
   if [[ -n "$PANEL_NAMED_CONTAINER" ]]; then
     if [[ "$PANEL_NAMED_CONTAINER" == "$PANEL_PREVIOUS_CONTAINER_ID" ]]; then
       panel_assert_target "$PANEL_PREVIOUS_IMAGE" "$PANEL_PREVIOUS_CONTAINER_ID" '' "$PANEL_ORIGINAL_MOUNTS"
@@ -1183,9 +1259,9 @@ if ((PANEL_UPGRADE)) && [[ -n "$PANEL_PREVIOUS_IMAGE" ]]; then
       panel_assert_target "$PANEL_IMAGE_ID" "$PANEL_CANDIDATE_CONTAINER_ID" "$PANEL_OPERATION_ID" "$PANEL_EXPECTED_MOUNTS"
     fi
   fi
-  printf 'Microi.Panel：新面板健康检查失败，正在恢复此前镜像；业务插件保持当前状态。\n' >&2
+  printf '%s：新面板健康检查失败，正在恢复此前镜像；业务插件保持当前状态。\n' "$PANEL_DISPLAY" >&2
   panel_write_image_override "$PANEL_PREVIOUS_IMAGE"
-  docker compose -f "$PANEL_COMPOSE" -f "$PANEL_ROOT/docker-compose.image.yml" up -d --no-deps microi-panel
+  docker compose -f "$PANEL_COMPOSE" -f "$PANEL_ROOT/docker-compose.image.yml" up -d --no-deps "$PANEL_SERVICE"
   panel_assert_target "$PANEL_PREVIOUS_IMAGE" '' "$PANEL_OPERATION_ID" "$PANEL_EXPECTED_MOUNTS"
   PANEL_ROLLBACK_CONTAINER_ID=$PANEL_CURRENT_ID
   for ((panel_attempt=0;panel_attempt<30;panel_attempt++)); do
@@ -1197,4 +1273,4 @@ if ((PANEL_UPGRADE)) && [[ -n "$PANEL_PREVIOUS_IMAGE" ]]; then
     sleep 2
   done
 fi
-fail '面板尚未通过健康检查，配置和数据已保留。请查看docker logs microi-panel'
+fail "面板尚未通过健康检查，配置和数据已保留。请查看 docker logs $PANEL_SERVICE"

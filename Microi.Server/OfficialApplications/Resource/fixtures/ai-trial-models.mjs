@@ -37,6 +37,16 @@ export function withoutMediaTimeouts(input) {
 }
 export function historicalAiModel() {
   const model = withoutMediaTimeouts(withoutReviewedTrial(load('../app.microi.ai-engine.json')));
+  const names = new Set(['mci_ai_skill', 'mci_ai_mcp_server']);
+  const ids = new Set(model.DiyTables.filter(table => names.has(table.Name)).map(table => table.Id));
+  model.DiyTables = model.DiyTables.filter(table => !ids.has(table.Id));
+  model.SysMenus = model.SysMenus.filter(menu => !ids.has(menu.DiyTableId));
+  model.DiyFields = model.DiyFields.filter(field => !ids.has(field.TableId));
+  model.DDLStatements = model.DDLStatements.filter(ddl => !names.has(ddl.TableName));
+  model.PhysicalColumns = model.PhysicalColumns.filter(column => !names.has(column.TABLE_NAME));
+  const runtime = model.SysApiEngines.find(engine => engine.ApiEngineKey === 'platform-ai-runtime');
+  runtime.Version = 'v1.1.8';
+  runtime.ApiV8Code = readFileSync(new URL('./ai-runtime-v1.1.8.js', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
   model.PackageInfo = load('./ai-engine-pretrial-v9.1.0.package-info.json');
   const historicalAssistant = load('./ai-engine-pretrial-v9.1.0.assistant.json');
   model.SysApiEngines = model.SysApiEngines.map(engine =>

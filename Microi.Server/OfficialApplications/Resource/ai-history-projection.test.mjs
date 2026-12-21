@@ -12,6 +12,21 @@ function fixture(rows, param = {}) {
   return {v8,calls,run:()=>run(v8)};
 }
 const record=(id,overrides={})=>({Id:'row-'+id,UserId:'owner',CreateTime:'2026-10-19',Content:JSON.stringify({Id:id,Source:'ai-engine-workbench',ConversationId:'chat-'+id,Content:'标题',...overrides})});
+
+test('助手扩展拒绝匿名、未确认调用和旧节点，忽略外部提供的身份、地址和凭据', async () => {
+  const param = { Action: 'CallAssistantTool', Id: 'server-1', Tool: 'lookup', ArgumentsJson: '{}',
+    Revision: 'v1', OsClient: 'other', UserId: 'other', Endpoint: 'http://localhost', ApiKey: 'private' };
+  const f = fixture([], param);
+  assert.equal((await f.run()).Code, 0);
+  const calls = [];
+  f.v8.AI = { AssistantExtensions: (...args) => { calls.push(args); return { Code: 1 }; } };
+  assert.equal((await f.run()).Code, 0);
+  param.Confirmed = true;
+  assert.equal((await f.run()).Code, 1);
+  f.v8.CurrentUser = {};
+  assert.equal((await f.run()).Code, 1001);
+  assert.deepEqual(calls, [['CallAssistantTool', 'server-1', 'lookup', '{}', 'v1']]);
+});
 test('摘要分页不传回答、思考和附件，身份不能被参数覆盖',async()=>{
   const rows=Array.from({length:55},(_,i)=>record(i,{Content:'标题\n'+'正文'.repeat(100000),Thinking:'private-thinking',Attachments:['private-path']}));
   rows.push({...record('foreign'),UserId:'other'});

@@ -102,12 +102,12 @@ export const officialPackageChangeLogDefinitions = Object.freeze({
   "releaseTime": "2026-12-14 02:33:40"
 }),
   "app.microi.ai-engine.json": Object.freeze({
-  "version": "v9.1.9",
-  "serverMinVersion": "9.2.2",
-  "title": "补充中文新闻来源",
+  "version": "v9.2.0",
+  "serverMinVersion": "9.7.0",
+  "title": "在线管理技能和 MCP 工具",
   "changeType": "Feature",
-  "content": "联网检索按问题选择中文新闻和科技媒体，校验报道日期，合并相关来源并去重。",
-  "releaseTime": "2026-12-16 15:46:30"
+  "content": "新增 Skills 管理和 MCP 管理表单，按角色启用技能和外部工具。对话支持关键词匹配、工具发现、参数确认和单次调用。密钥引用绑定当前租户和服务地址。",
+  "releaseTime": "2026-12-21 15:00:29"
 }),
   "app.microi.sys-log.json": Object.freeze({
   "version": "v8.8.23",

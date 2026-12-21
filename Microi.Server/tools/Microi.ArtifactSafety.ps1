@@ -33,8 +33,20 @@ function Assert-MicroiArtifactTree {
             foreach ($child in Get-ChildItem -LiteralPath $entry.FullName -Force -ErrorAction Stop) { $pending.Push($child.FullName) }
         } elseif ($env:OS -eq 'Windows_NT') {
             # 删除任何文件或输出链接前检查占用；不终止进程、不清属性或修改 ACL。
-            $stream = [IO.File]::Open($entry.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
-            $stream.Dispose()
+            for ($attempt = 0; ; $attempt++) {
+                try {
+                    $stream = [IO.File]::Open($entry.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+                    $stream.Dispose()
+                    break
+                } catch {
+                    $cause = $_.Exception.GetBaseException()
+                    if ($cause -isnot [IO.IOException] -or ($cause.HResult -band 0xffff) -notin 32,33 -or $attempt -ge 5) { throw }
+                    Start-Sleep -Milliseconds (100 -shl $attempt)
+                    Assert-MicroiArtifactPath -LiteralPath $entry.FullName
+                    $entry.Refresh()
+                    if (-not $entry.Exists -or ($entry.Attributes -band $protected)) { throw }
+                }
+            }
         }
     }
 }

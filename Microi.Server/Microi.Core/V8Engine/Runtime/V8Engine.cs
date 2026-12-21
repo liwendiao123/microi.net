@@ -196,6 +196,7 @@ namespace Microi.net
                 && (member.Name == "UnsafeQueueUserWorkItem"
                     || member.Name == "UnsafeQueueNativeOverlapped"
                     || member.Name == "UnsafeRegisterWaitForSingleObject")) return true;
+
             for (int i = 0; i < _blockedNamespacePrefixes.Length; i++)
             {
                 if (fullName.StartsWith(_blockedNamespacePrefixes[i], StringComparison.Ordinal))

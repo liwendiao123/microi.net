@@ -10,5 +10,9 @@
   "panel": {
     "sha256": "e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9",
     "url": "https://file.microi.net/itdos/install/panel-native-disk-guard/e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9/202612/install-microi-panel-01M98PM20FDTMA2W7EQMX0PRER.sh"
+  },
+  "csworkPanel": {
+    "sha256": "25ba4de45149e28c6623358d084c29836648dc193a8df1af4cd115f964edcfcc",
+    "url": "https://static.chongstech.com/congshi-public/congshi/cswork/releases/25ba4de45149e28c6623358d084c29836648dc193a8df1af4cd115f964edcfcc/202612/install-cswork-panel-01M9ABF1ECTSQD8CZMEB7C7A04.sh"
   }
 }

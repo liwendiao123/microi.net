@@ -430,6 +430,7 @@ export default {
         },
         LoadDraftList(openDialog) {
             var self = this;
+            self.DraftReview = null;
             var tableId = self.TableId || (self.CurrentDiyTableModel && self.CurrentDiyTableModel.Id) || "";
             var userId = self.GetCurrentUser && self.GetCurrentUser.Id;
             // Public instance state with a finite first generation also works
@@ -496,6 +497,49 @@ export default {
                 self.DiyCommon.Tips("草稿数据解析失败：" + error.message, false);
                 return null;
             }
+        },
+        GetDraftReviewRows(draft, compareId = "") {
+            // 查看只读取当前有权展示的字段。不能在预览时挂载另一张可执行 V8 事件的表单。
+            if (!this.IsCurrentUserDraft(draft)) return null;
+            const data = this.ParseDraftData(draft);
+            if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+            let current = {};
+            if (compareId === "current") {
+                current = this.GetCurrentDraftSnapshot();
+            } else if (compareId) {
+                const other = this.DraftList.find(item => item.Id === compareId && item.Id !== draft.Id);
+                if (!this.IsCurrentUserDraft(other)) return null;
+                current = this.ParseDraftData(other);
+            }
+            if (!current || typeof current !== "object" || Array.isArray(current)) return null;
+            const fields = this.GetDraftFieldFormRef()?.DiyFieldList || this.DiyFieldList || [];
+            const rows = [];
+            for (const field of fields) {
+                const name = field?.Name;
+                if (!name || name === "Id" || name.startsWith("__") || field.Visible == 0 || field.Hide === true
+                    || /password|hidden/i.test(field.Component) || field.Config?.Password || field.Config?.Text?.Type === "password") continue;
+                const hasDraft = Object.hasOwn(data, name);
+                const hasCurrent = Object.hasOwn(current, name);
+                if (!hasDraft && !hasCurrent) continue;
+                if (compareId && hasDraft === hasCurrent
+                    && this.StableDataVersionStringify(current[name]) === this.StableDataVersionStringify(data[name])) continue;
+                rows.push({
+                    Name: name,
+                    Label: field.Label || name,
+                    CurrentDisplay: hasCurrent ? this.FormatDataVersionValue(current[name]) : "—",
+                    VersionDisplay: hasDraft ? this.FormatDataVersionValue(data[name]) : "—"
+                });
+            }
+            return rows;
+        },
+        OpenDraftReview(draft, compareId = "") {
+            const rows = this.GetDraftReviewRows(draft, compareId);
+            if (!rows) {
+                this.DraftReview = null;
+                this.DiyCommon.Tips(this.$t("Msg.DraftUnavailable"), false);
+                return;
+            }
+            this.DraftReview = { draft, compareId, rows, identity: this.GetDraftContextIdentity() };
         },
         LoadDraftToForm(draft) {
             var self = this;

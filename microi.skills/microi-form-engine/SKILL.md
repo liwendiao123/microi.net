@@ -7,6 +7,8 @@ description: Microi 表单引擎设计与控件配置指南。用于创建或修
 
 # Microi 表单引擎设计
 
+后台业务先用表单引擎覆盖主要操作，组合字段、列表、事件、工作流和接口引擎。主从查询有特殊条件时，可在 PC 子表配置 `Config.TableChild.ListApiEngineKey`，用只读接口统一处理列表和横幅计数。按当前会话与 `_TableChildAuth` 校验父记录权限，从授权数据重新计算关联条件，并返回 `Code`、`Data`、`DataCount`。只有关键交互无法由原生页面完成时才转用前端微服务。
+
 ## 已有物理表加载
 
 表单管理的 `PageBtns` 通过 `V8.OpenAppDialog` 打开平台微服务

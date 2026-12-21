@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { configureConversationPackage, archiveKey } from './configure-mcp-conversation-resource.mjs';
 const source = name => readFileSync(new URL(name, import.meta.url), 'utf8');
-const archive = source('platform-mcp-conversation.js'), runtime = source('platform-ai-runtime.js');
+const archive = source('platform-mcp-conversation.js'), runtime = source('fixtures/ai-runtime-v1.1.8.js');
 function baseline() {
   // 构造器只接受固定历史包；从当前母版删未知资源会伪造基线并掩盖并发升级。
   // 原件来自5e7a5d3c1，运行测试不依赖Git历史或网络，整包字节始终以独立SHA锁定。
@@ -49,6 +49,7 @@ test('历史运行接口基线漂移停止且不改写原包', () => {
   assert.deepEqual(changed, original);
 });
 test('当前母版的相同源码只幂等返回，漂移后拒绝历史构造器覆盖', () => {
+  const runtime = source('platform-ai-runtime.js');
   const current = JSON.parse(source('app.microi.ai-engine.json'));
   const original = structuredClone(current);
   assert.notEqual(current.PackageInfo.Version, 'v9.0.5', 'exercise the real post-archive official mother');
