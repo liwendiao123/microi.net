@@ -1,0 +1,41 @@
+ARG BASE_IMAGE=registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-microi1@sha256:992a13fbe5fc1f11832b16671d7d81420105a6b29ffcd64b078312be4e77ef0c
+FROM ${BASE_IMAGE}
+ENV XDG_DATA_HOME=/home/libretranslate/bundled-data ARGOS_CHUNK_TYPE=MINISBD LT_UPDATE_MODELS=false LT_LOAD_ONLY=zh,zt,en
+RUN --mount=type=bind,target=/input,ro /app/venv/bin/python - <<'PY'
+import hashlib
+import shutil
+import tempfile
+import urllib.request
+from pathlib import Path
+from argostranslate import package, settings
+
+sources = {
+    "https://argos-net.com/v1/translate-en_zh-1_9.argosmodel": "433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab",
+    "https://argos-net.com/v1/translate-en_zt-1_9.argosmodel": "b97b6532196c4421240c0788cb711cc1fe5e5ecbde553c937193d13e5c67826c",
+    "https://argos-net.com/v1/translate-zh_en-1_9.argosmodel": "62e7af5a3a48b530e47b7b3e5c78c2de79073ecd815750d2bf3ab35b4a67da2d",
+    "https://argos-net.com/v1/translate-zt_en-1_9.argosmodel": "a9ea826d801f059dd47f1f47b6c1dc9d762519a80ea3afd2a982130a42a25486",
+    "https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx": "6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353",
+    "https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/zh-hans.onnx": "b2a6e45ebb43df44ac3c8e4100ea1cb30ec8319c5698b678ed3f203e5edc5d0e",
+    "https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/zh-hant.onnx": "ca42ad9655f982aa372e7a4f5e1b04dea43b8fd27c85fc0520190da44206d108",
+}
+models = settings.data_dir / "minisbd"
+models.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory() as directory:
+    for url, expected in sources.items():
+        filename = url.rsplit("/", 1)[1]
+        artifact = Path("/input") / filename
+        if not artifact.is_file():
+            artifact = Path(directory) / filename
+            with urllib.request.urlopen(url, timeout=120) as response, artifact.open("wb") as output:
+                shutil.copyfileobj(response, output)
+        with artifact.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                raise ValueError(f"Unexpected SHA-256 for {filename}")
+        if artifact.suffix == ".argosmodel":
+            package.install_from_path(artifact)
+        else:
+            shutil.copyfile(artifact, models / filename)
+pairs = {(model.from_code, model.to_code) for model in package.get_installed_packages()}
+if pairs != {("en", "zh"), ("en", "zt"), ("zh", "en"), ("zt", "en")}:
+    raise ValueError(f"Incomplete basic model set: {pairs}")
+PY

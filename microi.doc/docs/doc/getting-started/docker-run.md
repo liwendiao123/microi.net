@@ -2598,7 +2598,7 @@ LibreTranslate 用于动态内容翻译，不影响 `diy_lang` 固定界面词�
 | 意大利语 | `it` | 荷兰语 | `nl` | 土耳其语 | `tr` |
 | 波兰语 | `pl` | 乌克兰语 | `uk` |  |  |
 
-一键安装脚本默认尝试安装 LibreTranslate：安装选择直接按 Enter 等同于 `1`，语言套餐直接按 Enter 等同于基础套餐 `1`（简体中文、繁体中文、英语）。因此用户一路按 Enter 就会使用吾码官方推荐组合；明确不安装时在第一处提示输入 `0`。选择安装后仍可改选套餐 2/3 或输入额外语言 Key。核心平台通过 liveness、完整升级链与 readiness 后，脚本再分配只绑定 `127.0.0.1` 的诊断端口、生成并回读随机 API Key 数据库、启动翻译容器，并回读 Upgrade31 的 4 个翻译物理字段，每秒一次、最多 15 秒。字段齐全后脚本才通过内部 Docker 地址写入唯一主租户并回读验证，兼容没有 `TranslateProvider` 等新列的旧恢复库，且不会绕过 Upgrade31 直接伪造元数据。
+一键安装脚本默认尝试安装 LibreTranslate：安装选择直接按 Enter 等同于 `1`，语言套餐直接按 Enter 等同于基础套餐 `1`（简体中文、繁体中文、英语）。因此用户一路按 Enter 就会使用吾码官方推荐组合；明确不安装时在第一处提示输入 `0`。默认在线安装的基础套餐已在国内镜像中预装中英双向模型和分句模型，启动时无需访问外部模型站点。脚本会先检查三种语言并携带随机密钥完成英译中测试，通过后才启用租户翻译。改选套餐 2/3 或增加语言时仍需从上游下载相应模型。翻译服务的诊断端口只绑定 `127.0.0.1`。核心平台通过 liveness、完整升级链与 readiness 后，脚本生成并回读随机 API Key 数据库、启动翻译容器，并回读 Upgrade31 的 4 个翻译物理字段，每秒一次、最多 15 秒。字段齐全后脚本才通过内部 Docker 地址写入唯一主租户并回读验证，兼容没有 `TranslateProvider` 等新列的旧恢复库，且不会绕过 Upgrade31 直接伪造元数据。
 
 字段前置迁移完成不等于整条平台升级链成功，因此一键安装会在部署 LibreTranslate 前先回读 `sys_config.ServerVersion` 至少达到脚本要求的版本。核心升级链或 API readiness 失败时仍会明确停止并返回非零；LibreTranslate 镜像、Key 初始化、容器运行、Upgrade31 字段或配置回读失败时，只会保留现场并把翻译能力标记为未启用，不会删除数据、回滚或中断已经可用的核心平台。只有至少一项附加能力配置成功回读时才重启 API；没有成功配置时保持现有 API 运行状态。
 
@@ -2612,15 +2612,14 @@ LibreTranslate 用于动态内容翻译，不影响 `diy_lang` 固定界面词�
 ```yaml
 services:
   microi-translate:
-    image: registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-microi1
+    image: registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-basic-v1
     container_name: microi-translate
     user: "0:0"  # 沿用此固定镜像的数据目录写入身份；宿主目录仅授权管理员管理
     volumes:
       - /microi/libretranslate/models:/home/libretranslate/.local
       - /microi/libretranslate/api-keys:/app/db
     environment:
-      - LT_UPDATE_MODELS=true
-      # 基础套餐；按上表追加语言 Key。加载全部语言会显著增加首次下载时间。
+      - LT_UPDATE_MODELS=false
       - LT_LOAD_ONLY=zh,zt,en
       - LT_API_KEYS=true
       - LT_API_KEYS_DB_PATH=/app/db/api_keys.db
@@ -2652,12 +2651,12 @@ networks:
 
 </details>
 
-启动前独立创建密钥数据库，避免原脚本把密钥初始化失败吞掉。下列命令从标准输入接收私有环境文件中的密钥，命令本身不包含密钥值；初始化失败即停止。随后正式容器仍使用原镜像入口，语言模型在后台下载。
+启动前独立创建密钥数据库，避免原脚本把密钥初始化失败吞掉。下列命令从标准输入接收私有环境文件中的密钥，命令本身不包含密钥值；初始化失败即停止。基础套餐使用镜像内的模型。手动增加语言时，编排和密钥初始化命令都使用 `1.9.6-microi1` 镜像，并在编排中配置 `LT_UPDATE_MODELS=true` 和所需的 `LT_LOAD_ONLY`。
 
 ```bash
 mkdir -p /microi/libretranslate/models /microi/libretranslate/api-keys
 set -o pipefail
-python3 -c 'import sys; from pathlib import Path; rows=Path("/microi/manual/private.env").read_text().splitlines(); key=next((r.split("=",1)[1].strip() for r in rows if r.startswith("LIBRETRANSLATE_API_KEY=")), ""); assert len(key)>=32 and key.isascii() and key.isalnum(), "请在私有环境文件填写至少32位随机字母数字密钥"; sys.stdout.write(key)' | docker run --rm -i --user '0:0' -v /microi/libretranslate/api-keys:/app/db --entrypoint ./venv/bin/python registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-microi1 -c 'import sys; from libretranslate.api_keys import Database; key=sys.stdin.read(); assert key; db=Database("/app/db/api_keys.db"); db.add(1000000,key); assert db.lookup(key) is not None' >/dev/null && docker compose -p microi-libretranslate --env-file /microi/manual/private.env up -d
+python3 -c 'import sys; from pathlib import Path; rows=Path("/microi/manual/private.env").read_text().splitlines(); key=next((r.split("=",1)[1].strip() for r in rows if r.startswith("LIBRETRANSLATE_API_KEY=")), ""); assert len(key)>=32 and key.isascii() and key.isalnum(), "请在私有环境文件填写至少32位随机字母数字密钥"; sys.stdout.write(key)' | docker run --rm -i --user '0:0' -v /microi/libretranslate/api-keys:/app/db --entrypoint ./venv/bin/python registry.cn-hangzhou.aliyuncs.com/microios/libretranslate:1.9.6-basic-v1 -c 'import sys; from libretranslate.api_keys import Database; key=sys.stdin.read(); assert key; db=Database("/app/db/api_keys.db"); db.add(1000000,key); assert db.lookup(key) is not None' >/dev/null && docker compose -p microi-libretranslate --env-file /microi/manual/private.env up -d
 ```
 
 本手动示例不默认关闭宿主机 AppArmor。若现场安全策略拒绝镜像所需操作，应定位日志后配置最小放行规则，不把 `apparmor=unconfined` 当作通用启动参数。此固定镜像仍保留历史的 root 用户目录兼容方式，不能据此认为它是无特权服务。

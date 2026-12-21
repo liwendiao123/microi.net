@@ -69,3 +69,26 @@ test('installed active and explicitly required guards cannot silently fall back'
         assert.match(result.stderr, /维护未就绪/u);
     }
 });
+
+test('ready verifies the release digest even after nested permission checks in strict Bash', () => {
+    const result = spawnSync(bash, ['-s'], { input: `
+set -eu
+work=$(mktemp -d)
+trap 'rm -f -- "$binary"; rmdir -- "$(dirname "$binary")" "$work/releases" "$work"' EXIT
+digest=$(printf 'a%.0s' {1..64})
+binary="$work/releases/$digest/microi-disk-guard"
+mkdir -p "$(dirname "$binary")"
+printf '%s\\n' '#!/usr/bin/env bash' '[[ "$*" == "ready --expect-sha256 $digest" ]]' > "$binary"
+chmod +x "$binary"
+export digest
+${template.replaceAll('/opt/microi-disk-guard', '$work')}
+readlink() { printf '%s\\n' "$work/releases/$digest/microi-disk-guard"; }
+stat() { if [[ "$2" == '%u:%a' ]]; then echo '0:700'; else echo "0 \${modeBits:-700}"; fi; }
+microi_disk_guard_connect
+[[ "$MICROI_DISK_GUARD_BINARY" == "$binary" ]]
+modeBits=777
+if microi_disk_guard_connect; then exit 3; fi
+`, encoding: 'utf8', timeout: 15000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+});

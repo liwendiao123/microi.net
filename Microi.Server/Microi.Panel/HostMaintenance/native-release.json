@@ -8,11 +8,11 @@
     "url": "https://file.microi.net/itdos/install/host-disk-guard/da895808bbe6948d226d8c95ad0b928f47312b4a9ad50dc5e4bb687792dff869/202612/microi-disk-guard-linux-arm64-01M98PEQGZ3QZTBQZFVD2RFP29.bin"
   },
   "panel": {
-    "sha256": "e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9",
-    "url": "https://file.microi.net/itdos/install/panel-native-disk-guard/e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9/202612/install-microi-panel-01M98PM20FDTMA2W7EQMX0PRER.sh"
+    "sha256": "887a42de6ac83b88b8e1bba898945dc6aab26995e20afc5a919b96c34f3ca6ee",
+    "url": "https://file.microi.net/itdos/install/panel-native-disk-guard/887a42de6ac83b88b8e1bba898945dc6aab26995e20afc5a919b96c34f3ca6ee/202612/install-microi-panel-01MAC01NR880S4K9AYTGP7317S.sh"
   },
   "csworkPanel": {
-    "sha256": "25ba4de45149e28c6623358d084c29836648dc193a8df1af4cd115f964edcfcc",
-    "url": "https://static.chongstech.com/congshi-public/congshi/cswork/releases/25ba4de45149e28c6623358d084c29836648dc193a8df1af4cd115f964edcfcc/202612/install-cswork-panel-01M9ABF1ECTSQD8CZMEB7C7A04.sh"
+    "sha256": "887a42de6ac83b88b8e1bba898945dc6aab26995e20afc5a919b96c34f3ca6ee",
+    "url": "https://static.chongstech.com/congshi-public/congshi/cswork/releases/887a42de6ac83b88b8e1bba898945dc6aab26995e20afc5a919b96c34f3ca6ee/202612/install-cswork-panel-01MAC01MZ2RC2727KBMQASBSYC.sh"
   }
 }

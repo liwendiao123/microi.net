@@ -118,12 +118,13 @@ MICROI_DISK_AUDIT_MOUNT
 }
 
 microi_disk_guard_connect() {
-  local binary
+  local binary expected_sha
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1
   binary=$(readlink -e /opt/microi-disk-guard/current/microi-disk-guard) || return 1
-  [[ "$binary" =~ ^/opt/microi-disk-guard/releases/([a-f0-9]{64})/microi-disk-guard$ ]] \
-    && [ -f "$binary" ] && [ -x "$binary" ] && microi_root_controlled_path "$binary" || return 1
-  "$binary" ready --expect-sha256 "${BASH_REMATCH[1]}" >/dev/null || return 1
+  [[ "$binary" =~ ^/opt/microi-disk-guard/releases/([a-f0-9]{64})/microi-disk-guard$ ]] || return 1
+  expected_sha="${BASH_REMATCH[1]}"
+  [ -f "$binary" ] && [ -x "$binary" ] && microi_root_controlled_path "$binary" || return 1
+  "$binary" ready --expect-sha256 "$expected_sha" >/dev/null || return 1
   MICROI_DISK_GUARD_BINARY="$binary"
 }
 
@@ -222,9 +223,9 @@ microi_disk_enroll_existing() {
       cswork-install-api|cswork-install-api-dev|cswork-install-client|cswork-install-client-dev)
         repository=$(docker container inspect --format '{{.Config.Image}}' "$name") || return 1
         case "$name:$repository" in
-          cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api[:@]*|cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api-dev[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api-dev[:@]*)
+          cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api[:@]*|cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api-dev[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api-dev[:@]*|cswork-install-api*:localhost/cswork/cswork-api[:@]*|cswork-install-api*:localhost/cswork/cswork-api-dev[:@]*)
             role=api; expected="$repository";;
-          cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client[:@]*|cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client-dev[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev[:@]*)
+          cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client[:@]*|cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client-dev[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev[:@]*|cswork-install-client*:localhost/cswork/cswork-client[:@]*|cswork-install-client*:localhost/cswork/cswork-client-dev[:@]*)
             role=web; expected="$repository";;
           *) continue ;;
         esac;;

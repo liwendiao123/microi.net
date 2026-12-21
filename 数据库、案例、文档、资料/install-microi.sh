@@ -4,7 +4,7 @@
 # Microi吾码平台 Docker Compose 一键安装脚本
 # 支持宝塔面板 Docker 编排模块可视化管理
 # 兼容 CentOS 7/8/9、Alibaba Cloud Linux 3 / Anolis、Ubuntu 20/22/24、Debian 10/11/12
-# 版本：v2026-12-21 16:07:09
+# 版本：v2026-12-21 18:09:38
 # 维护规则：每次修改本文件必须同步更新此版本时间（Asia/Shanghai，精确到秒）
 # ============================================================
 # 编排列表（每个编排在宝塔面板中独立可见）：
@@ -116,8 +116,8 @@ microi_install_ops() {
 microi_install_online_panel() (
   # 以 root 调用独立安装器前，校验已发布脚本的原始字节，避免滚动分支改变安装行为。
   # MICROI_PANEL_INSTALL_RELEASE_BEGIN
-  local panel_url='https://file.microi.net/itdos/install/panel-native-disk-guard/e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9/202612/install-microi-panel-01M98PM20FDTMA2W7EQMX0PRER.sh'
-  local panel_sha='e37cc2e91492b5a607305697a77f3ad5f067edae13207c40e5546d6c0b3c43a9'
+  local panel_url='https://file.microi.net/itdos/install/panel-native-disk-guard/887a42de6ac83b88b8e1bba898945dc6aab26995e20afc5a919b96c34f3ca6ee/202612/install-microi-panel-01MAC01NR880S4K9AYTGP7317S.sh'
+  local panel_sha='887a42de6ac83b88b8e1bba898945dc6aab26995e20afc5a919b96c34f3ca6ee'
   # MICROI_PANEL_INSTALL_RELEASE_END
   local panel_installer
   panel_installer=$(mktemp /tmp/microi-panel-installer.XXXXXXXX) || return 1
@@ -456,8 +456,27 @@ microi_disk_guard_active() {
   [ -S /run/microi-disk-guard/control.sock ] || systemctl is-active --quiet microi-disk-guard.service 2>/dev/null
 }
 
+cswork_host_bind_alias() {
+  local name="$1" target="$2" alias_path="/cswork/host/$1" directory
+  case "$name:$target" in
+    auth-guard:/run/microi-auth-guard|disk-guard:/run/microi-disk-guard|disk-logs:/var/lib/microi-disk-guard/logs) ;;
+    *) return 1 ;;
+  esac
+  microi_root_controlled_path "$target" || return 1
+  for directory in /cswork /cswork/host; do
+    if [ ! -e "$directory" ] && [ ! -L "$directory" ]; then
+      install -d -m 755 -- "$directory" || return 1
+    fi
+    [ -d "$directory" ] && microi_root_controlled_path "$directory" || return 1
+  done
+  if [ ! -e "$alias_path" ] && [ ! -L "$alias_path" ]; then
+    ln -sT -- "$target" "$alias_path" || return 1
+  fi
+  [ -L "$alias_path" ] && [ "$(readlink -- "$alias_path")" = "$target" ]
+}
+
 microi_disk_audit_mount() {
-  local state=/var/lib/microi-disk-guard directory
+  local state=/var/lib/microi-disk-guard directory mount_source
   microi_root_controlled_path /var/lib || return 1
   for directory in "$state" "$state/logs"; do
     if [ -e "$directory" ] || [ -L "$directory" ]; then
@@ -470,9 +489,14 @@ microi_disk_audit_mount() {
       install -d -m 700 -- "$directory" || return 1
     fi
   done
-  cat <<'MICROI_DISK_AUDIT_MOUNT'
+  mount_source="$state/logs"
+  if [ "${CSWORK_HOST_ALIASES:-0}" = 1 ]; then
+    cswork_host_bind_alias disk-logs "$mount_source" || return 1
+    mount_source=/cswork/host/disk-logs
+  fi
+  cat <<MICROI_DISK_AUDIT_MOUNT
       - type: bind
-        source: /var/lib/microi-disk-guard/logs
+        source: $mount_source
         target: /app/host-disk-guard-logs
         bind:
           create_host_path: false
@@ -480,12 +504,13 @@ MICROI_DISK_AUDIT_MOUNT
 }
 
 microi_disk_guard_connect() {
-  local binary
+  local binary expected_sha
   [ ! -L /opt/microi-disk-guard ] && [ "$(stat -c %u:%a /opt/microi-disk-guard 2>/dev/null)" = 0:700 ] || return 1
   binary=$(readlink -e /opt/microi-disk-guard/current/microi-disk-guard) || return 1
-  [[ "$binary" =~ ^/opt/microi-disk-guard/releases/([a-f0-9]{64})/microi-disk-guard$ ]] \
-    && [ -f "$binary" ] && [ -x "$binary" ] && microi_root_controlled_path "$binary" || return 1
-  "$binary" ready --expect-sha256 "${BASH_REMATCH[1]}" >/dev/null || return 1
+  [[ "$binary" =~ ^/opt/microi-disk-guard/releases/([a-f0-9]{64})/microi-disk-guard$ ]] || return 1
+  expected_sha="${BASH_REMATCH[1]}"
+  [ -f "$binary" ] && [ -x "$binary" ] && microi_root_controlled_path "$binary" || return 1
+  "$binary" ready --expect-sha256 "$expected_sha" >/dev/null || return 1
   MICROI_DISK_GUARD_BINARY="$binary"
 }
 
@@ -562,16 +587,34 @@ microi_disk_run() {
 }
 
 microi_disk_enroll_existing() {
-  local name role expected count=0
+  local name role expected count=0 prefix=microi-install default_panel=microi-panel repository
   if [ "${MICROI_DISK_GUARD_REQUIRED:-0}" != 1 ] && ! microi_disk_guard_active; then return 0; fi
   microi_disk_guard_migrate_active && microi_disk_guard_connect || return 1
-  for name in microi-install-api microi-install-client microi-install-database microi-install-mysql57 microi-install-mysql80 \
-    microi-install-sqlserver2022 microi-install-dm8 microi-install-postgresql17 microi-install-redis microi-install-mongodb microi-install-minio microi-panel microi-ops; do
+  if [ "${CSWORK_HOST_ALIASES:-0}" = 1 ]; then
+    prefix=cswork-install
+    default_panel=cswork-panel
+  fi
+  local -a names=("$prefix"-{api,client,database,mysql57,mysql80,sqlserver2022,dm8,postgresql17,redis,mongodb,minio} "$default_panel")
+  if [ "$prefix" = cswork-install ]; then
+    names+=("$prefix"-{api-dev,client-dev})
+  else
+    names+=(microi-ops)
+  fi
+  for name in "${names[@]}"; do
     if ! docker container inspect "$name" >/dev/null 2>&1; then continue; fi
     role=data; expected=''
     case "$name" in
       microi-install-api) role=api; expected="${API_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-api:latest}";;
       microi-install-client) role=web; expected="${CLIENT_IMAGE:-registry.cn-hangzhou.aliyuncs.com/microios/microi-client:latest}";;
+      cswork-install-api|cswork-install-api-dev|cswork-install-client|cswork-install-client-dev)
+        repository=$(docker container inspect --format '{{.Config.Image}}' "$name") || return 1
+        case "$name:$repository" in
+          cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api[:@]*|cswork-install-api*:registry.cn-beijing.aliyuncs.com/itdos/cswork-api-dev[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api[:@]*|cswork-install-api*:registry.cn-hangzhou.aliyuncs.com/microios/microi-api-dev[:@]*|cswork-install-api*:localhost/cswork/cswork-api[:@]*|cswork-install-api*:localhost/cswork/cswork-api-dev[:@]*)
+            role=api; expected="$repository";;
+          cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client[:@]*|cswork-install-client*:registry.cn-beijing.aliyuncs.com/itdos/cswork-client-dev[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client[:@]*|cswork-install-client*:registry.cn-hangzhou.aliyuncs.com/microios/microi-client-dev[:@]*|cswork-install-client*:localhost/cswork/cswork-client[:@]*|cswork-install-client*:localhost/cswork/cswork-client-dev[:@]*)
+            role=web; expected="$repository";;
+          *) continue ;;
+        esac;;
     esac
     "$MICROI_DISK_GUARD_BINARY" enroll --name "$name" --role "$role" --expected-repository "$expected" >/dev/null || return 1
     count=$((count+1))
@@ -580,7 +623,7 @@ microi_disk_enroll_existing() {
 }
 # MICROI_DISK_GUARD_GENERATED_END
 
-SCRIPT_VERSION="v2026-12-21 16:07:09"
+SCRIPT_VERSION="v2026-12-21 18:09:38"
 
 RUNTIME_OS_CLIENT_TYPE="Product"
 RUNTIME_OS_CLIENT_NETWORK="Internal"
@@ -7626,6 +7669,21 @@ MICROI_DISABLED_VECTOR_DEPLOYMENT
 echo 'Microi：已固定跳过 Ollama、nomic-embed-text 与 Qdrant。'
 
 # --- LibreTranslate ---
+wait_for_basic_translation() {
+  local base="http://127.0.0.1:${LIBRETRANSLATE_PORT}" attempt languages reply
+  for ((attempt=1; attempt<=30; attempt++)); do
+    if languages=$(curl --noproxy '*' -fsS --connect-timeout 1 --max-time 2 "$base/languages" 2>/dev/null) &&
+       [[ "$languages" == *'"en"'* && "$languages" == *'"zh-Hans"'* && "$languages" == *'"zh-Hant"'* ]]; then
+      reply=$(printf '%s' "$LIBRETRANSLATE_API_KEY" | curl --noproxy '*' -fsS --connect-timeout 2 --max-time 40 \
+        --data-urlencode 'api_key@-' --data 'source=en&target=zh&q=Computer' "$base/translate" 2>/dev/null) || return 1
+      [[ "$reply" =~ \"translatedText\"[[:space:]]*:[[:space:]]*\"[^\"[:space:]]+ ]] || return 1
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
 deploy_optional_libretranslate() {
 enforce_optional_model_memory_guard || return 1
 if [ "${OPTIONAL_MODELS_MEMORY_BLOCKED}" = 1 ]; then return 0; fi
@@ -7640,6 +7698,12 @@ if [ "${INSTALL_LIBRETRANSLATE}" == "1" ]; then
     return 0
   fi
   LIBRETRANSLATE_INSTALL_STATUS="安装中"
+  local update_models=true
+  if [ "$LIBRETRANSLATE_LANGS_CSV" = 'zh,zt,en' ] && [ -z "${MICROI_INSTALL_LIBRETRANSLATE_IMAGE_OVERRIDE:-}" ] && [ -z "${MICROI_OFFLINE_ROOT:-}" ]; then
+    LIBRETRANSLATE_IMAGE="registry.cn-hangzhou.aliyuncs.com/microios/libretranslate@sha256:7db475d31ad95bb4f60a6928bb198ff2d936f31cd3a02282b330bbfa718899a0"
+    update_models=false
+    echo 'Microi：基础套餐已随镜像提供简体中文、繁体中文和英语模型。'
+  fi
 
   LIBRETRANSLATE_DIR="${COMPOSE_BASE_DIR}/microi-install-libretranslate"
   echo "Microi：LibreTranslate 端口: ${LIBRETRANSLATE_PORT}"
@@ -7667,7 +7731,7 @@ ${OCR_COMPOSE_SERVICE_NETWORK}
       - /microi/libretranslate/models:/home/libretranslate/.local
       - /microi/libretranslate/api-keys:/app/db
     environment:
-      - LT_UPDATE_MODELS=true
+      - LT_UPDATE_MODELS=${update_models}
       - LT_LOAD_ONLY=${LIBRETRANSLATE_LANGS_CSV}
       - LT_API_KEYS=true
       - LT_API_KEYS_DB_PATH=/app/db/api_keys.db
@@ -7700,16 +7764,27 @@ EOF
   fi
   echo 'Microi：LibreTranslate 编排文件已生成 ✓'
 
-  # 语言模型可能需要数小时下载，不能阻塞吾码主体安装。先独立创建 API Key
-  # 数据库并写入随机 Key，正式容器启动后可直接复用；模型由容器后台初始化。
+  if [ -n "${MICROI_OFFLINE_ROOT:-}" ]; then
+    if ! docker image inspect "$LIBRETRANSLATE_IMAGE" >/dev/null 2>&1; then
+      LIBRETRANSLATE_INSTALL_STATUS="安装失败（离线包缺少翻译镜像）"
+      record_optional_component_failure 'LibreTranslate：' '缺少离线翻译镜像，未修改密钥。'
+      return 0
+    fi
+  elif { [ -z "${MICROI_INSTALL_LIBRETRANSLATE_IMAGE_OVERRIDE:-}" ] || ! docker image inspect "$LIBRETRANSLATE_IMAGE" >/dev/null 2>&1; } &&
+       ! pull_installer_image "$LIBRETRANSLATE_IMAGE"; then
+    LIBRETRANSLATE_INSTALL_STATUS="安装失败（镜像准备失败）"
+    record_optional_component_failure 'LibreTranslate：' '翻译镜像下载或校验失败，未修改密钥。'
+    return 0
+  fi
+
   echo 'Microi：初始化 LibreTranslate 随机 API Key...'
-  if ! printf '%s' "${LIBRETRANSLATE_API_KEY}" | docker run --rm -i \
+  if ! printf '%s' "${LIBRETRANSLATE_API_KEY}" | docker run --pull=never --rm -i \
     --cgroup-parent "${MICROI_DOCKER_CGROUP_PARENT}" --memory 1024m --memory-swap 1024m --cpus 0.75 \
     --user '0:0' \
     -v /microi/libretranslate/api-keys:/app/db \
     --entrypoint ./venv/bin/python \
     "${LIBRETRANSLATE_IMAGE}" -c \
-    'import sys; from libretranslate.api_keys import Database; key = sys.stdin.read(); assert key; db = Database("/app/db/api_keys.db"); db.add(1000000, key); assert db.lookup(key) is not None' \
+    'import sys; from libretranslate.api_keys import Database; key = sys.stdin.read(); assert key; db = Database("/app/db/api_keys.db"); db.lookup(key) is not None or db.add(1000000, key); assert db.lookup(key) is not None' \
     > /dev/null; then
     LIBRETRANSLATE_INSTALL_STATUS="安装失败（API Key 初始化失败）"
     record_optional_component_failure 'LibreTranslate：' '随机 API Key 初始化失败。'
@@ -7736,8 +7811,18 @@ EOF
     return 0
   fi
 
+  if [ "$update_models" = false ]; then
+    echo 'Microi：正在验证基础语言和翻译接口...'
+    if ! wait_for_basic_translation; then
+      LIBRETRANSLATE_INSTALL_STATUS="安装失败（模型或翻译接口未就绪）"
+      record_optional_component_failure 'LibreTranslate：' '基础语言未就绪或翻译测试未通过，保留容器供排查。'
+      return 0
+    fi
+    LIBRETRANSLATE_INSTALL_STATUS="已通过基础翻译测试"
+  else
+    LIBRETRANSLATE_INSTALL_STATUS="已安装，模型后台初始化中"
+  fi
   LIBRETRANSLATE_SERVICE_READY=1
-  LIBRETRANSLATE_INSTALL_STATUS="已安装，模型后台初始化中"
   echo ''
   echo 'Microi：LibreTranslate 翻译服务已安装并启动 ✓'
 

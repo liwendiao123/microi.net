@@ -163,6 +163,42 @@ test('core readiness remains required after disabled tenant configuration refres
   assert.match(block, /wait_for_microi_api '\/api\/Diagnostics\/health'/);
   assert.match(block, /exit 1/);
 });
+test('prepare the translation image before the first key initialization, with offline and custom image support', () => {
+  const translate = body('deploy_optional_libretranslate');
+  const prepare = translate.indexOf('pull_installer_image "$LIBRETRANSLATE_IMAGE"');
+  assert(prepare > translate.indexOf('OPTIONAL_RUNTIME_NETWORK_READY') && prepare < translate.indexOf('docker run'));
+  assert.match(translate.slice(0, prepare), /MICROI_OFFLINE_ROOT/);
+  assert.match(translate.slice(0, prepare), /MICROI_INSTALL_LIBRETRANSLATE_IMAGE_OVERRIDE/);
+  assert.match(translate, /docker run --pull=never/);
+});
+test('basic translation is enabled only after a successful authenticated translation', () => {
+  const translate = body('deploy_optional_libretranslate');
+  assert.ok(translate.indexOf('wait_for_basic_translation') > translate.indexOf('compose_up_optional'));
+  assert.ok(translate.indexOf('wait_for_basic_translation') < translate.indexOf('LIBRETRANSLATE_SERVICE_READY=1'));
+  for (const mode of ['ok', 'empty', 'rejected', 'offline']) {
+    const result = run([`set -eu
+LIBRETRANSLATE_PORT=61608
+LIBRETRANSLATE_API_KEY=fixture-secret
+sleep(){ :; }
+curl() {
+  case "$*" in
+    *fixture-secret*) exit 5 ;;
+    */languages) printf '%s' '[{"code":"en"},{"code":"zh-Hans"},{"code":"zh-Hant"}]' ;;
+    */translate)
+      [[ "$(cat)" == fixture-secret ]] || exit 7
+      case "$MODE" in
+        ok) echo '{"translatedText":"你好"}' ;;
+        empty) echo '{"translatedText":""}' ;;
+        rejected) echo '{"error":"Invalid API Key"}' ;;
+        offline) return 22 ;;
+      esac ;;
+    *) exit 8 ;;
+  esac
+}`, body('wait_for_basic_translation'), 'wait_for_basic_translation'].join('\n'), { MODE: mode });
+    assert.equal(result.status, mode === 'ok' ? 0 : 1, result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /fixture-secret/);
+  }
+});
 test('per-model limits and worker limits are independent of the API environment', () => {
   const ocr = body('deploy_optional_ocr'), translate = body('deploy_optional_libretranslate');
   for (const key of ['mem_limit', 'memswap_limit']) {
