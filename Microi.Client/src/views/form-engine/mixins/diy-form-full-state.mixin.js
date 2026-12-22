@@ -132,7 +132,7 @@ export default {
             var wt = this.OpenDiyFormWorkFlowType && this.OpenDiyFormWorkFlowType.WorkType;
             return wt === 'StartWork' || wt === 'DoWork';
         },
-        // 审核或只读查看流程时，只保留流程动作、流转记录和关闭，隐藏草稿、删除等普通表单动作。
+        // 审核或只读查看流程时，只保留流程动作、流转记录和关闭，隐藏删除等普通表单动作。
         IsWorkflowReviewContext() {
             var wt = this.OpenDiyFormWorkFlowType && this.OpenDiyFormWorkFlowType.WorkType;
             return wt === 'DoWork' || wt === 'ViewWork';
@@ -280,16 +280,10 @@ export default {
             ShowDataVersionDiffDialog: false,
             DataVersionDiffItem: null,
             DataVersionDiffRows: [],
-            DraftListLoading: false,
-            DraftList: [],
-            ShowDraftDialog: false,
-            DraftReview: null,
-            CurrentDraftId: "",
             // 防止重复请求 + 标记是否已加载（用于切换 Tab 时懒加载）
             _DataLogLoadToken: 0,
             _DataCommentLoadToken: 0,
             _DataVersionLoadToken: 0,
-            DraftLoadToken: 0,
 
             // ========== 全新页面模式相关 ==========
             SaveDiyTableCommonLoding: false,

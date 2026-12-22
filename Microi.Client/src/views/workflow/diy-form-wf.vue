@@ -1,5 +1,28 @@
 <template>
     <div class="diy-form-wf">
+        <div v-if="CurrentTableId && (OpenFormMode === 'Add' || OpenFormMode === 'Edit')" class="workflow-draft-actions">
+            <el-button :disabled="!DiyFieldList.length" @click="SaveToDraftBox">
+                {{ $t("Msg.SaveToDraftBox") }}
+            </el-button>
+            <el-button :disabled="!DiyFieldList.length" :loading="DraftListLoading" @click="OpenDraftDialog">
+                {{ $t("Msg.DraftBox") }}
+            </el-button>
+        </div>
+        <DraftBoxDialog
+            v-if="ShowDraftDialog"
+            v-model="ShowDraftDialog"
+            :is-phone="diyStore.IsPhoneView"
+            :table-title="CurrentDiyTableModel?.Description || CurrentDiyTableModel?.Name || TableName"
+            :DraftList="DraftList"
+            :DraftListLoading="DraftListLoading"
+            :CurrentDraftId="CurrentDraftId"
+            :DraftReview="ActiveDraftReview"
+            @close-review="DraftReview = null"
+            @review="OpenDraftReview"
+            @load="LoadDraftToForm"
+            @remove="DeleteDraft"
+            @refresh="LoadDraftList(false)"
+        />
         <el-row :gutter="20">
             <el-col :span="diyStore.IsPhoneView ? 24 : 18" :xs="24">
                 <DiyForm
@@ -37,18 +60,32 @@
 </template>
 
 <script>
-import { computed } from "vue";
+import { computed, defineAsyncComponent } from "vue";
+import { formDraftsMixin } from "../form-engine/mixins/diy-form-drafts.mixin.js";
 import { useDiyStore } from "@/pinia";
 import _ from "underscore";
 import { DiyCommon } from "@/utils/microi.net.import";
 export default {
     name: "diy_form_wf",
-    components: {},
+    mixins: [formDraftsMixin],
+    components: {
+        DraftBoxDialog: defineAsyncComponent(() => import("../form-engine/draft-box-dialog.vue"))
+    },
+    computed: {
+        TableId() { return this.CurrentTableId; },
+        TableRowId() { return this.CurrentTableRowId; },
+        FormMode() { return this.OpenFormMode; },
+        CurrentDiyTableModel() {
+            return this.DiyFieldList.length ? this.$refs.diyFormWfWork?.DiyTableModel : null;
+        },
+        TableName() { return this.CurrentDiyTableModel?.Name || ""; }
+    },
     setup() {
         const diyStore = useDiyStore();
         const OsClient = computed(() => diyStore.OsClient);
         return {
             diyStore,
+            GetCurrentUser: computed(() => diyStore.GetCurrentUser),
             OsClient
         };
     },
@@ -99,6 +136,7 @@ export default {
          */
         async CallbackHandOverWork(param, callback) {
             var self = this;
+            const draftIdentity = self.GetDraftContextIdentity();
             try {
                 //-------第1步：在表单提交前，先执行节点开始v8。
                 //此v8说明：
@@ -134,7 +172,7 @@ export default {
                     if (success == true) {
                         //注意：这里一定要回写一下，因为FormSubmit内部无法引用更新这些值
                         self.OpenFormMode = formParam.FormMode;
-                        self.CurrentTableRowId = formParam.TableRowId;
+                        self.CurrentTableRowId = formParam.TableRowId || self.CurrentTableRowId;
 
                         //-------第3步：撤回工作
                         self.$refs.refWfWorkHandler.HandOverWork(
@@ -143,8 +181,9 @@ export default {
                                 OldForm: oldFormData,
                                 DiyFieldList: self.DiyFieldList
                             },
-                            function (result) {
+                            async function (result) {
                                 if (result.Code == 1) {
+                                    await self.DeleteCurrentDraftAfterSave(draftIdentity);
                                     self.$emit("CallbackWFSubmit", { Code: 1 });
                                 } else {
                                     self.$emit("CallbackWFSubmit", { Code: 0 });
@@ -235,6 +274,7 @@ export default {
          */
         async CallbackSendWork(param, callback) {
             var self = this;
+            const draftIdentity = self.GetDraftContextIdentity();
             self.FormWF = {
                 IsWF: true,
                 WorkType: "SendWork",
@@ -293,7 +333,7 @@ export default {
                     if (success == true) {
                         //注意：这里一定要回写一下，因为FormSubmit内部无法引用更新这些值
                         self.OpenFormMode = formParam.FormMode;
-                        self.CurrentTableRowId = formParam.TableRowId;
+                        self.CurrentTableRowId = formParam.TableRowId || self.CurrentTableRowId;
 
                         //-------第3步：发送工作
                         console.log("self.$refs.refWfWorkHandler:", self.$refs.refWfWorkHandler);
@@ -305,8 +345,9 @@ export default {
                                     OldForm: oldFormData,
                                     DiyFieldList: self.DiyFieldList
                                 },
-                                function (result) {
+                                async function (result) {
                                     if (result.Code == 1) {
+                                        await self.DeleteCurrentDraftAfterSave(draftIdentity);
                                         self.$emit("CallbackWFSubmit", { Code: 1 });
                                     } else {
                                         self.$emit("CallbackWFSubmit", { Code: 0 });
@@ -323,8 +364,9 @@ export default {
                                 {
                                     FormData: v8Result.Form
                                 },
-                                function (result) {
+                                async function (result) {
                                     if (result.Code == 1) {
+                                        await self.DeleteCurrentDraftAfterSave(draftIdentity);
                                         self.$emit("CallbackWFSubmit", { Code: 1 });
                                     } else {
                                         self.$emit("CallbackWFSubmit", { Code: 0 });
@@ -401,6 +443,7 @@ export default {
                         self.StartWorkSubmited = true;
                         //注意：这里一定要回写一下，因为FormSubmit内部无法引用更新这些值
                         self.OpenFormMode = "Edit";
+                        const savedIdentity = self.GetDraftContextIdentity();
 
                         //-------第3步：发起工作
                         self.$refs.refWfWorkHandler.StartWork(
@@ -409,8 +452,9 @@ export default {
                                 OldForm: oldFormData,
                                 DiyFieldList: self.DiyFieldList
                             },
-                            function (result) {
+                            async function (result) {
                                 if (result.Code == 1) {
+                                    await self.DeleteCurrentDraftAfterSave(savedIdentity);
                                     self.$emit("CallbackWFSubmit", { Code: 1 });
                                 } else {
                                     self.$emit("CallbackWFSubmit", { Code: 0 });
@@ -440,6 +484,10 @@ export default {
          */
         InitStartWork(param) {
             var self = this;
+            self.DiyFieldList = [];
+            self.CurrentDraftId = "";
+            self.ShowDraftDialog = false;
+            self.DraftLoadToken++;
             // 专用表单与新版抽屉共用空白名单语义，加载期间不显示上一节点字段。
             self.CurrentFieldsConfigEnabled = true;
             self.CurrentShowFields = [];
@@ -469,6 +517,10 @@ export default {
          */
         InitSendWork(param) {
             var self = this;
+            self.DiyFieldList = [];
+            self.CurrentDraftId = "";
+            self.ShowDraftDialog = false;
+            self.DraftLoadToken++;
             // 专用表单与新版抽屉共用空白名单语义，加载期间不显示上一节点字段。
             self.CurrentFieldsConfigEnabled = true;
             self.CurrentShowFields = [];
@@ -501,4 +553,15 @@ export default {
         margin-right: 0px;
     }
 }
+</style>
+
+<style scoped>
+.workflow-draft-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+}
+.workflow-draft-actions .el-button { margin: 0; }
 </style>

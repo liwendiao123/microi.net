@@ -54,8 +54,8 @@ test("workflow review mode is distinguished from ordinary CRUD mode", function (
 
 test("workflow review headers hide generic save, edit, custom and mutation actions", function () {
     assert.doesNotMatch(formSource, /OpenDiyFormWorkFlowType\.WorkType != 'StartWork'/);
-    assert.ok((formSource.match(/v-if="!IsWorkflowReviewContext && FormMode != 'View'"[^>]*@click="SaveToDraftBox"/g) || []).length >= 3);
-    assert.ok((formSource.match(/v-if="!IsWorkflowReviewContext"[^>]*@click="OpenDraftDialog"/g) || []).length >= 3);
+    assert.ok((formSource.match(/v-if="CanOpenDraftBox && FormMode != 'View'"[^>]*@click="SaveToDraftBox"/g) || []).length >= 3);
+    assert.ok((formSource.match(/v-if="CanOpenDraftBox"[^>]*@click="OpenDraftDialog"/g) || []).length >= 3);
     assert.ok((formSource.match(/v-if="!IsWorkflowReviewContext"[^>]*@click="TranslateBusinessData"/g) || []).length >= 3);
     assert.ok((formSource.match(/!IsWorkflowSubmitMode && ShowSaveBtn/g) || []).length >= 2);
     assert.ok((formSource.match(/!IsWorkflowReviewContext && !DiyCommon\.IsNull\(SysMenuModel\)/g) || []).length >= 5);

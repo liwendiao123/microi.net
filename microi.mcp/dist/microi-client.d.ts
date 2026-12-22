@@ -739,6 +739,7 @@ export declare class MicroiClient {
     transitionApplicationStreamGate(data: ApplicationStreamGateTransitionRequest): Promise<ApiResponse>;
     listMyUserAccessKeys(): Promise<ApiResponse<UserAccessKeyRecord[]>>;
     listServerPrivateSettings(): Promise<ApiResponse<Record<string, unknown>[]>>;
+    listExternalLoginBindings(): Promise<ApiResponse>;
     readLoginCapabilities(): Promise<ApiResponse>;
     saveServerPrivateSecret(input: {
         configKey: string;

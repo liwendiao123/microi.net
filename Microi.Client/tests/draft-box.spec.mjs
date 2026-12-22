@@ -9,7 +9,9 @@ import {createRenderer,h,nextTick} from 'vue';
 const base=new URL('../src/views/form-engine/',import.meta.url);
 const read=name=>fs.readFileSync(new URL(name,base),'utf8');
 function load(text){const context={};vm.runInNewContext(text.replace(/^import[^\n]+\n/gm,'').replace('export default','globalThis.subject ='),context);return context.subject;}
-const state=load(read('mixins/diy-form-full-state.mixin.js')),methods=load(read('mixins/diy-form-full-data.mixin.js')).methods;
+const state = load(read('mixins/diy-form-full-state.mixin.js'));
+const drafts = load(read('mixins/diy-form-drafts.mixin.js').replace('export const formDraftsMixin =','export default'));
+const methods = drafts.methods;
 const script=parseSfc(read('diy-form.vue')).descriptor.script.content;
 const methodNodes=parse(script,{sourceType:'module'}).program.body.find(n=>n.type==='ExportDefaultDeclaration').declaration.properties.find(n=>n.key.name==='methods').value.properties;
 const fieldMethods=Object.fromEntries(['GetDraftData','ApplyVersionData'].map(name=>{const n=methodNodes.find(n=>n.key.name===name);return [name,vm.runInNewContext('({'+script.slice(n.start,n.end)+'})')[name]];}));
@@ -18,7 +20,7 @@ function setup(t){
  const io={api:'https://api.example.test',tenant:'tenant',calls:[],tips:[],saved:[],callback:null,rows:[]};
  const child={props:['TableRowId'],data:()=>({FormDiyTableModel:{Id:'row-a',Name:'unsaved',Amount:0,Enabled:false,Notes:'',Tags:[]},DiyFieldList:['Name','Amount','Enabled','Notes','Tags'].map(Name=>({Name}))}),methods:fieldMethods,render:()=>h('div')};
  const app=renderer.createApp({
-  data(){return {...state.data.call(this),TableId:'table-a',TableName:'table_a',TableRowId:'row-a',SysMenuId:'menu-a',FormMode:'Edit',GetCurrentUser:{Id:'user-a'},
+  data(){return {...state.data.call(this),...drafts.data(),TableId:'table-a',TableName:'table_a',TableRowId:'row-a',SysMenuId:'menu-a',FormMode:'Edit',OpenDiyFormWorkFlowType:{},GetCurrentUser:{Id:'user-a'},
    DiyCommon:{IsNull:v=>v==null||v==='',GetApiBase:()=>io.api,GetOsClient:()=>io.tenant,Result:r=>r?.Code===1,Tips:(...x)=>io.tips.push(x),
     FormEngine:{GetTableData(query,done){io.calls.push(query);io.callback=done;},async AddFormData(table,payload){io.saved.push({table,payload});return {Code:1,Data:{Id:'draft-new'}};}}}
   };},
@@ -113,4 +115,78 @@ test('actual field SFC draft snapshot and restoration preserve false, zero, blan
 
 test('draft from another owner or source table is never applied to the current form',async t=>{
  const {c,field}=setup(t);for(const item of [draft({UserId:'other-user'}),draft({SourceTableId:'other-table'})]){c.LoadDraftToForm(item);await nextTick();assert.equal(field.FormDiyTableModel.Name,'unsaved');assert.equal(c.CurrentDraftId,'');}
+});
+
+function workflow(t, starting = false) {
+ const context = setup(t);
+ const {c, field} = context;
+ const handler = {
+  CurrentStartType: starting ? 'StartWork' : 'SendWork',
+  CurrentFlowDesignId: 'design-a', CurrentNodeId: 'node-a', CurrentNodeModel: {Id:'node-a'},
+  CurrentFlowId: 'flow-a', CurrentWorkModel: {Id:'work-a'}, CurrentTableRowId: 'row-a',
+  CurrentApprovalIdea:'初稿意见', CurrentApprovalType:'Agree'
+ };
+ c.OpenDiyFormWorkFlowType = {WorkType: starting ? 'StartWork' : 'DoWork'};
+ if (starting) c.FormMode = 'Add';
+ c.GetActiveWfWorkHandler = () => handler;
+ field.GetBaseFieldIsShow = item => item.Name !== 'Notes';
+ field.GetFieldReadOnly = item => item.Name === 'Amount';
+ return {...context, handler};
+}
+
+test('办理草稿隔离待办和普通表单，按当前权限恢复字段与意见', async t => {
+ const {c, field, io, handler} = workflow(t);
+ await c.AddDraftData('节点草稿');
+ const saved = draft(io.saved[0].payload);
+ assert.ok(saved.Remark.startsWith('wf:'));
+ assert.ok(io.calls[0]._Where.some(([k,,v]) => k === 'Remark' && v === saved.Remark));
+ const data = JSON.parse(saved.Data);
+ assert.equal(data.Amount, undefined);
+ assert.equal(data.Notes, undefined);
+ assert.equal(data.Id, undefined);
+ field.FormDiyTableModel.Name = '新值';
+ handler.CurrentApprovalIdea = '修改后';
+ handler.CurrentApprovalType = 'Disagree';
+ assert.equal(c.GetDraftReviewRows(saved, 'current').length, 2);
+ assert.equal(handler.CurrentApprovalIdea, '修改后');
+ for (const key of ['CurrentFlowId','CurrentNodeId','CurrentFlowDesignId']) {
+  const old = handler[key];
+  handler[key] = 'other';
+  assert.equal(c.IsCurrentUserDraft(saved), false);
+  handler[key] = old;
+ }
+ handler.CurrentWorkModel.Id = 'work-b';
+ assert.equal(c.IsCurrentUserDraft(saved), false);
+ handler.CurrentWorkModel.Id = 'work-a';
+ c.LoadDraftToForm({...saved,Data: JSON.stringify({...data,Amount:99,Notes:'改写',Id:'row-b'})});
+ await nextTick();
+ assert.equal(field.FormDiyTableModel.Name, 'unsaved');
+ assert.equal(field.FormDiyTableModel.Amount, 0);
+ assert.equal(field.FormDiyTableModel.Notes, '');
+ assert.equal(c.TableRowId, 'row-a');
+ assert.equal(handler.CurrentApprovalIdea, '初稿意见');
+ assert.equal(handler.CurrentApprovalType, 'Disagree');
+ c.FormMode = 'View';
+ assert.equal(c.IsCurrentUserDraft(saved), false);
+ c.OpenDiyFormWorkFlowType = {};
+ assert.equal(c.IsCurrentUserDraft(saved), false);
+});
+
+test('新发起的草稿可跨次打开，新表单沿用本次预分配编号，节点未就绪时停止',async t=>{
+ const {c,io,handler,field} = workflow(t,true);
+ await c.AddDraftData('发起');
+ const saved = draft(io.saved[0].payload);
+ c.TableRowId = handler.CurrentTableRowId = 'row-new';
+ field.FormDiyTableModel.Id = 'row-new';
+ await nextTick();
+ field.FormDiyTableModel.Name = '再次打开';
+ c.LoadDraftToForm(saved);
+ await nextTick();
+ assert.equal(c.TableRowId,'row-new');
+ assert.equal(field.FormDiyTableModel.Id,'row-new');
+ assert.equal(field.FormDiyTableModel.Name,'unsaved');
+ handler.CurrentNodeModel = {};
+ await c.AddDraftData('未就绪');
+ assert.equal(io.saved.length,1);
+ assert.equal(c.IsCurrentUserDraft(saved),false);
 });

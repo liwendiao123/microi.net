@@ -98,6 +98,9 @@
                     </div>
                     <div class="form-actions diy-form-dialog-actions diy-form-toolbar">
                         <!-- 工作流：醒目的【发起流程/处理工作】按钮（PageMode 顶部） -->
+                        <el-button v-if="ShowWfTopSubmitBtn" size="small" :disabled="BtnLoading || WfSubmitting" @click="OpenDraftDialog">
+                            {{ $t('Msg.DraftBox') }}
+                        </el-button>
                         <el-button v-if="ShowWfTopSubmitBtn" size="small" :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" @click="TriggerWfSubmit()">
                             {{ WfTopSubmitBtnText }}
                         </el-button>
@@ -121,11 +124,11 @@
                                         <fa-icon icon="fas fa-print" class="mr-1" />
                                         {{ $t('Msg.PrintEngine.print') }}
                                     </el-dropdown-item>
-                                    <el-dropdown-item v-if="!IsWorkflowReviewContext && FormMode != 'View'" :disabled="SaveDiyTableCommonLoding || BtnLoading" @click="SaveToDraftBox">
+                                    <el-dropdown-item v-if="CanOpenDraftBox && FormMode != 'View'" :disabled="SaveDiyTableCommonLoding || BtnLoading" @click="SaveToDraftBox">
                                         <fa-icon icon="far fa-save" class="mr-1" />
                                         {{ $t('Msg.SaveToDraftBox') }}
                                     </el-dropdown-item>
-                                    <el-dropdown-item v-if="!IsWorkflowReviewContext" :disabled="DraftListLoading" @click="OpenDraftDialog">
+                                    <el-dropdown-item v-if="CanOpenDraftBox" :disabled="DraftListLoading" @click="OpenDraftDialog">
                                         <fa-icon icon="far fa-folder-open" class="mr-1" />
                                         {{ $t('Msg.LoadFromDraftBox') }}
                                     </el-dropdown-item>
@@ -330,6 +333,9 @@
 
                 <!--移动端底部固定操作条（Page模式）：保存/编辑/发起流程常驻在底部 -->
                 <div class="mobile-form-bottom-bar" v-if="diyStore.IsPhoneView && (ShowWfTopSubmitBtn || (!IsWorkflowReviewContext && (FormMode != 'View' || (FormMode == 'View' && ShowUpdateBtn))))">
+                    <el-button v-if="ShowWfTopSubmitBtn" :disabled="BtnLoading || WfSubmitting" @click="OpenDraftDialog">
+                        {{ $t('Msg.DraftBox') }}
+                    </el-button>
                     <el-button v-if="ShowWfTopSubmitBtn"
                         :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" class="mobile-form-bottom-btn"
                         @click="TriggerWfSubmit()">
@@ -368,11 +374,11 @@
                                 <div class="mobile-fab-menu-icon cancel"><el-icon><ArrowLeft /></el-icon></div>
                                 <span class="mobile-fab-menu-label">{{ $t('Msg.Cancel') + $t('Msg.Edit') }}</span>
                             </div>
-                            <div class="mobile-fab-menu-item" v-if="FormMode != 'View' && !IsWorkflowReviewContext" @click="showMobileFabMenu = false; SaveToDraftBox()">
+                            <div class="mobile-fab-menu-item" v-if="FormMode != 'View' && CanOpenDraftBox" @click="showMobileFabMenu = false; SaveToDraftBox()">
                                 <div class="mobile-fab-menu-icon draft"><fa-icon icon="far fa-save" /></div>
                                 <span class="mobile-fab-menu-label">{{ $t('Msg.SaveToDraftBox') }}</span>
                             </div>
-                            <div class="mobile-fab-menu-item" v-if="!IsWorkflowReviewContext" @click="showMobileFabMenu = false; OpenDraftDialog()">
+                            <div class="mobile-fab-menu-item" v-if="CanOpenDraftBox" @click="showMobileFabMenu = false; OpenDraftDialog()">
                                 <div class="mobile-fab-menu-icon draft-list"><fa-icon icon="far fa-folder-open" /></div>
                                 <span class="mobile-fab-menu-label">{{ $t('Msg.LoadFromDraftBox') }}</span>
                             </div>
@@ -453,6 +459,9 @@
                         </button>
                     </span>
                     <!-- 工作流：醒目的【发起流程/处理工作】按钮（Dialog模式顶部） -->
+                    <el-button v-if="ShowWfTopSubmitBtn" size="small" :disabled="BtnLoading || WfSubmitting" @click="OpenDraftDialog">
+                        {{ $t('Msg.DraftBox') }}
+                    </el-button>
                     <el-button v-if="ShowWfTopSubmitBtn" size="small" :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" @click="TriggerWfSubmit()">
                         {{ WfTopSubmitBtnText }}
                     </el-button>
@@ -537,11 +546,11 @@
                                     <fa-icon icon="fas fa-print" class="mr-1" />
                                     {{ $t('Msg.PrintEngine.print') }}
                                 </el-dropdown-item>
-                                <el-dropdown-item v-if="!IsWorkflowReviewContext && FormMode != 'View'" :disabled="BtnLoading" @click="SaveToDraftBox">
+                                <el-dropdown-item v-if="CanOpenDraftBox && FormMode != 'View'" :disabled="BtnLoading" @click="SaveToDraftBox">
                                     <fa-icon icon="far fa-save" class="mr-1" />
                                     {{ $t('Msg.SaveToDraftBox') }}
                                 </el-dropdown-item>
-                                <el-dropdown-item v-if="!IsWorkflowReviewContext" :disabled="DraftListLoading" @click="OpenDraftDialog">
+                                <el-dropdown-item v-if="CanOpenDraftBox" :disabled="DraftListLoading" @click="OpenDraftDialog">
                                     <fa-icon icon="far fa-folder-open" class="mr-1" />
                                     {{ $t('Msg.LoadFromDraftBox') }}
                                 </el-dropdown-item>
@@ -749,6 +758,9 @@
                     :disabled="BtnLoading || WfSubmitting" @click="CloseFieldForm('ShowFieldForm', 'Close', TableRowId)">
                     {{ $t('Msg.Cancel') }}
                 </el-button>
+                <el-button v-if="ShowWfTopSubmitBtn" :disabled="BtnLoading || WfSubmitting" @click="OpenDraftDialog">
+                    {{ $t('Msg.DraftBox') }}
+                </el-button>
                 <el-button v-if="ShowWfTopSubmitBtn"
                     :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" class="mobile-form-bottom-btn"
                     @click="TriggerWfSubmit()">
@@ -791,11 +803,11 @@
                             <div class="mobile-fab-menu-icon cancel"><el-icon><ArrowLeft /></el-icon></div>
                             <span class="mobile-fab-menu-label">{{ $t('Msg.Cancel') + $t('Msg.Edit') }}</span>
                         </div>
-                        <div class="mobile-fab-menu-item" v-if="FormMode != 'View' && !IsWorkflowReviewContext" @click="showMobileFabMenu = false; SaveToDraftBox()">
+                        <div class="mobile-fab-menu-item" v-if="FormMode != 'View' && CanOpenDraftBox" @click="showMobileFabMenu = false; SaveToDraftBox()">
                             <div class="mobile-fab-menu-icon draft"><fa-icon icon="far fa-save" /></div>
                             <span class="mobile-fab-menu-label">{{ $t('Msg.SaveToDraftBox') }}</span>
                         </div>
-                        <div class="mobile-fab-menu-item" v-if="!IsWorkflowReviewContext" @click="showMobileFabMenu = false; OpenDraftDialog()">
+                        <div class="mobile-fab-menu-item" v-if="CanOpenDraftBox" @click="showMobileFabMenu = false; OpenDraftDialog()">
                             <div class="mobile-fab-menu-icon draft-list"><fa-icon icon="far fa-folder-open" /></div>
                             <span class="mobile-fab-menu-label">{{ $t('Msg.LoadFromDraftBox') }}</span>
                         </div>
@@ -870,6 +882,9 @@
                 </div>
                 <div v-if="!diyStore.IsPhoneView" class="diy-form-dialog-actions diy-form-drawer-actions diy-form-toolbar">
                     <!-- 工作流：醒目的【发起流程/处理工作】按钮（Drawer模式顶部） -->
+                    <el-button v-if="ShowWfTopSubmitBtn" size="small" :disabled="BtnLoading || WfSubmitting" @click="OpenDraftDialog">
+                        {{ $t('Msg.DraftBox') }}
+                    </el-button>
                     <el-button v-if="ShowWfTopSubmitBtn" size="small" :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" @click="TriggerWfSubmit()">
                         {{ WfTopSubmitBtnText }}
                     </el-button>
@@ -965,11 +980,11 @@
                                     <fa-icon icon="fas fa-print" class="mr-1" />
                                     {{ $t('Msg.PrintEngine.print') }}
                                 </el-dropdown-item>
-                                <el-dropdown-item v-if="!IsWorkflowReviewContext && FormMode != 'View'" :disabled="BtnLoading" @click="SaveToDraftBox">
+                                <el-dropdown-item v-if="CanOpenDraftBox && FormMode != 'View'" :disabled="BtnLoading" @click="SaveToDraftBox">
                                     <fa-icon icon="far fa-save" class="mr-1" />
                                     {{ $t('Msg.SaveToDraftBox') }}
                                 </el-dropdown-item>
-                                <el-dropdown-item v-if="!IsWorkflowReviewContext" :disabled="DraftListLoading" @click="OpenDraftDialog">
+                                <el-dropdown-item v-if="CanOpenDraftBox" :disabled="DraftListLoading" @click="OpenDraftDialog">
                                     <fa-icon icon="far fa-folder-open" class="mr-1" />
                                     {{ $t('Msg.LoadFromDraftBox') }}
                                 </el-dropdown-item>
@@ -1178,6 +1193,9 @@
                     :disabled="BtnLoading || WfSubmitting" @click="CloseFieldForm('ShowFieldFormDrawer', 'Close', TableRowId)">
                     {{ $t('Msg.Cancel') }}
                 </el-button>
+                <el-button v-if="ShowWfTopSubmitBtn" :disabled="BtnLoading || WfSubmitting" @click="OpenDraftDialog">
+                    {{ $t('Msg.DraftBox') }}
+                </el-button>
                 <el-button v-if="ShowWfTopSubmitBtn"
                     :loading="WfSubmitting || BtnLoading" type="primary" :icon="SuccessFilled" class="mobile-form-bottom-btn"
                     @click="TriggerWfSubmit()">
@@ -1220,11 +1238,11 @@
                             <div class="mobile-fab-menu-icon cancel"><el-icon><ArrowLeft /></el-icon></div>
                             <span class="mobile-fab-menu-label">{{ $t('Msg.Cancel') + $t('Msg.Edit') }}</span>
                         </div>
-                        <div class="mobile-fab-menu-item" v-if="FormMode != 'View' && !IsWorkflowReviewContext" @click="showMobileFabMenu = false; SaveToDraftBox()">
+                        <div class="mobile-fab-menu-item" v-if="FormMode != 'View' && CanOpenDraftBox" @click="showMobileFabMenu = false; SaveToDraftBox()">
                             <div class="mobile-fab-menu-icon draft"><fa-icon icon="far fa-save" /></div>
                             <span class="mobile-fab-menu-label">{{ $t('Msg.SaveToDraftBox') }}</span>
                         </div>
-                        <div class="mobile-fab-menu-item" v-if="!IsWorkflowReviewContext" @click="showMobileFabMenu = false; OpenDraftDialog()">
+                        <div class="mobile-fab-menu-item" v-if="CanOpenDraftBox" @click="showMobileFabMenu = false; OpenDraftDialog()">
                             <div class="mobile-fab-menu-icon draft-list"><fa-icon icon="far fa-folder-open" /></div>
                             <span class="mobile-fab-menu-label">{{ $t('Msg.LoadFromDraftBox') }}</span>
                         </div>
@@ -1393,91 +1411,28 @@
                 </el-table-column>
             </el-table>
         </el-dialog>
-        <el-dialog
+        <DraftBoxDialog
+            v-if="ShowDraftDialog"
             v-model="ShowDraftDialog"
-            class="draft-box-dialog"
-            @closed="DraftReview = null"
-            :title="$t('Msg.DraftBox')"
-            :width="diyStore.IsPhoneView ? '92%' : '760px'"
-            append-to-body
-            destroy-on-close
-        >
-            <div class="draft-box-toolbar">
-                <div class="draft-box-heading">
-                    <div class="draft-box-title">{{ $t('Msg.CurrentFormDraft') }}</div>
-                    <div class="draft-box-subtitle">{{ (CurrentDiyTableModel && (CurrentDiyTableModel.Description || CurrentDiyTableModel.Name)) || TableName }}</div>
-                </div>
-                <el-button size="small" :loading="DraftListLoading" @click="LoadDraftList(false)">{{ $t('Msg.Refresh') }}</el-button>
-            </div>
-            <el-skeleton v-if="DraftListLoading" :rows="4" animated />
-            <el-empty v-else-if="!DraftList || DraftList.length == 0" :description="$t('Msg.NoDraft')" />
-            <div v-else class="draft-box-list">
-                <div
-                    v-for="draft in DraftList"
-                    :key="draft.Id"
-                    class="draft-box-item"
-                    :class="{ 'is-current': CurrentDraftId == draft.Id }"
-                >
-                    <div class="draft-box-main">
-                        <div class="draft-box-name">
-                            <button type="button" class="draft-box-link" @click="OpenDraftReview(draft)">
-                                {{ draft.DraftName || $t('Msg.UnnamedDraft') }}
-                            </button>
-                            <el-tag v-if="CurrentDraftId == draft.Id" size="small" type="success" effect="plain">{{ $t('Msg.Current') }}</el-tag>
-                        </div>
-                        <div class="draft-box-meta">
-                            <span>{{ draft.CreateTime }}</span>
-                            <span>{{ draft.FormMode || 'Edit' }}</span>
-                            <span v-if="draft.TableRowId">数据：{{ draft.TableRowId }}</span>
-                        </div>
-                    </div>
-                    <div class="draft-box-actions">
-                        <el-button size="small" text @click="OpenDraftReview(draft)">{{ $t('Msg.View') }}</el-button>
-                        <el-button size="small" text @click="OpenDraftReview(draft, 'current')">{{ $t('Msg.ViewDiff') }}</el-button>
-                        <el-button size="small" type="primary" @click="LoadDraftToForm(draft)">{{ $t('Msg.Load') }}</el-button>
-                        <el-button size="small" type="danger" text @click="DeleteDraft(draft)">{{ $t('Msg.Delete') }}</el-button>
-                    </div>
-                </div>
-            </div>
-            <el-dialog
-                v-if="DraftReview && ShowDraftDialog && DraftReview.identity === GetDraftContextIdentity() && IsCurrentUserDraft(DraftReview.draft)"
-                :model-value="true"
-                :title="DraftReview.compareId ? $t('Msg.ViewDiff') : $t('Msg.DraftPreview')"
-                :width="diyStore.IsPhoneView ? '96%' : 'min(920px, 90vw)'"
-                append-to-body
-                @close="DraftReview = null"
-            >
-                <div class="draft-box-toolbar">
-                    <strong>{{ DraftReview.draft.DraftName }} · {{ DraftReview.draft.CreateTime }}</strong>
-                    <el-select
-                        v-if="DraftReview.compareId"
-                        class="draft-compare-select"
-                        :aria-label="$t('Msg.DraftCompareWith')"
-                        :model-value="DraftReview.compareId"
-                        @change="OpenDraftReview(DraftReview.draft, $event)"
-                    >
-                        <el-option value="current" :label="$t('Msg.DraftLiveForm')" />
-                        <el-option v-for="item in DraftList.filter(row => row.Id !== DraftReview.draft.Id && IsCurrentUserDraft(row))"
-                            :key="item.Id" :value="item.Id" :label="item.DraftName + ' · ' + item.CreateTime" />
-                    </el-select>
-                    <el-button v-else @click="OpenDraftReview(DraftReview.draft, 'current')">{{ $t('Msg.ViewDiff') }}</el-button>
-                </div>
-                <el-table :data="DraftReview.rows" max-height="56vh" border
-                    :empty-text="$t(DraftReview.compareId ? 'Msg.DraftNoChanges' : 'Msg.NoData')">
-                    <el-table-column prop="Label" :label="$t('Msg.DraftField')" :width="diyStore.IsPhoneView ? 88 : 160" />
-                    <el-table-column v-if="DraftReview.compareId" :label="$t('Msg.DraftCompareWith')">
-                        <template #default="{ row }"><pre class="draft-value">{{ row.CurrentDisplay || $t('Msg.EmptyValue') }}</pre></template>
-                    </el-table-column>
-                    <el-table-column :label="$t('Msg.DraftValue')">
-                        <template #default="{ row }"><pre class="draft-value is-selected">{{ row.VersionDisplay || $t('Msg.EmptyValue') }}</pre></template>
-                    </el-table-column>
-                </el-table>
-            </el-dialog>
-        </el-dialog>
+            :is-phone="diyStore.IsPhoneView"
+            :table-title="CurrentDiyTableModel?.Description || CurrentDiyTableModel?.Name || TableName"
+            :allow-save="ShowWfTopSubmitBtn"
+            @save="SaveToDraftBox"
+            :DraftList="DraftList"
+            :DraftListLoading="DraftListLoading"
+            :CurrentDraftId="CurrentDraftId"
+            :DraftReview="ActiveDraftReview"
+            @close-review="DraftReview = null"
+            @review="OpenDraftReview"
+            @load="LoadDraftToForm"
+            @remove="DeleteDraft"
+            @refresh="LoadDraftList(false)"
+        />
     </div>
 </template>
 
 <script>
+import { formDraftsMixin } from "./mixins/diy-form-drafts.mixin.js";
 import { recordActivityV8Mixin } from './record-activity-v8.js';
 import { normalizeFormOpenMode } from './form-open-mode.js';
 import { defineAsyncComponent, computed, markRaw } from "vue";
@@ -1515,10 +1470,12 @@ export default {
         diyFormFullStateMixin,
         diyFormFullDialogMixin,
         diyFormFullDataMixin,
+        formDraftsMixin,
         diyFormFullWorkflowMixin,
         diyFormFullPermissionMixin
     ],
     components: {
+        DraftBoxDialog: defineAsyncComponent(() => import("./draft-box-dialog.vue")),
         DiyForm: defineAsyncComponent(() => import("@/views/form-engine/diy-form")),
         FormRightPanel: defineAsyncComponent(() => import("@/views/form-engine/form-right-panel")),
         FormViewRenderer: defineAsyncComponent(() => import("./form-view-blocks/form-view-renderer.vue"))

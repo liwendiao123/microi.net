@@ -1530,6 +1530,9 @@ export class MicroiClient {
     async listServerPrivateSettings() {
         return this.post('/apiengine/platform-tenant-system-settings', { Action: 'List' });
     }
+    async listExternalLoginBindings() {
+        return this.post('/api/ExternalLogin/ListBindings', {});
+    }
     async readLoginCapabilities() {
         return this.post('/apiengine/platform-identity-verification', { Action: 'GetCapabilities' });
     }

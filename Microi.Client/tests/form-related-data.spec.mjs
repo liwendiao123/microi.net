@@ -9,7 +9,10 @@ const source=file=>fs.readFileSync(new URL(file,base),'utf8');
 const panelSource=source('form-right-panel.vue');
 function load(text){const context={};vm.runInNewContext(text.replace(/^import[^\n]+\n/gm,'').replace('export default','globalThis.subject ='),context);return context.subject;}
 const dialog=load(source('mixins/diy-form-full-dialog.mixin.js')).methods;
-const data=load(source('mixins/diy-form-full-data.mixin.js')).methods;
+const data = {
+ ...load(source('mixins/diy-form-full-data.mixin.js')).methods,
+ ...load(source('mixins/diy-form-drafts.mixin.js').replace('export const formDraftsMixin =','export default')).methods
+};
 const panel=load(parse(panelSource).descriptor.script.content);
 
 test('visible log entries load automatically, with two in flight and no fetching hidden tabs', () => {

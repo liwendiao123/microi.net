@@ -11,7 +11,7 @@ description: Microi 登录配置与 V8 安全指南。用于 AI/MCP 配置账号
 
 支付接入先读[原生支付与业务事务边界](references/payment-gateway.md)：9.0.2专用原始协议、元数据MCP与秘密入口分离，不向V8传商户材料。
 
-配置任何登录方式先读[统一登录配置](references/login-configuration.md)，用 `microi_get_login_configuration` 盘点。固定 Provider `DingTalk` 和 `Feishu` 的公开应用标识、私密 Secret 和本人绑定见[钉钉与飞书登录](references/login-configuration.md#钉钉与飞书登录)。
+配置任何登录方式先读[统一登录配置](references/login-configuration.md)，用 `microi_get_login_configuration` 盘点。用户要求开通钉钉时，接续 `microi_configure_dingtalk_login` 的 Plan、Enable 和 Verify，完成回调核对、受保护凭据就绪检查、开关启用与本人绑定回读。固定 Provider `DingTalk` 和 `Feishu` 的公开应用标识、私密 Secret 和本人绑定见[钉钉与飞书登录](references/login-configuration.md#钉钉与飞书登录)。
 
 登录与安全开关只能读取已启用且未删除的 `sys_config`；开关写入后须回读匿名能力和实际登录界面，避免历史停用/软删除行造成数据库与运行状态不一致。
 

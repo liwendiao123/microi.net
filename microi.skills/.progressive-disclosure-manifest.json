@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-21T07:28:10.459Z",
+  "generatedAt": "2026-12-22T07:23:40.995Z",
   "policy": {
     "maxEntryLines": 285,
     "referenceBudgetLines": 245,
@@ -766,10 +766,10 @@
       ]
     },
     "microi-system-delivery": {
-      "originalSha256": "05087cc7d08a7cbe4c04a64bf20584fc6fb75d8d8b7b4be879efc35276ed5be3",
+      "originalSha256": "75ad8791bc5af8d01deff0710c62b9c441470093c74c86932ac1e37d02faeb5c",
       "originalLines": 761,
-      "prefixSha256": "1a3ec23ccf486d6b53e01665ff63887e98dcd557f137f549bf8571ac12c44d98",
-      "prefixBytes": 10947,
+      "prefixSha256": "f489fc67a59d98b5a17de149edd12a95d83d9bcc9105176eecf007703a1d8dc1",
+      "prefixBytes": 11023,
       "entryLines": 142,
       "chunks": [
         {
@@ -2857,10 +2857,10 @@
       ]
     },
     "v8-security": {
-      "originalSha256": "ab7ee09566fd200e82e3f77d0adca5899ab2831ddf7d142cf6d395ee6304aa31",
+      "originalSha256": "9cb834c1b86ce44cff0e0edab484923ecc3d91e888ca7ae17814ae940cc74616",
       "originalLines": 651,
-      "prefixSha256": "46736c895aa43a343857b557a23dc44307942d6cfc5fe75d8f3624c77944bad3",
-      "prefixBytes": 9890,
+      "prefixSha256": "a21aa190ee468203a2b198af62ed34519541c37c73a09070eb21e4cdca19c6be",
+      "prefixBytes": 10079,
       "entryLines": 285,
       "chunks": [
         {
@@ -3132,11 +3132,11 @@
       ]
     },
     "v8-workflow": {
-      "originalSha256": "c22b4d6d3423584d47ebeeb85a2c1f6895a47219d9677b080171f4fa18d84e86",
-      "originalLines": 390,
+      "originalSha256": "bcf282827bfc7139ef86ed34a56b6db16c793cd56c8185621d1c92a8193287ae",
+      "originalLines": 392,
       "prefixSha256": "0b714829f0fb7d3e6b524e087440893b604be0d751de95afccd2fb58b050041c",
       "prefixBytes": 5321,
-      "entryLines": 265,
+      "entryLines": 267,
       "chunks": [
         {
           "id": "v8-workflow-000",
@@ -3190,8 +3190,8 @@
           "id": "v8-workflow-006",
           "ordinal": 8,
           "destination": "v8-workflow/SKILL.md",
-          "sha256": "d3a984b0e45aed19da942e0fa6c4183751d6057b7360e6eb11068e538d598cf9",
-          "lines": 22,
+          "sha256": "5973128608bc253ea90eeeefa7cbae8428543357d08a9fa8fd738b52b7213991",
+          "lines": 24,
           "heading": "前端发起流程"
         },
         {

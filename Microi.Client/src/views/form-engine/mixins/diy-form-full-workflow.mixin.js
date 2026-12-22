@@ -112,6 +112,7 @@ export default {
         // 单事务合并：表单保存 + StartWork 在后端单一 DbTrans 内完成（/api/WorkFlow/StartWorkWithForm）
         async CallbackStartWork(param, callback) {
             var self = this;
+            const draftIdentity = self.GetDraftContextIdentity();
 
             try {
                 var form = self.GetActiveFieldForm();
@@ -157,6 +158,7 @@ export default {
 
                 form.FormSubmit(formParam, async function (success, formData2) {
                     if (success == true) {
+                        await self.DeleteCurrentDraftAfterSave(draftIdentity);
                         self.StartWorkSubmited = true;
                         self.FormMode = "Edit";
                         self.OpenDiyFormWorkFlowType.FormMode = "Edit";
@@ -175,6 +177,7 @@ export default {
         // ========== 工作流面板初始化（从diy-table-rowlist.vue移植） ==========
         async CallbackSendWork(param, callback) {
             var self = this;
+            const draftIdentity = self.GetDraftContextIdentity();
 
             try {
                 var form = self.GetActiveFieldForm();
@@ -211,6 +214,7 @@ export default {
 
                 form.FormSubmit(formParam, async function (success, formData2) {
                     if (success == true) {
+                        await self.DeleteCurrentDraftAfterSave(draftIdentity);
                         self.FormMode = "Edit";
                         self.ShowFieldForm = false;
                         self.ShowFieldFormDrawer = false;

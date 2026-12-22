@@ -93,6 +93,18 @@ HTTP 200 或模拟供应商响应当成用户已登录。AI 能获得明确配�
 
 ## 钉钉与飞书登录
 
+### 直接开通钉钉
+
+收到「帮我开通钉钉登录」就按下面的顺序执行。发现和保存均限当前已授权租户。
+
+1. `microi_get_login_configuration` 传 `method=DingTalk`，接着调用 `microi_configure_dingtalk_login` 的 `Plan`。先处理 `ConfigurationBlockers`，缺系统设置字段或受管绑定接口时，按应用商城流程更新对应应用并重新盘点。确认登录页有钉钉卡片。
+2. 把 `CallbackUrl` 原样提供给管理员。协助在钉钉开放平台配置企业应用、完整回调、`Contact.User.Read`、可见范围并发布。本人扫码登录控制台、授权和敏感输入交由本人操作。已有应用标识和有效私密凭据直接复用。
+3. 需要补充时只向用户收集公开 AppKey。AppSecret 由本人在「系统设置 → 安全与服务接入」填写，或使用宿主受保护输入与 `microi_manage_server_private_secret`，保存 `Login.DingTalk.ClientSecret`，再确认 `SecretReady=true`。聊天、示例、日志和回执禁止出现原文。
+4. `OtherEnabledProviders` 列出外部总开关开启后可能同时生效的入口。核对影响和原授权后，传 `action=Enable`、缺少时的 `appKey`、已登记的 `expectedCallbackUrl`、本次计划的 `confirmExecution=ConfirmExecution`。工具只补齐当前租户所需的公开字段。已有不同应用时单独办理换应用和重新绑定。
+5. 回读 `Available` 和 `Visible`。写入超时先用 `action=Verify` 复查。引导用户用原账号进入「个人中心 → 外部账号」扫码，核对 `BoundForCurrentUser` 对应的当前 MCP 身份。另开独立浏览器会话，选择「登录方式 → 钉钉登录」，本人授权后验证实际租户、账号和权限。工具中的 `LoginVerified=false` 留给真实浏览器登录单独验收。
+
+### 两个供应商的依赖与兼容操作
+
 - 用当前租户的真实管理员 DiyToken 调用 `microi_get_login_configuration`，`method` 选
   `DingTalk` 或 `Feishu`。访问密钥会话无法管理这项配置。
   `CanProceedWithConfiguration=true` 表示 API 公布了协议、公开字段齐备、绑定接口
@@ -102,7 +114,7 @@ HTTP 200 或模拟供应商响应当成用户已登录。AI 能获得明确配�
   启用前确认 PC 前端包含对应卡片。只在用户已授权的当前租户内安装或配置。
 - 回调沿用有效 `sys_config.ApiBase` 下的 `/api/ExternalLogin/Callback?OsClient=<租户>&Provider=<供应商>`。
   在钉钉或飞书开放平台登记完整回调、开通所需权限并配置应用可见范围。
-- 用 `microi_admin_table_data` 保存 `DingTalkAppKey` 或 `FeishuAppId` 并回读。用
+- 飞书或兼容旧版工具时，用 `microi_admin_table_data` 保存 `DingTalkAppKey` 或 `FeishuAppId` 并回读。用
   `microi_manage_server_private_secret` 保存对应 `Login.DingTalk.ClientSecret` 或
   `Login.Feishu.ClientSecret`，回读 `HasSecret=true`。优先用宿主的受保护输入。
   已明确授权后，开启 `ExternalLoginEnabled` 和对应供应商能力，将其 `DisableLogin*` 置 `0`。

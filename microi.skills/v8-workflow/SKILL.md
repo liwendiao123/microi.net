@@ -217,8 +217,10 @@ if (V8.Form.Money <= 100) {
 ```
 
 <!-- /microi-progressive:chunk -->
-<!-- microi-progressive:chunk id=v8-workflow-006 sha256=d3a984b0e45aed19da942e0fa6c4183751d6057b7360e6eb11068e538d598cf9 -->
+<!-- microi-progressive:chunk id=v8-workflow-006 sha256=5973128608bc253ea90eeeefa7cbae8428543357d08a9fa8fd738b52b7213991 -->
 ## 前端发起流程
+
+「我的工作」的发起与办理使用表单引擎草稿箱。暂存仅写本人 `mci_drafts`，保留可编辑字段和意见。加载时按当前节点重新筛选，沿用本次表单编号、待办和审批选择。只读、撤回、作废场景隐藏入口。验收同表两条待办、新发起跨次恢复、查看与对比无副作用、提交失败保留及成功后回收当前版本。流程提交继续走原流程事务。
 
 ```javascript
 // 在 V8 按钮或自定义逻辑中发起流程

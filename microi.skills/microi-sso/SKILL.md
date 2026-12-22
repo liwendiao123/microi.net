@@ -17,7 +17,7 @@ description: 设计、实现、配置、迁移、发布和验收 Microi 吾码�
 - 发布、安装、升级或验收官方商城应用 `app.microi.sso`。
 
 固定 Microi、Gitee、微信、企业微信 WeCom、GitHub 登录与 Passkey/TOTP 仍以 `v8-security` 为主；当需求是可配置企业身份联邦时转到本 Skill。
-用户要求 AI 配置登录时，先用 `microi_get_login_configuration`，并读取[统一登录配置](../v8-security/references/login-configuration.md)；配置保存、身份源后台登记、本人绑定及真实登录分别验收。
+用户要求 AI 配置登录时，先用 `microi_get_login_configuration`，并读取[统一登录配置](../v8-security/references/login-configuration.md)。内置钉钉登录继续使用 `microi_configure_dingtalk_login` 的 Plan、Enable、Verify。配置保存、身份源后台登记、本人绑定及真实登录分别验收。
 Microi 登录调用官方 OIDC 身份服务：官方端按每个部署登记独立公共客户端、`ClientAuthMethod=none`、
 精确回调、PKCE S256 与 nonce；客户端侧不创建普通 `diy_sso` 连接或共享 ClientSecret。
 官方客户端实例与用户绑定不是平台应用包种子，登记和真实授权验收须独立记录。

@@ -2460,6 +2460,7 @@ const CORE_TOOL_REGISTRATION_ORDER = [
     'microi_codex',
     'microi_get_status',
     'microi_get_login_configuration',
+    'microi_configure_dingtalk_login',
     'microi_get_administrative_capabilities',
     'microi_copy_main_sms_credentials',
     'microi_chat',
@@ -2924,7 +2925,7 @@ function buildLegacyInstructions(ctx) {
 已有 CLI 时必须投递 microi update --background --workspace "<工作区绝对路径>" --json，自动升级 @microi.net/cli 并同步 Skills、AI 规则和 MCP。更新失败延后重试并准确报告，不阻断当前工作、不强制重载、不终止正在运行的 MCP；用户明确关闭或宿主无执行权限时报告限制，签名桌面安装目录通过桌面官方渠道更新。完整执行及验收规则以基础入口为准。
 
 IMPORTANT: This server ONLY manages OsClient tenant "${ctx.osClient}". "${ctx.label || ctx.osClient}" is only a display name. When the user specifies a different tenant name, do NOT use this server.
-LOGIN CONFIGURATION: First use microi_get_login_configuration for login setup. It covers password/SMS, Passkey, TOTP, Microi/Gitee/WeChat/WeCom/GitHub, enterprise SSO, strict face and access keys. Reuse existing authorized configuration/Secret tools; fixed callbacks derive from active sys_config.ApiBase. Never replace global ApiBase to match an arbitrary callback. Saved credentials or Configured=true do not prove provider-console setup, personal enrollment/binding or a real login.
+LOGIN CONFIGURATION: First use microi_get_login_configuration for login setup. It covers password/SMS, Passkey, TOTP, Microi/Gitee/WeChat/WeCom/GitHub/DingTalk/Feishu, enterprise SSO, strict face and access keys. For DingTalk use microi_configure_dingtalk_login Plan, Enable and Verify with the selected tenant. Reuse existing authorized configuration/Secret tools; fixed callbacks derive from active sys_config.ApiBase. Never replace global ApiBase to match an arbitrary callback. Saved credentials or Configured=true do not prove provider-console setup, personal enrollment/binding or a real login.
 THIRD-PARTY SECRETS: For App Secret, client_secret, API keys or credentials such as Chanjet, FIRST inspect microi_manage_server_private_secret (List) and reuse System Settings > Security and Service Access. Save through that tool only when authorized, then read back HasSecret/IsSecret/IsEnabled. Backend V8 uses the existing protected settings capability. Do not invent environment variables, hardcode secrets, or block integration merely because the existing protected setting has not yet been populated. Never return plaintext or ciphertext values.
 PAGE DESIGN: Dashboards default to themeMode=system, density=compact and wrapper heightMode=content. Use native summary/detail statistic appearances and platform colour variables. Match reference panel proportions and verify light/dark screenshots; do not turn one-line metrics into large fixed-height colour blocks.
 BOUNDARY RULES:

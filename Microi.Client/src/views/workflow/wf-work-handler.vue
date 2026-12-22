@@ -717,6 +717,8 @@ export default {
             self.CurrentHideFields = [];
 
             self.CurrentStartType = "StartWork";
+            self.OpenWorkType = "";
+            self.CurrentApprovalIdea = "";
             self.IsNextNodeConfirmUsers = false;
             self.NextNodeConfirmUsersData = {};
             self.CurrentSelectUsers = [];

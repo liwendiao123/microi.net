@@ -114,6 +114,8 @@ Windows 重启后，先核对原会话、锁持有进程、Docker Linux 引擎�
 
 同时交付 Android 在线壳时，在长时间编译前核对 HBuilderX 云打包登录。`cli user info` 可以返回已过期会话的账号，打包返回 `user not login` 或日志出现 `3011` 时，需要在本机 HBuilderX 重新登录原 DCloud 账号。覆盖安装前用 `aapt2` 和 `apksigner` 核对包名、递增版本码及新旧签名证书 SHA-256。独立验收包使用独立包名、文件提供程序授权名和可辨识的应用名。
 
+双 CLI 升版前，按 npm 上一版已校验归档逐文件核对 `previous-published-skills.json`。`.microi-skills-version.json` 即使与上版逐字相同，也要在 `reviewedChanges` 登记上版与本地升版前的精确哈希及审查原因。用 `captureVersionMetadataBump` 预检当前版本，再让发布器补入升版后的实际哈希。首次捕获失败先核对三端版本和 npm 回执，确认尚未升版才重复原入口。
+
 隔离工作树同时发两个 CLI 时，在发布子进程分别绑定 `NPM_TOKEN` 与 `CSWORK_NPM_TOKEN`，先执行 `node Microi.Agent/publish.js --cli-only --with-cswork --preflight-only`，逐包检查 `whoami` 和同一发布者。单包成功或末行通用成功提示可能掩盖另一包 E401。共享运行时的 `--application-version` 从正式包 `Application.CurrentVersion` 递增，在线源码世代只用于协作锁，二者可能不同。
 
 分段 Skill 的正文和哈希清单一起提交。修改 `microi-progressive:chunk` 内的正文后，在复制插件副本前运行 `node microi.skills/scripts/refresh-progressive-disclosure.mjs <改动的技能名>`，用 `node microi.skills/scripts/validate-progressive-disclosure.mjs <技能名>` 回读，再同步该正文、清单及已注册的后端快照。正式发布提示 `chunk … changed` 时，先比对该段实际改动及换行，再按此流程修复并续发原会话。

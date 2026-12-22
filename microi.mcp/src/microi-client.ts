@@ -2376,6 +2376,10 @@ export class MicroiClient {
     return this.post('/apiengine/platform-tenant-system-settings', { Action: 'List' });
   }
 
+  async listExternalLoginBindings(): Promise<ApiResponse> {
+    return this.post('/api/ExternalLogin/ListBindings', {});
+  }
+
   async readLoginCapabilities(): Promise<ApiResponse> {
     return this.post('/apiengine/platform-identity-verification', { Action: 'GetCapabilities' });
   }

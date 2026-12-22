@@ -300,3 +300,100 @@ test('同租户四参数配置复用原管理员与Secret工具，最后回读�
     assert.ok(fixture.writes.filter(item => item.row).every(item => !JSON.stringify(item.row).includes(fixture.secretValue)));
   });
 });
+
+function dingTalkFixture() {
+  const fixture = stateBackend();
+  Object.assign(fixture.state, { DingTalkAppKey: null, DingTalkLoginEnabled: 0, DisableLoginDingTalk: 1, FeishuLoginEnabled: 1 });
+  let secretReady = false;
+  let bound = false;
+  const backend = {
+    ...fixture.backend,
+    async readLoginCapabilities() {
+      const enabled = fixture.state.ExternalLoginEnabled === 1 && fixture.state.DingTalkLoginEnabled === 1;
+      const ready = enabled && !!fixture.state.DingTalkAppKey && secretReady;
+      return { Code: 1, Msg: '', Data: { ExternalLoginEnabled: fixture.state.ExternalLoginEnabled === 1,
+        ExternalProviders: [{ Key: 'DingTalk', Enabled: enabled, Configured: ready, Available: ready }] } };
+    },
+    async listServerPrivateSettings() {
+      return { Code: 1, Msg: '', Data: [{ ConfigKey: 'Login.DingTalk.ClientSecret', IsEnabled: 1,
+        IsSecret: true, HasSecret: secretReady, ConfigValue: fixture.secretValue }] };
+    },
+    async listExternalLoginBindings() {
+      return { Code: 1, Msg: '', Data: { Bindings: bound ? [{ Provider: 'DingTalk', AccountName: fixture.secretValue }] : [] } };
+    },
+  };
+  return { ...fixture, backend, supplySecret() { secretReady = true; }, bind() { bound = true; } };
+}
+
+const setupTool = 'microi_configure_dingtalk_login';
+const dingTalkCallback = 'https://api.example.test/gateway/api/ExternalLogin/Callback?OsClient=tenant-one&Provider=DingTalk';
+const enable = { action: 'Enable', appKey: 'ding_123', expectedCallbackUrl: dingTalkCallback,
+  confirmExecution: 'ENABLE:DingTalk:tenant-one:active-config' };
+
+test('钉钉开通在密钥就绪后最小更新，重复执行只回读，绑定状态不替代真实登录', async () => {
+  const fixture = dingTalkFixture();
+  await session(fixture.backend, async call => {
+    const plan = await call(setupTool);
+    assert.equal(plan.payload.CallbackUrl, dingTalkCallback);
+    assert.equal(plan.payload.SecretReady, false);
+    assert.equal(plan.payload.ConfirmExecution, enable.confirmExecution);
+    assert.equal((await call(setupTool, enable)).result.isError, true);
+    assert.equal(fixture.writes.length, 0);
+    fixture.supplySecret();
+    const saved = await call(setupTool, enable);
+    assert.equal(saved.payload.Available, true);
+    assert.equal(saved.payload.BoundForCurrentUser, false);
+    assert.deepEqual(fixture.writes[0].row, { Id: 'active-config', DingTalkAppKey: 'ding_123', DingTalkLoginEnabled: 1, DisableLoginDingTalk: 0 });
+    assert.equal(fixture.writes[0].confirmExecution, 'UPDATE:sys_config:active-config');
+    fixture.bind();
+    const again = await call(setupTool, enable);
+    assert.equal(again.payload.BoundForCurrentUser, true);
+    assert.equal(again.payload.Changed, false);
+    assert.equal(again.payload.LoginVerified, false);
+    assert.equal(fixture.writes.length, 1);
+    for (const item of [plan, saved, again]) assert.ok(!item.text.includes(fixture.secretValue));
+  });
+});
+
+test('钉钉开通拒绝错租户、错回调和应用替换，外部总开关影响须匹配', async () => {
+  const fixture = dingTalkFixture();
+  fixture.supplySecret();
+  fixture.state.ExternalLoginEnabled = 0;
+  await session(fixture.backend, async call => {
+    for (const patch of [{ confirmExecution: 'ENABLE:DingTalk:another:active-config' },
+      { expectedCallbackUrl: dingTalkCallback + '&extra=true' }, { expectedCallbackUrl: undefined }, {}]) {
+      assert.equal((await call(setupTool, { ...enable, ...patch })).result.isError, true);
+    }
+    assert.equal(fixture.writes.length, 0);
+    const plan = (await call(setupTool)).payload;
+    assert.ok(plan.OtherEnabledProviders.includes('Feishu'));
+    const result = await call(setupTool, { ...enable, confirmExecution: plan.ConfirmExecution });
+    assert.equal(result.payload.Available, true);
+    assert.equal(fixture.state.ExternalLoginEnabled, 1);
+    assert.equal(fixture.state.FeishuLoginEnabled, 1);
+    assert.equal((await call(setupTool, { ...enable, appKey: 'new_application' })).result.isError, true);
+    assert.equal(fixture.writes.length, 1);
+  });
+});
+
+test('钉钉开通写入超时先回读，写入前失败和无权查询均不返回私密材料', async () => {
+  const fixture = dingTalkFixture();
+  fixture.supplySecret();
+  const admin = fixture.backend.administerTableData;
+  assert.ok(admin);
+  fixture.backend.administerTableData = async input => {
+    const result = await admin(input);
+    if (input.operation === 'update') throw new Error(fixture.secretValue);
+    return result;
+  };
+  await session(fixture.backend, async call => {
+    const after = await call(setupTool, enable);
+    assert.equal(after.payload.Available, true);
+    assert.ok(!after.text.includes(fixture.secretValue));
+    fixture.backend.administerTableData = async () => { throw new Error(fixture.secretValue); };
+    const denied = await call(setupTool, enable);
+    assert.equal(denied.result.isError, true);
+    assert.ok(!denied.text.includes(fixture.secretValue));
+    assert.equal(fixture.writes.length, 1);
+  });
+});
